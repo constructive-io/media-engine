@@ -113,7 +113,9 @@ media script --read script.md        # store the marks as decisions
 media keep 3f9a01c2                  # rule that a passage or shot is to be used
 media cut 77b0de41                   # rule one out of every ranking and cut
 media prefer 3f9a01c2 77b0de41       # which of two you would use
+media pairs --render pairs/          # the shots a ranking cannot tell apart, side by side to choose between
 media fit --save taste               # a model of what you prefer, tested on footage held out from it
+media decisions                      # everything ruled so far, newest first
 ```
 
 ## Make the cut
@@ -122,13 +124,16 @@ media fit --save taste               # a model of what you prefer, tested on foo
 media assemble talk --take interview  # the best passages as a cut, each seen and heard through the right recording
 media cutaways talk-over --over talk  # other footage over some of it, the sound untouched
 media compile reel --count 12        # or: shots that are good and unalike
+media timelines                      # every cut on record
 media timeline talk-over             # the cut, clip by clip
+media note reel 3 drop               # say what you made of a clip; `media compile reel-2 --after reel` builds on it
 media flags talk-over                # every flag inside the cut, and what cutting them would save
 media render talk-over               # the cut as a file to watch
 media relink talk-over talk-table table  # the same cut heard through another recording of its take
 media render talk-over --mix         # or through its worn microphones, mixed to follow whoever is speaking
 media export talk-over --to handover/ --preview --renders  # for an editing program, with something to watch beside it
 media outputs                        # every derived file on record, and what is lying about that is not
+media lineage out.mp4                # what a derived file was made from
 ```
 
 `media assemble --takes PATTERN` makes one cut from every take whose name
