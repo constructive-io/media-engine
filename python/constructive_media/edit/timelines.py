@@ -80,6 +80,8 @@ class Timeline:
     params: dict[str, Any] = field(default_factory=dict)
     #: The manner it was cut in, when it was cut in a stored one.
     style: str | None = None
+    #: One line saying what it is about, when something said.
+    logline: str | None = None
 
     @property
     def duration_s(self) -> float:
@@ -206,7 +208,7 @@ def load(name: str) -> Timeline:
     cur = db.cursor()
     cur.execute(
         """SELECT t.id, t.name, t.kind, t.status, t.revision, t.project, t.title, t.seed,
-                  parent.name, s.name, e.slug, t.canvas, t.fit, t.params, st.name
+                  parent.name, s.name, e.slug, t.canvas, t.fit, t.params, st.name, t.logline
              FROM media_video.timelines t
              LEFT JOIN media_video.timelines parent ON parent.id = t.parent_id
              LEFT JOIN media_video.selectors s ON s.id = t.selector_id
@@ -218,14 +220,14 @@ def load(name: str) -> Timeline:
     if not (found := cur.fetchone()):
         raise EditError(f"no timeline is called {name!r}; `media timelines` lists them")
     (timeline_id, name, kind, status, revision, project, title, seed, after, selector, episode, canvas, fit, params,
-     style) = found
+     style, logline) = found
     cur.execute(
         """SELECT v_asset_id, v_start_s, v_end_s, a_asset_id, a_start_s, a_end_s, shot_id, segment_id, label, note
              FROM media_video.timeline_clips WHERE timeline_id = %s ORDER BY idx""",
         (timeline_id,),
     )
     return Timeline(timeline_id, name, kind, status, revision, [Clip(*row) for row in cur.fetchall()], project,
-                    title, seed, after, selector, episode, canvas, fit, params or {}, style)
+                    title, seed, after, selector, episode, canvas, fit, params or {}, style, logline)
 
 
 def listing(project: str | None = None, episode: str | None = None) -> list[Summary]:

@@ -122,6 +122,7 @@ media decisions                      # everything ruled so far, newest first
 
 ```sh
 media assemble talk --take interview  # the best passages as a cut, each seen and heard through the right recording
+media assemble film --take interview --story --switch  # a text model chooses and orders them into a story; camera changes clip to clip
 media cutaways talk-over --over talk  # other footage over some of it, the sound untouched
 media compile reel --count 12        # or: shots that are good and unalike
 media timelines                      # every cut on record
@@ -135,6 +136,25 @@ media export talk-over --to handover/ --preview --renders  # for an editing prog
 media outputs                        # every derived file on record, and what is lying about that is not
 media lineage out.mp4                # what a derived file was made from
 ```
+
+For footage of people talking, the whole way from files to a cut is:
+`media ingest`, `media transcribe`, `media group` (or `media take`),
+`media sync`, `media passages`, `media score`, `media assemble NAME --story
+--switch`, `media render`, `media export`. Run `media sync` before assembling,
+and read what it says: a cut is only seen through cameras and heard through
+microphones that `sync` placed, so a take with one recording placed gives a
+cut with one angle and that camera's own sound. When a take has a recorder
+that ran the whole time, make it the primary (`media take NAME --primary
+RECORDING`), so every camera is measured against it.
+
+`--story` has the text model choose the passages and their order, so the cut
+is about something and not a reel of good moments; it needs a text model in
+the settings. `--about "what it is about"` steers it, `--pool N` is how many
+of the best passages it is shown. It prints a title, one line saying what the
+cut is about, and why each clip is where it is: show the person those.
+`--switch` changes camera from each clip to the next where another was
+rolling, and never moves the sound. `--dry-run` shows the cut and stores
+nothing; use it until the person likes the order.
 
 `media assemble --takes PATTERN` makes one cut from every take whose name
 fits. `media compile --max-length SECONDS` leaves long shots out, and

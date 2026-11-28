@@ -212,6 +212,7 @@ media prefer 3f9a01c2 77b0de41       # which of two you would use
 media fit --save taste               # a model of what you prefer, tested on footage held out from it
 media recipe reel --like broll --weigh preferred=0.5  # a recipe that ranks by it
 media assemble talk --take interview  # the best passages as a cut, each seen and heard through the right recording
+media assemble film --take interview --story --switch  # a text model chooses and orders them into a story; camera changes clip to clip
 media cutaways talk-over --over talk  # other footage over some of it, the sound untouched
 media flags talk-over                # every flag inside the cut, and what cutting them would save
 media render talk-over               # the cut as a file to watch
@@ -409,6 +410,20 @@ A cut made `--after` another keeps the clips that were kept or adjusted,
 with their sound still in step, and leaves out what was dropped.
 `--takes PATTERN` makes one cut from every take whose name fits, in place of
 `--take` for one or `--project` for all of them.
+
+A cut filled best first is a reel of good moments, and nothing in it says why
+one follows another. `--story` has the text model choose the passages and the
+order they are seen in: what opens the cut, what answers what, what it ends
+on. The model is shown only the best passages that already suit the cut (40
+of them, or `--pool N`), by number, and answers with numbers, so it cannot
+make up a moment or move the end of one, and nothing asked not to be used is
+sent to it. `--about TEXT` says what the cut is to be about. The title, the
+one line it is about and the reason for each clip are stored with the cut,
+with the model's name, and `media timeline` shows them. `--switch` sees each
+clip through a different camera from the one before wherever another was
+rolling, so two stretches of one camera never sit side by side as a jump; the
+sound does not move. Both lean on `media sync`: a camera or microphone that
+was never placed on the take's timeline is never cut to.
 
 `media cutaways` lays other footage over some of a cut's clips while the sound
 carries on underneath: the middle of a long clip, or the whole of a short

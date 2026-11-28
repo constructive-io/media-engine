@@ -12,6 +12,10 @@ from one to the other is three choices, made here for every passage:
 - the ends are pulled in to the first and last word, as far as the style of
   the cut allows
 
+Asked to, a cut changes camera from each clip to the next wherever another
+camera was rolling: two stretches of one camera side by side are a jump, and
+a second angle hides it. The sound stays where it was.
+
 What a person kept goes in first, whatever it scored. The ranking then fills
 the cut to its length, and every passage that is passed over is passed over
 for a reason that is given. Only the ends of a passage move: a filler in the
@@ -180,9 +184,14 @@ def covers(member: Member, start: float, end: float) -> bool:
     return began >= 0 and (member.duration_s is None or end - (member.offset_s or 0.0) <= member.duration_s)
 
 
-def camera(cast: Sequence[Member], start: float, end: float) -> Member | None:
-    """The camera to see a stretch through: the take's main one if it was rolling, else the first that was."""
-    return next((member for member in cast if member.medium == "video" and covers(member, start, end)), None)
+def camera(cast: Sequence[Member], start: float, end: float, *, after: Any = None) -> Member | None:
+    """The camera to see a stretch through: the take's main one if it was rolling, else the first that was.
+
+    `after` is the recording the clip before was seen through. Another camera
+    is used in its place when one was rolling, and the same one when not.
+    """
+    rolling = [member for member in cast if member.medium == "video" and covers(member, start, end)]
+    return next((member for member in rolling if member.asset_id != after), rolling[0] if rolling else None)
 
 
 def tighten(heard: Spans[Line], start: float, end: float, quiet_s: float) -> tuple[float, float]:
@@ -358,7 +367,8 @@ def interview(
     episode: str | None = None, recipe: str | None = None, method: str | None = None,
     per_take: int | None = None, only: Sequence[Any] | None = None, after: str | None = None,
     title: str | None = None, min_coverage: float = 0.5, canvas: str | None = None, fit: str | None = None,
-    takes: str | None = None,
+    takes: str | None = None, switch: bool = False, notes: Mapping[str, str] | None = None,
+    logline: str | None = None, told: Mapping[str, Any] | None = None,
 ) -> Assembled:
     """Assemble a cut from passages and store it as `name`.
 
@@ -370,6 +380,11 @@ def interview(
     that were kept or adjusted there stay where they were, what was dropped
     from it is not picked again, and whatever is not said here is as it was
     said there.
+
+    With `switch`, each clip is seen through a different camera from the one
+    before it wherever another was rolling. `notes` says why each passage of
+    `only` is where it is, by its id; `logline` and `told` are stored with the
+    cut, for one that was given an order by something other than its scores.
     """
     feedback = timelines.Feedback()
     if after is not None:
@@ -392,7 +407,8 @@ def interview(
     if only is not None:
         ids = [decisions.find(given, "passage").id for given in only]
         known = _passages(ids)
-        running = [replace(known[str(passage_id)], kept=True) for passage_id in dict.fromkeys(ids)]
+        running = [replace(known[str(passage_id)], kept=True, note=(notes or {}).get(str(passage_id)))
+                   for passage_id in dict.fromkeys(ids)]
     else:
         ranking = scores.ranked(recipe, limit=None, min_coverage=min_coverage, project=project, method=method,
                                 take=take, episode=episode, match=takes)
@@ -418,6 +434,7 @@ def interview(
     taken: Counter[Any] = Counter()
     known_takes = _Takes()
     parts: list[Part] = []
+    taken_from: dict[int, Any] = {}
     left: list[Left] = []
     considered = 0
 
@@ -469,6 +486,7 @@ def interview(
         used += stretches
         total += end - start
         taken[passage.take_id] += 1
+        taken_from[len(parts)] = passage.take_id
         parts.append(Part(passage.id, passage.take, start, end, Path(seen.label).name,
                           Path(listened.label).name if apart else None, passage.score, passage.kept, clip))
 
@@ -483,16 +501,43 @@ def interview(
                + ". `media passages` finds them and `media score` scores them")
         )
     in_order = shape.chronological and only is None
-    ordered = sorted(parts, key=lambda part: (part.take, part.start_s)) if in_order else parts
+    places = sorted(range(len(parts)), key=lambda at: (parts[at].take, parts[at].start_s)) if in_order \
+        else list(range(len(parts)))
+    ordered = [parts[at] for at in places]
+    if switch:
+        before = None
+        for at, place in enumerate(places):
+            ordered[at] = _seen_anew(ordered[at], known_takes.of(taken_from[place])[0], before)
+            before = ordered[at].clip.picture
     stored = timelines.save(
         name, _weave(held, [part.clip for part in ordered]), kind="cut",
-        project=belongs_to, title=title, after=after, episode=episode, canvas=canvas, fit=fit,
+        project=belongs_to, title=title, logline=logline, after=after, episode=episode, canvas=canvas, fit=fit,
         style=shape.name if shape.name in {known_style.name for known_style in styles()} else None,
         params={"recipe": recipe, "take": take, "takes": takes, "project": project, "method": method,
-                "per_take": per_take,
+                "per_take": per_take, **({"switch": True} if switch else {}), **(told or {}),
                 "style": {key: value for key, value in asdict(shape).items() if key != "description"}},
     )
     return Assembled(stored, ordered, left, considered, withheld, len(held))
+
+
+def _seen_anew(part: Part, cast: Sequence[Member], before: Any) -> Part:
+    """A part seen through another camera than the clip before it, when one was rolling. Its sound does not move."""
+    if before is None or part.clip.picture != before:
+        return part
+    seen = camera(cast, part.start_s, part.end_s, after=before)
+    if seen is None or seen.asset_id == before:
+        return part
+    # What it was heard through: a microphone, or the camera it is no longer seen through.
+    heard = part.clip.sound or part.clip.picture
+    apart = heard != seen.asset_id
+    clip = replace(
+        part.clip, picture=seen.asset_id,
+        start_s=part.start_s - (seen.offset_s or 0.0), end_s=part.end_s - (seen.offset_s or 0.0),
+        sound=heard if apart else None,
+        sound_start_s=(part.clip.sound_start_s if part.clip.sound else part.clip.start_s) if apart else None,
+        sound_end_s=(part.clip.sound_end_s if part.clip.sound else part.clip.end_s) if apart else None,
+    )
+    return replace(part, picture=Path(seen.label).name, sound=(part.sound or part.picture) if apart else None, clip=clip)
 
 
 def _spread(places: Sequence[int], count: int) -> list[int]:

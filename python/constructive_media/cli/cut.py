@@ -88,6 +88,15 @@ def register(commands: Any) -> None:
     command.add_argument("--per-take", type=int, metavar="N",
                          help="the most passages from any one take, when there are several takes")
     command.add_argument("--title", help="a title for the cut")
+    command.add_argument("--switch", action="store_true",
+                         help="see each clip through a different camera from the one before, where another "
+                              "was rolling; the sound does not move")
+    command.add_argument("--story", action="store_true",
+                         help="have the text model choose the passages and their order, so the cut is about "
+                              "something; it is shown only passages that already suit the cut")
+    command.add_argument("--about", metavar="TEXT", help="with --story, what the cut is to be about")
+    command.add_argument("--pool", type=int, metavar="N",
+                         help="with --story, how many of the best passages the model is shown (default 40)")
     command.add_argument("--dry-run", action="store_true", help="show the cut and store nothing")
     command.set_defaults(run=run_assemble)
 
@@ -386,14 +395,27 @@ def run_assemble(arguments: argparse.Namespace) -> None:
         shape = assemble.shaped(arguments.after)
     if changes:
         shape = replace(shape or assemble.Style(), **changes)
+    told = None
+    if (arguments.about or arguments.pool is not None) and not arguments.story:
+        raise SystemExit("--about and --pool say how a story is chosen: give --story with them")
+    if arguments.story and (arguments.passage or arguments.after):
+        raise SystemExit("--story chooses the passages and their order itself: leave out --passage and --after")
     with db.transaction(keep=not arguments.dry_run):
-        made = assemble.interview(
-            arguments.name, shape, take=arguments.take, takes=arguments.takes, project=arguments.project,
-            episode=arguments.episode,
-            recipe=arguments.recipe, method=arguments.method, per_take=arguments.per_take,
-            only=arguments.passage, after=arguments.after, title=arguments.title,
-        )
+        scope = dict(take=arguments.take, takes=arguments.takes, project=arguments.project,
+                     episode=arguments.episode, recipe=arguments.recipe, method=arguments.method,
+                     per_take=arguments.per_take, switch=arguments.switch)
+        if arguments.story:
+            from ..edit import story
+
+            told = story.tell(arguments.name, shape, about=arguments.about, title=arguments.title,
+                              **({"pool": arguments.pool} if arguments.pool is not None else {}), **scope)
+            made = told.made
+        else:
+            made = assemble.interview(arguments.name, shape, only=arguments.passage, after=arguments.after,
+                                      title=arguments.title, **scope)
     cut = made.timeline
+    if told is not None:
+        print(f"{told.title or cut.name}" + (f": {told.logline}" if told.logline else ""))
     parts = {(str(part.clip.picture), round(part.clip.start_s, 3)): part for part in made.parts}
     for index, clip in enumerate(cut.clips, 1):
         part = parts.get((str(clip.picture), round(clip.start_s, 3)))
@@ -402,6 +424,11 @@ def run_assemble(arguments: argparse.Namespace) -> None:
                 if part else f"from {cut.after}")
         print(f"  {index:>3}  {clock(clip.start_s)}-{clock(clip.end_s)}  ({clip.duration_s:.1f}s)  {seen}  "
               f"{clip.label or ''}".rstrip())
+        if told is not None and clip.note:
+            print(f"       {clip.note}")
+    if told is not None:
+        print(f"chosen and ordered by {told.model}, from the best {told.shown} passages"
+              + (f"; {told.ignored} of its picks could not be used" if told.ignored else ""))
     style = made.timeline.params.get("style", {})
     print(f"{len(cut.clips)} clips, {clock(cut.duration_s)} of {clock(style.get('target_s', 0))}, from "
           f"{made.considered} passages" + (f" in the {cut.style} style" if cut.style else "")
@@ -486,6 +513,8 @@ def run_timeline(arguments: argparse.Namespace) -> None:
         timelines.mark(arguments.name, arguments.status)
     cut = timelines.load(arguments.name)
     _show(cut.clips, timelines.reactions(cut.name))
+    if cut.logline:
+        print(f"{cut.title or cut.name}: {cut.logline}")
     print(f"{cut.name}: {cut.kind}, {len(cut.clips)} clips, {clock(cut.duration_s)}, {cut.status}"
           + (f", {cut.style} style" if cut.style else "")
           + (f", revision {cut.revision} after {cut.after}" if cut.after else "")
