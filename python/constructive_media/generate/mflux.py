@@ -17,6 +17,10 @@ use: which one runs is yours to choose and to check.
 A request that starts from a picture is handed to `mflux-generate-flux2-edit`,
 which mflux installs beside the first.
 
+A model can be taught a face, a thing or a manner from photographs, with
+`media train`, and a picture made with what it learned: `--like NAME`. See
+`train.py` beside this file.
+
 Two models on one graphics processor at once can stop a machine dead, so a
 picture is made while holding the lock that every `media` on the machine
 shares.
@@ -61,6 +65,8 @@ class Mflux:
     """An image model run by the mflux program, on Apple silicon."""
 
     name = "mflux"
+    #: It can make a picture with what `media train` taught the model.
+    taught = True
 
     def __init__(self, model: str | None = None, *, settings: Settings | None = None) -> None:
         self._settings = settings or Settings.from_env()
@@ -121,6 +127,8 @@ class Mflux:
             command += ["--seed", str(request.seed)]
         if request.image is not None:
             command += ["--image-paths", str(request.image)]
+        if request.like is not None:
+            command += ["--lora", str(request.like), f"{1.0 if request.like_weight is None else request.like_weight:g}"]
         for option, flag in (("base_model", "--base-model"), ("quantize", "--quantize"), ("guidance", "--guidance")):
             if self.options.get(option) is not None:
                 command += [flag, str(self.options[option])]

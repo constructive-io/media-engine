@@ -25,6 +25,10 @@ def register(commands: Any) -> None:
     command.add_argument("medium", choices=tuple(MEDIUMS), help="what to make")
     command.add_argument("prompt", help="what it should show, or sound like, in words")
     command.add_argument("--from", dest="image", type=Path, metavar="PICTURE", help="a picture to start from")
+    command.add_argument("--like", metavar="NAME[:WEIGHT]",
+                         help="make a picture with what `media train` taught the model: the name it was kept under, "
+                              "or the file. The made-up word it was taught goes in the description. A weight under "
+                              "1, as in ada:0.8, puts less of it in")
     command.add_argument("--size", type=_size, metavar="WxH", help="how wide and how tall, such as 1280x720")
     command.add_argument("--seconds", type=float, metavar="S", help="how long a piece of video or a sound is to run")
     command.add_argument("--steps", type=int, metavar="N",
@@ -39,6 +43,38 @@ def register(commands: Any) -> None:
     command.add_argument("--max-usd", type=float, metavar="X", help="refuse a request its maker prices above this")
     command.add_argument("--dry-run", action="store_true", help="show what would be made and make nothing")
     command.set_defaults(run=run_generate)
+
+    command = commands.add_parser(
+        "train", help="teach the picture model a face, a thing or a manner from photographs",
+        description="Teach the model that makes pictures what is in a folder of photographs: fifteen to forty of "
+                    "the one subject, unalike. Each has words about it in a .txt of the same name, or is given the "
+                    "word and --about. What is learned is kept under the name, and `media generate image ... "
+                    "--like NAME` makes a picture with it, when the word is in the description. It takes a while: "
+                    "minutes for each time through the photographs. A face is somebody's: --by says who said it "
+                    "may be learned. With no name, list what has been taught.",
+    )
+    command.add_argument("name", nargs="?", help="what to keep it under, such as ada")
+    command.add_argument("photographs", nargs="?", type=Path, help="the folder of photographs")
+    command.add_argument("--word", help="a made-up word that comes to mean the subject, such as adamrsh")
+    command.add_argument("--about", metavar="TEXT", help='what the subject is, in a few plain words: "a woman"')
+    command.add_argument("--by", metavar="WHO", help="who said these photographs may be learned from")
+    command.add_argument("--epochs", type=int, metavar="N",
+                         help="how many times through the photographs (default 30). More learns the subject "
+                              "harder, and past a point learns the photographs instead")
+    command.add_argument("--every", type=int, metavar="N",
+                         help="also keep what it had learned every N times through, as NAME-N, NAME-2N and so on, "
+                              "to choose between without teaching again")
+    command.add_argument("--rank", type=int, metavar="N", help="how much room it is given to learn in (default 16)")
+    command.add_argument("--rate", type=float, metavar="X", help="how big each correction is (default 0.0001)")
+    command.add_argument("--side", type=int, metavar="PIXELS",
+                         help="the longest side a photograph is shown at (default 768). Larger wants more memory")
+    command.add_argument("--seed", type=int, metavar="N", help="the same teaching with the same seed is the same")
+    command.add_argument("--out", type=Path, metavar="WHERE",
+                         help="where to keep it: a folder, or a file ending .safetensors (default: the engine's "
+                              "home, under trained/)")
+    command.add_argument("--again", action="store_true", help="teach over what was kept under the name before")
+    command.add_argument("--dry-run", action="store_true", help="check everything, say what would be done, teach nothing")
+    command.set_defaults(run=run_train)
 
     command = commands.add_parser(
         "generations", help="list what models have been asked to make, and what it came to",
@@ -102,10 +138,20 @@ def run_generate(arguments: argparse.Namespace) -> None:
     from .. import generate
 
     width, height = arguments.size or (None, None)
+    like = weight = None
+    if arguments.like:
+        from ..generate import train
+
+        named, _, much = arguments.like.rpartition(":")
+        try:
+            named, weight = (named, float(much)) if named else (much, None)
+        except ValueError:
+            named, weight = arguments.like, None
+        like = train.find(named)
     done = generate.make(
         generate.Request(
             arguments.medium, arguments.prompt, width=width, height=height, seconds=arguments.seconds,
-            steps=arguments.steps, seed=arguments.seed, image=arguments.image,
+            steps=arguments.steps, seed=arguments.seed, image=arguments.image, like=like, like_weight=weight,
         ),
         adapter=arguments.adapter, out=arguments.out, project=arguments.project, again=arguments.again,
         max_usd=arguments.max_usd, dry_run=arguments.dry_run,
@@ -121,6 +167,39 @@ def run_generate(arguments: argparse.Namespace) -> None:
     else:
         took = done.generation.params.get("took_s") if done.generation else None
         print(f"made  {done.file}\n  with {how}" + ("" if took is None else f", in {took:.0f} s"))
+
+
+def run_train(arguments: argparse.Namespace) -> None:
+    from ..generate import GenerateError, train
+
+    if arguments.name is None:
+        found = train.listed()
+        if not found:
+            print("the picture model has been taught nothing yet")
+            return
+        wide = max(len(one.name) for one in found)
+        for one in found:
+            by = (one.notes.get("consent") or {}).get("by")
+            print(f"  {one.name:<{wide}}  {one.word or '?':<12}  {one.photographs:>3} photographs  {one.model}"
+                  + (f"  by leave of {by}" if by else ""))
+            print(f"  {'':<{wide}}  {one.file}")
+        return
+    if arguments.photographs is None or not arguments.word or not arguments.by:
+        raise GenerateError("to teach, give a name, the folder of photographs, --word and --by, as in: "
+                            'media train ada photos/ada --word adamrsh --about "a woman" --by "Ada Marsh"')
+    how = {name: getattr(arguments, name) for name in ("epochs", "every", "rank", "rate", "side", "seed")
+           if getattr(arguments, name) is not None}
+    if not arguments.dry_run:
+        print(f"teaching {arguments.name}: this takes a while", flush=True)
+    done = train.train(arguments.name, arguments.photographs, word=arguments.word, by=arguments.by,
+                       about=arguments.about, out=arguments.out, again=arguments.again, dry_run=arguments.dry_run,
+                       **how)
+    shown = f"{done.photographs} photographs, {done.notes['epochs']} times through, {done.steps} steps, on {done.model}"
+    if arguments.dry_run:
+        print(f"would teach {done.file}\n  {shown}")
+        return
+    print(f"taught {done.file}\n  {shown}, in {done.notes.get('took_s', 0) / 60:.0f} min")
+    print(f'  media generate image "{done.word}, ..." --like {done.name if arguments.out is None else done.file}')
 
 
 def run_generations(arguments: argparse.Namespace) -> None:

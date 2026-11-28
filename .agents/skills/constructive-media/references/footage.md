@@ -80,6 +80,7 @@ media coordination                   # whether the lit part of each shot moves w
 media audible                        # how well each line can be heard: the noise under it, and distortion
 media laughter                       # where people laugh, as candidates to say yes or no to
 media passages                       # cut each take's speech into passages worth using
+media flag                           # mark fillers, stutters, false starts, dead air and "don't use that" in each transcript
 media score                          # flag what to cut, then score every passage and shot
 media rank interview --top 10        # the best of them, and how much each was measured
 media judge                          # a text model reads the best of them (needs the `text` slot)
@@ -115,6 +116,7 @@ media cut 77b0de41                   # rule one out of every ranking and cut
 media prefer 3f9a01c2 77b0de41       # which of two you would use
 media pairs --render pairs/          # the shots a ranking cannot tell apart, side by side to choose between
 media fit --save taste               # a model of what you prefer, tested on footage held out from it
+media models                         # the fitted models and how each did; `media models taste --forget` deletes one
 media decisions                      # everything ruled so far, newest first
 ```
 
@@ -125,6 +127,8 @@ media assemble talk --take interview  # the best passages as a cut, each seen an
 media assemble film --take interview --story --switch  # a text model chooses and orders them into a story; camera changes clip to clip
 media cutaways talk-over --over talk  # other footage over some of it, the sound untouched
 media compile reel --count 12        # or: shots that are good and unalike
+media compile reel --count 12 --remember wide-and-calm   # keep the settings; `media selectors` lists what was kept
+media styles                         # the manners `media assemble --style NAME` can cut in
 media timelines                      # every cut on record
 media timeline talk-over             # the cut, clip by clip
 media note reel 3 drop               # say what you made of a clip; `media compile reel-2 --after reel` builds on it

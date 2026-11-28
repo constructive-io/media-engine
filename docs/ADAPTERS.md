@@ -539,6 +539,48 @@ with: `program` (where the program is, when it is not on the path), `steps`,
 `quantize`, `guidance`, and `base_model` for a model given as a repository or
 a folder.
 
+The same model can be taught a face, a thing or a manner from photographs.
+mflux does the teaching, with its program `mflux-train`, and what it learns
+is a file of about 80 MB that is kept beside the model, not in it:
+
+```sh
+media train ada photos/ada --word adamrsh --about "a woman" --by "Ada Marsh"
+media generate image "adamrsh, a woman at a harbour at dawn" --like ada
+media train                # what has been taught
+```
+
+- **The photographs** are fifteen to forty of the one subject, unalike: near
+  and far, other light, other clothes, other rooms. What is the same in every
+  one is taken for part of the subject. The folder is read and never written
+  to.
+- **The words.** A photograph with a `.txt` of the same name beside it is
+  shown with those words; one without, with the word and `--about`. The word
+  is a made-up one the model has no meaning for. It comes to mean the
+  subject, and it goes in the description of any picture that is to be of
+  them.
+- **How long.** About five seconds a photograph at 768 pixels on an Apple M4
+  Max, thirty times through unless `--epochs` says: forty photographs is an
+  hour and a half. `--dry-run` checks everything and says how many steps it
+  comes to. Too few times through and a picture is of nobody in particular;
+  too many and every picture is one of the photographs: `--every 10` keeps
+  what had been learned after ten, twenty and so on as `NAME-10`, `NAME-20`,
+  to choose between without teaching again. `--side`, `--rank` and `--rate` are there for when the defaults
+  do not hold; the model is taught at 8 bits unless `quantize` in
+  `CONSTRUCTIVE_MEDIA_EXTRA_IMAGE` says otherwise.
+- **Beside everything else.** One model is taught at a time, and what is said
+  or drawn meanwhile does not wait for it: teaching takes about 8 GB, and the
+  rest needs its own on top of that. Leave video for when it is done.
+- **Where it goes.** `NAME.safetensors` under the engine's home, in
+  `trained/`, with `NAME.json` beside it: the word, the model, how it was
+  taught, and who said the photographs may be learned from, which `--by` is
+  asked for every time. `--out` keeps it somewhere else, such as a library of
+  your own. `--like` takes the name or the file, and `ada:0.8` puts less of
+  it in.
+- **What can be taught** is FLUX.2 klein 4B, as it comes or its base.
+
+A likeness is the person's. Keep what was taught where their other private
+things are kept, and out of anything public.
+
 `diffusers` loads a Wan model in the engine's own process with
 [diffusers](https://github.com/huggingface/diffusers) (Apache-2.0) on PyTorch
 (BSD-3-Clause), and writes what it makes with ffmpeg:

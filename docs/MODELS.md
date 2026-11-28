@@ -110,6 +110,10 @@ published under Apache-2.0, which mflux fetches the first time a picture is
 made. It makes a picture in four passes, and it can start from a picture as
 well as from words.
 
+`generate/train.py` teaches the same model from photographs, with mflux's
+`mflux-train`. What it writes is yours and stays on your machine: nothing is
+fetched but the model itself, and nothing is sent anywhere.
+
 `CONSTRUCTIVE_MEDIA_MODEL_IMAGE` takes anything else mflux can run: a name it
 knows, a repository or a folder. Some of those, the larger FLUX models among
 them, are published under terms that do not allow commercial use. None is

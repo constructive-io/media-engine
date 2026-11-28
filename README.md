@@ -210,6 +210,8 @@ media compile reel-2 --after reel    # the next cut: what was kept stays, what w
 media pairs --render pairs/          # the shots a ranking cannot tell apart, side by side to choose between
 media prefer 3f9a01c2 77b0de41       # which of two you would use
 media fit --save taste               # a model of what you prefer, tested on footage held out from it
+media models                         # the fitted models, and how each did on footage held out from it
+media decisions                      # everything ruled so far, newest first
 media recipe reel --like broll --weigh preferred=0.5  # a recipe that ranks by it
 media assemble talk --take interview  # the best passages as a cut, each seen and heard through the right recording
 media assemble film --take interview --story --switch  # a text model chooses and orders them into a story; camera changes clip to clip
@@ -225,6 +227,8 @@ media generate image "a harbour at dawn, fog over the water"  # a picture from a
 media generate video "fog lifting off the harbour" --seconds 2  # or a piece of video
 media generations                    # every request, how it came out and where the file is
 media synthetic talk-over            # the clips of a cut that nobody filmed
+media train ada photos/ada --word adamrsh --by "Ada Marsh"  # teach the picture model a face from photographs
+media generate image "adamrsh at a harbour at dawn" --like ada  # and make a picture of her
 media persona "Ada Field" --new --kind character --bio "Keeps the light."  # who somebody is
 media personas                       # everybody, and the voices each has
 media conv scene.conv                # check a .conv script: every problem, its line and how to mend it
@@ -487,6 +491,12 @@ file on record with what it was made from, the ones whose file is gone
 included, and then the pictures and sound in the work folder that nothing on
 record accounts for. Those are what to look at before clearing a folder out.
 It deletes nothing.
+
+`media train` teaches the picture model a face, a thing or a manner from
+fifteen to forty photographs, and `media generate image ... --like NAME` makes
+a picture with what it learned; [docs/ADAPTERS.md](./docs/ADAPTERS.md#pictures-and-video)
+has how long it takes and what the photographs should be. A face is
+somebody's: who said it may be learned is asked every time and kept beside it.
 
 `media generate` hands a description to a model and keeps what it makes apart
 from what was filmed. `image` is filled by [mflux](https://github.com/filipstrand/mflux)

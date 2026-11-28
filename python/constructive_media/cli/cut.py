@@ -125,7 +125,11 @@ def register(commands: Any) -> None:
     command.add_argument("--dry-run", action="store_true", help="show the cut and store nothing")
     command.set_defaults(run=run_cutaways)
 
-    command = commands.add_parser("styles", help="list the manners a cut can be made in")
+    command = commands.add_parser(
+        "styles", help="list the manners a cut can be made in",
+        description="List the manners `media assemble --style NAME` can cut in, with what each does to the pauses, "
+                    "the fillers and the ends of a passage.",
+    )
     command.set_defaults(run=run_styles)
 
     command = commands.add_parser(
@@ -153,7 +157,11 @@ def register(commands: Any) -> None:
     command.add_argument("--forget", action="store_true", help="delete the model and the scores it wrote")
     command.set_defaults(run=run_models)
 
-    command = commands.add_parser("selectors", help="list the kept sets of selection settings")
+    command = commands.add_parser(
+        "selectors", help="list the kept sets of selection settings",
+        description="List the settings a selection was kept under with `media compile --remember NAME`, to make "
+                    "the same kind of selection again.",
+    )
     command.set_defaults(run=run_selectors)
 
     command = commands.add_parser("timelines", help="list the cuts")
@@ -296,7 +304,11 @@ def register(commands: Any) -> None:
                          help="copy the renders already made of the cut into the folder")
     command.set_defaults(run=run_export)
 
-    command = commands.add_parser("decisions", help="count the rulings made, and show the latest")
+    command = commands.add_parser(
+        "decisions", help="count the rulings made, and show the latest",
+        description="Count what has been ruled with `media keep`, `media cut`, `media prefer` and a script read "
+                    "back, by kind and by who made it, and show the latest.",
+    )
     command.add_argument("--recent", type=int, default=10, metavar="N", help="how many to show (default %(default)s)")
     command.set_defaults(run=run_decisions)
 

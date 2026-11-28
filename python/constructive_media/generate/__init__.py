@@ -74,6 +74,10 @@ class Request:
     seed: int | None = None
     #: A picture to start from.
     image: Path | None = None
+    #: What the model was taught, to make it with: a file `media train` wrote.
+    like: Path | None = None
+    #: How much of what it was taught goes in: 1 is all of it.
+    like_weight: float | None = None
 
 
 @dataclass(frozen=True)
@@ -202,17 +206,20 @@ class Synthetic:
     track: str
 
 
-def request_key(model: str, request: Request, image: str | None = None) -> str:
+def request_key(model: str, request: Request, image: str | None = None, like: str | None = None) -> str:
     """What makes two requests the same one: the model, the words and every setting.
 
     `image` is what identifies the picture a request starts from. Spaces in
     the words do not count: a prompt wrapped over two lines is the same one.
+    `like` is what identifies the file of what the model was taught.
     """
     said = {
         "model": model, "medium": request.medium, "prompt": " ".join(request.prompt.split()),
         "width": request.width, "height": request.height, "seconds": request.seconds,
         "steps": request.steps, "seed": request.seed, "image": image,
     }
+    if like is not None:
+        said["like"] = [like, request.like_weight]
     return hashlib.sha256(json.dumps(said, sort_keys=True).encode()).hexdigest()[:32]
 
 
@@ -250,15 +257,27 @@ def make(
             raise GenerateError(f"the picture to start from is not there: {image}")
         image_hash = quick_hash(image)
         input_asset = _asset_at(image, image_hash)
+    like = like_hash = None
+    if request.like is not None:
+        if request.medium != "image":
+            raise GenerateError("what a model was taught is for pictures")
+        like = Path(request.like).expanduser().resolve()
+        if not like.is_file():
+            raise GenerateError(f"what the model was taught is not there: {like}")
+        if request.like_weight is not None and request.like_weight <= 0:
+            raise GenerateError(f"a weight of {request.like_weight:g} leaves nothing of it; 1 is all of it")
+        like_hash = quick_hash(like)
     maker = maker or maker_for(request.medium, adapter, settings=settings)
+    if like is not None and not getattr(maker, "taught", False):
+        raise GenerateError(f"the {maker.name} adapter cannot make a picture with what a model was taught")
     seed = request.seed
     if again and seed is None:
         seed = secrets.randbelow(2 ** 31)
-    asked = replace(request, prompt=prompt, seed=seed, image=image)
+    asked = replace(request, prompt=prompt, seed=seed, image=image, like=like)
     check = getattr(maker, "check", None)
     if check is not None:
         check(asked)
-    key = request_key(maker.model, asked, image_hash)
+    key = request_key(maker.model, asked, image_hash, like_hash)
     target = _target(out, asked, key, settings)
     price = _price(maker, asked)
     before = _one("g.request_key = %s", key)
@@ -279,6 +298,7 @@ def make(
             ("width", asked.width), ("height", asked.height), ("seconds", asked.seconds),
             ("steps", asked.steps), ("seed", asked.seed), ("file", str(target)),
             ("from", None if image is None else str(image)), ("project", project),
+            ("like", None if like is None else str(like)), ("like_weight", asked.like_weight if like else None),
         ) if value is not None
     }
     cur = db.cursor()

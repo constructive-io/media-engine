@@ -4,7 +4,7 @@ description: Constructive Media — one engine for video, images, audio and voic
 compatibility: Python 3.11+, PostgreSQL 17+ with pgvector, pgpm, ffmpeg, whisper.cpp; Chrome or Chromium for video of a page
 metadata:
   author: constructive-io
-  version: "0.21.0"
+  version: "0.22.0"
 ---
 
 # Constructive Media
@@ -133,6 +133,8 @@ media voice ada   the-servers-name-for-a-voice --new
 media voice grace another-of-its-voices --new
 media voice ada   a-quieter-voice --emotion whisper  # optional: one voice per emotion
 media voices
+media persona ada --kind character --bio "Keeps the light."  # who she is: a real person, or an invented character
+media personas                   # everybody, what kind they are and how many voices each has
 ```
 
 **5. Render.**
@@ -389,6 +391,14 @@ voice that passes its audition. `media library clip` never guesses `--by`
 (whose voice) or `--kind` (`own`, `permission`, `licensed`, `synthetic`): ask
 the person, and do not put in a voice whose owner has not said yes.
 
+The index searched when no other is named is
+[media-engine-libraries](https://github.com/constructive-io/media-engine-libraries);
+it lists only libraries anybody can fetch. One of them is
+[foley](https://github.com/constructive-io/media-engine-library-foley):
+everyday sounds, CC0, in banks. `media library add foley`, then `@include
+foley` at the top of a script and `[DOOR]` in it. A sound no bank has is made
+from a description: `media generate audio`, or `prompt:` under `@sounds`.
+
 ## Pictures and video from a description
 
 ```sh
@@ -399,6 +409,9 @@ media generate video "fog drifting over the water" --from harbour.png --adapter 
 media generate audio "rain on a tin roof, steady" --seconds 6      # a sound, in about four seconds
 media generations                # every request, how it came out and where the file is
 media synthetic talk-over        # the clips of a cut that nobody filmed; status 1 when there are any
+media train ada photos/ada --word adamrsh --about "a woman" --by "Ada Marsh"   # teach the picture model a face: an hour or two
+media generate image "adamrsh, a woman at a harbour at dawn" --like ada         # a picture of her
+media train                      # what the picture model has been taught
 ```
 
 - **Neither model is installed by the engine.** Pictures need the `mflux`
@@ -423,6 +436,24 @@ media synthetic talk-over        # the clips of a cut that nobody filmed; status
 - **The same request is made once.** Run again, the command prints `had` and
   the file. `--again` makes another with a new seed; `--seed N` makes one you
   can make again. `--dry-run` says where it would go and makes nothing.
+- **A face, a thing or a manner is taught from photographs.** `media train
+  NAME FOLDER --word WORD --by WHO` wants fifteen to forty photographs of the
+  one subject, unalike: near and far, other light, other clothes, other rooms.
+  Each may have a `.txt` of the same name saying what is in it; one without is
+  given the word and `--about`. The word is a made-up one (`adamrsh`), and a
+  picture is of the subject only when the word is in the description and
+  `--like NAME` is given; `--like ada:0.8` puts less of it in. Teaching is
+  about five seconds a photograph a time through, thirty times through
+  unless `--epochs` says: forty photographs is an hour and a half, so say so
+  before you start, run `--dry-run` first, and run it in the background. What
+  is learned is one file of about 80 MB under the engine's home, in
+  `trained/`, or where `--out` says. It is the likeness of whoever was
+  photographed: `--by` is who said it may be learned, never guess it, and
+  keep the file with their other private things, never in a public
+  repository. Look at a picture made with it before saying it worked: too few
+  times through and it is nobody in particular, too many and every picture is
+  one of the photographs. `--every 10` keeps `NAME-10`, `NAME-20` and so on
+  as well, so the right one can be chosen without teaching again.
 - **A face made to say a recording needs the `latentsync` plugin.** See
   [A face made to say a recording](#a-face-made-to-say-a-recording).
 - **Sides are multiples of 16**, or of 32 for `ltx`. The command says the
