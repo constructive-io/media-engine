@@ -4,7 +4,7 @@ description: Constructive Media — one engine for video, images, audio and voic
 compatibility: Python 3.11+, PostgreSQL 17+ with pgvector, pgpm, ffmpeg, whisper.cpp; Chrome or Chromium for video of a page
 metadata:
   author: constructive-io
-  version: "0.19.0"
+  version: "0.20.0"
 ---
 
 # Constructive Media
@@ -552,6 +552,20 @@ left out, having no file: THUNDER
   Report the render as made and checked by the engine, not as heard.
 - **Leave the sound where it is.** Recordings, models and anything under
   `out/` are never committed.
+
+**When the work is finished, not before, clear up.** A render keeps every line
+(`out/scene.lines`) and each track (`out/scene.stems`) so one line can be said
+again and the mix made again. Keep them while anything might still change.
+Once the person says it is done:
+
+```sh
+media purge out          # what each finished render kept, and how much it weighs
+media purge out --yes    # take it away; the rendered file and its manifest stay
+```
+
+A render with a line that still needs a listen is left alone, and so is one
+whose output is gone. Do not purge in the middle of the work, and do not pass
+`--unreviewed` unless the person asks: after a purge every line is said again.
 
 ## Writing `.conv`
 

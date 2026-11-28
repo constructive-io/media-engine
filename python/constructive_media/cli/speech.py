@@ -58,6 +58,23 @@ def register(commands: Any) -> None:
     command.set_defaults(run=run_voice)
 
     command = commands.add_parser(
+        "purge", help="take away the lines and stems a finished render kept",
+        description="A render keeps every line as it was said, and each track on its own with --stems, so a "
+                    "line can be said again and the mix made again without the rest. Once it is done they "
+                    "are only weight. This shows what each render under the places given kept and how much "
+                    "it weighs, and with --yes takes it away. The rendered file and its manifest stay. A "
+                    "render whose output is gone is left alone, and so is one with a line still waiting to "
+                    "be listened to, unless --unreviewed. Afterwards, saying the script again says every "
+                    "line again.",
+    )
+    command.add_argument("paths", nargs="+", metavar="path",
+                         help="a rendered file, its manifest, or a folder to look through for renders")
+    command.add_argument("--yes", action="store_true", help="take them away; without it, only show what would go")
+    command.add_argument("--unreviewed", action="store_true",
+                         help="also from a render with a line that still wants listening to")
+    command.set_defaults(run=run_purge)
+
+    command = commands.add_parser(
         "say", help="render a .conv script as sound, or say a few words in one voice",
         description="Say every line of a script in its persona's voice, listen back to each and say it again "
                     "until a take passes, put every sound in its place, and mix it all into one file. Beside "
@@ -319,6 +336,49 @@ def run_voice(arguments: argparse.Namespace) -> int | None:
 
 _OF_A_SCRIPT = ("banks", "sounds", "stems", "only", "keep", "reword", "gap", "loudness", "as_mixed", "without_generated",
                 "label")
+
+
+def _weight(size: int) -> str:
+    for unit in ("bytes", "KB", "MB"):
+        if size < 1000:
+            return f"{size:.0f} {unit}" if unit == "bytes" else f"{size:.1f} {unit}"
+        size /= 1000
+    return f"{size:.1f} GB"
+
+
+def run_purge(arguments: argparse.Namespace) -> int | None:
+    from ..audio import purge
+
+    missing = [path for path in arguments.paths if not os.path.exists(path)
+               and not os.path.exists(f"{os.path.splitext(path)[0]}{purge.MANIFEST}")]
+    if missing:
+        print(f"media: {missing[0]}: no such file or folder", file=sys.stderr)
+        return 2
+    found = purge.find(arguments.paths)
+    if not found:
+        print("no render is here: a render is known by the NAME.manifest.json beside it")
+        return None
+    go = [one for one in found
+          if one.state == purge.DONE or (arguments.unreviewed and one.state == purge.NEEDS_REVIEW)]
+    for one in found:
+        if one in go:
+            kept = ", ".join(folder.name for folder in one.kept)
+            print(f"  {one.output}: {kept} ({_weight(one.size)})")
+        elif one.state == purge.NO_OUTPUT:
+            print(f"  {one.output}: left alone, the rendered file is gone and this is all there is of it "
+                  f"({_weight(one.size)})")
+        elif one.state == purge.NEEDS_REVIEW:
+            print(f"  {one.output}: left alone, {one.needs_review} of its lines still want listening to "
+                  f"({_weight(one.size)}); --unreviewed takes it too")
+    weight = _weight(sum(one.size for one in go))
+    if not go:
+        print("nothing to take away")
+    elif arguments.yes:
+        purge.clear(found, unreviewed=arguments.unreviewed)
+        print(f"took away what {len(go)} render{'s' if len(go) != 1 else ''} kept: {weight}")
+    else:
+        print(f"{len(go)} render{'s' if len(go) != 1 else ''} kept {weight}; --yes takes it away")
+    return None
 
 
 def run_say(arguments: argparse.Namespace) -> int | None:

@@ -229,6 +229,7 @@ media personas                       # everybody, and the voices each has
 media conv scene.conv                # check a .conv script: every problem, its line and how to mend it
 media voice "Ada Field" ada-plain --new # give a persona a voice, by the name the speech server knows it by
 media say scene.conv out/scene.flac --stems  # the script as sound, each line said until a take of it passes
+media purge out                      # what finished renders kept to be worked on, and with --yes take it away
 media status                         # where things are kept and what is held
 media adapters                       # every slot and what can fill it
 ```
@@ -537,6 +538,16 @@ changed. A sound described by
 a `prompt:` is made from its words by whatever fills the `audio` slot, once,
 and kept ([docs/ADAPTERS.md](./docs/ADAPTERS.md#sounds)); pass
 `--without-generated` to leave such sounds out.
+
+A render keeps every line as it was said (`out/scene.lines`) and, with
+`--stems`, each track on its own (`out/scene.stems`). They are what `--only`
+and `--keep` work from and what you listen through, and they are most of what
+a render weighs. When a render is done, `media purge out` shows what every
+render under a folder kept and how much it weighs, and `media purge out --yes`
+takes it away. The rendered file and its manifest stay. A render whose output
+is gone is left alone, and so is one with a line still waiting to be listened
+to, unless `--unreviewed`. Afterwards, saying the script again says every line
+again.
 
 The same engine from Python:
 
