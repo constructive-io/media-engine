@@ -85,3 +85,37 @@ so it takes music, sounds, slides and pictures as any does.
 Some of a name is enough when only one person has it. When several do, the
 command lists them with their years and ids: add the year they were born
 (`"Ada Marsh 1921"`) or give the id (`I1`).
+
+## Proof the story
+
+The sheet is a worksheet. It counts records and lists what the file does not
+say so that whoever makes the story knows where they stand; none of that is
+for the people the story is told to. A line that says "no record I have found
+says when she took the light over", or "the tree says one town and her obituary another,
+so there is no pin on the map", is the maker talking to themselves in the
+middle of somebody's life.
+
+```sh
+media proof story.conv --page .
+```
+
+It reads what the script says aloud and what the page shows, and points at
+every line that is:
+
+| Kind | Such as |
+| --- | --- |
+| the workings | "the tree says", "no record", "according to", "I have not found" |
+| a doubt | "is not settled", "I can't tell you", "nobody wrote down", "probably" |
+| the film talking about itself | "no pin on the map", "as you can see", "this slide" |
+| a stock phrase | "a testament to", "little did she know" |
+
+Then a score of a hundred: the share of lines that are nothing but story. It
+ends with an error under a hundred (`--pass N` lets a lower score through),
+so a build can stop on it. Where the sheet is unsure, say the part that is
+sure — the city, the year — or leave it out, and keep the question in your
+notes for a person to answer.
+
+No model is asked anything. It knows the common ways such lines are written
+and finds those; a line written some other way gets past it. Read the whole
+story aloud once, as the person it is for, before anybody else sees it.
+

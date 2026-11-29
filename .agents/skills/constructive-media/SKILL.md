@@ -405,6 +405,7 @@ yes. See `docs/PROSE.md`.
 ```sh
 media life tree.ged                              # who is in a GEDCOM file
 media life tree.ged "Ada Marsh 1921" --with told.md --out ada.md   # her life as the file has it, and what is remembered
+media proof story.conv --page .                  # every line that is research, doubt or the film talking about itself; a score of 100
 media write narrator "the life of Ada Marsh" --notes ada.md --words 600 --out ada.conv
 ```
 
@@ -412,8 +413,14 @@ media write narrator "the life of Ada Marsh" --notes ada.md --words 600 --out ad
 line with how many records are behind it, then what the file does not say.
 Rules for a story from it:
 
-- Say only what the sheet says. A line marked `[no record named]` is said
-  softly or left out. Never add a date, a place, a feeling or a reason.
+- Say only what the sheet says. Never add a date, a place, a feeling or a
+  reason.
+- The story is never about its own making. The sheet's doubts and counts of
+  records are for you: nothing said or shown tells what a record says or does
+  not say, what is not settled, or what the film is doing. Where the sheet is
+  unsure, say the part that is sure (the city, the year) or leave it out, and
+  keep the question in your notes. `media proof` finds such lines; run it,
+  then read the story aloud as the person it is for.
 - What a person remembers goes in a file of its own and is joined with
   `--with`; the story says it as remembered ("her daughter remembers"), never
   as recorded.

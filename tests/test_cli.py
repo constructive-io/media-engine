@@ -44,7 +44,7 @@ class CommandLineTest(unittest.TestCase):
                         "loudness", "audible", "laughter", "coordination",
                         "wear", "microphones",
                         "timeline", "note", "keep", "cut", "prefer", "pairs", "decisions", "script", "render", "relink", "export",
-                        "conv", "write", "life", "persona", "personas", "voices", "voice", "say", "purge", "reference", "clean", "audition", "blend", "mimic", "revoice", "separate", "library", "talk",
+                        "conv", "write", "life", "proof", "persona", "personas", "voices", "voice", "say", "purge", "reference", "clean", "audition", "blend", "mimic", "revoice", "separate", "library", "talk",
                         "lipsync",
                         "film", "still", "stage", "print", "init",
                         "generate", "generations", "collect", "synthetic",

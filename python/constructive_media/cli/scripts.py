@@ -67,6 +67,41 @@ def register(commands: Any) -> None:
     command.add_argument("--json", action="store_true", help="print it as JSON")
     command.set_defaults(run=run_life)
 
+    command = commands.add_parser(
+        "proof", help="read a story as its audience will, and point at every line that is not story",
+        description="Read what a script says aloud, and with --page what the page shows, and list every line "
+                    "that is the making of the story and not the story: the research talking (\"no record I "
+                    "have found says\"), a doubt put in front of the audience (\"where is not settled\"), the "
+                    "film talking about itself (\"so there is no pin on the map\"), a stock phrase. Then a "
+                    "score of a hundred: the share of lines that are nothing but story. It ends with an error "
+                    "when the score is under --pass, so a build can stop on it. No model is asked anything: "
+                    "it knows the ways such lines are written and finds those, so a person still reads the "
+                    "story before anybody else sees it.")
+    command.add_argument("scripts", nargs="+", metavar="script", help="a .conv script")
+    command.add_argument("--page", metavar="FOLDER", help="the page the story is shown on, to read as well")
+    command.add_argument("--pass", dest="least", type=int, default=100, metavar="N",
+                         help="the least score that passes (default: 100, every line)")
+    command.add_argument("--json", action="store_true", help="print it as JSON")
+    command.set_defaults(run=run_proof)
+
+
+def run_proof(arguments: argparse.Namespace) -> int:
+    from dataclasses import asdict
+
+    from .. import proof
+
+    try:
+        result = proof.proof(arguments.scripts, arguments.page)
+    except OSError as error:
+        print(f"media proof: {error}", file=sys.stderr)
+        return 2
+    if arguments.json:
+        print(json.dumps({"score": result.score, "lines": result.lines, "flagged": result.flagged,
+                          "findings": [asdict(found) for found in result.findings]}, indent=2))
+    else:
+        print(proof.report(result))
+    return 0 if result.score >= arguments.least else 1
+
 
 def run_write(arguments: argparse.Namespace) -> int:
     from pathlib import Path

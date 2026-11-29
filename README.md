@@ -237,6 +237,7 @@ media persona "Ada Field" --new --kind character --bio "Keeps the light."  # who
 media personas                       # everybody, and the voices each has
 media write ada "the fog last night" --out scene.conv  # a script in her manner, from passages of her own
 media life tree.ged "Ada Marsh" --out ada.md   # her life as a family tree file has it, to write a story from
+media proof story.conv --page .                # read a story for lines that are its making, not the story; a score of 100
 media conv scene.conv                # check a .conv script: every problem, its line and how to mend it
 media voice "Ada Field" ada-plain --new # give a persona a voice, by the name the speech server knows it by
 media say scene.conv out/scene.flac --stems  # the script as sound, each line said until a take of it passes
