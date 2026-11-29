@@ -79,6 +79,8 @@ class ChatServer(_Server):
         whole all the same is read whole, as a single piece.
         """
         body = {"max_tokens": limit, **self.extra, "model": self.model, "stream": True, "messages": list(messages)}
+        if isinstance(body["max_tokens"], int) and body["max_tokens"] < limit:
+            body["max_tokens"] = limit   # a setting made for short answers does not cut a long one off
         whole, streamed, pieces, ended = b"", False, 0, None
         for line in self._lines(body):
             if not line.startswith(b"data:"):

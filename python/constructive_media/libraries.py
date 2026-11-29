@@ -19,6 +19,8 @@ what it holds:
       "banks":  ["banks"],
       "sounds": ["sounds"],
       "faces":  {"ada": "faces/ada.png"},
+      "prose":  {"ada": {"folder": "prose/ada",
+                         "consent": {"by": "Ada Marsh", "kind": "own", "on": "2026-11-26"}}},
       "personas": {"ada": {"name": "Ada Marsh", "kind": "person",
                            "bio": "Keeps the light. Dry, exact, fond of weather."}}
     }
@@ -34,6 +36,11 @@ not a library. `kind` is one of `KINDS`.
 name are in, and `faces` a picture for a persona. `personas` says who each
 one is: a name, whether they are a person or a character, and a few words
 about them, which is what a writer is told when a script is written for them.
+
+`prose` is how a persona writes: a folder with `style.md`, a few sentences on
+their manner, and passages of their own, each a `.txt`. `media write` shows
+them to a text model and has it write as they do. Somebody's words are theirs
+as their voice is, so prose has a `consent` as a voice has.
 
 A library is added to this machine once, by its address, and is kept at the
 commit it was added at until it is updated. What was added is written in
@@ -84,10 +91,12 @@ _SHORT = re.compile(r"[\w.-]+/[\w.-]+")
 #: transports that only fetch, and over none that runs a program (`ext::`, or a helper named in the address).
 _FETCHING = ("-c", "protocol.allow=never", *(part for transport in ("file", "git", "http", "https", "ssh")
                                             for part in ("-c", f"protocol.{transport}.allow=always")))
-_KNOWN = {"library", "version", "license", "summary", "homepage", "voices", "banks", "sounds", "faces", "personas"}
+_KNOWN = {"library", "version", "license", "summary", "homepage", "voices", "banks", "sounds", "faces", "personas", "prose"}
 _OF_A_PERSONA = {"name", "kind", "bio"}
 #: What a persona is, as the engine keeps them.
 PERSONA_KINDS = ("person", "character")
+#: The file in a persona's folder of prose that says how they write, and what a passage ends in.
+CARD, PASSAGE = "style.md", ".txt"
 _OF_A_VOICE = {"persona", "name", "emotion", "reference", "said", "profile", "engine", "seed", "consent", "tags"}
 
 
@@ -119,6 +128,20 @@ class About:
 
 
 @dataclass(frozen=True)
+class Prose:
+    """How a persona writes, as a library keeps it."""
+
+    persona: str
+    folder: Path
+    card: str | None
+    passages: tuple[Path, ...]
+    consent: dict[str, Any]
+
+    def read(self) -> tuple[str, ...]:
+        return tuple(one.read_text(encoding="utf-8").strip() for one in self.passages)
+
+
+@dataclass(frozen=True)
 class Library:
     name: str
     folder: Path
@@ -130,6 +153,7 @@ class Library:
     sounds: tuple[Path, ...]
     faces: dict[str, Path]
     personas: dict[str, About] = field(default_factory=dict)
+    prose: dict[str, Prose] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -253,25 +277,7 @@ def check(folder: str | Path, *, measure: bool = True) -> Checked:
         if engine is not None and not isinstance(engine, str):
             problems.append(f'{who}: "engine" should be the name of a speech adapter')
             engine = None
-        consent = given.get("consent")
-        if not isinstance(consent, dict):
-            problems.append(f'{who}: it has no "consent". Every voice says whose it is and by what right it is '
-                            f'here: {{"by": "who", "kind": "{" | ".join(KINDS)}"}}')
-            consent = {}
-        else:
-            if not isinstance(consent.get("by"), str) or not consent["by"].strip():
-                problems.append(f'{who}: its consent does not say who gave it, as "by"')
-            if consent.get("kind") not in KINDS:
-                problems.append(f'{who}: the "kind" of its consent should be one of {", ".join(KINDS)}')
-            elif consent["kind"] in ("licensed", "synthetic") and not str(consent.get("note") or "").strip():
-                problems.append(f'{who}: consent of the kind `{consent["kind"]}` says more in a "note": '
-                                + ("which license, and where the recording is from" if consent["kind"] == "licensed"
-                                   else "how the voice was made"))
-            if "on" in consent:
-                try:
-                    date.fromisoformat(str(consent["on"]))
-                except ValueError:
-                    problems.append(f'{who}: the day its consent was given, "on", should be written like 2026-11-26')
+        consent = _consented(given.get("consent"), who, "voice", problems)
         if persona:
             voices.append(Voice(persona, emotion, given.get("name") if isinstance(given.get("name"), str) else None,
                                 reference, said.strip() if said else None, profile, engine, seed, consent))
@@ -334,12 +340,66 @@ def check(folder: str | Path, *, measure: bool = True) -> Checked:
             continue
         personas[persona] = About(persona, _text(about.get("name")), kind, _text(about.get("bio")))
 
-    if not voices and not banks and not faces and not problems:
+    prose: dict[str, Prose] = {}
+    given = manifest.get("prose", {})
+    if not isinstance(given, dict):
+        problems.append('"prose" should be an object: how a persona writes')
+        given = {}
+    for persona, kept in given.items():
+        who = f"the prose of {persona}"
+        if not _NAME.fullmatch(persona):
+            problems.append(f'"prose": `{persona}` should be a persona\'s slug: lower case letters and numbers, '
+                            "joined by hyphens")
+            continue
+        if not isinstance(kept, dict):
+            problems.append(f'{who} should be an object: {{"folder": "prose/{persona}", "consent": {{...}}}}')
+            continue
+        consent = _consented(kept.get("consent"), who, "persona's prose", problems)
+        path = inside(kept.get("folder"), f"{who}: its folder")
+        if path is None:
+            continue
+        if not path.is_dir():
+            problems.append(f'{who}: there is no folder `{kept["folder"]}`')
+            continue
+        card = path / CARD
+        passages = tuple(sorted(one for one in path.iterdir() if one.is_file() and one.suffix == PASSAGE
+                                and one.read_text(encoding="utf-8", errors="replace").strip()))
+        said = card.read_text(encoding="utf-8", errors="replace").strip() if card.is_file() else None
+        if not said and not passages:
+            problems.append(f'{who}: `{kept["folder"]}` has neither a {CARD} nor a passage ending {PASSAGE}')
+            continue
+        if not passages:
+            notes.append(f"{who} is a {CARD} with no passages: a model writes nearer to somebody it is shown")
+        prose[persona] = Prose(persona, path, said or None, passages, consent)
+
+    if not voices and not banks and not faces and not prose and not problems:
         notes.append("it holds no voices, no banks and no faces yet")
     library = None if problems or name is None else Library(
         name, folder, _text(manifest.get("version")), _text(manifest.get("license")), _text(manifest.get("summary")),
-        tuple(voices), banks, sounds, faces, personas)
+        tuple(voices), banks, sounds, faces, personas, prose)
     return Checked(library, tuple(problems), tuple(notes))
+
+
+def _consented(consent: Any, who: str, what: str, problems: list[str]) -> dict[str, Any]:
+    """The consent something in a library has, with whatever is wrong with it added to `problems`."""
+    if not isinstance(consent, dict):
+        problems.append(f'{who}: it has no "consent". Every {what} says whose it is and by what right it is '
+                        f'here: {{"by": "who", "kind": "{" | ".join(KINDS)}"}}')
+        return {}
+    if not isinstance(consent.get("by"), str) or not consent["by"].strip():
+        problems.append(f'{who}: its consent does not say who gave it, as "by"')
+    if consent.get("kind") not in KINDS:
+        problems.append(f'{who}: the "kind" of its consent should be one of {", ".join(KINDS)}')
+    elif consent["kind"] in ("licensed", "synthetic") and not str(consent.get("note") or "").strip():
+        problems.append(f'{who}: consent of the kind `{consent["kind"]}` says more in a "note": '
+                        + ("which license, and where the recording is from" if consent["kind"] == "licensed"
+                           else "how the voice was made"))
+    if "on" in consent:
+        try:
+            date.fromisoformat(str(consent["on"]))
+        except ValueError:
+            problems.append(f'{who}: the day its consent was given, "on", should be written like 2026-11-26')
+    return consent
 
 
 def load(folder: str | Path) -> Library:
@@ -791,6 +851,70 @@ def faces(settings: Settings | None = None) -> dict[str, Path]:
         for persona, picture in library.faces.items():
             found.setdefault(persona, picture)
     return found
+
+
+def prose(settings: Settings | None = None) -> dict[str, Prose]:
+    """How each persona writes, for those a library added says it of. The first library to say wins."""
+    found: dict[str, Prose] = {}
+    for library in every(settings):
+        for persona, kept in library.prose.items():
+            found.setdefault(persona, kept)
+    return found
+
+
+def about(settings: Settings | None = None) -> dict[str, About]:
+    """Who each persona is, as the libraries added say. The first library to say wins."""
+    found: dict[str, About] = {}
+    for library in every(settings):
+        for persona, said in library.personas.items():
+            found.setdefault(persona, said)
+    return found
+
+
+def keep_prose(
+    folder: str | Path, persona: str, passages: Sequence[str], *, by: str, kind: str, on: str | None = None,
+    note: str | None = None, card: str | None = None,
+) -> dict[str, Any]:
+    """Put how a persona writes into the library in `folder`: passages of theirs, and how they write.
+
+    The passages go in `prose/<persona>/`, numbered, in place of the ones
+    there. `card` is written as its `style.md`; given none, the one there is
+    kept. Then the prose is written into the manifest with its consent:
+    whose words they are (`by`) and by what right they are here (`kind`).
+    """
+    folder = Path(folder).expanduser()
+    written = folder / MANIFEST
+    if not written.is_file():
+        raise LibraryError(f"{folder} is not a library: it has no {MANIFEST}")
+    if not _NAME.fullmatch(persona or ""):
+        raise LibraryError("a persona is named by a slug: lower case letters and numbers, joined by hyphens")
+    consent = _consent(by, kind, on, note)
+    passages = [one.strip() for one in passages if one.strip()]
+    target = folder / "prose" / persona
+    had = (target / CARD).is_file()
+    if not passages and not (card or "").strip() and not had:
+        raise LibraryError("there is nothing to keep: no passage, and nothing on how they write")
+    try:
+        manifest = json.loads(written.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as error:
+        raise LibraryError(f"{written} cannot be read as JSON: {error}") from None
+    target.mkdir(parents=True, exist_ok=True)
+    if passages:
+        for old in target.glob(f"*{PASSAGE}"):
+            old.unlink()
+        width = max(2, len(str(len(passages))))
+        for number, passage in enumerate(passages, start=1):
+            (target / f"{number:0{width}d}{PASSAGE}").write_text(passage + "\n", encoding="utf-8")
+    if (card or "").strip():
+        (target / CARD).write_text(card.strip() + "\n", encoding="utf-8")
+    kept = manifest.setdefault("prose", {})
+    replaced = persona in kept
+    kept[persona] = {"folder": target.relative_to(folder).as_posix(), "consent": consent}
+    written.write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    checked = check(folder, measure=False)
+    return {"library": manifest.get("library"), "persona": persona, "folder": kept[persona]["folder"],
+            "passages": len(list(target.glob(f"*{PASSAGE}"))), "card": (target / CARD).is_file(),
+            "replaced": replaced, "consent": consent, "problems": list(checked.problems)}
 
 
 def voices(name: str, *, only: Iterable[str] = (), replace: bool = False, settings: Settings | None = None,

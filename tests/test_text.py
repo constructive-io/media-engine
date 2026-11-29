@@ -207,6 +207,13 @@ class ChatServerTest(Served):
         self.assertEqual(list(text.reply(reader, messages)), ["The tide ", "is going out."])
         self.assertEqual(self.server.asked[1][2]["max_tokens"], 400)
 
+    def test_a_setting_made_for_short_answers_does_not_cut_a_long_one_off(self):
+        self.streams({"choices": [{"delta": {"content": "Out."}}]}, b"[DONE]")
+        reader = ChatServer(settings=self.settings(CONSTRUCTIVE_MEDIA_EXTRA_TEXT='{"max_tokens": 900}'))
+        list(reader.reply([{"role": "user", "content": "The tide?"}], limit=90))
+        list(reader.reply([{"role": "user", "content": "The tide?"}], limit=3000))
+        self.assertEqual([sent["max_tokens"] for _, _, sent in self.server.asked], [900, 3000])
+
     def test_a_server_that_answers_whole_all_the_same_is_read_whole(self):
         self.says("The tide is going out.")
         reader = ChatServer(settings=self.settings())

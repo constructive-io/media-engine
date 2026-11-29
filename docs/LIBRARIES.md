@@ -66,6 +66,7 @@ faces/ada.png                a picture for a persona
   "banks": ["banks"],
   "sounds": ["sounds"],
   "faces": { "ada": "faces/ada.png" },
+  "prose": { "ada": { "folder": "prose/ada", "consent": { "by": "Ada Marsh", "kind": "own" } } },
   "personas": {
     "ada": { "name": "Ada Marsh", "kind": "person", "bio": "Keeps the light. Dry, exact, fond of weather." }
   }
@@ -91,6 +92,10 @@ faces/ada.png                a picture for a persona
 | `name` | what they are called |
 | `kind` | `person` or `character` |
 | `bio` | a few words on who they are and how they talk |
+
+`prose` is how a persona writes: a folder with a `style.md` and passages of
+their own, with a consent as a voice has. `media write` writes scripts from
+it. See [PROSE.md](./PROSE.md).
 
 Every path is inside the library. Nothing in a library is run: its manifest is
 read, and that is all.

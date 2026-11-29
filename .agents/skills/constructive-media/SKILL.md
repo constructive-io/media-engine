@@ -4,7 +4,7 @@ description: Constructive Media — one engine for video, images, audio and voic
 compatibility: Python 3.11+, PostgreSQL 17+ with pgvector, pgpm, ffmpeg, whisper.cpp; Chrome or Chromium for video of a page
 metadata:
   author: constructive-io
-  version: "0.22.0"
+  version: "0.23.0"
 ---
 
 # Constructive Media
@@ -377,6 +377,8 @@ media library search weather voices         # look in the indexes for a library,
 media library add owner/lighthouse-voices   # a GitHub repository, any git address, a folder, or a name an index lists
 media library voices lighthouse             # give its voices to the personas here, and its words on who each one is
 media library clip ada recording.wav --by "Ada Marsh" --kind own   # in your own library: clean, cut, words, consent, README
+media library prose ada letters/ --by "Ada Marsh" --kind own       # in your own library: how she writes, from her own writing
+media write ada "the fog last night" --out fog.conv                # a script in her manner; ada,otto for a conversation
 media library lock                          # write media-libraries.json beside your scripts
 media library install                       # on another machine: the same libraries at the same commits
 ```
@@ -390,6 +392,13 @@ whose skills `voice-library` and `build-a-voice` go from a recording to a
 voice that passes its audition. `media library clip` never guesses `--by`
 (whose voice) or `--kind` (`own`, `permission`, `licensed`, `synthetic`): ask
 the person, and do not put in a voice whose owner has not said yes.
+
+`media write` trains nothing: the configured text model is shown the persona's
+passages and `style.md` and asked for the words (`--words`, `--notes FILE` for
+the facts, `--seed` for which passages). It needs no database. What it writes
+is a draft: have the person read it before `media say`. Prose needs `--by` and
+`--kind` as a voice does: do not keep the writing of somebody who has not said
+yes. See `docs/PROSE.md`.
 
 The index searched when no other is named is
 [media-engine-libraries](https://github.com/constructive-io/media-engine-libraries);

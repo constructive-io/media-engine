@@ -58,6 +58,33 @@ def register(commands: argparse._SubParsersAction) -> None:
     action.set_defaults(run=run_clip)
 
     action = actions.add_parser(
+        "prose", help="put how a persona writes into a library, from writing of theirs",
+        description="Read everything given of somebody's own writing or talk, choose the passages that best "
+                    "carry their manner (long ones, dense with their own words, some from every text), and "
+                    "write them into the library as prose/PERSONA/NN.txt, named in media-library.json with "
+                    "their consent. --card is a file that says how they write, kept as prose/PERSONA/style.md; "
+                    "--describe has the text model write one from the passages, for you to read and put "
+                    "right. Nothing is trained: `media write` shows the passages to whatever text model there "
+                    "is. --by and --kind are asked for every time and never guessed. The texts themselves are "
+                    "not copied.")
+    action.add_argument("persona", help="who writes this way: lower case, with hyphens")
+    action.add_argument("texts", nargs="*", metavar="text",
+                        help="a file of their writing, or a folder of .txt and .md files; none keeps the passages there")
+    action.add_argument("--by", required=True, metavar="NAME", help="whose words they are")
+    action.add_argument("--kind", required=True, metavar="KIND",
+                        help="by what right they are here: own, permission, licensed or synthetic")
+    action.add_argument("--on", metavar="DAY", help="the day consent was given, as 2026-11-26")
+    action.add_argument("--note", metavar="TEXT",
+                        help="for licensed, which license and from where; for synthetic, how they were made")
+    action.add_argument("--count", type=int, default=None, metavar="N", help="how many passages to keep (default: 12)")
+    action.add_argument("--card", metavar="FILE", help="a file that says how they write")
+    action.add_argument("--describe", action="store_true",
+                        help="have the text model say how they write, from the passages")
+    action.add_argument("--library", default=".", metavar="FOLDER", help="the library's folder (default: this one)")
+    action.add_argument("--json", action="store_true", help="print what was done as JSON")
+    action.set_defaults(run=run_prose)
+
+    action = actions.add_parser(
         "add", help="add a library to this machine, from a folder or a git address",
         description="Add a library. A folder is used where it is; an address is cloned under the engine's home "
                     "and kept at the commit it was added at. `owner/name` is a repository on GitHub. Afterwards "
@@ -211,6 +238,66 @@ def run_clip(arguments: argparse.Namespace) -> int | None:
     mood = "" if told["emotion"] == "neutral" else f" --emotion {told['emotion']}"
     print(f"hear it: media voice {told['persona']} {told['persona']} --reference "
           f"{Path(arguments.library) / told['clip']}{mood} --new && media audition {told['persona']}")
+    return None
+
+
+def run_prose(arguments: argparse.Namespace) -> int | None:
+    import json
+
+    from .. import libraries, prose
+
+    texts: dict[str, str] = {}
+    for given in arguments.texts:
+        path = Path(given).expanduser()
+        found = sorted(one for one in path.rglob("*") if one.suffix.lower() in (".txt", ".md")) if path.is_dir() \
+            else [path] if path.is_file() else None
+        if found is None:
+            print(f"media: there is no file or folder {given}", file=sys.stderr)
+            return 2
+        for one in found:
+            texts[str(one)] = one.read_text(encoding="utf-8", errors="replace")
+    if arguments.texts and not texts:
+        print("media: there is no .txt or .md file in what was given", file=sys.stderr)
+        return 2
+    try:
+        passages = prose.pick(texts, arguments.count or prose.COUNT) if texts else []
+        if texts and not passages:
+            raise prose.ProseError(f"nothing given has a passage of {prose.SHORTEST} words or more in it")
+        card = Path(arguments.card).expanduser().read_text(encoding="utf-8") if arguments.card else None
+        described = False
+        if arguments.describe and card is None:
+            from ..text import writer
+
+            shown = passages
+            if not shown:
+                kept = libraries.load(arguments.library).prose.get(arguments.persona)
+                shown = list(kept.read()) if kept else []
+            card, described = prose.describe(writer(), shown[:6], arguments.by), True
+    except (prose.ProseError, OSError) as error:
+        print(f"media: {error}", file=sys.stderr)
+        return 1
+    told = libraries.keep_prose(arguments.library, arguments.persona, passages, by=arguments.by, kind=arguments.kind,
+                                on=arguments.on, note=arguments.note, card=card)
+    told["described"] = described
+    if arguments.json:
+        print(json.dumps(told, indent=2, ensure_ascii=False))
+        return 1 if told["problems"] else None
+    print(f"{told['persona']}: {told['passages']} passage{'' if told['passages'] == 1 else 's'} in {told['folder']}"
+          + (f", chosen from {len(texts)} text{'' if len(texts) == 1 else 's'}" if texts else "")
+          + (", in place of what was there" if told["replaced"] and texts else ""))
+    if described:
+        print(f"  how they write, as the model reads it, is in {told['folder']}/{libraries.CARD}: read it and put it right")
+    elif not told["card"]:
+        print(f"  nothing says how they write yet: write a few sentences in {told['folder']}/{libraries.CARD}, "
+              "or have the model try with --describe")
+    consent = told["consent"]
+    print(f"  whose words: {consent['by']}, {consent['kind']}" + (f", {consent['on']}" if "on" in consent else ""))
+    print(f"written into {libraries.MANIFEST}")
+    for problem in told["problems"]:
+        print(problem)
+    if told["problems"]:
+        return 1
+    print(f'try it: media library add {arguments.library} && media write {told["persona"]} "what to write about"')
     return None
 
 
