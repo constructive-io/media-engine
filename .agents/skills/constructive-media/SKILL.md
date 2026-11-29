@@ -4,7 +4,7 @@ description: Constructive Media — one engine for video, images, audio and voic
 compatibility: Python 3.11+, PostgreSQL 17+ with pgvector, pgpm, ffmpeg, whisper.cpp; Chrome or Chromium for video of a page
 metadata:
   author: constructive-io
-  version: "0.23.0"
+  version: "0.23.1"
 ---
 
 # Constructive Media
@@ -451,10 +451,13 @@ media train                      # what the picture model has been taught
   Each may have a `.txt` of the same name saying what is in it; one without is
   given the word and `--about`. The word is a made-up one (`adamrsh`), and a
   picture is of the subject only when the word is in the description and
-  `--like NAME` is given; `--like ada:0.8` puts less of it in. Teaching is
-  about five seconds a photograph a time through, thirty times through
-  unless `--epochs` says: forty photographs is an hour and a half, so say so
-  before you start, run `--dry-run` first, and run it in the background. What
+  `--like NAME` is given; `--like ada:0.8` puts less of it in. What is taught
+  is the base of the picture model (FLUX.2 klein base 4B, about 8 GB fetched
+  the first time), because the quick one taught as it comes draws a blur;
+  pictures are still drawn by the quick one. Teaching is about six seconds a
+  photograph a time through, thirty times through unless `--epochs` says, and
+  fifteen was enough for a face from forty photographs, which is an hour: say
+  so before you start, run `--dry-run` first, and run it in the background. What
   is learned is one file of about 80 MB under the engine's home, in
   `trained/`, or where `--out` says. It is the likeness of whoever was
   photographed: `--by` is who said it may be learned, never guess it, and
