@@ -44,6 +44,29 @@ def register(commands: Any) -> None:
     command.add_argument("--json", action="store_true", help="print what was written, and from what, as JSON")
     command.set_defaults(run=run_write)
 
+    command = commands.add_parser(
+        "life", help="read one person's life out of a family tree file (GEDCOM), to tell as a story",
+        description="Read a family tree file (.ged, as any family tree program saves one) and write down what "
+                    "it says of one person: who they were, where they come from, what happened in order, how "
+                    "many records are behind each line, and what the file does not say. Give no name to list "
+                    "who is in the file. The sheet is what `media write ... --notes` writes a story from, and "
+                    "what a person checks the story against. No model is asked anything: nothing is made up. "
+                    "What a family remembers and no record holds is joined on with --with, and kept apart as "
+                    "what was told. Somebody with no death written is named as maybe living: a story about a "
+                    "living person is theirs to agree to.")
+    command.add_argument("file", help="the family tree file (.ged)")
+    command.add_argument("who", nargs="?", help="some of a name, with a birth year if several share it, or an id")
+    command.add_argument("--generations", type=int, default=None, metavar="N",
+                         help="how far back to go: 1 is parents, 2 grandparents (default: 2)")
+    command.add_argument("--with", dest="more", action="append", default=[], metavar="FILE",
+                         help="a file of what is remembered or was told, joined on as that; give it again for more")
+    command.add_argument("--records", action="append", default=[], metavar="FILE",
+                         help="a file of what records found since say, each named, that the tree does not have "
+                              "yet; give it again for more")
+    command.add_argument("--out", metavar="FILE", help="where to write the sheet (default: print it)")
+    command.add_argument("--json", action="store_true", help="print it as JSON")
+    command.set_defaults(run=run_life)
+
 
 def run_write(arguments: argparse.Namespace) -> int:
     from pathlib import Path
@@ -123,3 +146,50 @@ def run_conv(arguments: argparse.Namespace) -> int:
     if len(arguments.scripts) > 1:
         print(f"{len(arguments.scripts) - failed} ok, {failed} with problems")
     return 1 if failed else 0
+
+
+def run_life(arguments: argparse.Namespace) -> int:
+    from pathlib import Path
+
+    from .. import gedcom
+
+    try:
+        tree = gedcom.read(arguments.file)
+        if not arguments.who:
+            people = gedcom.listing(tree)
+            if arguments.json:
+                print(json.dumps({"file": arguments.file, "people": people}, indent=2, ensure_ascii=False))
+                return 0
+            for one in people:
+                print(f"{one['id']:<16} {one['name']}" + (f" ({one['span']})" if one["span"] else "")
+                      + (", may be living" if one["living"] else "")
+                      + f": {one['events']} thing{'' if one['events'] == 1 else 's'} written, "
+                        f"{one['records']} record{'' if one['records'] == 1 else 's'}")
+            print(f"{len(people)} people. Whose life: media life {arguments.file} \"NAME\"")
+            return 0
+        person = gedcom.find(tree, arguments.who)
+        more, found = (tuple((Path(one).stem.replace("-", " ").replace("_", " "),
+                              Path(one).expanduser().read_text(encoding="utf-8")) for one in files)
+                       for files in (arguments.more, arguments.records))
+        sheet = gedcom.sheet(tree, person, more=more, found=found,
+                             generations=gedcom.GENERATIONS if arguments.generations is None
+                             else arguments.generations)
+    except (gedcom.GedcomError, OSError) as error:
+        print(f"media: {error}", file=sys.stderr)
+        return 1
+    if arguments.out:
+        Path(arguments.out).expanduser().write_text(sheet, encoding="utf-8")
+    if arguments.json:
+        print(json.dumps({"person": person.name, "id": person.id.strip("@"), "living": person.living(),
+                          "sheet": arguments.out, "markdown": sheet,
+                          "events": len(gedcom.timeline(tree, person)), "told": [name for name, _ in more], "recorded": [name for name, _ in found]},
+                         indent=2, ensure_ascii=False))
+        return 0
+    if not arguments.out:
+        print(sheet, end="")
+        return 0
+    print(f"wrote {arguments.out}: the life of {person.name}, {len(gedcom.timeline(tree, person))} things in order")
+    if person.living():
+        print("  note: the file has no death for them. A story about a living person is theirs to agree to")
+    print(f"  a story from it: media write WHO \"the life of {person.name}\" --notes {arguments.out}")
+    return 0

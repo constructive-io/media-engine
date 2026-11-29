@@ -4,7 +4,7 @@ description: Constructive Media — one engine for video, images, audio and voic
 compatibility: Python 3.11+, PostgreSQL 17+ with pgvector, pgpm, ffmpeg, whisper.cpp; Chrome or Chromium for video of a page
 metadata:
   author: constructive-io
-  version: "0.23.1"
+  version: "0.24.0"
 ---
 
 # Constructive Media
@@ -399,6 +399,35 @@ the facts, `--seed` for which passages). It needs no database. What it writes
 is a draft: have the person read it before `media say`. Prose needs `--by` and
 `--kind` as a voice does: do not keep the writing of somebody who has not said
 yes. See `docs/PROSE.md`.
+
+## A life from a family tree
+
+```sh
+media life tree.ged                              # who is in a GEDCOM file
+media life tree.ged "Ada Marsh 1921" --with told.md --out ada.md   # her life as the file has it, and what is remembered
+media write narrator "the life of Ada Marsh" --notes ada.md --words 600 --out ada.conv
+```
+
+`media life` asks no model anything: the sheet is the file put in order, each
+line with how many records are behind it, then what the file does not say.
+Rules for a story from it:
+
+- Say only what the sheet says. A line marked `[no record named]` is said
+  softly or left out. Never add a date, a place, a feeling or a reason.
+- What a person remembers goes in a file of its own and is joined with
+  `--with`; the story says it as remembered ("her daughter remembers"), never
+  as recorded.
+- The sheet names who may be living. Ask before sharing a story about a living
+  person, and never clone their voice or draw their face without their yes:
+  tell it in the teller's own voice.
+- Read the draft against the sheet line by line before `media say`. A model
+  fills gaps with something likely (a made-up name, an unsettled place said as
+  fact): strike what the sheet does not have, or write the script by hand from
+  the sheet.
+- Records found after the tree was saved go in a file, each line naming its
+  record, joined with `--records`.
+
+See `docs/LIVES.md`.
 
 The index searched when no other is named is
 [media-engine-libraries](https://github.com/constructive-io/media-engine-libraries);

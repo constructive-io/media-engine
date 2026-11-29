@@ -43,6 +43,7 @@ record of what was made, from what, and why stays in one database.
 * 🎚️ **[The mix](#usage)** — clips on named tracks, brought to a level, looped, faded, ducked under speech and put through effects; `media say --stems` writes each track on its own beside the mix
 * 🎭 **[The stage](./docs/STAGE.md)** — `media film` films the page that follows a render, as a deck, a document or a walkthrough; `media still` takes pictures of chosen moments, `media stage` serves it to your own browser and `media print` writes a page as a PDF
 * ✍️ **[Prose](./docs/PROSE.md)** — `media library prose` keeps how a persona writes, as passages of their own with their consent, and `media write` has any text model write a script in their manner, or a conversation between several
+* 🌳 **[Lives](./docs/LIVES.md)** — `media life` reads one person's life out of a family tree file (GEDCOM) as a sheet in order, with how many records are behind each line and what the file does not say, for `media write` to tell as a story
 * 🎙️ **[Voices](./docs/VOICES.md)** — `media clean` and `media reference` make a clip a voice can be cloned from, `media voice` gives it to a persona, `media audition` has it say lines it has never seen, and `media blend` and `media mimic` make a voice from others
 * 📚 **[Libraries](./docs/LIBRARIES.md)** — voices, sound banks and faces in repositories of their own, each voice with its consent; `media library add`, `search` and `check` use them, and `media library lock` and `install` keep a project's at a commit
 * 🧱 **[Boilerplates](./docs/PROJECTS.md)** — `media init workspace NAME` starts a project and `media init deck NAME` adds a deck to it, from a repository of templates that `pgpm init --repo` reads too
@@ -104,6 +105,7 @@ Early, and built in the open one layer at a time.
 | [Voices](./docs/VOICES.md): a noisy recording measured and cleaned, a recording cut into a clip a voice can be cloned from, the clip sent to a server that clones or to a model run on a Mac with no server, a voice auditioned before it is used, a voice blended from others and kept as one of its own, a small quick model's own voices mixed until they lean towards a recording, and, with a plugin, a recording said again in another voice | Here, tested with stand-ins for the models |
 | [Libraries](./docs/LIBRARIES.md): voices, sound banks and faces in repositories of their own, each voice with its consent, added by address and kept at a commit | Here, tested |
 | [Prose](./docs/PROSE.md): how a persona writes, kept as passages of their own, and scripts written in their manner by whatever text model is configured, with nothing trained | Here, tested with a stand-in for the model |
+| [Lives](./docs/LIVES.md): a person's life read out of a family tree file, in order, with what each line is known from, what is not known, and who may be living | Here, tested |
 | [Starting a project](./docs/PROJECTS.md): `media init` makes a workspace and its decks from a repository of boilerplates, in the format `pgpm init` reads | Here, tested |
 | Pictures, video and sounds made from a description by a model on your own machine, every request and what it made kept on record apart from what was filmed | Here, tested with stand-ins for the models |
 | [Talking with a model](./docs/TALK.md): a page on your own machine that hears you, answers with a text model and says the answer back a sentence at a time, and stops when it is spoken over | Here, tested with stand-ins for the models |
@@ -234,6 +236,7 @@ media generate image "adamrsh at a harbour at dawn" --like ada  # and make a pic
 media persona "Ada Field" --new --kind character --bio "Keeps the light."  # who somebody is
 media personas                       # everybody, and the voices each has
 media write ada "the fog last night" --out scene.conv  # a script in her manner, from passages of her own
+media life tree.ged "Ada Marsh" --out ada.md   # her life as a family tree file has it, to write a story from
 media conv scene.conv                # check a .conv script: every problem, its line and how to mend it
 media voice "Ada Field" ada-plain --new # give a persona a voice, by the name the speech server knows it by
 media say scene.conv out/scene.flac --stems  # the script as sound, each line said until a take of it passes
