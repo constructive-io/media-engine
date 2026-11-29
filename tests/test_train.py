@@ -96,7 +96,7 @@ class TrainTest(Taught):
         self.assertEqual(self.asked()["told"]["checkpoint"]["save_frequency"], 24)
         notes = json.loads(done.file.with_suffix(".json").read_text())
         self.assertEqual((notes["word"], notes["about"], notes["model"], notes["photographs"], notes["epochs"], notes["steps"]),
-                         ("ottlnvrg", "a woman", "flux2-klein-4b", 6, 4, 24))
+                         ("ottlnvrg", "a woman", "flux2-klein-base-4b", 6, 4, 24))
         self.assertEqual(notes["consent"]["by"], "Ottoline Varga")
         self.assertRegex(notes["consent"]["on"], r"^\d{4}-\d\d-\d\d$")
         self.assertIn("took_s", notes)
@@ -109,8 +109,10 @@ class TrainTest(Taught):
         self.teach(epochs=3, rank=8, rate=0.0002, side=512, seed=9)
         told = self.asked()["told"]
         self.assertEqual((told["model"], told["seed"], told["max_resolution"], told["quantize"], told["low_ram"]),
-                         ("flux2-klein-4b", 9, 512, 8, True))
-        self.assertEqual(told["training_loop"], {"num_epochs": 3, "batch_size": 1})
+                         ("flux2-klein-base-4b", 9, 512, 8, True))
+        # A model made to draw in a few steps is taught on its base, at the pace its base is taught at.
+        self.assertEqual(told["training_loop"], {"num_epochs": 3, "batch_size": 1, "timestep_low": 25, "timestep_high": 40})
+        self.assertEqual((told["steps"], told["guidance"]), (40, 1.0))
         self.assertEqual(told["optimizer"], {"name": "AdamW", "learning_rate": 0.0002})
         self.assertNotIn("monitoring", told)
         parts = told["lora_layers"]["targets"]
@@ -163,7 +165,7 @@ class TrainTest(Taught):
 
     def test_a_dry_run_checks_everything_and_teaches_nothing(self):
         done = self.teach(dry_run=True, epochs=10)
-        self.assertEqual((done.photographs, done.steps, done.model), (6, 60, "flux2-klein-4b"))
+        self.assertEqual((done.photographs, done.steps, done.model), (6, 60, "flux2-klein-base-4b"))
         self.assertFalse((self.bin / "teacher.asked").exists())
         self.assertFalse((self.folder / "home" / "trained").exists())
 
@@ -182,6 +184,14 @@ class TrainTest(Taught):
         with self.assertRaisesRegex(GenerateError, r"made-up/painter cannot be taught here; what can is: flux2-klein-4b"):
             train.train("ottoline", self.photos, word="ottlnvrg", by="Ottoline Varga", settings=other)
         self.assertFalse((self.bin / "teacher.asked").exists())
+
+    def test_a_model_can_be_taught_as_it_comes_when_that_is_asked_for(self):
+        extra = json.dumps({"program": str(self.bin / painted.PROGRAM), "base_model": "flux2-klein-4b"})
+        train.train("ottoline", self.photos, word="ottlnvrg", by="Ottoline Varga",
+                    settings=settings_in(self.folder / "home", extras={"image": extra}))
+        told = self.asked()["told"]
+        self.assertEqual((told["model"], told["steps"], told["training_loop"]),
+                         ("flux2-klein-4b", 8, {"num_epochs": train.EPOCHS, "batch_size": 1}))
 
     def test_a_model_of_a_known_kind_is_taught_as_that_kind(self):
         extra = json.dumps({"program": str(self.bin / painted.PROGRAM), "base_model": "flux2-klein-base-4b", "quantize": 4})
@@ -288,16 +298,16 @@ class TrainCommandsTest(Taught):
                                         "Ottoline Varga", "--about", "a woman", "--epochs", "5", "--dry-run")
         self.assertEqual((status, err), (0, ""))
         self.assertRegex(out, r"^would teach .*/home/trained/ottoline\.safetensors\n"
-                              r"  6 photographs, 5 times through, 30 steps, on flux2-klein-4b\n$")
+                              r"  6 photographs, 5 times through, 30 steps, on flux2-klein-base-4b\n$")
         status, out, err = test_cli.run("train", "ottoline", str(self.photos), "--word", "ottlnvrg", "--by",
                                         "Ottoline Varga", "--epochs", "5")
         self.assertEqual((status, err), (0, ""))
         self.assertRegex(out, r"^teaching ottoline: this takes a while\ntaught .*/ottoline\.safetensors\n"
-                              r"  6 photographs, 5 times through, 30 steps, on flux2-klein-4b, in 0 min\n"
+                              r"  6 photographs, 5 times through, 30 steps, on flux2-klein-base-4b, in 0 min\n"
                               r'  media generate image "ottlnvrg, \.\.\." --like ottoline\n$')
         status, out, _ = test_cli.run("train")
         self.assertEqual(status, 0)
-        self.assertRegex(out, r"^  ottoline  ottlnvrg +6 photographs  flux2-klein-4b  by leave of Ottoline Varga\n"
+        self.assertRegex(out, r"^  ottoline  ottlnvrg +6 photographs  flux2-klein-base-4b  by leave of Ottoline Varga\n"
                               r" +.*/ottoline\.safetensors\n$")
 
     def test_what_is_missing_is_one_line(self):

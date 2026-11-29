@@ -576,7 +576,14 @@ media train                # what has been taught
   asked for every time. `--out` keeps it somewhere else, such as a library of
   your own. `--like` takes the name or the file, and `ada:0.8` puts less of
   it in.
-- **What can be taught** is FLUX.2 klein 4B, as it comes or its base.
+- **What is taught** is the base of FLUX.2 klein 4B (`flux2-klein-base-4b`,
+  Apache-2.0, about 8 GB fetched the first time), and the quick model draws
+  with what the base learned. Taught as it comes, a model made to draw in a
+  few steps draws a blur. `base_model` in the settings names another model
+  to teach.
+- **How much of it.** `--like ada` puts all of it in. If a face comes out
+  too hard or too smooth, `ada:0.8` or a file from earlier in the teaching
+  (`--every 5` keeps one every five times through) is the thing to try.
 
 A likeness is the person's. Keep what was taught where their other private
 things are kept, and out of anything public.

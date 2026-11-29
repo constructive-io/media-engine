@@ -14,6 +14,12 @@ and is not part of this package. The model taught is the one that makes
 pictures, `CONSTRUCTIVE_MEDIA_MODEL_IMAGE`: left out, FLUX.2 klein 4B
 (Apache-2.0).
 
+**What is taught is the base.** A model made to draw in a few steps, as that
+one is, learns badly: taught as it comes, it draws a blur. So its base is
+what is taught (FLUX.2 klein base 4B, Apache-2.0, fetched the first time),
+and what the base learned the quick model draws with. `base_model` in
+`CONSTRUCTIVE_MEDIA_EXTRA_IMAGE` names another model to teach.
+
 **The photographs.** Fifteen to forty, of the one subject, unalike: near and
 far, this light and that, other clothes, other rooms. Whatever is the same in
 every one of them is taken for part of the subject.
@@ -72,6 +78,12 @@ FEWEST = 5
 EPOCHS, RANK, RATE, SIDE, SEED = 30, 16, 1e-4, 768, 41
 #: How many of each kind of block a model has: all of them are taught.
 BLOCKS = {"flux2-klein-4b": (5, 20), "flux2-klein-base-4b": (5, 20)}
+#: The model a model is taught on, when that is not itself. One made to draw in a few steps learns badly:
+#: taught as it comes, it draws a blur. What its base learns, it draws with.
+BASES = {"flux2-klein-4b": "flux2-klein-base-4b"}
+#: How the program steps while it teaches, by model: steps, guidance, and the steps taught from.
+PACES = {"flux2-klein-base-4b": (40, 1.0, (25, 40))}
+PACE = (8, 1.0, None)
 #: The parts of a block that are taught, by the kind of block.
 BOTH = ("attn.to_q", "attn.to_k", "attn.to_v", "attn.to_out", "ff.linear_in", "ff.linear_out")
 SINGLE = ("attn.to_qkv_mlp_proj", "attn.to_out")
@@ -125,10 +137,14 @@ def plan(model: str, data: Path, out: Path, *, epochs: int = EPOCHS, rank: int =
         return [{"module_path": f"{prefix}.{{block}}.{name}", "blocks": {"start": 0, "end": count}, "rank": rank}
                 for name in names]
 
+    steps, guidance, between = PACES.get(model, PACE)
+    loop: dict[str, Any] = {"num_epochs": epochs, "batch_size": 1}
+    if between:
+        loop.update(timestep_low=between[0], timestep_high=between[1])
     return {
-        "model": model, "data": str(data), "seed": seed, "steps": 8, "guidance": 3.5, "quantize": quantize,
+        "model": model, "data": str(data), "seed": seed, "steps": steps, "guidance": guidance, "quantize": quantize,
         "max_resolution": side, "low_ram": True,
-        "training_loop": {"num_epochs": epochs, "batch_size": 1},
+        "training_loop": loop,
         "optimizer": {"name": "AdamW", "learning_rate": rate},
         "checkpoint": {"save_frequency": every, "output_path": str(out)},
         "lora_layers": {"targets": parts("transformer_blocks", BOTH, both)
@@ -190,7 +206,7 @@ def train(
                             f"{'photograph' if len(found) == 1 else 'photographs'}; "
                             f"fewer than {FEWEST} teach the photographs, not what is in them. Fifteen to forty is right")
     maker = painted.Mflux(settings=settings)
-    model = str(maker.options.get("base_model") or maker.model)
+    model = str(maker.options.get("base_model") or BASES.get(maker.model, maker.model))
     if model not in BLOCKS:
         raise GenerateError(f"{model} cannot be taught here; what can is: {', '.join(BLOCKS)}")
     target = Path(out).expanduser() if out else home(settings) / f"{name}.safetensors"
