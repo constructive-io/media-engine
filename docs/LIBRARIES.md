@@ -243,7 +243,11 @@ Start from the template in
 with `media init library NAME`. It has the layout above, a check that runs in
 CI, and a `.gitignore` that keeps recordings out. Then:
 
-1. Record, and put each voice in with `media library clip`, below.
+1. Record, and put each voice in with `media library clip`, below. Or run
+   `media record` in the library: a page in your browser gives you words to read
+   in each mood, checks every take, and cuts the one you choose into the clip with
+   the consent you give. Its takes are kept in `originals/takes/`. The page is
+   built from `apps/recorder` (`pnpm --filter recorder build`).
 2. `media library check`, then `media library add .` and `media audition ada`.
 3. Commit the clips and their words. Keep the recordings they were cut from
    somewhere else: a library of clips is small, and stays quick to clone.

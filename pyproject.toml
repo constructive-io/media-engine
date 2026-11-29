@@ -41,5 +41,5 @@ version = { attr = "constructive_media.__version__" }
 where = ["python"]
 
 [tool.setuptools.package-data]
-# The pages the engine serves: the stage, talking with a model, and going through photographs.
-constructive_media = ["stage/page/*", "talk/page/*", "photos/page/*"]
+# The pages the engine serves: the stage, talking with a model, going through photographs, and recording a voice.
+constructive_media = ["stage/page/*", "talk/page/*", "photos/page/*", "record/page/*", "record/page/assets/*"]

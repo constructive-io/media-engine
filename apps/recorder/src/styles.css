@@ -1,0 +1,9 @@
+@import "@constructive-io/ui/globals.css";
+@source "../node_modules/@constructive-io/ui/dist";
+
+/* The words to read: big enough to read from arm's length, without hunting for the line. */
+.script-text {
+  font-size: 1.45rem;
+  line-height: 1.6;
+  text-wrap: pretty;
+}

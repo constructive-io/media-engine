@@ -248,6 +248,14 @@ media say --voice ada "The lantern is lit at dusk." out/line.wav
 media say --voice ada --emotion whisper "Bring the map." out/quiet.wav
 ```
 
+**Record a voice, mood by mood**, in a browser: `media record LIBRARY` serves a
+page that gives the person words to read in each mood (neutral, excited, warm,
+firm, tender, whisper, or one of their own), checks every take (its length, its
+level, the room's noise, a quiet at each end), cuts the take they choose into
+the library's clip for that mood with the consent they give, and lets them hear
+the voice say something new. The person records; an agent starts it and says
+where it is served.
+
 **Give a persona a voice to clone**, where the speech server clones from a
 recording. The clip is 15 to 28 seconds of one person in one mood:
 
