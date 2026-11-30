@@ -40,7 +40,7 @@ export const api = {
     ),
   throwAway: (file: string) => fetch(`/api/takes?${new URLSearchParams({ file })}`, { method: 'DELETE' }).then(answer<{ ok: true }>),
   file: (file: string) => `/api/file?${new URLSearchParams({ file })}`,
-  clip: (asked: { persona: string; emotion: string; take: string; by: string; kind: string; on?: string; name?: string }) =>
+  clip: (asked: { persona: string; emotion: string; take: string; by: string; kind: string; on?: string; name?: string; note?: string }) =>
     fetch('/api/clip', { method: 'POST', body: JSON.stringify(asked), headers: { 'content-type': 'application/json' } }).then(answer<Clipped>),
   hear: async (persona: string, emotion: string, text: string): Promise<Blob> => {
     const response = await fetch('/api/hear', {

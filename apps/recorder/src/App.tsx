@@ -37,7 +37,10 @@ const KINDS = [
 ];
 const TARGET = 30;
 
-type Consent = { by: string; kind: string; on: string; name: string };
+/** The kinds of consent the library holds only with a note saying what it rests on. */
+const NOTED = new Set(['licensed', 'synthetic']);
+
+type Consent = { by: string; kind: string; on: string; name: string; note: string };
 
 export function App() {
   const [library, setLibrary] = useState<Library | null>(null);
@@ -45,7 +48,7 @@ export function App() {
   const [persona, setPersona] = useState('');
   const [added, setAdded] = useState<Mood[]>([]);
   const [moodId, setMoodId] = useState('neutral');
-  const [consent, setConsent] = useState<Consent>({ by: '', kind: '', on: '', name: '' });
+  const [consent, setConsent] = useState<Consent>({ by: '', kind: '', on: '', name: '', note: '' });
 
   const reload = useCallback(async () => {
     try {
@@ -57,24 +60,38 @@ export function App() {
   }, []);
   useEffect(() => void reload(), [reload]);
 
-  const personas = useMemo(() => [...new Set((library?.voices ?? []).map((voice) => voice.persona))].sort(), [library]);
+  // A voice is in the library once it has a clip or a kept take.
+  const personas = useMemo(
+    () => [...new Set([...(library?.voices ?? []), ...(library?.takes ?? [])].map((one) => one.persona))].sort(),
+    [library],
+  );
 
   // What a persona already has: its consent, and the moods it has a clip for.
   const voices = useMemo(() => (library?.voices ?? []).filter((voice) => voice.persona === persona), [library, persona]);
+  // Filled in when another voice is picked, never when the library is read again: that would wipe what was typed.
+  const consentFor = useRef<string | null>(null);
   useEffect(() => {
+    if (consentFor.current === persona) return;
+    consentFor.current = persona;
     const known = voices.find((voice) => voice.consent?.by);
     setConsent((now) =>
       known?.consent
-        ? { by: known.consent.by ?? '', kind: known.consent.kind ?? '', on: known.consent.on ?? '', name: known.name ?? now.name }
-        : { by: '', kind: '', on: '', name: '' },
+        ? {
+            by: known.consent.by ?? '',
+            kind: known.consent.kind ?? '',
+            on: known.consent.on ?? '',
+            name: known.name ?? now.name,
+            note: known.consent.note ?? '',
+          }
+        : { by: '', kind: '', on: '', name: '', note: '' },
     );
   }, [persona, voices]);
 
   const moods = useMemo(() => {
     const listed = [...MOODS];
     const ids = new Set(listed.map((mood) => mood.id));
-    for (const voice of voices) {
-      const id = voice.emotion ?? 'neutral';
+    const kept = (library?.takes ?? []).filter((take) => take.persona === persona).map((take) => take.emotion);
+    for (const id of [...voices.map((voice) => voice.emotion ?? 'neutral'), ...kept]) {
       if (!ids.has(id)) {
         listed.push(ownMood(id));
         ids.add(id);
@@ -82,7 +99,7 @@ export function App() {
     }
     for (const mood of added) if (!ids.has(mood.id)) listed.push(mood);
     return listed;
-  }, [voices, added]);
+  }, [library, persona, voices, added]);
   const mood = moods.find((one) => one.id === moodId) ?? moods[0];
   const takes = (library?.takes ?? []).filter((take) => take.persona === persona);
   const clipped = new Set(voices.map((voice) => voice.emotion ?? 'neutral'));
@@ -261,6 +278,18 @@ function ConsentCard({ consent, onConsent, locked }: { consent: Consent; onConse
             <Input id="name" placeholder="optional" value={consent.name} onChange={(event) => set('name')(event.target.value)} />
           </div>
         </div>
+        {NOTED.has(consent.kind) && (
+          <div className="flex flex-col gap-2">
+            <Label htmlFor="note">What it rests on</Label>
+            <Textarea
+              id="note"
+              placeholder={consent.kind === 'licensed' ? 'The licence, and where it is kept' : 'How the voice was made'}
+              value={consent.note}
+              onChange={(event) => set('note')(event.target.value)}
+              rows={2}
+            />
+          </div>
+        )}
       </CardContent>
     </Card>
   );
@@ -377,11 +406,11 @@ function MoodPanel({
   const [editing, setEditing] = useState(false);
   const [made, setMade] = useState<Clipped | null>(null);
   const [cutting, setCutting] = useState<string | null>(null);
-  const consentGiven = consent.by.trim() && consent.kind;
+  const consentGiven = consent.by.trim() && consent.kind && (!NOTED.has(consent.kind) || consent.note.trim());
 
   async function cut(take: Take) {
     if (!consentGiven) {
-      toast.warning({ message: 'Say whose voice it is first', description: 'Fill in “Whose voice” on the left: it is written beside the clip.' });
+      toast.warning({ message: 'Say whose voice it is first', description: 'Fill in “Whose voice” on the left, with what it rests on for a licensed or made voice: it is written beside the clip.' });
       return;
     }
     setCutting(take.file);
@@ -394,6 +423,7 @@ function MoodPanel({
         kind: consent.kind,
         on: consent.on || undefined,
         name: consent.name.trim() || undefined,
+        note: consent.note.trim() || undefined,
       });
       setMade(result);
       await onChanged();
@@ -512,13 +542,25 @@ function Recorder({ persona, mood, onKept }: { persona: string; mood: Mood; onKe
   const live = useRef<HTMLCanvasElement>(null);
   const levels = useRef<number[]>([]);
   const loudest = useRef({ db: -120, since: 0 });
+  const mounted = useRef(true);
 
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   useEffect(() => () => mic?.close(), [mic]);
 
   async function open(id?: string) {
     try {
       mic?.close();
       const opened = await Mic.open(id || undefined);
+      // Gone while the browser was asking: nobody is left to close it.
+      if (!mounted.current) {
+        opened.close();
+        return;
+      }
       levels.current = [];
       loudest.current = { db: -120, since: performance.now() };
       setHearing('unknown');
@@ -589,11 +631,13 @@ function Recorder({ persona, mood, onKept }: { persona: string; mood: Mood; onKe
 
   async function keep() {
     if (!fresh) return;
+    const taken = fresh;
     setKeeping(true);
     try {
-      const { file } = await api.keep(persona, mood.id, fresh.blob);
-      URL.revokeObjectURL(fresh.url);
-      setFresh(null);
+      const { file } = await api.keep(persona, mood.id, taken.blob);
+      URL.revokeObjectURL(taken.url);
+      // Only this take is done with: one recorded since stays.
+      setFresh((now) => (now === taken ? null : now));
       setKept(file);
       await onKept(file);
     } catch (error) {
@@ -679,7 +723,7 @@ function Recorder({ persona, mood, onKept }: { persona: string; mood: Mood; onKe
             <Square /> Stop
           </Button>
         ) : (
-          <Button size="lg" onClick={record} disabled={state === 'counting'}>
+          <Button size="lg" onClick={record} disabled={state === 'counting' || keeping}>
             <span className="size-2.5 rounded-full bg-red-500" /> {state === 'counting' ? `Starting in ${count}` : fresh || kept ? 'Record again' : 'Record'}
           </Button>
         )}
@@ -716,6 +760,7 @@ function Recorder({ persona, mood, onKept }: { persona: string; mood: Mood; onKe
             </Button>
             <Button
               variant="ghost"
+              disabled={keeping}
               onClick={() => {
                 URL.revokeObjectURL(fresh.url);
                 setFresh(null);

@@ -71,20 +71,28 @@ export class Mic {
         autoGainControl: false,
       },
     });
-    const context = new AudioContext();
-    const url = URL.createObjectURL(new Blob([WORKLET], { type: 'text/javascript' }));
+    let context: AudioContext | undefined;
     try {
-      await context.audioWorklet.addModule(url);
-    } finally {
-      URL.revokeObjectURL(url);
+      context = new AudioContext();
+      const url = URL.createObjectURL(new Blob([WORKLET], { type: 'text/javascript' }));
+      try {
+        await context.audioWorklet.addModule(url);
+      } finally {
+        URL.revokeObjectURL(url);
+      }
+      const source = context.createMediaStreamSource(stream);
+      const analyser = context.createAnalyser();
+      analyser.fftSize = 2048;
+      const node = new AudioWorkletNode(context, 'taking', { numberOfInputs: 1, numberOfOutputs: 0, channelCount: 1 });
+      source.connect(analyser);
+      source.connect(node);
+      return new Mic(context, stream, analyser, node);
+    } catch (error) {
+      // Opened but never handed over: let the microphone go.
+      stream.getTracks().forEach((track) => track.stop());
+      void context?.close().catch(() => undefined);
+      throw error;
     }
-    const source = context.createMediaStreamSource(stream);
-    const analyser = context.createAnalyser();
-    analyser.fftSize = 2048;
-    const node = new AudioWorkletNode(context, 'taking', { numberOfInputs: 1, numberOfOutputs: 0, channelCount: 1 });
-    source.connect(analyser);
-    source.connect(node);
-    return new Mic(context, stream, analyser, node);
   }
 
   get rate(): number {
@@ -177,7 +185,7 @@ export type Measured = {
   floorDb: number;
   voiceDb: number;
   peakDb: number;
-  /** No voice was heard at all: nothing in it is worth keeping. */
+  /** The microphone heard nothing at all: nothing in it is worth keeping. */
   silent: boolean;
   checks: Check[];
 };
@@ -213,7 +221,9 @@ export function measure(samples: Float32Array, rate: number): Measured {
   const voiceDb = voiced.length ? voiced[Math.floor(voiced.length / 2)] : -120;
   const peakDb = toDb(peak);
 
-  const silent = !speaking || voiceDb < SILENT_DB;
+  // Silent is about the microphone, not the speech: no moment of the take is loud enough to hear.
+  const loudestDb = sorted[sorted.length - 1] ?? -120;
+  const silent = loudestDb < SILENT_DB;
   const checks: Check[] = [];
   if (silent) {
     checks.push({
@@ -221,6 +231,15 @@ export function measure(samples: Float32Array, rate: number): Measured {
       title: 'Nothing heard',
       verdict: 'poor',
       said: `The loudest moment is ${peakDb.toFixed(0)} dB, which is silence. The microphone is off, muted, or not the one you are speaking into: try the other one in the list.`,
+    });
+    return { seconds, speechSeconds: 0, before, after, floorDb, voiceDb, peakDb, silent, checks };
+  }
+  if (!speaking) {
+    checks.push({
+      id: 'room',
+      title: 'Noisy room',
+      verdict: 'poor',
+      said: `Something was heard, up to ${loudestDb.toFixed(0)} dB, but no voice stands out from the room at ${floorDb.toFixed(0)} dB. The voice will copy the noise: find a quieter spot, or come closer.`,
     });
     return { seconds, speechSeconds: 0, before, after, floorDb, voiceDb, peakDb, silent, checks };
   }
