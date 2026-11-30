@@ -9,12 +9,23 @@ confirm the faces the engine thinks are someone's with one key each, fix a
 date, and copy or rename the photographs into order. Every move can be put
 back.
 
+## Getting started
+
 ```sh
-pgpm deploy --database media --yes --package media-image   # once
+pip install ".[detection]"                                 # the engine, and what finding faces needs
+export CONSTRUCTIVE_MEDIA_DATABASE_URL=postgres://localhost:5432/media
+pgpm deploy --database media --yes --package media-image   # once: the tables photographs are kept in
 
 media photos add ~/Pictures/Family          # on record, dated, faces found and grouped
-media photos serve                          # the page: name, confirm, fix dates, sort
+media photos serve                          # the page, at http://127.0.0.1:8790
 ```
+
+The page comes with the engine; there is nothing else to install. The two
+face models (about 26 MB) are downloaded the first time faces are looked for.
+`media photos serve --port 8791` serves it on another port, and `--no-open`
+leaves the browser alone. On the page you name faces, confirm suggestions, fix
+dates, sort, and settle look-alikes; everything it does can also be done from
+the command line, below.
 
 Nothing leaves your machine. The page is served to this machine only, the
 photographs stay where they are, and the faces, names and dates are rows in
@@ -257,6 +268,9 @@ place, or is drawn where none is.
 - **Who is this?**, **Confirm** and **People**, as above.
 - **Sort**, as above; done and sorted photographs carry a ✓ in the grid, and
   "Not sorted yet" shows only what is left.
+- **Look-alikes**, as above: each set side by side, the best copy starred,
+  kept a key at a time or every sure set at once, the rest to a duplicates
+  folder or the Trash.
 - **Organize**: the same as `media photos organize`, with the plan shown
   before anything is done and the last batch one button away from being put
   back.
