@@ -41,6 +41,7 @@ _DATE = re.compile(r"(?<!\d)((?:19|20)\d\d)[-_. ]?(0[1-9]|1[0-2])[-_. ]?(0[1-9]|
 _MONTH = re.compile(r"(?<!\d)((?:19|20)\d\d)[-_. ](0[1-9]|1[0-2])(?!\d)")
 _WORD_MONTH = re.compile(r"\b([a-z]{3,9})\.?[-_ ,]+((?:19|20)\d\d)\b|\b((?:19|20)\d\d)[-_ ,]+([a-z]{3,9})\b")
 _YEAR = re.compile(r"(?<!\d)((?:19|20)\d\d)(?!\d)")
+_CIRCA = re.compile(r"\b(?:circa|ca|c)\.?[-_ ]*((?:19|20)\d\d)(?!\d)")
 _DECADE = re.compile(r"(?<![\d'])(?:((?:19|20)\d)0|'?([2-9])0)'?s\b")
 
 
@@ -134,7 +135,13 @@ def from_name(text: str, source: str = "filename") -> When | None:
         except ValueError:
             pass
     if source == "filename":
-        # A camera's own numbering (DSC01987) is not a year: a file name names only a full date.
+        # A camera's own numbering (DSC01987) is not a year: a file name names a full date, or a year or
+        # decade said in words ("circa 1954", "1950s").
+        if match := _CIRCA.search(lowered):
+            return When(datetime(int(match[1]), 1, 1), "year", source)
+        if match := _DECADE.search(lowered):
+            return When(datetime(int(match[1]) * 10 if match[1] else 1900 + int(match[2]) * 10, 1, 1), "decade",
+                        source)
         return None
     if match := _MONTH.search(lowered):
         return When(datetime(int(match[1]), int(match[2]), 1), "month", source)

@@ -39,7 +39,10 @@ from typing import Any
 
 from .. import db
 from ..ingest import quick_hash
-from .dates import label
+from .dates import from_name, label
+
+#: A date a file name begins with: 2005-06-12, 20050612, 2005_06_12, and a time after it.
+_LEADING_DATE = re.compile(r"(?:19|20)\d\d[-_. ]?\d\d[-_. ]?\d\d(?:[-_. T]?\d\d[-_.:h ]?\d\d[-_.:m ]?\d\d)?(?!\d)")
 
 DEFAULT_COPY = "{year}/{date} {people} {name}"
 DEFAULT_RENAME = "{date} {people} {name}"
@@ -80,7 +83,7 @@ def fill(pattern: str, *, at: datetime | None, precision: str | None, people: li
         "date": label(at, precision).replace(":", "") if at else "undated",
         "time": f"{at:%H%M}" if at and fine >= 4 else "",
         "people": people_words(people),
-        "name": path.stem,
+        "name": _without_date(path.stem, at, precision),
         "folder": path.parent.name,
         "camera": camera or "",
     }
@@ -102,6 +105,15 @@ def fill(pattern: str, *, at: datetime | None, precision: str | None, people: li
     return "/".join(parts)
 
 
+def _without_date(stem: str, at: datetime | None, precision: str | None) -> str:
+    """A file name without the date it begins with, when that is the date the pattern already puts in."""
+    found = from_name(stem)
+    begins = _LEADING_DATE.match(stem)
+    if not (at and found and begins and found.at.date() == at.date() and precision in ("day", "time")):
+        return stem
+    return stem[begins.end():].strip(" -_.,") or stem
+
+
 def _clean(text: str) -> str:
     """Text that is safe in a file name on every system."""
     return re.sub(r'[\\/:*?"<>|\x00-\x1f]', "-", text)
@@ -110,7 +122,10 @@ def _clean(text: str) -> str:
 def _photos(match: str | None, who: str | None) -> list[tuple]:
     cur = db.cursor()
     cur.execute(
-        """SELECT a.id, a.path, p.taken_at, p.taken_precision, p.camera,
+        # A file's own date is when it was last copied or saved, often years after the picture was
+        # taken (every scan of an old print), so it does not file a photograph: it goes undated.
+        """SELECT a.id, a.path, CASE WHEN p.taken_source = 'file' THEN NULL ELSE p.taken_at END,
+                  CASE WHEN p.taken_source = 'file' THEN NULL ELSE p.taken_precision END, p.camera,
                   coalesce((SELECT array_agg(n.name ORDER BY n.first_x)
                               FROM (SELECT pe.name, min(f.x) AS first_x FROM media_image.faces f
                                       JOIN media.personas pe ON pe.id = f.persona_id

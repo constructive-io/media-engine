@@ -69,11 +69,14 @@ function whoIs(text) {
 // Tabs -------------------------------------------------------------------------------------------
 
 const shown = {};
+const VIEWS = { photos: drawGrid, groups: loadGroups, review: loadReview, people: loadPeople, organize: loadBatches };
+
 function show(view) {
+  if (!(view in VIEWS)) view = "photos"; // an old or mistyped link
   for (const button of document.querySelectorAll("#tabs button")) button.classList.toggle("on", button.dataset.view === view);
   for (const section of document.querySelectorAll(".view")) section.classList.toggle("on", section.id === `view-${view}`);
   location.hash = view;
-  ({ photos: drawGrid, groups: loadGroups, review: loadReview, people: loadPeople, organize: loadBatches })[view]();
+  VIEWS[view]();
   shown.view = view;
 }
 for (const button of document.querySelectorAll("#tabs button")) button.onclick = () => show(button.dataset.view);
@@ -159,10 +162,16 @@ $("scroller").addEventListener("scroll", () => requestAnimationFrame(drawGrid), 
 addEventListener("resize", () => requestAnimationFrame(drawGrid));
 
 function drawYears() {
-  const items = [el("li", { className: filter.year ? "" : "on" }, el("span", { textContent: "All" }), el("span", { textContent: summary.photos.toLocaleString() }))];
-  items[0].onclick = () => { filter.year = ""; drawYears(); resetGrid(); };
+  const items = [el("li", { className: filter.year || filter.undated ? "" : "on" }, el("span", { textContent: "All" }), el("span", { textContent: summary.photos.toLocaleString() }))];
+  items[0].onclick = () => { filter.year = ""; filter.undated = false; $("f-undated").checked = false; drawYears(); resetGrid(); };
   for (const [year, count] of summary.years) {
-    if (year == null) continue;
+    if (year == null) {
+      const item = el("li", { className: filter.undated && !filter.year ? "on" : "" },
+        el("span", { textContent: "Undated" }), el("span", { textContent: count.toLocaleString() }));
+      item.onclick = () => { filter.year = ""; filter.undated = true; $("f-undated").checked = true; drawYears(); resetGrid(); };
+      items.push(item);
+      continue;
+    }
     const item = el("li", { className: String(year) === filter.year ? "on" : "" },
       el("span", { textContent: year }), el("span", { textContent: count.toLocaleString() }));
     item.onclick = () => { filter.year = String(year); drawYears(); resetGrid(); };
@@ -172,7 +181,7 @@ function drawYears() {
 }
 
 $("f-unnamed").onchange = (event) => { filter.unnamed = event.target.checked; resetGrid(); };
-$("f-undated").onchange = (event) => { filter.undated = event.target.checked; resetGrid(); };
+$("f-undated").onchange = (event) => { filter.undated = event.target.checked; drawYears(); resetGrid(); };
 $("f-who").onchange = (event) => { filter.who = event.target.value; resetGrid(); };
 let typing;
 $("f-folder").oninput = (event) => { clearTimeout(typing); typing = setTimeout(() => { filter.folder = event.target.value; resetGrid(); }, 300); };

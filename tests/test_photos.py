@@ -46,6 +46,14 @@ class NamesTest(unittest.TestCase):
         self.assertIsNone(dates.from_name("DSC01987"))
         self.assertIsNone(dates.from_name("IMG_2005"))
 
+    def test_a_year_or_decade_said_in_words_dates_a_file(self):
+        circa = dates.from_name("Marjorie Circa 1954 East Tawas")
+        self.assertEqual((circa.at, circa.precision), (datetime(1954, 1, 1), "year"))
+        self.assertEqual(dates.from_name("grandpa ca. 1931").at.year, 1931)
+        self.assertEqual(dates.from_name("c1960 beach").at.year, 1960)
+        self.assertEqual(dates.from_name("kitchen 1950s").precision, "decade")
+        self.assertIsNone(dates.from_name("pic1954"))
+
     def test_a_folder_says_as_much_as_it_says(self):
         cases = {
             "1987-12 Christmas": (datetime(1987, 12, 1), "month"),
@@ -108,6 +116,13 @@ class PatternTest(unittest.TestCase):
     def test_a_pattern_is_filled_in(self):
         self.assertEqual(self.fill(organize.DEFAULT_COPY), "2005/2005-06-12 Ada and Ben DSC0001")
         self.assertEqual(self.fill("{folder}/{date} {time} {camera}"), "Trip/2005-06-12 1430 Canon")
+
+    def test_a_date_the_name_begins_with_is_not_said_twice(self):
+        named = dict(path=Path("/photos/1945-07-19-bronze-star.jpg"), at=datetime(1945, 7, 19), precision="day", people=[])
+        self.assertEqual(self.fill("{date} {name}", **named), "1945-07-19 bronze-star")
+        self.assertEqual(self.fill("{date} {name}", **{**named, "at": datetime(1945, 7, 20)}),
+                         "1945-07-20 1945-07-19-bronze-star")
+        self.assertEqual(self.fill("{name}", path=Path("/p/20050612_143005.jpg")), "20050612_143005")
 
     def test_what_is_not_known_is_left_out_tidily(self):
         self.assertEqual(self.fill(organize.DEFAULT_COPY, at=None, precision=None, people=[]), "undated/undated DSC0001")
@@ -236,6 +251,12 @@ class CollectionTest(DatabaseTest):
         dates.set_by_person([asset_id], None)
         self.assertEqual(self.query("SELECT taken_source FROM media_image.photos WHERE asset_id = %s", (asset_id,))[0][0],
                          "camera")
+
+    def test_a_files_own_date_does_not_file_a_photograph(self):
+        self.query("UPDATE media_image.photos SET taken_source = 'file' WHERE asset_id IN "
+                   "(SELECT id FROM media.assets WHERE path ~ '/cy-1\\.jpg$') RETURNING 1")
+        [move] = organize.plan(into=self.folder / "out", match="/cy-1\\.jpg$")
+        self.assertEqual((move.target.parent.name, move.target.name), ("undated", "undated cy-1.jpg"))
 
     def test_copies_are_made_and_taken_away_again(self):
         from constructive_media.faces import store

@@ -33,7 +33,7 @@ second time:
    | From | Says | Example |
    | --- | --- | --- |
    | the camera | the moment, to the second | the date written into the file (EXIF) |
-   | the file name | the day, or the moment | `IMG_20050612_143005.jpg` |
+   | the file name | the day or the moment; a year or decade said in words | `IMG_20050612_143005.jpg`, `Marjorie circa 1954.jpg`, `kitchen 1950s.jpg` |
    | a folder | the day, month, year or decade | `1987-12 Christmas`, `Dec 1987`, `Summer 1992`, `1980s` |
    | the file | the day the file was last changed | often only the day it was copied |
 
@@ -42,6 +42,11 @@ second time:
    So a camera's or a file name's date more than a year from the year its
    folder names is passed over for the folder's. A date a person gives
    (`media photos date`, or on the page) is kept over all of these.
+
+   The file's own date is only a guess: a scan of an old print says the day
+   it was scanned or copied. The page marks it as a guess, it counts as
+   undated when looking for photographs to date, and organizing files it
+   under `undated` until a better date is found or given.
 3. **Faces found.** Each photograph is looked at once by the `faces` model,
    in the whole and, when it is large, in four overlapping quarters, so the
    faces at the back of a family group are found too. Each face is kept with
@@ -127,7 +132,7 @@ rename, which give `2005/2005-06-12 Ada and Ben DSC01987.jpg`.
 | `{date}` | the date as finely as it is known: `2005-06-12`, `2005-06`, `2005`, `1980s` |
 | `{time}` | `1430`, where the camera gave the time |
 | `{people}` | who is in it, left to right, named by a person: `Ada, Ben and Cy`, or `Ada, Ben +3` |
-| `{name}` | the file's name now, without its extension |
+| `{name}` | the file's name now, without its extension, or the date it begins with when `{date}` already says that day |
 | `{folder}` | the folder it is in now |
 | `{camera}` | the camera that took it |
 

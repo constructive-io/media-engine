@@ -99,7 +99,7 @@ def browse(*, offset: int = 0, limit: int = 200, who: str | None = None, folder:
         where.append("""EXISTS (SELECT 1 FROM media_image.faces f WHERE f.asset_id = a.id AND f.persona_id IS NULL
                          AND NOT f.ignored AND f.clear)""")
     if year:
-        where.append("extract(year FROM p.taken_at) = %s")
+        where.append("extract(year FROM p.taken_at) = %s AND p.taken_source <> 'file'")
         params.append(year)
     clause = " AND ".join(f"({part})" for part in where)
     cur = db.cursor()
@@ -127,9 +127,10 @@ def browse(*, offset: int = 0, limit: int = 200, who: str | None = None, folder:
 
 
 def years() -> list[tuple[int | None, int]]:
-    """How many photographs there are from each year, and undated."""
+    """How many photographs there are from each year, and undated: a file's own date is not a year to go by."""
     cur = db.cursor()
-    cur.execute("""SELECT extract(year FROM p.taken_at)::int, count(*) FROM media.assets a
+    cur.execute("""SELECT CASE WHEN p.taken_source = 'file' THEN NULL ELSE extract(year FROM p.taken_at)::int END,
+                          count(*) FROM media.assets a
                      LEFT JOIN media_image.photos p ON p.asset_id = a.id
                     WHERE a.medium = 'image' GROUP BY 1 ORDER BY 1 NULLS LAST""")
     return cur.fetchall()
