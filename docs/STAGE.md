@@ -12,6 +12,7 @@ media film out/talk.flac out/talk.mp4 --page deck  # a video of your own page
 media still out/talk.flac out/stills --page deck   # pictures of the page at moments of the talk, in seconds
 media stage out/talk.flac --page deck        # the same page in your browser, with the sound, to scrub through
 media print deck out/talk.pdf                # the page as a PDF
+media print deck out/talk.pdf --pictures     # the same, each page a picture of the screen
 ```
 
 The film is as long as the sound, to the frame. Filming is in real time: a

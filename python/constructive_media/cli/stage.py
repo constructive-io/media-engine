@@ -75,6 +75,12 @@ def register(commands: Any) -> None:
     )
     command.add_argument("page", help="a folder with an index.html, an HTML file, or an address")
     command.add_argument("output", help="the PDF to write")
+    command.add_argument("--pictures", action="store_true",
+                         help="a picture of each page as the screen shows it, in place of the browser's printing: "
+                              "for a deck whose glows, blurs and gradients print wrong. The words in it cannot be "
+                              "selected")
+    command.add_argument("--size", default="1920x1080", metavar="WxH",
+                         help="with --pictures, how big a page is (default: 1920x1080)")
     command.set_defaults(run=run_print)
 
 
@@ -184,10 +190,16 @@ def run_print(arguments: argparse.Namespace) -> int | None:
     from .. import browser
     from ..stage import serve
 
+    how = {}
+    if arguments.pictures:
+        size = _size(arguments.size)
+        if size is None:
+            return 2
+        how["pictures"] = size
     if "://" in arguments.page:
-        browser.browser().print(arguments.page, Path(arguments.output))
+        browser.browser().print(arguments.page, Path(arguments.output), **how)
     else:
         with serve.Stage(page=arguments.page) as stage:
-            browser.browser().print(stage.url(), Path(arguments.output))
+            browser.browser().print(stage.url(), Path(arguments.output), **how)
     print(arguments.output)
     return None
