@@ -13,16 +13,17 @@ EVERY_S = 10.0
 
 
 def register(commands: Any) -> None:
-    from ..generate import MEDIUMS, STATUSES
+    from ..generate import KINDS, MEDIUMS, STATUSES
 
     command = commands.add_parser(
-        "generate", help="make a picture, a piece of video or a sound from a description",
-        description="Hand a description to the model that fills the `image`, the `video` or the `audio` slot, and put what "
-                    "it makes on record as generated: the words, the model, the settings and the seed. The "
+        "generate", help="make a picture, a piece of video, a sound or music from a description",
+        description="Hand a description to the model that fills the `image`, the `video`, the `audio` or the `music` "
+                    "slot, and put what it makes on record as generated: the words, the model, the settings and "
+                    "the seed. Music is on record as a sound. The "
                     "same request is made once: asked again, this prints the file it has. --again makes "
                     "another. What a maker that asks a service was handed is brought in by `media collect`.",
     )
-    command.add_argument("medium", choices=tuple(MEDIUMS), help="what to make")
+    command.add_argument("medium", choices=tuple(KINDS), help="what to make")
     command.add_argument("prompt", help="what it should show, or sound like, in words")
     command.add_argument("--from", dest="image", type=Path, metavar="PICTURE", help="a picture to start from")
     command.add_argument("--like", metavar="NAME[:WEIGHT]",
@@ -148,12 +149,15 @@ def run_generate(arguments: argparse.Namespace) -> None:
         except ValueError:
             named, weight = arguments.like, None
         like = train.find(named)
+    medium = generate.KINDS[arguments.medium]
+    # Music is a sound made by a slot of its own: the maker is that slot's, and the request a sound's.
+    maker = generate.maker_for(arguments.medium, arguments.adapter) if medium != arguments.medium else None
     done = generate.make(
         generate.Request(
-            arguments.medium, arguments.prompt, width=width, height=height, seconds=arguments.seconds,
+            medium, arguments.prompt, width=width, height=height, seconds=arguments.seconds,
             steps=arguments.steps, seed=arguments.seed, image=arguments.image, like=like, like_weight=weight,
         ),
-        adapter=arguments.adapter, out=arguments.out, project=arguments.project, again=arguments.again,
+        maker=maker, adapter=None if maker else arguments.adapter, out=arguments.out, project=arguments.project, again=arguments.again,
         max_usd=arguments.max_usd, dry_run=arguments.dry_run,
     )
     price = "" if done.price is None else f", priced at ${done.price:.2f}"

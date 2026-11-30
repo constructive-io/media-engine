@@ -23,6 +23,7 @@ CODE = PROJECT.parent / "python" / "constructive_media"
 #: test; one that does not meet the rule does not go here, it goes in a plugin.
 IMPORTED = {
     "PIL": ("pillow", "MIT-CMU"),
+    "acestep": ("ace-step", "MIT"),
     "diffusers": ("diffusers", "Apache-2.0"),
     "huggingface_hub": ("huggingface-hub", "Apache-2.0"),
     "misaki": ("misaki", "Apache-2.0"),

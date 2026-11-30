@@ -144,6 +144,17 @@ also Apache-2.0. Both are run by
 time a sound is made. `CONSTRUCTIVE_MEDIA_MODEL_AUDIO` takes a folder or
 another repository that holds the same kind of model.
 
+## Music: a description to music
+
+`generate/acestep.py`. The `acestep` adapter asks ACE-Step for
+`acestep-v15-turbo` when no other model is named:
+[ACE-Step 1.5](https://github.com/ACE-Step/ACE-Step-1.5), whose code is
+published under MIT and whose project says the same of its weights. It is run
+by ACE-Step's own code, in a Python of its own, and fetched the first time
+music is made. `CONSTRUCTIVE_MEDIA_MODEL_MUSIC` names another of its models.
+No language model is loaded: the music is made from the words as they were
+written.
+
 ## Video: a description to moving pictures
 
 `generate/diffusers.py`. The `diffusers` adapter loads
