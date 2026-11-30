@@ -82,5 +82,23 @@ class StandInTest(unittest.TestCase):
             numerals.num2words(8, lang="fr")
 
 
+class AloudTest(unittest.TestCase):
+    def test_numbers_in_running_text_are_said(self):
+        for written, said in [
+            ("It got 800,000 downloads, now", "It got eight hundred thousand downloads, now"),
+            ("14, 16 hour days", "fourteen, sixteen hour days"),
+            ("the 13th floor", "the thirteenth floor"),
+            ("0.5% of it", "zero point five percent of it"),
+            ("back in 2011", "back in twenty eleven"),
+            ("$5 in the 1990s", "five dollars in the nineteen nineties"),
+            ("14-16 hours", "fourteen sixteen hours"),
+            ("version 2.0.", "version two point oh."),
+            ("105 of them", "one hundred five of them"),
+            ("a v2 build", "a v2 build"),
+            ("no numbers here", "no numbers here"),
+        ]:
+            self.assertEqual(numerals.aloud(written), said, written)
+
+
 if __name__ == "__main__":
     unittest.main()

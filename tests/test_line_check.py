@@ -21,8 +21,15 @@ MEANT = "the lantern under the harbour wall is lit at dusk"
 class Words(unittest.TestCase):
     def test_words_are_compared_in_lower_case_without_punctuation(self):
         self.assertEqual(check.words("The lantern's lit -- at DUSK, 7 times!"),
-                         ["the", "lanterns", "lit", "at", "dusk", "7", "times"])
+                         ["the", "lanterns", "lit", "at", "dusk", "seven", "times"])
         self.assertEqual(check.words(None), [])
+
+    def test_a_number_in_figures_or_in_words_is_the_same_words(self):
+        meant = "the ferry carried 1,200 people on the 3rd of May, twenty-two of them children"
+        heard = "The ferry carried twelve hundred... one thousand two hundred people on the third of May, 22 of them children."
+        self.assertEqual(check.words("1,200 people"), ["one", "thousand", "two", "hundred", "people"])
+        self.assertEqual(check.words("twenty-two"), check.words("22"))
+        self.assertEqual(check.word_error(meant, heard.replace("twelve hundred... ", "")), 0.0)
 
     def test_a_line_heard_as_it_was_meant_has_no_error(self):
         heard = "The lantern under the harbour wall is lit at dusk."

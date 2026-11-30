@@ -11,6 +11,8 @@ import re
 from dataclasses import dataclass
 from difflib import SequenceMatcher
 
+from ..speech import numerals
+
 CLEAN = "clean"
 GARBLED = "garbled"
 REFERENCE_BLEED = "reference_bleed"
@@ -36,8 +38,13 @@ class Verdict:
 
 
 def words(text: str | None) -> list[str]:
-    """The words of a text as they are compared: lower case, no punctuation."""
-    return _NOT_A_WORD.sub("", (text or "").lower()).split()
+    """The words of a text as they are compared: lower case, no punctuation, numbers in words.
+
+    A transcriber writes "800,000" for *eight hundred thousand*, and "twenty-two" or "22" for
+    the same two words; neither is a mistake in the line.
+    """
+    said = numerals.aloud(text or "").lower().replace("-", " ").replace("–", " ")
+    return _NOT_A_WORD.sub("", said).split()
 
 
 def word_error(meant: str, heard: str) -> float:
