@@ -146,8 +146,9 @@ class AceStep:
         with tempfile.TemporaryDirectory(prefix="music-", dir=target.parent) as folder:
             out = Path(folder) / f"music{target.suffix}"
             command = self.command(request, out)
+            # Run in the folder of its own: ACE-Step keeps a cache where it is run, and that goes with the folder.
             with gpu.alone(self._settings):
-                done = subprocess.run(command, capture_output=True, text=True, stdin=subprocess.DEVNULL)
+                done = subprocess.run(command, capture_output=True, text=True, stdin=subprocess.DEVNULL, cwd=folder)
             if done.returncode or not out.is_file():
                 raise GenerateError(f"the acestep adapter could not make the music: {_reason(done)}")
             out.replace(target)
