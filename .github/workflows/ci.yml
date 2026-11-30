@@ -208,7 +208,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python: ['3.11', '3.12', '3.13']
+        # One version, the one the decks' release workflows install the engine on. The package
+        # still asks for 3.11 or later; add a version here to test it again.
+        python: ['3.12']
 
     env:
       PGHOST: localhost
