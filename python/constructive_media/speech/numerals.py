@@ -10,6 +10,7 @@ whoever read the sentence to say.
     numerals.words(21, to="ordinal")      # 'twenty-first'
     numerals.words(1984, to="year")       # 'nineteen eighty-four'
     numerals.words(3.14)                  # 'three point one four'
+    numerals.aloud("got 800,000 downloads")  # 'got eight hundred thousand downloads'
 
 The usual package for this, `num2words`, is LGPL, and the engine neither
 asks for nor leans on anything that is not MIT, Apache-2.0 or BSD. Kokoro's
@@ -20,6 +21,7 @@ the front end calls, and answers for English only.
 
 from __future__ import annotations
 
+import re
 import types
 from decimal import Decimal
 from typing import Any
@@ -134,6 +136,59 @@ def _fraction(number: float) -> str:
     whole, _, after = written.partition(".")
     said = f"{_counted(int(whole))} point {' '.join(UNITS[int(figure)] for figure in after)}"
     return f"minus {said}" if number < 0 else said
+
+
+_WRITTEN = re.compile(r"(?<![\w.])(?P<cur>[$£€])?(?P<num>\d[\d,]*(?:\.\d+)?)(?P<tail>st|nd|rd|th|s|%|k)?(?![\w])", re.I)
+_CURRENCY = {"$": "dollars", "£": "pounds", "€": "euros"}
+_SAID_FIGURES = ["oh", *UNITS[1:10]]
+#: A range written with a dash between two numbers ("14-16") is said as the two of them.
+_RANGE = re.compile(r"(?<=\d)[-–](?=[$£€]?\d)")
+
+
+def aloud(text: str) -> str:
+    """`text` with every number written in figures said in words, the way a person reading it
+    out would say it: "800,000" is *eight hundred thousand*, "13th" *thirteenth*, "2011"
+    *twenty eleven*, "0.5%" *zero point five percent*, "$5" *five dollars*, "14-16" *fourteen
+    sixteen*. Counted numbers leave out the "and" an American leaves out.
+
+    What it is for: a transcriber writes "800,000" where a script says "eight hundred
+    thousand", or the other way round, and the two have to be compared word for word; a
+    model that hears letters cannot place a figure at all.
+    """
+    return _WRITTEN.sub(_said, _RANGE.sub(" ", text))
+
+
+def _said(match: re.Match) -> str:
+    number, tail, currency = match["num"], (match["tail"] or "").lower(), match["cur"]
+    if number.endswith(","):
+        return _said_plain(number[:-1], tail, currency, match) + ","
+    return _said_plain(number, tail, currency, match)
+
+
+def _said_plain(number: str, tail: str, currency: str | None, match: re.Match) -> str:
+    grouped = "," in number
+    whole, _, after = number.replace(",", "").partition(".")
+    if not whole.isdigit():
+        return match[0]
+    n = int(whole)
+    if tail in ("st", "nd", "rd", "th") and not after:
+        said = _placed(n)
+    elif not after and not grouped and not currency and len(whole) == 4 and 1100 <= n <= 2099 and n % 1000 >= 10:
+        said = _year(n)
+    else:
+        said = _counted(n)
+        if after:
+            said += " point " + " ".join(_SAID_FIGURES[int(figure)] for figure in after)
+    said = said.replace(",", "").replace(" and ", " ")
+    if tail == "s" and not after:
+        said = said[:-1] + "ies" if said.endswith("y") else said + "s"
+    elif tail == "%":
+        said += " percent"
+    elif tail == "k":
+        said += " thousand"
+    if currency:
+        said += " " + _CURRENCY[currency]
+    return said
 
 
 def num2words(number: Any, ordinal: bool = False, lang: str = "en", to: str = "cardinal", **_: Any) -> str:
