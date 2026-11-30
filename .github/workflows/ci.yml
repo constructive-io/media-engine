@@ -8,6 +8,11 @@ on:
       - main
   workflow_dispatch:
 
+# A newer push to the same branch or pull request stops the run before it: only the latest is paid for.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 jobs:
   test:
     runs-on: ubuntu-latest
