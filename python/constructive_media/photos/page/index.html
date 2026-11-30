@@ -15,6 +15,7 @@
     <button data-view="groups">Who is this? <span class="count" id="count-groups"></span></button>
     <button data-view="review">Confirm <span class="count" id="count-suggested"></span></button>
     <button data-view="people">People</button>
+    <button data-view="sort">Sort <span class="count" id="count-unsorted"></span></button>
     <button data-view="organize">Organize</button>
   </nav>
   <div class="status" id="status"></div>
@@ -26,6 +27,7 @@
       <div class="filters">
         <label><input type="checkbox" id="f-unnamed"> Faces to name</label>
         <label><input type="checkbox" id="f-undated"> Undated</label>
+        <label><input type="checkbox" id="f-unsorted"> Not sorted yet</label>
         <select id="f-who"><option value="">Everyone</option></select>
         <input id="f-folder" placeholder="Folder or file name" spellcheck="false">
       </div>
@@ -53,6 +55,35 @@
   <section id="view-people" class="view">
     <div id="people" class="people"></div>
     <div id="person" class="person" hidden></div>
+  </section>
+
+  <section id="view-sort" class="view">
+    <form id="sort-where" class="sort-where">
+      <label class="wide">Sorted folder
+        <input id="s-into" placeholder="/Users/you/Pictures/Family Photos/Sorted" spellcheck="false"></label>
+      <label class="check"><input type="checkbox" id="s-auto" checked> Sort each photo as soon as I press Done</label>
+      <p class="hint">Done photos move into this folder, in a folder for their year, named
+        <code>2005-04-09-Ada-Ben-Cy-+2-9f2c41ab07.jpg</code>. Other files of the same photo go to
+        <code>Duplicates</code> beside it. Nothing is deleted, and every batch can be put back.</p>
+    </form>
+    <p id="s-counts" class="counts"></p>
+    <nav id="s-lists" class="lists">
+      <button data-list="ready" class="on">Ready <span id="n-ready"></span></button>
+      <button data-list="done">Done, not sorted <span id="n-done"></span></button>
+      <button data-list="facesLeft">Faces left to name <span id="n-facesLeft"></span></button>
+      <button data-list="undated">No date yet <span id="n-undated"></span></button>
+    </nav>
+    <div class="actions">
+      <label class="check"><input type="checkbox" id="s-all"> Select all</label>
+      <button id="s-done" class="quiet" disabled>Mark selected done</button>
+      <button id="s-sort" disabled>Sort selected</button>
+      <span class="spacer"></span>
+      <button id="s-ready-all" class="quiet">Mark every ready photo done</button>
+      <button id="s-sort-all">Sort everything done</button>
+      <button id="s-undo" class="quiet">Put back the last batch</button>
+    </div>
+    <p id="s-result" class="result"></p>
+    <table id="s-table" class="sort-table"></table>
   </section>
 
   <section id="view-organize" class="view">
@@ -99,8 +130,12 @@
       <form id="v-date-form"><input id="v-date-input" placeholder="1987-12-25, 1987, Dec 1987, 1980s"><button>Set</button></form>
     </div>
     <ul id="v-faces" class="v-faces"></ul>
+    <div class="v-sort">
+      <p class="will" id="v-will"></p>
+      <button id="v-done">Done <kbd>D</kbd></button>
+    </div>
     <button id="v-drawbtn" class="quiet">Mark a face it missed</button>
-    <p class="hint">← → next photo · Esc close</p>
+    <p class="hint">← → next photo · D done · Esc close</p>
   </aside>
 </div>
 

@@ -4,7 +4,7 @@ description: Constructive Media — one engine for video, images, audio and voic
 compatibility: Python 3.11+, PostgreSQL 17+ with pgvector, pgpm, ffmpeg, whisper.cpp; Chrome or Chromium for video of a page
 metadata:
   author: constructive-io
-  version: "0.25.0"
+  version: "0.26.0"
 ---
 
 # Constructive Media
@@ -422,6 +422,9 @@ media faces name 3 "Ada Marsh" --new      # a whole group at once
 media photos date DSC0042 "Dec 1987"      # 1987, 1987-12, 1987-12-25, Dec 1987 or 1980s
 media photos organize --into ~/Pictures/In\ order          # the plan; nothing changes
 media photos organize --into ~/Pictures/In\ order --apply  # copy, the originals untouched
+media photos done --ready                              # mark gone-through photographs done
+media photos sort ~/Pictures/Family/Sorted --apply      # 2005-04-09-Ada-Ben-9f2c41ab07.jpg; duplicates set aside
+media photos export ~/tags.jsonl                        # every name, date and done mark, by file hash
 media photos undo                         # put the last batch back
 ```
 

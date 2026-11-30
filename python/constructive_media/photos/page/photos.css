@@ -130,3 +130,29 @@ main { flex: 1; min-height: 0; }
 .namer-more { display: flex; gap: 6px; margin-top: 8px; }
 .namer-more button { font-size: 12px; padding: 2px 8px; }
 .empty { color: var(--muted); padding: 30px 0; }
+
+/* Sorting */
+.tile .sorted { position: absolute; top: 5px; left: 5px; background: var(--ok, #2e7d5b); color: #fff; font-size: 11px; border-radius: 10px; padding: 0 6px; }
+.tile .done { position: absolute; top: 5px; left: 5px; background: rgba(0,0,0,.55); color: #fff; font-size: 11px; border-radius: 10px; padding: 0 6px; }
+.sort-where { display: grid; grid-template-columns: 1fr auto; gap: 8px 18px; max-width: 1100px; align-items: end; }
+.sort-where label { display: flex; flex-direction: column; gap: 4px; }
+.sort-where label.check, .actions label.check { flex-direction: row; align-items: center; gap: 6px; }
+.sort-where .hint { grid-column: 1 / -1; color: var(--muted); margin: 0; font-size: 13px; }
+.counts { color: var(--muted); margin: 14px 0 6px; }
+.lists { display: flex; gap: 6px; margin: 6px 0 10px; flex-wrap: wrap; }
+.lists button { background: none; border: 1px solid var(--line); color: inherit; }
+.lists button.on { background: var(--ink, #222); color: #fff; border-color: transparent; }
+.lists span:not(:empty)::before { content: "· "; }
+#view-sort .actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 8px; }
+#view-sort .spacer { flex: 1; }
+.result { min-height: 1.2em; margin: 4px 0; }
+.sort-table { border-collapse: collapse; width: 100%; max-width: 1200px; font-size: 13px; }
+.sort-table td { padding: 3px 8px 3px 0; border-bottom: 1px solid var(--line); vertical-align: middle; }
+.sort-table img { width: 44px; height: 44px; object-fit: cover; border-radius: 3px; display: block; cursor: pointer; }
+.sort-table .to { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+.sort-table .from { color: var(--muted); }
+.v-sort { border-top: 1px solid var(--line); margin-top: 12px; padding-top: 10px; }
+.v-sort .will { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; word-break: break-all; margin: 0 0 8px; }
+.v-sort .will.sorted { color: var(--ok, #2e7d5b); }
+.person-names { display: flex; gap: 10px; align-items: end; margin: 6px 0 14px; flex-wrap: wrap; }
+.person-names label { display: flex; flex-direction: column; gap: 3px; font-size: 13px; }

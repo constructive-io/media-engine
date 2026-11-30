@@ -42,6 +42,7 @@ def add(path: str | Path, project: str | None = None, *, settings: Settings | No
     """Put every photograph in a folder on record, date it, find its faces, group them and make suggestions."""
     from .. import ingest
     from ..faces import store
+    from . import sorting
 
     root = Path(path).expanduser()
     if not root.exists():
@@ -51,11 +52,15 @@ def add(path: str | Path, project: str | None = None, *, settings: Settings | No
         raise PhotoError(f"there are no photographs at {root}")
     say(f"{len(files)} photographs at {root}")
     new, failed = 0, []
+    found: list[tuple[Any, Path]] = []
     for file in files:
+        sorting.reconnect(file)
         [result] = ingest.ingest(file, project, settings=settings)
         new += result.state == "ingested"
         if result.state.startswith(("failed", "unreadable")):
             failed.append(f"{file.name}: {result.state}")
+        elif result.asset_id:
+            found.append((result.asset_id, file))
     say(f"  {new} new on record, {len(files) - new - len(failed)} already were")
     match = "^" + _quote(str(root.resolve()))
 
@@ -66,6 +71,10 @@ def add(path: str | Path, project: str | None = None, *, settings: Settings | No
             say(f"  looked at {number} of {total} for faces")
 
     looked = store.look(match, using=using, settings=settings, progress=progress)
+    # Each file's hash once its photograph is on record (looking made the row), and the
+    # photograph's lasting id; and each second file of a photograph, kept as one.
+    for asset_id, file in found:
+        sorting.record(asset_id, file)
     faces = sum(item.faces for item in looked)
     sizes = store.group() if store.models() else []
     suggested = store.suggest() if store.models() else 0
@@ -83,7 +92,8 @@ def _quote(text: str) -> str:
 
 
 def browse(*, offset: int = 0, limit: int = 200, who: str | None = None, folder: str | None = None,
-           undated: bool = False, unnamed: bool = False, year: int | None = None) -> dict[str, Any]:
+           undated: bool = False, unnamed: bool = False, year: int | None = None,
+           unsorted: bool = False) -> dict[str, Any]:
     """A page of photographs in the order they were taken, and how many there are in all."""
     where = ["a.medium = 'image'"]
     params: list[Any] = []
@@ -95,6 +105,8 @@ def browse(*, offset: int = 0, limit: int = 200, who: str | None = None, folder:
         params.append(folder)
     if undated:
         where.append("p.taken_at IS NULL OR p.taken_source = 'file'")
+    if unsorted:
+        where.append("p.sorted_into IS NULL")
     if unnamed:
         where.append("""EXISTS (SELECT 1 FROM media_image.faces f WHERE f.asset_id = a.id AND f.persona_id IS NULL
                          AND NOT f.ignored AND f.clear)""")
@@ -108,6 +120,7 @@ def browse(*, offset: int = 0, limit: int = 200, who: str | None = None, folder:
     total = cur.fetchone()[0]
     cur.execute(
         f"""SELECT a.id, a.path, p.width, p.height, p.taken_at, p.taken_precision, p.taken_source,
+                   p.done_at IS NOT NULL, p.sorted_into IS NOT NULL,
                    (SELECT count(*) FROM media_image.faces f WHERE f.asset_id = a.id AND NOT f.ignored),
                    coalesce((SELECT array_agg(DISTINCT pe.name) FROM media_image.faces f
                               JOIN media.personas pe ON pe.id = f.persona_id WHERE f.asset_id = a.id), '{{}}')
@@ -121,8 +134,8 @@ def browse(*, offset: int = 0, limit: int = 200, who: str | None = None, folder:
     photos = [{
         "id": str(asset_id), "name": Path(path).name, "folder": str(Path(path).parent),
         "width": width, "height": height, "date": label(at, precision) if at else None,
-        "source": source, "faces": faces, "people": sorted(people),
-    } for asset_id, path, width, height, at, precision, source, faces, people in cur.fetchall()]
+        "source": source, "faces": faces, "people": sorted(people), "done": done, "sorted": is_sorted,
+    } for asset_id, path, width, height, at, precision, source, done, is_sorted, faces, people in cur.fetchall()]
     return {"total": total, "offset": offset, "photos": photos}
 
 
@@ -141,13 +154,14 @@ def photo(asset_id: str) -> dict[str, Any]:
     from .dates import label
 
     cur = db.cursor()
-    cur.execute("""SELECT a.id, a.path, p.width, p.height, p.camera, p.taken_at, p.taken_precision, p.taken_source
+    cur.execute("""SELECT a.id, a.path, p.width, p.height, p.camera, p.taken_at, p.taken_precision, p.taken_source,
+                          p.photo_id, p.done_at IS NOT NULL, p.sorted_into
                      FROM media.assets a LEFT JOIN media_image.photos p ON p.asset_id = a.id
                     WHERE a.id::text = %s AND a.medium = 'image'""", (asset_id,))
     row = cur.fetchone()
     if not row:
         raise PhotoError(f"there is no photograph {asset_id}")
-    _, path, width, height, camera, at, precision, source = row
+    _, path, width, height, camera, at, precision, source, photo_id, done, sorted_into = row
     cur.execute(
         """SELECT f.id, f.x, f.y, f.w, f.h, f.clear, f.ignored, f.persona_id, pe.name, f.suggested_id, su.name,
                   f.likeness, f.group_no
@@ -165,7 +179,17 @@ def photo(asset_id: str) -> dict[str, Any]:
     return {
         "id": asset_id, "name": Path(path).name, "path": path, "width": width, "height": height, "camera": camera,
         "date": label(at, precision) if at else None, "source": source, "faces": faces,
+        "photoId": photo_id, "done": done, "sorted": sorted_into is not None,
+        "willBe": _will_be(asset_id) if photo_id else None,
     }
+
+
+def _will_be(asset_id: str) -> str | None:
+    """The name sorting gives a photograph now."""
+    from . import sorting
+
+    rows = sorting._facts("a.id::text = %s", (asset_id,))
+    return sorting._name(rows[0]) + Path(rows[0][1]).suffix.lower() if rows else None
 
 
 def asset_path(asset_id: str) -> Path:

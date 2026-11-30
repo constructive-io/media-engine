@@ -79,6 +79,55 @@ def register(commands: argparse._SubParsersAction) -> None:
     action.add_argument("--list", action="store_true", help="list the batches")
     action.set_defaults(run=run_undo)
 
+    action = actions.add_parser(
+        "done", help="say photographs have been gone through, so they can be sorted",
+        description="Say photographs have been gone through: their faces named or set aside, their date set "
+                    "or let be. --ready marks every photograph whose clear faces are all named or set aside "
+                    "and that has at least one named (--all-ready: or none). --not takes it back.")
+    action.add_argument("match", nargs="?", help="the photographs whose path matches this")
+    action.add_argument("--ready", action="store_true", help="every photograph ready, with a named face")
+    action.add_argument("--all-ready", action="store_true", help="every photograph ready, named faces or not")
+    action.add_argument("--not", dest="undone", action="store_true", help="say they are not done after all")
+    action.set_defaults(run=run_done)
+
+    action = actions.add_parser(
+        "sort", help="move done photographs into a sorted folder, each named for when and who",
+        description="Show where each photograph marked done would go: into FOLDER, in a folder for its year, "
+                    "named '{date}-{first}-{id}', as 2005-04-09-Ada-Ben-Cy-+2-9f2c41ab07.jpg: up to three "
+                    "people's first names (or the short name each is given) and the photograph's lasting id. "
+                    "Other files of the same photograph are moved into Duplicates beside FOLDER, never "
+                    "deleted. Nothing is changed without --apply, and `media photos undo` puts a sort back. "
+                    "A photograph sorted is renamed where it is when who is in it or its date changes.")
+    action.add_argument("into", type=Path, metavar="FOLDER", help="the sorted folder")
+    action.add_argument("--apply", action="store_true", help="do it, rather than show what would be done")
+    action.add_argument("--show", type=int, default=30, metavar="N", help="how many moves to show (default: 30)")
+    action.set_defaults(run=run_sort)
+
+    action = actions.add_parser(
+        "short", help="say what a person is called in file names",
+        description="Say what a person is called in sorted file names: letters, digits and hyphens, as Dave "
+                    "or David-D. With no name, they are called by their first name again. Sorted photographs "
+                    "of them are renamed.")
+    action.add_argument("who", help="the person's name or slug")
+    action.add_argument("short", nargs="?", help="what to call them")
+    action.set_defaults(run=run_short)
+
+    action = actions.add_parser(
+        "export", help="write every name, date and done mark a person gave to one file",
+        description="Write everything a person said of the photographs to one file, each photograph known by "
+                    "its whole file's hash: the people, the dates people gave, which are done, and each face "
+                    "named or set aside with its box. Put it anywhere; `media photos import` puts it back on "
+                    "the same photographs wherever they are, after `media photos add`.")
+    action.add_argument("file", type=Path)
+    action.set_defaults(run=run_export)
+
+    action = actions.add_parser(
+        "import", help="put back what an export says onto the photographs on record",
+        description="Put back names, dates and done marks from `media photos export`, onto the photographs on "
+                    "record with the same hash. Add the photographs first with `media photos add`.")
+    action.add_argument("file", type=Path)
+    action.set_defaults(run=run_import)
+
     command = commands.add_parser(
         "faces", help="find, group and name the faces in photographs",
         description="The faces in photographs on record: found and put into numbers by a model, grouped when "
@@ -267,4 +316,76 @@ def run_name(arguments: argparse.Namespace) -> int:
         named = store.name_faces([arguments.which], arguments.who, new=arguments.new)
     suggested = store.suggest()
     print(f"{named} faces are {arguments.who}'s; {suggested} faces offered someone, to confirm")
+    return 0
+
+
+def run_done(arguments: argparse.Namespace) -> int:
+    from .. import db
+    from ..photos import PhotoError, sorting
+
+    if arguments.ready or arguments.all_ready:
+        ids = sorting.ready(named_only=not arguments.all_ready)
+    elif arguments.match:
+        cur = db.cursor()
+        cur.execute("SELECT id FROM media.assets WHERE medium = 'image' AND path ~* %s", (arguments.match,))
+        ids = [row[0] for row in cur.fetchall()]
+    else:
+        raise PhotoError("say which photographs: a path to match, or --ready")
+    changed = sorting.mark_done(ids, not arguments.undone)
+    print(f"{changed} photographs {'not ' if arguments.undone else ''}done. Next: media photos sort FOLDER")
+    return 0
+
+
+def run_sort(arguments: argparse.Namespace) -> int:
+    from ..photos import sorting
+
+    steps = sorting.plan(arguments.into) + sorting.stale()
+    if not steps:
+        print("nothing to sort: mark photographs done first (media photos done, or on the page)")
+        return 0
+    root = arguments.into.expanduser().resolve()
+    for step in steps[:arguments.show]:
+        where = step.target.relative_to(root.parent) if root.parent in step.target.parents else step.target
+        print(f"  {step.mode:<6} {step.source.name:<28} -> {where}")
+    if len(steps) > arguments.show:
+        print(f"  ... and {len(steps) - arguments.show} more")
+    counts = {mode: sum(step.mode == mode for step in steps) for mode in ("sort", "rename", "aside")}
+    if not arguments.apply:
+        print(f"{counts['sort']} photographs would be sorted, {counts['rename']} renamed and {counts['aside']} "
+              "other files set aside. Nothing was changed: add --apply to do it.")
+        return 0
+    done = sorting.apply(steps, arguments.into)
+    for source, why in done.failed:
+        print(f"  failed       {source}: {why}")
+    print(f"{done.sorted} sorted, {done.renamed} renamed, {done.aside} set aside as batch {str(done.batch)[:8]}. "
+          "To put them back: media photos undo")
+    return 1 if done.failed else 0
+
+
+def run_short(arguments: argparse.Namespace) -> int:
+    from ..faces import store
+    from ..photos import sorting
+
+    person = store._person(arguments.who, False)
+    short = sorting.set_short_name(person, arguments.short)
+    steps = sorting.stale()
+    renamed = sorting.apply(steps).renamed if steps else 0
+    print(f"{arguments.who} is {short} in file names; {renamed} sorted photographs renamed")
+    return 0
+
+
+def run_export(arguments: argparse.Namespace) -> int:
+    from ..photos import sorting
+
+    written = sorting.export(arguments.file)
+    print(f"{written} photographs written to {arguments.file}")
+    return 0
+
+
+def run_import(arguments: argparse.Namespace) -> int:
+    from ..photos import sorting
+
+    done = sorting.import_(arguments.file)
+    print(f"{done.photos} photographs found by their hash ({done.unknown} not on record): {done.named} faces "
+          f"named, {done.drawn} drawn")
     return 0

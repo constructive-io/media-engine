@@ -77,11 +77,14 @@ class Photos:
                 offset=int(query.get("offset", 0)), limit=min(int(query.get("limit", 200)), 1000),
                 who=query.get("who") or None, folder=query.get("folder") or None,
                 undated=query.get("undated") == "1", unnamed=query.get("unnamed") == "1",
-                year=int(query["year"]) if query.get("year") else None)
+                year=int(query["year"]) if query.get("year") else None, unsorted=query.get("unsorted") == "1")
         if path.startswith("/api/photo/"):
             return photos.photo(path.rsplit("/", 1)[1])
         if path == "/api/people":
-            return [_person(person) for person in store.people()]
+            cur = db.cursor()
+            cur.execute("SELECT persona_id::text, short_name FROM media_image.people")
+            shorts = dict(cur.fetchall())
+            return [_person(person, shorts.get(str(person.id))) for person in store.people()]
         if path == "/api/names":
             return names()
         if path == "/api/groups":
@@ -90,6 +93,10 @@ class Photos:
                     for group in store.groups(int(query.get("limit", 200)))]
         if path == "/api/faces":
             return faces_of(query.get("person", ""), query.get("kind", "suggested"), int(query.get("limit", 300)))
+        if path == "/api/sort":
+            from . import sorting
+
+            return {**sorting.state(), "list": sorting.waiting(query.get("kind", "ready"), int(query.get("limit", 2000)))}
         if path == "/api/batches":
             from . import organize
 
@@ -98,8 +105,19 @@ class Photos:
         return None
 
     def post(self, path: str, body: dict[str, Any]) -> Any:
+        answer = self._post(path, body)
+        if answer is not None and path in _RENAMES:
+            # A sorted photograph is renamed as soon as what its name says changes.
+            from . import sorting
+
+            steps = sorting.stale()
+            if steps:
+                answer["renamed"] = sorting.apply(steps).renamed
+        return answer
+
+    def _post(self, path: str, body: dict[str, Any]) -> Any:
         from ..faces import store
-        from . import organize
+        from . import organize, sorting
 
         if path == "/api/name":
             named = store.name_faces(body["faces"], body.get("who") or None, new=bool(body.get("new")))
@@ -137,6 +155,29 @@ class Photos:
             done = organize.apply(moves, rename=rename)
             return {"batch": str(done.batch), "moved": done.moved,
                     "failed": [[str(source), why] for source, why in done.failed]}
+        if path == "/api/done":
+            done = sorting.mark_done(body["photos"], bool(body.get("done", True)))
+            answer: dict[str, Any] = {"done": done}
+            if body.get("done", True) and body.get("into"):
+                answer.update(_sorted(sorting.apply(sorting.plan(_folder(body["into"]), body["photos"]),
+                                                    _folder(body["into"]))))
+            return answer
+        if path == "/api/done/ready":
+            ids = sorting.ready(named_only=not body.get("all"))
+            return {"done": sorting.mark_done(ids)}
+        if path in ("/api/sort/plan", "/api/sort/apply"):
+            into = _folder(body["into"])
+            steps = sorting.plan(into, body.get("photos"))
+            if path.endswith("/plan"):
+                return {"sort": sum(s.mode == "sort" for s in steps), "aside": sum(s.mode == "aside" for s in steps),
+                        "steps": [{"from": str(s.source), "to": str(s.target), "mode": s.mode} for s in steps[:500]]}
+            return _sorted(sorting.apply(steps, into))
+        if path == "/api/person":
+            if body.get("name"):
+                sorting.rename_person(body["person"], body["name"])
+            short = sorting.set_short_name(body["person"], body.get("short"))
+            steps = sorting.stale()
+            return {"short": short, "renamed": sorting.apply(steps).renamed if steps else 0}
         if path == "/api/organize/undo":
             batch, undone, failed = organize.undo(body.get("batch") or None)
             return {"batch": str(batch), "undone": undone, "failed": failed}
@@ -157,6 +198,22 @@ class Photos:
         return None
 
 
+#: What can change a sorted photograph's name: who is in it, or when it was taken.
+_RENAMES = {"/api/name", "/api/name-group", "/api/draw", "/api/date"}
+
+
+def _folder(text: str) -> Path:
+    folder = Path(text).expanduser()
+    if not folder.is_absolute():
+        raise ValueError("say the sorted folder from the top: /Users/... or ~/...")
+    return folder
+
+
+def _sorted(done: Any) -> dict[str, Any]:
+    return {"batch": str(done.batch), "sorted": done.sorted, "aside": done.aside, "renamed": done.renamed,
+            "failed": [list(item) for item in done.failed]}
+
+
 def summary() -> dict[str, Any]:
     from .. import photos
 
@@ -170,10 +227,11 @@ def summary() -> dict[str, Any]:
                   (SELECT count(DISTINCT group_no) FROM media_image.faces WHERE group_no IS NOT NULL
                       AND persona_id IS NULL AND NOT ignored),
                   (SELECT count(*) FROM media.assets a LEFT JOIN media_image.photos p ON p.asset_id = a.id
-                    WHERE a.medium = 'image' AND p.looked_at IS NULL)""")
-    total, undated, faces, named, suggested, groups, unlooked = cur.fetchone()
+                    WHERE a.medium = 'image' AND p.looked_at IS NULL),
+                  (SELECT count(*) FROM media_image.photos WHERE sorted_into IS NULL)""")
+    total, undated, faces, named, suggested, groups, unlooked, unsorted = cur.fetchone()
     return {"photos": total, "undated": undated, "faces": faces, "named": named, "suggested": suggested,
-            "groups": groups, "unlooked": unlooked,
+            "groups": groups, "unlooked": unlooked, "unsorted": unsorted,
             "years": [[year, count] for year, count in photos.years()]}
 
 
@@ -202,9 +260,12 @@ def faces_of(person: str, kind: str, limit: int) -> list[dict[str, Any]]:
             for face_id, asset_id, likeness, suggested, suggested_name in cur.fetchall()]
 
 
-def _person(person: Any) -> dict[str, Any]:
+def _person(person: Any, short: str | None = None) -> dict[str, Any]:
+    from .sorting import short_name
+
     return {"id": str(person.id), "slug": person.slug, "name": person.name, "faces": person.faces,
-            "suggested": person.suggested, "faceId": str(person.face_id) if person.face_id else None}
+            "suggested": person.suggested, "faceId": str(person.face_id) if person.face_id else None,
+            "short": short, "defaultShort": short_name(person.name)}
 
 
 class _Handler(BaseHTTPRequestHandler):

@@ -28,6 +28,12 @@
     {
       "code": "X8",
       "schema": "media_image",
+      "table": "copies",
+      "subject": "seen_at"
+    },
+    {
+      "code": "X8",
+      "schema": "media_image",
       "table": "faces",
       "subject": "created_at"
     },
@@ -48,6 +54,12 @@
       "schema": "media_image",
       "table": "moves",
       "subject": "undone_at"
+    },
+    {
+      "code": "X8",
+      "schema": "media_image",
+      "table": "photos",
+      "subject": "done_at"
     },
     {
       "code": "X8",

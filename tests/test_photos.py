@@ -14,7 +14,7 @@ import urllib.request
 from datetime import datetime
 from pathlib import Path
 
-from constructive_media.photos import dates, organize
+from constructive_media.photos import dates, organize, sorting
 
 from .support import DatabaseTest
 
@@ -123,6 +123,21 @@ class PatternTest(unittest.TestCase):
         self.assertEqual(self.fill("{date} {name}", **{**named, "at": datetime(1945, 7, 20)}),
                          "1945-07-20 1945-07-19-bronze-star")
         self.assertEqual(self.fill("{name}", path=Path("/p/20050612_143005.jpg")), "20050612_143005")
+
+    def test_first_names_and_the_id_make_a_sorted_name(self):
+        name = self.fill(sorting.SORT_PATTERN, first=["Ada", "Ben", "Cy", "Dee", "Eve"], photo_id="9f2c41ab07")
+        self.assertEqual(name, "2005/2005-06-12-Ada-Ben-Cy-+2-9f2c41ab07")
+        self.assertEqual(self.fill(sorting.SORT_PATTERN, at=None, precision=None, first=[], photo_id="9f2c41ab07"),
+                         "undated/undated-9f2c41ab07")
+        self.assertEqual(self.fill(sorting.SORT_PATTERN, at=datetime(1950, 1, 1), precision="decade", first=["Ada"],
+                                   photo_id="9f2c41ab07"), "1950s/1950s-Ada-9f2c41ab07")
+
+    def test_a_person_is_called_by_a_first_word_fit_for_a_file(self):
+        self.assertEqual(sorting.short_name("Ada Joy Example"), "Ada")
+        self.assertEqual(sorting.short_name("John Essex (Ada's brother)"), "John")
+        self.assertEqual(sorting.short_name("(the baby)"), "Someone")
+        self.assertEqual(sorting.id_in_name(Path("2005-06-12-Ada-9f2c41ab07.jpg")), "9f2c41ab07")
+        self.assertIsNone(sorting.id_in_name(Path("DSC01987.jpg")))
 
     def test_what_is_not_known_is_left_out_tidily(self):
         self.assertEqual(self.fill(organize.DEFAULT_COPY, at=None, precision=None, people=[]), "undated/undated DSC0001")
@@ -258,6 +273,104 @@ class CollectionTest(DatabaseTest):
         [move] = organize.plan(into=self.folder / "out", match="/cy-1\\.jpg$")
         self.assertEqual((move.target.parent.name, move.target.name), ("undated", "undated cy-1.jpg"))
 
+    def sorted_into(self):
+        """A sorted folder of the test's own, so the Duplicates beside it are the test's own too."""
+        base = self.folder.parent / f"{self.folder.name}-out"
+        if not base.exists():
+            base.mkdir()
+            self.addCleanup(__import__("shutil").rmtree, base, True)
+        return base / "Sorted"
+
+    def test_done_photographs_are_sorted_with_their_other_files_set_aside_and_put_back(self):
+        from constructive_media import photos
+        from constructive_media.faces import store
+
+        twin = self.folder / "again" / "ada-ben-1.jpg"
+        twin.parent.mkdir()
+        twin.write_bytes((self.folder / "2005" / "ada-ben-1.jpg").read_bytes())
+        photos.add(self.folder, using=_Finder())
+        self.assertEqual(self.query("SELECT count(*) FROM media_image.copies")[0][0], 11)
+        self.assertEqual(self.query("SELECT count(photo_id) FROM media_image.photos")[0][0], 10)
+
+        store.name_faces(self.faces_of("ada-ben-1"), None)
+        ada, ben = self.faces_of("ada-ben-1")
+        store.name_faces([ada], "Ada Example", new=True)
+        store.name_faces([ben], "Ben Example", new=True)
+        self.assertIn(str(self.query("SELECT id FROM media.assets WHERE path ~ '2005/ada-ben-1'")[0][0]), sorting.ready())
+        [[asset_id]] = self.query("SELECT id FROM media.assets WHERE path ~ '2005/ada-ben-1'")
+        sorting.mark_done([asset_id])
+        steps = sorting.plan(self.sorted_into())
+        self.assertEqual([step.mode for step in steps], ["sort", "aside"])
+        [[photo_id]] = self.query("SELECT photo_id FROM media_image.photos WHERE asset_id = %s", (asset_id,))
+        self.assertEqual(steps[0].target.name, f"2005-08-17-Ada-Ben-{photo_id}.jpg")
+        self.assertFalse(self.sorted_into().exists(), "a plan changes nothing")
+
+        done = sorting.apply(steps, self.sorted_into())
+        self.assertEqual((done.sorted, done.aside, done.failed), (1, 1, []))
+        self.assertTrue((self.sorted_into() / "2005" / steps[0].target.name).exists())
+        self.assertTrue((self.sorted_into().parent / sorting.DUPLICATES / "2005" / steps[0].target.name).exists())
+        self.assertFalse(twin.exists())
+        self.assertEqual(sorting.plan(self.sorted_into()), [], "a sorted photograph is not sorted twice")
+
+        # Naming someone else in it renames it where it is.
+        store.name_faces([ben], "Cy Example", new=True)
+        [step] = sorting.stale()
+        self.assertEqual((step.mode, step.target.name), ("rename", f"2005-08-17-Ada-Cy-{photo_id}.jpg"))
+        self.assertEqual(sorting.apply([step]).renamed, 1)
+
+        for _ in range(2):
+            organize.undo()
+        self.assertTrue((self.folder / "2005" / "ada-ben-1.jpg").exists())
+        self.assertTrue(twin.exists())
+        self.assertEqual(self.query("SELECT sorted_into FROM media_image.photos WHERE asset_id = %s", (asset_id,))[0][0], None)
+        self.assertEqual(self.query("SELECT count(*) FROM media_image.copies WHERE path ~ 'sorted|Duplicates'")[0][0], 0)
+
+    def test_a_short_name_is_used_in_file_names(self):
+        from constructive_media.faces import store
+
+        store.name_faces(self.faces_of("cy-1"), "Cyril Example", new=True)
+        [[asset_id]] = self.query("SELECT id FROM media.assets WHERE path ~ 'cy-1'")
+        person = self.query("SELECT id FROM media.personas WHERE name = 'Cyril Example'")[0][0]
+        self.assertEqual(sorting.set_short_name(person, "Cy E"), "Cy-E")
+        [step] = sorting.plan(self.sorted_into(), [asset_id])
+        self.assertIn("-Cy-E-", step.target.name)
+        with self.assertRaises(sorting.SortError):
+            sorting.set_short_name(person, "Cy/E")
+        self.assertEqual(sorting.set_short_name(person, None), "Cyril")
+
+    def test_what_a_person_said_is_exported_and_put_back_by_hash(self):
+        from constructive_media.faces import store
+
+        store.name_faces(self.faces_of("ada-1"), "Ada Example", new=True)
+        [[asset_id]] = self.query("SELECT id FROM media.assets WHERE path ~ '/ada-1'")
+        dates.set_by_person([asset_id], dates.parse("1987"))
+        sorting.mark_done([asset_id])
+        out = self.folder / "tags.jsonl"
+        self.assertEqual(sorting.export(out), 1)
+        lines = out.read_text().splitlines()
+        self.assertEqual(json.loads(lines[0])["people"], [{"name": "Ada Example"}])
+        entry = json.loads(lines[1])
+        self.assertEqual((entry["done"], entry["date"]["precision"], entry["faces"][0]["who"]), (True, "year", "Ada Example"))
+
+        store.name_faces(self.faces_of("ada-1"), None)
+        sorting.mark_done([asset_id], False)
+        dates.set_by_person([asset_id], None)
+        done = sorting.import_(out)
+        self.assertEqual((done.photos, done.unknown, done.named, done.drawn), (1, 0, 1, 0))
+        row = self.query("SELECT done_at IS NOT NULL, taken_source FROM media_image.photos WHERE asset_id = %s", (asset_id,))[0]
+        self.assertEqual(tuple(row), (True, "person"))
+
+    def test_a_sorted_file_changed_elsewhere_is_found_again_by_its_id(self):
+        [[asset_id, path]] = self.query("SELECT id, path FROM media.assets WHERE path ~ 'view-0'")
+        [[photo_id]] = self.query("SELECT photo_id FROM media_image.photos WHERE asset_id = %s", (asset_id,))
+        changed = self.folder / "elsewhere" / f"1999-{photo_id}.jpg"
+        changed.parent.mkdir()
+        picture(changed, colour=(1, 2, 3), size=(1000, 800))
+        Path(path).unlink()
+        self.assertTrue(sorting.reconnect(changed))
+        self.assertEqual(self.query("SELECT path FROM media.assets WHERE id = %s", (asset_id,))[0][0], str(changed.resolve()))
+        self.assertFalse(sorting.reconnect(changed), "only once")
+
     def test_copies_are_made_and_taken_away_again(self):
         from constructive_media.faces import store
 
@@ -306,6 +419,19 @@ class CollectionTest(DatabaseTest):
         self.assertEqual(answer["named"], 1)
         plan = server.post("/api/organize/plan", {"into": str(self.folder / "out")})
         self.assertEqual(plan["count"], 10)
+
+        # Done, and sorted at once; then a new name renames it where it is.
+        photo = server.get(f"/api/photo/{photo['id']}", {})
+        self.assertTrue(photo["willBe"].endswith(f"-Ada-{photo['photoId']}.jpg"))
+        sorted_ = server.post("/api/done", {"photos": [photo["id"]], "into": str(self.sorted_into())})
+        self.assertEqual((sorted_["done"], sorted_["sorted"], sorted_["failed"]), (1, 1, []))
+        state = server.get("/api/sort", {"kind": "ready"})
+        self.assertEqual((state["sorted"], state["unsorted"]), (1, 9))
+        renamed = server.post("/api/name", {"faces": [photo["faces"][0]["id"]], "who": "Bea Example", "new": True})
+        self.assertEqual(renamed["renamed"], 1)
+        self.assertTrue(server.get(f"/api/photo/{photo['id']}", {})["name"].endswith(f"-Bea-{photo['photoId']}.jpg"))
+        with self.assertRaises(ValueError):
+            server.post("/api/sort/plan", {"into": "relative/folder"})
 
 
 class GuardTest(unittest.TestCase):

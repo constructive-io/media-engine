@@ -48,7 +48,7 @@ DEFAULT_COPY = "{year}/{date} {people} {name}"
 DEFAULT_RENAME = "{date} {people} {name}"
 #: More people than this are written as the first few and how many more.
 MOST_PEOPLE = 3
-TOKENS = ("year", "month", "day", "date", "time", "people", "name", "folder", "camera")
+TOKENS = ("year", "month", "day", "date", "time", "people", "first", "id", "name", "folder", "camera")
 
 
 class OrganizeError(RuntimeError):
@@ -72,8 +72,16 @@ def people_words(names: list[str]) -> str:
     return f"{', '.join(names[:-1])} and {names[-1]}"
 
 
+def first_words(names: list[str]) -> str:
+    """Names joined by hyphens, as many as MOST_PEOPLE, then how many more: "Ada-Ben-Cy-+2"."""
+    names = [re.sub(r"\s+", "-", name.strip()) for name in names if name.strip()]
+    if len(names) <= MOST_PEOPLE:
+        return "-".join(names)
+    return "-".join(names[:MOST_PEOPLE]) + f"-+{len(names) - MOST_PEOPLE}"
+
+
 def fill(pattern: str, *, at: datetime | None, precision: str | None, people: list[str], path: Path,
-         camera: str | None) -> str:
+         camera: str | None, first: list[str] | None = None, photo_id: str = "") -> str:
     """A pattern with one photograph's facts put in."""
     fine = {"time": 4, "day": 3, "month": 2, "year": 1, "decade": 0}.get(precision or "", -1)
     values = {
@@ -83,6 +91,8 @@ def fill(pattern: str, *, at: datetime | None, precision: str | None, people: li
         "date": label(at, precision).replace(":", "") if at else "undated",
         "time": f"{at:%H%M}" if at and fine >= 4 else "",
         "people": people_words(people),
+        "first": first_words(first if first is not None else people),
+        "id": photo_id,
         "name": _without_date(path.stem, at, precision),
         "folder": path.parent.name,
         "camera": camera or "",
@@ -98,7 +108,7 @@ def fill(pattern: str, *, at: datetime | None, precision: str | None, people: li
         return _clean(values[key])
 
     filled = re.sub(r"\{(\w+)\}", put, pattern)
-    parts = [re.sub(r"\s+", " ", part).strip(" .-_,") for part in filled.split("/")]
+    parts = [re.sub(r"-{2,}", "-", re.sub(r"\s+", " ", part)).strip(" .-_,") for part in filled.split("/")]
     parts = [part for part in parts if part]
     if not parts:
         parts = [path.stem]
@@ -199,11 +209,12 @@ def apply(moves: list[Move], *, rename: bool = False) -> Done:
             continue
         with db.transaction():
             unit = db.cursor()
-            unit.execute("INSERT INTO media_image.moves (batch, asset_id, mode, from_path, to_path) "
-                        "VALUES (%s, %s, %s, %s, %s)",
+            unit.execute("INSERT INTO media_image.moves (batch, asset_id, mode, from_path, to_path, done_at) "
+                        "VALUES (%s, %s, %s, %s, %s, clock_timestamp())",
                         (batch, move.asset_id, "rename" if rename else "copy", str(move.source), str(move.target)))
             if rename:
                 unit.execute("UPDATE media.assets SET path = %s WHERE id = %s", (str(move.target), move.asset_id))
+                unit.execute("UPDATE media_image.copies SET path = %s WHERE path = %s", (str(move.target), str(move.source)))
         moved += 1
     return Done(batch, moved, failed)
 
@@ -227,8 +238,9 @@ def batches() -> list[Batch]:
 def undo(batch: Any | None = None) -> tuple[Any, int, list[tuple[str, str]]]:
     """Put a batch back: the latest one not yet undone, unless one is named.
 
-    A rename is renamed back. A copy is removed, but only while it is still
-    the same file that was copied: a copy someone has since changed is left.
+    A rename, a sort or a file set aside is moved back. A copy is removed, but
+    only while it is still the same file that was copied: a copy someone has
+    since changed is left.
     """
     cur = db.cursor()
     if batch is None:
@@ -250,10 +262,13 @@ def undo(batch: Any | None = None) -> tuple[Any, int, list[tuple[str, str]]]:
     for move_id, asset_id, mode, source, target in rows:
         source_path, target_path = Path(source), Path(target)
         try:
-            if mode == "rename":
+            if mode in ("rename", "sort", "aside"):
                 if source_path.exists():
                     raise OrganizeError("something is back where it came from")
+                source_path.parent.mkdir(parents=True, exist_ok=True)
                 os.rename(target_path, source_path)
+                if mode != "rename":
+                    _tidy(target_path.parent, Path(os.path.commonpath([source_path, target_path])))
             else:
                 cur.execute("SELECT content_hash FROM media.assets WHERE id = %s", (asset_id,))
                 known = cur.fetchone()
@@ -267,8 +282,12 @@ def undo(batch: Any | None = None) -> tuple[Any, int, list[tuple[str, str]]]:
         with db.transaction():
             unit = db.cursor()
             unit.execute("UPDATE media_image.moves SET undone_at = now() WHERE id = %s", (move_id,))
-            if mode == "rename":
+            if mode in ("rename", "sort", "aside"):
+                unit.execute("UPDATE media_image.copies SET path = %s WHERE path = %s", (source, target))
+            if mode in ("rename", "sort"):
                 unit.execute("UPDATE media.assets SET path = %s WHERE id = %s", (source, asset_id))
+            if mode == "sort":
+                unit.execute("UPDATE media_image.photos SET sorted_into = NULL WHERE asset_id = %s", (asset_id,))
         undone += 1
     return batch, undone, failed
 

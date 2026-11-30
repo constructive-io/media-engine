@@ -13,7 +13,7 @@ back.
 pgpm deploy --database media --yes --package media-image   # once
 
 media photos add ~/Pictures/Family          # on record, dated, faces found and grouped
-media photos serve                          # the page: name, confirm, fix dates, organize
+media photos serve                          # the page: name, confirm, fix dates, sort
 ```
 
 Nothing leaves your machine. The page is served to this machine only, the
@@ -144,6 +144,62 @@ Each `--apply` is one batch, kept in `media_image.moves`. `media photos undo`
 renames a rename back, and removes a copy only while it is still the file that
 was copied: a copy someone has since edited is left where it is.
 
+## Sorting: from a pile to a collection
+
+Organizing copies or renames everything at once, by a pattern. Sorting is the
+other way, for a collection gone through over weeks: each photograph is
+*done* once a person has gone through it (its faces named or set aside, its
+date set or let be), and a done photograph is moved into one sorted folder
+under a name that lasts:
+
+```
+Sorted/
+  1954/1954-Margie-51aa09e2f3.jpg
+  2005/2005-04-09-Ada-Ben-Cy-+2-9f2c41ab07.jpg
+  undated/undated-Dee-0e7d22c1a9.jpg
+Duplicates/
+  2005/2005-04-09-Ada-Ben-Cy-+2-9f2c41ab07.jpg     the same photograph, kept twice
+```
+
+- **The date**, as finely as it is known: `2005-04-09`, `2005-04`, `2005`,
+  `1950s`, or `undated`. A file's own date is not a date here.
+- **Who is in it**, left to right: up to three first names, then how many
+  more. A person's name in files is the first word of their name unless they
+  are given another (`media photos short "David Example" David-D`, or on the
+  People page), so two Davids can be told apart.
+- **Its id**: the first ten characters of the file's hash when it was first
+  seen. It never changes, even when the file does, so a sorted photograph
+  that is moved, renamed by hand or turned the right way up by another
+  program is found again by the id in its name when its folder is added.
+
+What is not sorted is still to do. The other files of a sorted photograph
+(the same bytes in another folder) are moved into `Duplicates` beside the
+sorted folder, to be looked over and deleted by a person; nothing is deleted.
+A sorted photograph whose people or date change is renamed where it is.
+
+```sh
+media photos done --ready                 # every photograph whose clear faces are all named or set aside
+media photos sort ~/Pictures/Family/Sorted          # the plan; nothing changes
+media photos sort ~/Pictures/Family/Sorted --apply  # moved, as one batch
+media photos undo                         # put back, sorts and set-aside files too
+```
+
+On the page, **Sort** lists what is ready, what is done, what still has faces
+to name and what has no date, each with the name it would get, and sorts what
+is chosen or everything done in one batch. In a photograph, **Done** (or `D`)
+sorts it there and then and goes on to the next.
+
+### Keeping what people said
+
+The names, dates and done marks people give are the only part that cannot be
+made again: faces are found the same way every time, and their numbers,
+groups and suggestions are worked out from them. `media photos export FILE`
+writes all of it to one file, a line for each photograph, known by its whole
+file's hash, so duplicates share a line and a moved file is still found.
+`media photos import FILE`, after `media photos add`, puts it back on any
+machine and in any database: each name goes to the face found in the same
+place, or is drawn where none is.
+
 ## The page
 
 `media photos serve` serves it at `http://127.0.0.1:8790` and opens it.
@@ -155,6 +211,8 @@ was copied: a copy someone has since edited is left where it is.
   how many of its faces are not named yet. Filter by person, by folder, to the
   undated, or to the photographs with faces to name. `←` `→` go through them.
 - **Who is this?**, **Confirm** and **People**, as above.
+- **Sort**, as above; done and sorted photographs carry a ✓ in the grid, and
+  "Not sorted yet" shows only what is left.
 - **Organize**: the same as `media photos organize`, with the plan shown
   before anything is done and the last batch one button away from being put
   back.
@@ -187,7 +245,12 @@ looks at everything with another.
 | --- | --- |
 | `photos` | Each photograph's size the right way up, its camera, when it was taken with how finely and from what, and when it was looked at for faces |
 | `faces` | Every face: its box and points as shares of the photograph, its numbers and the model they are in, whether it is clear, whose it is (only ever set by a person), whose the model thinks it is and how alike, who a person said it is not, its group, and whether it was set aside |
-| `moves` | Every file copied or renamed, by batch, and when it was put back |
+| `moves` | Every file copied, renamed, sorted or set aside, by batch, and when it was put back |
+| `copies` | Every file a photograph was found as, with its whole hash |
+| `people` | What a person is called in file names, where it is not their first name |
+
+`photos` also keeps each photograph's whole hash, its lasting id, when it was
+done and the folder it was sorted into.
 
 ## What it does not do yet
 
@@ -195,5 +258,5 @@ looks at everything with another.
   name copies; the EXIF in the files is not changed.
 - **HEIC.** Photographs from recent iPhones are put on record but not read;
   Pillow cannot open them without a plugin whose library is LGPL.
-- **Duplicates.** The same photograph saved twice is two photographs unless
-  its bytes are identical.
+- **Near duplicates.** The same photograph saved twice is one photograph only
+  when its bytes are identical; a second scan or a resized copy is another.

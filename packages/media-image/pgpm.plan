@@ -7,3 +7,4 @@ schemas/media_image/tables/photos [schemas/media_image] 2026-11-29T12:00:00Z con
 schemas/media_image/tables/faces [schemas/media_image/tables/photos] 2026-11-29T12:00:00Z constructive <constructive@5b0c196eeb62> # every face in every photograph, and whose it is
 schemas/media_image/tables/moves [schemas/media_image/tables/faces] 2026-11-29T12:00:00Z constructive <constructive@5b0c196eeb62> # every file renamed or copied, so it can be put back
 schemas/media_image/indexes/foreign_keys [schemas/media_image/tables/moves] 2026-11-29T12:00:00Z constructive <constructive@5b0c196eeb62> # foreign keys are indexed
+schemas/media_image/tables/sorting [schemas/media_image/indexes/foreign_keys] 2026-11-30T12:00:00Z constructive <constructive@5b0c196eeb62> # sorting: a photograph's lasting id, every file it is found as, short names for files

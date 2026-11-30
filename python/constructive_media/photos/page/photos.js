@@ -39,6 +39,7 @@ async function refresh() {
   [summary, names] = await Promise.all([get("/api/summary"), get("/api/names")]);
   $("count-groups").textContent = summary.groups || "";
   $("count-suggested").textContent = summary.suggested || "";
+  $("count-unsorted").textContent = summary.unsorted || "";
   status(`${summary.photos.toLocaleString()} photos · ${summary.faces.toLocaleString()} faces · ` +
          `${summary.named.toLocaleString()} named` + (summary.unlooked ? ` · ${summary.unlooked} not yet looked at` : ""));
   $("names").replaceChildren(...names.map((n) => el("option", { value: n.name })));
@@ -69,7 +70,7 @@ function whoIs(text) {
 // Tabs -------------------------------------------------------------------------------------------
 
 const shown = {};
-const VIEWS = { photos: drawGrid, groups: loadGroups, review: loadReview, people: loadPeople, organize: loadBatches };
+const VIEWS = { photos: drawGrid, groups: loadGroups, review: loadReview, people: loadPeople, sort: loadSort, organize: loadBatches };
 
 function show(view) {
   if (!(view in VIEWS)) view = "photos"; // an old or mistyped link
@@ -83,7 +84,7 @@ for (const button of document.querySelectorAll("#tabs button")) button.onclick =
 
 // Photos: every photograph in the order it was taken, only those on screen drawn -----------------
 
-const filter = { who: "", year: "", undated: false, unnamed: false, folder: "" };
+const filter = { who: "", year: "", undated: false, unnamed: false, unsorted: false, folder: "" };
 let total = 0;
 let pages = new Map();
 let wanted = new Set();
@@ -93,6 +94,7 @@ function query(offset) {
   if (filter.who) asks.set("who", filter.who);
   if (filter.year) asks.set("year", filter.year);
   if (filter.undated) asks.set("undated", "1");
+  if (filter.unsorted) asks.set("unsorted", "1");
   if (filter.unnamed) asks.set("unnamed", "1");
   if (filter.folder) asks.set("folder", filter.folder);
   return `/api/photos?${asks}`;
@@ -151,6 +153,8 @@ function drawGrid() {
     const tile = el("div", { className: "tile", title: `${photo.name}\n${photo.people.join(", ")}` },
       el("img", { src: `/thumb/${photo.id}?s=256`, loading: "lazy", alt: "" }),
       el("div", { className: `when${guess ? " guess" : ""}`, textContent: photo.date || "undated" }));
+    if (photo.sorted) tile.append(el("span", { className: "sorted", textContent: "✓", title: "sorted" }));
+    else if (photo.done) tile.append(el("span", { className: "done", textContent: "✓", title: "done, not sorted yet" }));
     if (photo.faces > photo.people.length) tile.append(el("span", { className: "badge", textContent: photo.faces - photo.people.length, title: "faces not named" }));
     tile.onclick = () => viewer.open(index);
     tiles.push(tile);
@@ -181,6 +185,7 @@ function drawYears() {
 }
 
 $("f-unnamed").onchange = (event) => { filter.unnamed = event.target.checked; resetGrid(); };
+$("f-unsorted").onchange = (event) => { filter.unsorted = event.target.checked; resetGrid(); };
 $("f-undated").onchange = (event) => { filter.undated = event.target.checked; drawYears(); resetGrid(); };
 $("f-who").onchange = (event) => { filter.who = event.target.value; resetGrid(); };
 let typing;
@@ -208,6 +213,7 @@ const viewer = {
     $("v-source").textContent = this.photo.source ? `from the ${this.photo.source}` : "";
     $("v-date-input").value = "";
     this.drawFaces();
+    this.drawSort();
     if (img.complete) this.drawBoxes();
   },
 
@@ -215,6 +221,31 @@ const viewer = {
     this.photo = await get(`/api/photo/${this.photo.id}`);
     this.drawBoxes();
     this.drawFaces();
+    this.drawSort();
+  },
+
+  drawSort() {
+    const will = $("v-will");
+    const photo = this.photo;
+    will.className = `will${photo.sorted ? " sorted" : ""}`;
+    will.textContent = photo.sorted ? `Sorted as ${photo.name}` : photo.willBe ? `Will be ${photo.willBe}` : "Not ready: add its folder again to give it an id";
+    $("v-done").textContent = photo.sorted ? "Sorted ✓" : photo.done ? "Done ✓ (sort it)" : "Done";
+    $("v-done").append(" ", el("kbd", { textContent: "D" }));
+    $("v-done").disabled = photo.sorted || !photo.willBe;
+  },
+
+  // Done: marked, and sorted straight away when a sorted folder is set and that is asked for; then the next photo.
+  async done() {
+    const photo = this.photo;
+    if (!photo || photo.sorted || !photo.willBe) return;
+    const into = sortFolder();
+    const auto = $("s-auto").checked && into;
+    const answer = await post("/api/done", { photos: [photo.id], ...(auto ? { into } : {}) });
+    if (answer.failed && answer.failed.length) { status(`Not sorted: ${answer.failed[0][1]}`, true); return this.reload(); }
+    status(auto ? `Sorted as ${photo.willBe}` + (answer.aside ? ` · ${answer.aside} other file${answer.aside > 1 ? "s" : ""} set aside` : "") : "Done");
+    refresh();
+    const count = this.list ? this.list.length : total;
+    if (this.index + 1 < count) this.step(1); else this.reload();
   },
 
   close() {
@@ -273,6 +304,7 @@ const viewer = {
 };
 
 $("v-close").onclick = () => viewer.close();
+$("v-done").onclick = () => viewer.done();
 $("v-drawbtn").onclick = () => viewer.setDrawing(!viewer.drawing);
 $("v-date-form").onsubmit = async (event) => {
   event.preventDefault();
@@ -485,6 +517,17 @@ async function openPerson(person) {
     card.onclick = () => viewer.open(index, list);
     return card;
   }));
+  const fullName = el("input", { value: person.name, size: 28, spellcheck: false });
+  const shortName = el("input", { value: person.short || "", placeholder: person.defaultShort || "", size: 14, spellcheck: false });
+  const keep = el("button", { textContent: "Save" });
+  keep.onclick = async () => {
+    const answer = await post("/api/person", { person: person.id, name: fullName.value, short: shortName.value });
+    status(`Saved · ${answer.short} in file names` + (answer.renamed ? ` · ${answer.renamed} sorted photos renamed` : ""));
+    person.name = fullName.value;
+    await refresh();
+  };
+  const naming = el("div", { className: "person-names" },
+    el("label", {}, "Name", fullName), el("label", {}, "In file names", shortName), keep);
   const confirmAll = el("button", { textContent: `Yes, all ${suggested.length} are ${person.name}` });
   confirmAll.onclick = async () => {
     if (!confirm(`Name all ${suggested.length} suggested faces ${person.name}?`)) return;
@@ -492,7 +535,7 @@ async function openPerson(person) {
     await refresh();
     openPerson(person);
   };
-  $("person").replaceChildren(back, el("h2", { textContent: person.name }),
+  $("person").replaceChildren(back, el("h2", { textContent: person.name }), naming,
     el("h3", { textContent: `${named.length} faces named` }), show(named, named.map((f) => f.photo)),
     suggested.length ? el("h3", {}, `${suggested.length} suggested `, confirmAll) : null,
     suggested.length ? show(suggested, suggested.map((f) => f.photo)) : null);
@@ -548,6 +591,126 @@ async function loadBatches() {
   $("batches").replaceChildren(...(batches.length ? batches.map((b) => el("li", { textContent: `${b.doneAt} · ${b.mode} · ${b.files} photos · ${b.batch.slice(0, 8)}${b.undone ? " · put back" : ""}` })) : [el("li", { textContent: "None yet." })]));
 }
 
+// Sort --------------------------------------------------------------------------------------------
+
+const sortState = { list: "ready", rows: [], chosen: new Set() };
+$("s-into").value = localStorage.getItem("sortInto") || "";
+$("s-auto").checked = localStorage.getItem("sortAuto") !== "0";
+$("s-into").onchange = () => localStorage.setItem("sortInto", $("s-into").value.trim());
+$("s-auto").onchange = () => localStorage.setItem("sortAuto", $("s-auto").checked ? "1" : "0");
+$("sort-where").onsubmit = (event) => event.preventDefault();
+
+function sortFolder() {
+  return $("s-into").value.trim();
+}
+function needFolder() {
+  const into = sortFolder();
+  if (!into) { status("Say the sorted folder first, on the Sort tab", true); show("sort"); $("s-into").focus(); }
+  return into;
+}
+
+async function loadSort() {
+  const answer = await get(`/api/sort?kind=${sortState.list}`);
+  sortState.rows = answer.list;
+  sortState.chosen = new Set([...sortState.chosen].filter((id) => answer.list.some((row) => row.id === id)));
+  $("s-counts").textContent = `${answer.sorted.toLocaleString()} sorted · ${answer.unsorted.toLocaleString()} not sorted yet` +
+    (answer.duplicates ? ` · ${answer.duplicates.toLocaleString()} other files of the same photos` : "");
+  for (const kind of ["ready", "done", "facesLeft", "undated"]) $(`n-${kind}`).textContent = answer[kind] ? answer[kind].toLocaleString() : "";
+  for (const button of document.querySelectorAll("#s-lists button")) button.classList.toggle("on", button.dataset.list === sortState.list);
+  $("s-ready-all").textContent = `Mark every ready photo done (${answer.ready})`;
+  $("s-ready-all").disabled = !answer.ready;
+  $("s-sort-all").textContent = `Sort everything done (${answer.done})`;
+  $("s-sort-all").disabled = !answer.done;
+  drawSortRows();
+}
+
+function drawSortRows() {
+  const rows = sortState.rows;
+  const ids = rows.map((row) => row.id);
+  $("s-table").replaceChildren(...(rows.length ? rows.map((row, index) => {
+    const tick = el("input", { type: "checkbox", checked: sortState.chosen.has(row.id) });
+    tick.onchange = () => { if (tick.checked) sortState.chosen.add(row.id); else sortState.chosen.delete(row.id); drawSortButtons(); };
+    const picture = el("img", { src: `/thumb/${row.id}?s=256`, loading: "lazy", alt: "" });
+    picture.onclick = () => viewer.open(index, ids);
+    return el("tr", {}, el("td", {}, tick), el("td", {}, picture),
+      el("td", { className: "from", textContent: row.name, title: row.path }), el("td", { textContent: "→" }),
+      el("td", { className: "to", textContent: row.willBe }));
+  }) : [el("tr", {}, el("td", { className: "empty", textContent: "Nothing here." }))]));
+  $("s-all").checked = rows.length > 0 && sortState.chosen.size === rows.length;
+  drawSortButtons();
+}
+
+function drawSortButtons() {
+  const n = sortState.chosen.size;
+  $("s-done").disabled = !n;
+  $("s-sort").disabled = !n;
+  $("s-done").textContent = `Mark ${n || ""} selected done`.replace("  ", " ");
+  $("s-sort").textContent = `Sort ${n || ""} selected`.replace("  ", " ");
+}
+
+function sortResult(answer) {
+  const parts = [`${answer.sorted} sorted`];
+  if (answer.aside) parts.push(`${answer.aside} other files set aside in Duplicates`);
+  if (answer.renamed) parts.push(`${answer.renamed} renamed`);
+  if (answer.failed && answer.failed.length) parts.push(`${answer.failed.length} not moved: ${answer.failed.slice(0, 3).map((f) => f.join(": ")).join("; ")}`);
+  $("s-result").textContent = parts.join(" · ") + (answer.batch ? ` · batch ${answer.batch.slice(0, 8)}` : "");
+}
+
+for (const button of document.querySelectorAll("#s-lists button")) {
+  button.onclick = () => { sortState.list = button.dataset.list; sortState.chosen.clear(); loadSort(); };
+}
+$("s-all").onchange = () => {
+  sortState.chosen = $("s-all").checked ? new Set(sortState.rows.map((row) => row.id)) : new Set();
+  drawSortRows();
+};
+$("s-done").onclick = async () => {
+  const answer = await post("/api/done", { photos: [...sortState.chosen] });
+  $("s-result").textContent = `${answer.done} marked done`;
+  sortState.chosen.clear();
+  await refresh();
+  loadSort();
+};
+$("s-sort").onclick = async () => {
+  const into = needFolder();
+  if (!into || !confirm(`Move ${sortState.chosen.size} photos into ${into}? (They can be put back.)`)) return;
+  status("Sorting…");
+  const answer = await post("/api/done", { photos: [...sortState.chosen], into });
+  sortResult(answer);
+  status("Sorted");
+  sortState.chosen.clear();
+  pages = new Map();
+  await refresh();
+  loadSort();
+};
+$("s-ready-all").onclick = async () => {
+  if (!confirm("Mark every ready photo done? (Each has all its clear faces named or set aside.)")) return;
+  const answer = await post("/api/done/ready", {});
+  $("s-result").textContent = `${answer.done} marked done`;
+  sortState.list = "done";
+  await refresh();
+  loadSort();
+};
+$("s-sort-all").onclick = async () => {
+  const into = needFolder();
+  if (!into) return;
+  const plan = await post("/api/sort/plan", { into });
+  if (!confirm(`Move ${plan.sort} photos into ${into}, and ${plan.aside} other files of them into Duplicates? (They can be put back.)`)) return;
+  status("Sorting…");
+  sortResult(await post("/api/sort/apply", { into }));
+  status("Sorted");
+  pages = new Map();
+  await refresh();
+  loadSort();
+};
+$("s-undo").onclick = async () => {
+  if (!confirm("Put back the last batch?")) return;
+  const done = await post("/api/organize/undo", {});
+  $("s-result").textContent = `${done.undone} files of batch ${done.batch.slice(0, 8)} put back` + (done.failed.length ? ` · ${done.failed.length} left as they were` : "");
+  pages = new Map();
+  await refresh();
+  loadSort();
+};
+
 // Keys --------------------------------------------------------------------------------------------
 
 addEventListener("keydown", (event) => {
@@ -559,6 +722,7 @@ addEventListener("keydown", (event) => {
     if (event.key === "Escape") { if (viewer.drawing) viewer.setDrawing(false); else if (!$("namer").hidden) namer.close(); else viewer.close(); }
     if (event.key === "ArrowRight") viewer.step(1);
     if (event.key === "ArrowLeft") viewer.step(-1);
+    if (event.key.toLowerCase() === "d" && !event.metaKey && !event.ctrlKey) viewer.done();
     return;
   }
   if (shown.view === "review") {

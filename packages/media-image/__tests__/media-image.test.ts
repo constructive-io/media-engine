@@ -108,3 +108,44 @@ describe('media_image.moves', () => {
     ).rejects.toThrow();
   });
 });
+
+describe('sorting', () => {
+  const hash = 'a'.repeat(64);
+
+  it('keeps one lasting id per photograph', async () => {
+    const id = await photo();
+    await pg.query(`UPDATE media_image.photos SET sha256 = $2, photo_id = 'aaaaaaaaaa' WHERE asset_id = $1`, [id, hash]);
+    const { rows } = await pg.query(
+      `INSERT INTO media.assets (medium, path, content_hash) VALUES ('image', 'photos/other.jpg', 'hash-2') RETURNING id`
+    );
+    await pg.query(`INSERT INTO media_image.photos (asset_id) VALUES ($1)`, [rows[0].id]);
+    await expect(
+      pg.query(`UPDATE media_image.photos SET photo_id = 'aaaaaaaaaa' WHERE asset_id = $1`, [rows[0].id])
+    ).rejects.toThrow();
+  });
+
+  it('forgets the files a photograph was found as when it goes', async () => {
+    const id = await photo();
+    await pg.query(`INSERT INTO media_image.copies (path, asset_id, sha256) VALUES ('a/x.jpg', $1, $2), ('b/x.jpg', $1, $2)`, [id, hash]);
+    await pg.query(`DELETE FROM media.assets WHERE id = $1`, [id]);
+    const { rows } = await pg.query(`SELECT count(*)::int AS n FROM media_image.copies`);
+    expect(rows[0].n).toBe(0);
+  });
+
+  it('takes a short name fit for a file name, and nothing else', async () => {
+    const id = await person('ada-example');
+    await pg.query(`INSERT INTO media_image.people (persona_id, short_name) VALUES ($1, 'Ada-E')`, [id]);
+    await expect(
+      pg.query(`UPDATE media_image.people SET short_name = 'Ada E/1' WHERE persona_id = $1`, [id])
+    ).rejects.toThrow();
+  });
+
+  it('records a sort and a file set aside as moves', async () => {
+    const { rows } = await pg.query(
+      `INSERT INTO media_image.moves (batch, mode, from_path, to_path)
+       VALUES (gen_random_uuid(), 'sort', 'a.jpg', 'Sorted/a.jpg'), (gen_random_uuid(), 'aside', 'b.jpg', 'Duplicates/b.jpg')
+       RETURNING mode`
+    );
+    expect(rows.map((row: { mode: string }) => row.mode)).toEqual(['sort', 'aside']);
+  });
+});
