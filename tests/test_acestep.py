@@ -28,6 +28,7 @@ from pathlib import Path
 
 given = sys.argv[1:]
 Path(__file__).with_name("asked.json").write_text(json.dumps(given))
+Path.cwd().joinpath(".cache").mkdir()
 asked = json.loads(given[-1])
 if "out of tune" in asked["prompt"]:
     print("loading the made-up model")
@@ -75,6 +76,7 @@ class AceStepTest(unittest.TestCase):
                                  "checkpoints": None})
         # Written somewhere of its own, moved into place, and nothing left behind.
         self.assertNotEqual(Path(out), self.target)
+        # What it keeps where it is run goes with the folder it was run in.
         self.assertEqual(sorted(one.name for one in self.target.parent.iterdir()), ["waltz.wav"])
         self.assertTrue((self.folder / "home" / "locks" / "mlx.lock").is_file())
 
