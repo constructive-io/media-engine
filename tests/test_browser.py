@@ -124,6 +124,19 @@ class StandInTest(unittest.TestCase):
         printed = self.use().print("http://127.0.0.1:1/", self.folder / "out" / "page.pdf")
         self.assertEqual(printed.read_bytes(), b"%PDF-1.4 a stand-in")
 
+    def test_a_page_is_printed_as_pictures_of_the_screen(self):
+        printed = self.use().print("http://127.0.0.1:1/", self.folder / "out" / "page.pdf", pictures=(640, 360))
+        written = printed.read_bytes()
+        self.assertEqual(written[:5], b"%PDF-")
+        self.assertIn(b"/Count 1 ", written)                       # a page that says no length is one page long
+        self.assertIn(b"/MediaBox [0 0 480 270]", written)         # 640 by 360 pixels, in points
+        self.assertIn(b"/Width 1280 /Height 720", written)         # and the picture is twice that across
+        self.assertIn(b"a picture at ", written)
+        methods = [message["method"] for message in self.sent()[1:]]
+        self.assertNotIn("Page.printToPDF", methods)
+        taken = [message for message in self.sent()[1:] if message["method"] == "Page.captureScreenshot"][0]
+        self.assertEqual(taken["params"]["clip"], {"x": 0, "y": 0, "width": 640, "height": 360, "scale": 1})
+
     def test_a_page_is_held_at_each_moment_and_a_picture_taken_there(self):
         wanted = [(0.7, self.folder / "stills" / "one.png"), (2.25, self.folder / "stills" / "two.png")]
         told = []
@@ -341,6 +354,14 @@ class RealBrowserTest(unittest.TestCase):
         with serve.Stage(page=self.folder / "deck") as stage:
             printed = chrome.Chrome().print(stage.url(), self.folder / "deck.pdf")
         self.assertEqual(printed.read_bytes()[:5], b"%PDF-")
+
+    def test_a_page_is_printed_as_pictures(self):
+        with serve.Stage(page=self.folder / "deck") as stage:
+            printed = chrome.Chrome().print(stage.url(), self.folder / "deck.pdf", pictures=(320, 180))
+        written = printed.read_bytes()
+        self.assertEqual(written[:5], b"%PDF-")
+        self.assertIn(b"/Filter /DCTDecode", written)
+        self.assertIn(b"/Width 640 /Height 360", written)
 
 
 if __name__ == "__main__":

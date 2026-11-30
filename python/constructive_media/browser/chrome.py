@@ -67,9 +67,47 @@ _LAUNCH = (
     "os.execv(sys.argv[3], sys.argv[3:])\n"
 )
 _STATE = "JSON.stringify(window.__stage || null)"
+# A picture printed is taken at twice the page's size, so it stays sharp when it is looked at closely.
+PICTURE_SCALE = 2
+PICTURE_QUALITY = 92
+
+# Every image on the page has been read and can be drawn.
+_DRAWN = ("Promise.all(Array.prototype.map.call(document.images, function (image) {"
+          " return image.decode ? image.decode().catch(function () {}) : null; }))"
+          ".then(function () { return true; })")
+_LENGTH = "String(Math.max(document.documentElement.scrollHeight, document.body ? document.body.scrollHeight : 0))"
+
 _SETTLED = ("Promise.all([document.fonts ? document.fonts.ready : null, new Promise(function (done) {"
             " if (document.readyState === 'complete') done(); else addEventListener('load', done); })])"
             ".then(function () { return true; })")
+
+
+def _pdf_of(pictures: Sequence[bytes], pixels: tuple[int, int], size: tuple[int, int]) -> bytes:
+    """A PDF with a page for each JPEG picture, each `size` CSS pixels (a 96th of an inch) across and down."""
+    width, height = (round(side * 0.75, 2) for side in size)
+    objects: list[bytes] = [b"<< /Type /Catalog /Pages 2 0 R >>", b""]
+    kids = []
+    for picture in pictures:
+        image, content, page = len(objects) + 1, len(objects) + 2, len(objects) + 3
+        objects.append(b"<< /Type /XObject /Subtype /Image /Width %d /Height %d /ColorSpace /DeviceRGB "
+                       b"/BitsPerComponent 8 /Filter /DCTDecode /Length %d >>\nstream\n" % (*pixels, len(picture))
+                       + picture + b"\nendstream")
+        drawn = b"q %g 0 0 %g 0 0 cm /Im0 Do Q" % (width, height)
+        objects.append(b"<< /Length %d >>\nstream\n" % len(drawn) + drawn + b"\nendstream")
+        objects.append(b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 %g %g] /Contents %d 0 R "
+                       b"/Resources << /XObject << /Im0 %d 0 R >> >> >>" % (width, height, content, image))
+        kids.append(page)
+    objects[1] = b"<< /Type /Pages /Count %d /Kids [%s] >>" % (len(kids), b" ".join(b"%d 0 R" % kid for kid in kids))
+    out = bytearray(b"%PDF-1.4\n%\xe2\xe3\xcf\xd3\n")
+    starts = []
+    for number, body in enumerate(objects, 1):
+        starts.append(len(out))
+        out += b"%d 0 obj\n" % number + body + b"\nendobj\n"
+    table = len(out)
+    out += b"xref\n0 %d\n0000000000 65535 f \n" % (len(objects) + 1)
+    out += b"".join(b"%010d 00000 n \n" % start for start in starts)
+    out += b"trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % (len(objects) + 1, table)
+    return bytes(out)
 
 
 class Chrome:
@@ -169,8 +207,10 @@ class Chrome:
                     notes.append(_thrown(message["params"]))
         return list(dict.fromkeys(notes))
 
-    def print(self, url: str, target: Path) -> Path:
+    def print(self, url: str, target: Path, *, pictures: tuple[int, int] | None = None) -> Path:
         target = Path(target)
+        if pictures:
+            return self._pictures(url, target, pictures)
         with self._tab((1280, 960)) as tab:
             tab.call("Page.navigate", {"url": url})
             tab.call("Runtime.evaluate", {"expression": _SETTLED, "awaitPromise": True, "returnByValue": True})
@@ -178,6 +218,34 @@ class Chrome:
                                timeout=120.0)
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(base64.b64decode(printed["data"]))
+        return target
+
+    def _pictures(self, url: str, target: Path, size: tuple[int, int]) -> Path:
+        """The page as the screen shows it, cut into pages of `size` down its length, a picture to a page.
+
+        A browser draws a blur, a glow, a shadow and a gradient one way on the
+        screen and another way for a printer, so a page that was made to be
+        looked at can print wrong. A picture of it cannot.
+        """
+        width, height = size
+        with self._tab(size) as tab:
+            tab.call("Emulation.setDeviceMetricsOverride",
+                     {"width": width, "height": height, "deviceScaleFactor": PICTURE_SCALE, "mobile": False})
+            tab.call("Page.navigate", {"url": url})
+            tab.call("Runtime.evaluate", {"expression": _SETTLED, "awaitPromise": True, "returnByValue": True})
+            tab.call("Runtime.evaluate", {"expression": _DRAWN, "awaitPromise": True, "returnByValue": True},
+                     timeout=120.0)
+            long = _value({"result": tab.call("Runtime.evaluate", {"expression": _LENGTH, "returnByValue": True})})
+            count = max(1, round(float(long or height) / height))
+            pages = []
+            for number in range(count):
+                picture = tab.call("Page.captureScreenshot", {
+                    "format": "jpeg", "quality": PICTURE_QUALITY, "captureBeyondViewport": True,
+                    "clip": {"x": 0, "y": number * height, "width": width, "height": height, "scale": 1},
+                }, timeout=120.0)
+                pages.append(base64.b64decode(picture["data"]))
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(_pdf_of(pages, (width * PICTURE_SCALE, height * PICTURE_SCALE), (width, height)))
         return target
 
     @contextmanager

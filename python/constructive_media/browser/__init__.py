@@ -78,8 +78,14 @@ class Browser(Protocol):
         """
         ...
 
-    def print(self, url: str, target: Path) -> Path:
-        """Write `url` to `target` as a PDF, laid out as the page's own print styles ask."""
+    def print(self, url: str, target: Path, *, pictures: tuple[int, int] | None = None) -> Path:
+        """Write `url` to `target` as a PDF, laid out as the page's own print styles ask.
+
+        With `pictures`, a width and a height, the page is not printed but
+        photographed as the screen shows it, a picture of that size to a page,
+        down its whole length: for a page whose blurs, glows and gradients a
+        printer draws differently.
+        """
         ...
 
 
