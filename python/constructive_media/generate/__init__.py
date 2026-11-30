@@ -305,6 +305,7 @@ def make(
             ("steps", asked.steps), ("seed", asked.seed), ("file", str(target)),
             ("from", None if image is None else str(image)), ("project", project),
             ("like", None if like is None else str(like)), ("like_weight", asked.like_weight if like else None),
+            ("slot", _slot_of(maker, asked.medium)),
         ) if value is not None
     }
     cur = db.cursor()
@@ -348,6 +349,18 @@ def make(
     return Made(made, MADE, _one("g.id = %s", generation), **looked)
 
 
+def _slot_of(maker: Any, medium: str) -> str | None:
+    """The slot a maker fills, when it is not the one named for what it makes (music is a sound).
+
+    Kept with a request handed to a service, so whatever brings it in later asks the same slot.
+    """
+    registry = adapters.registry()
+    if any(one.name == maker.name for one in registry.available(medium)):
+        return None
+    return next((kind for kind in KINDS if kind != medium
+                 and any(one.name == maker.name for one in registry.available(kind))), None)
+
+
 def collect(*, maker: Any = None, settings: Settings | None = None) -> Collected:
     """Ask every service that was handed a request whether it has finished, and bring in what it made.
 
@@ -361,7 +374,7 @@ def collect(*, maker: Any = None, settings: Settings | None = None) -> Collected
             asked_of = maker
         else:
             try:
-                asked_of = adapters.get(one.medium, one.backend, settings=settings)
+                asked_of = adapters.get(one.params.get("slot") or one.medium, one.backend, settings=settings)
             except adapters.AdapterError:
                 found.lost.append(one)
                 continue

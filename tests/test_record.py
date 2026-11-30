@@ -85,6 +85,12 @@ class RecorderTest(unittest.TestCase):
             status, _ = self.ask("GET", f"/api/file?file={given}")
             self.assertEqual(status, 400, given)
 
+    def test_a_page_in_the_library_is_never_served_as_this_servers_own(self) -> None:
+        (self.library / "voices").mkdir(exist_ok=True)
+        (self.library / "voices" / "help.html").write_text("<script>fetch('/api/library')</script>")
+        status, _ = self.ask("GET", "/api/file?file=voices/help.html")
+        self.assertEqual(status, 403)
+
     def test_a_clip_is_refused_without_its_consent(self) -> None:
         _, data = self.ask("POST", "/api/takes?persona=ada&emotion=neutral", _wav())
         take = json.loads(data)["file"]

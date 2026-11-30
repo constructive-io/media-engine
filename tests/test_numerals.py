@@ -96,8 +96,22 @@ class AloudTest(unittest.TestCase):
             ("105 of them", "one hundred five of them"),
             ("a v2 build", "a v2 build"),
             ("no numbers here", "no numbers here"),
+            ("it fell to -5 overnight", "it fell to minus five overnight"),
+            ("an x-5 part", "an x-five part"),
+            ("$1 a day, £1 a week", "one dollar a day, one pound a week"),
+            ("$1.50 each", "one point five oh dollars each"),
+            ("pick 1,2 or 3", "pick one, two or three"),
         ]:
             self.assertEqual(numerals.aloud(written), said, written)
+
+
+class ComparedTest(unittest.TestCase):
+    def test_a_nought_after_the_point_is_zero_or_oh(self):
+        from constructive_media.audio import check
+
+        self.assertEqual(check.words("two point zero five"), check.words("2.05"))
+        self.assertEqual(check.words("two point oh"), check.words("2.0"))
+        self.assertEqual(check.word_error("it is -5 now", "it is minus five now"), 0.0)
 
 
 if __name__ == "__main__":

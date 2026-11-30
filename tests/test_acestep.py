@@ -73,7 +73,9 @@ class AceStepTest(unittest.TestCase):
         out = asked.pop("out")
         self.assertEqual(asked, {"prompt": WORDS, "seconds": 30.0, "seed": moss.seed_of(WORDS),
                                  "model": music.DEFAULT_MODEL, "steps": 8, "shift": 3.0, "lyrics": "",
-                                 "checkpoints": None})
+                                 "checkpoints": str(self.folder / "home" / "models" / "music" / "acestep")})
+        # The weights are kept in the models folder, never in the folder thrown away after a piece.
+        self.assertNotIn(str(Path(out).parent), asked["checkpoints"])
         # Written somewhere of its own, moved into place, and nothing left behind.
         self.assertNotEqual(Path(out), self.target)
         # What it keeps where it is run goes with the folder it was run in.

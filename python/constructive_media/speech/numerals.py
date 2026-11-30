@@ -138,8 +138,12 @@ def _fraction(number: float) -> str:
     return f"minus {said}" if number < 0 else said
 
 
-_WRITTEN = re.compile(r"(?<![\w.])(?P<cur>[$£€])?(?P<num>\d[\d,]*(?:\.\d+)?)(?P<tail>st|nd|rd|th|s|%|k)?(?![\w])", re.I)
+_WRITTEN = re.compile(r"(?<![\w.])(?P<neg>-)?(?P<cur>[$£€])?(?P<num>\d[\d,]*(?:\.\d+)?)(?P<tail>st|nd|rd|th|s|%|k)?(?![\w])",
+                      re.I)
 _CURRENCY = {"$": "dollars", "£": "pounds", "€": "euros"}
+_ONE_CURRENCY = {"$": "dollar", "£": "pound", "€": "euro"}
+#: Figures grouped in thousands as they are written: "1,000", "12,345,678". "1,2" is two numbers.
+_GROUPED = re.compile(r"\d{1,3}(?:,\d{3})+(?:\.\d+)?")
 _SAID_FIGURES = ["oh", *UNITS[1:10]]
 #: A range written with a dash between two numbers ("14-16") is said as the two of them.
 _RANGE = re.compile(r"(?<=\d)[-–](?=[$£€]?\d)")
@@ -160,9 +164,17 @@ def aloud(text: str) -> str:
 
 def _said(match: re.Match) -> str:
     number, tail, currency = match["num"], (match["tail"] or "").lower(), match["cur"]
+    ending = ""
     if number.endswith(","):
-        return _said_plain(number[:-1], tail, currency, match) + ","
-    return _said_plain(number, tail, currency, match)
+        number, ending = number[:-1], ","
+    if "," in number and not _GROUPED.fullmatch(number):
+        # Not thousands but a list: each number said on its own.
+        parts = number.split(",")
+        said = ", ".join(_said_plain(part, "", None, match) for part in parts[:-1])
+        said += ", " + _said_plain(parts[-1], tail, currency, match)
+    else:
+        said = _said_plain(number, tail, currency, match)
+    return ("minus " if match["neg"] else "") + said + ending
 
 
 def _said_plain(number: str, tail: str, currency: str | None, match: re.Match) -> str:
@@ -187,7 +199,7 @@ def _said_plain(number: str, tail: str, currency: str | None, match: re.Match) -
     elif tail == "k":
         said += " thousand"
     if currency:
-        said += " " + _CURRENCY[currency]
+        said += " " + (_ONE_CURRENCY if n == 1 and not after else _CURRENCY)[currency]
     return said
 
 

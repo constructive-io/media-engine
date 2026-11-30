@@ -400,6 +400,35 @@ class GenerateTest(DatabaseTest):
         (lost,) = generate.collect(settings=self.settings).lost
         self.assertEqual((lost.backend, lost.status), ("made-up-service", "queued"))
 
+    def test_music_from_a_service_is_brought_in_by_the_slot_that_asked_for_it(self):
+        class Composer(Service):
+            name = "made-up-composer"
+
+            def fetch(self, job, target):
+                import math
+                import struct
+                import wave
+
+                with wave.open(str(target), "wb") as out:
+                    out.setnchannels(1)
+                    out.setsampwidth(2)
+                    out.setframerate(16000)
+                    out.writeframes(b"".join(struct.pack("<h", int(8000 * math.sin(n / 8))) for n in range(16000)))
+                return target
+
+        composer = Composer()
+        registry = adapters.Registry()
+        for adapter in adapters.builtins():
+            registry.register(adapter, default=True)
+        registry.register(adapters.Adapter(slot="music", name="made-up-composer", factory=lambda: composer,
+                                           license="MIT", summary="a made-up service that writes music"))
+        with mock.patch("constructive_media.adapters._registry", registry):
+            asked = self.make("a made-up waltz", medium="audio", maker=composer)
+            self.assertEqual(asked.generation.params["slot"], "music")
+            composer.states["job-1"] = Job("succeeded")
+            found = generate.collect(settings=self.settings)
+        self.assertEqual((len(found.made), found.lost, found.failed), (1, [], []))
+
     def test_a_service_that_refuses_the_request_has_failed(self):
         class Shut(Service):
             def submit(self, request):

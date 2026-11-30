@@ -37,6 +37,9 @@ class Verdict:
     bled: str | None = None
 
 
+_FIGURE_WORDS = frozenset(("zero", "oh", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine"))
+
+
 def words(text: str | None) -> list[str]:
     """The words of a text as they are compared: lower case, no punctuation, numbers in words.
 
@@ -44,7 +47,14 @@ def words(text: str | None) -> list[str]:
     the same two words; neither is a mistake in the line.
     """
     said = numerals.aloud(text or "").lower().replace("-", " ").replace("–", " ")
-    return _NOT_A_WORD.sub("", said).split()
+    found = _NOT_A_WORD.sub("", said).split()
+    # After "point", a nought is said "zero" as often as "oh": they are one word here.
+    after_point = False
+    for at, word in enumerate(found):
+        if after_point and word == "zero":
+            found[at] = "oh"
+        after_point = word == "point" or (after_point and word in _FIGURE_WORDS)
+    return found
 
 
 def word_error(meant: str, heard: str) -> float:

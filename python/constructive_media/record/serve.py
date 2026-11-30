@@ -44,6 +44,10 @@ DAY = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 MOST_TAKE = 64 * 1024 * 1024
 TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml",
          ".wav": "audio/wav", ".flac": "audio/flac", ".woff2": "font/woff2", ".json": "application/json"}
+#: What /api/file hands out: sound, and nothing a browser would run. A library is written by
+#: whoever keeps it; a page in it must never be served as this server's own.
+SOUNDS = {".wav": "audio/wav", ".flac": "audio/flac", ".mp3": "audio/mpeg", ".m4a": "audio/mp4", ".ogg": "audio/ogg",
+          ".opus": "audio/ogg"}
 
 
 class Problem(Exception):
@@ -79,6 +83,8 @@ class Recorder:
         self._transcriber = transcriber
         self._listen = listen
         self._speaking = threading.Lock()
+        # Cutting a clip reads the library's manifest and writes it back: two at once would lose one.
+        self._clipping = threading.Lock()
         handler = type("Handler", (_Handler,), {"recorder": self})
         try:
             self._server = _Server(("127.0.0.1", port), handler)
@@ -183,8 +189,9 @@ class Recorder:
             except Exception:  # noqa: BLE001 - nothing can listen here: the clip is cut, its words left to a person
                 listens = None
         try:
-            return libraries.clip(self.library, persona, take, by=by, kind=kind, on=on, emotion=emotion,
-                                  transcriber=listens, **text)
+            with self._clipping:
+                return libraries.clip(self.library, persona, take, by=by, kind=kind, on=on, emotion=emotion,
+                                      transcriber=listens, **text)
         except libraries.LibraryError as error:
             raise Problem(HTTPStatus.UNPROCESSABLE_ENTITY, str(error)) from None
 
@@ -263,9 +270,11 @@ class _Handler(BaseHTTPRequestHandler):
                 self._send_json(HTTPStatus.OK, {"ok": True})
             elif route == "GET /api/file":
                 path = recorder.inside(query.get("file"))
+                if path.suffix.lower() not in SOUNDS:
+                    raise Problem(HTTPStatus.FORBIDDEN, "only takes and clips are handed out, as sound")
                 if not path.is_file():
                     raise Problem(HTTPStatus.NOT_FOUND, "there is no such file")
-                self._send_bytes(HTTPStatus.OK, path.read_bytes(), TYPES.get(path.suffix, "application/octet-stream"))
+                self._send_bytes(HTTPStatus.OK, path.read_bytes(), SOUNDS[path.suffix.lower()])
             elif route == "POST /api/clip":
                 self._send_json(HTTPStatus.OK, recorder.clip(self._json()))
             elif route == "POST /api/hear":
@@ -312,6 +321,7 @@ class _Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", kind)
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
         self.end_headers()
         self.wfile.write(body)
 

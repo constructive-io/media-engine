@@ -20,9 +20,10 @@ The interpreter is the one named in the settings, or the engine's own when
 ACE-Step is installed beside the engine.
 
 The model is `CONSTRUCTIVE_MEDIA_MODEL_MUSIC`, the name of an ACE-Step model
-(`acestep-v15-turbo` unless you say). It is fetched the first time, into
-`checkpoints` when the settings name a folder, and into ACE-Step's own folder
-when they do not.
+(`acestep-v15-turbo` unless you say). It is fetched the first time, about 10 GB,
+into `checkpoints` when the settings name a folder, and into `music/acestep`
+in the engine's models folder when they do not. It is kept there for the next
+time: never in the folder a piece is made in, which is thrown away.
 
 What is made has no voice in it: it is music to go under a script.
 
@@ -124,13 +125,13 @@ class AceStep:
 
     def asked(self, request: Request, out: Path) -> dict[str, Any]:
         """What the runner is told, for one request."""
-        checkpoints = self.options.get("checkpoints")
+        checkpoints = self.options.get("checkpoints") or self._settings.models_dir / "music" / "acestep"
         return {
             "prompt": request.prompt, "seconds": self.seconds(request),
             "seed": seed_of(request.prompt) if request.seed is None else int(request.seed),
             "model": self.model, "steps": int(request.steps or self.options["steps"]),
             "shift": float(self.options["shift"]), "lyrics": "",
-            "checkpoints": str(Path(str(checkpoints)).expanduser()) if checkpoints else None,
+            "checkpoints": str(Path(str(checkpoints)).expanduser()),
             "out": str(out),
         }
 
@@ -146,7 +147,8 @@ class AceStep:
         with tempfile.TemporaryDirectory(prefix="music-", dir=target.parent) as folder:
             out = Path(folder) / f"music{target.suffix}"
             command = self.command(request, out)
-            # Run in the folder of its own: ACE-Step keeps a cache where it is run, and that goes with the folder.
+            # Run in a folder of its own: ACE-Step keeps a cache where it is run, and that goes with the folder.
+            # Its weights do not: they are in `checkpoints`, which is never this folder.
             with gpu.alone(self._settings):
                 done = subprocess.run(command, capture_output=True, text=True, stdin=subprocess.DEVNULL, cwd=folder)
             if done.returncode or not out.is_file():

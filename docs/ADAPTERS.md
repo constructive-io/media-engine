@@ -740,8 +740,8 @@ Nothing in the engine imports it. A piece is thirty seconds unless you say,
 or a script's `duration:` does, from ten to six hundred, and comes out as a
 WAV file, two channels at 48 kHz, with no voice in it. The model is
 `CONSTRUCTIVE_MEDIA_MODEL_MUSIC`, `acestep-v15-turbo` unless you say; its
-weights, about 10 GB, are fetched the first time, into ACE-Step's own folder or
-the one `checkpoints` names. On an Apple M4 Max a minute of music takes about
+weights, about 10 GB, are fetched the first time, into the folder `checkpoints`
+names or else `music/acestep` in the engine's models folder, and kept there. On an Apple M4 Max a minute of music takes about
 twenty seconds once they are there.
 
 The same words with the same seed are the same music, and a request with no
