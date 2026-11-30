@@ -96,14 +96,16 @@ class Ready:
 
 
 class Prompted:
-    """Sounds made from their prompts by whatever fills the `audio` slot.
+    """Sounds made from their prompts by whatever fills the `audio` slot, and
+    music, a sound on the `music` track, by whatever fills the `music` slot.
 
     Each is a request like any other made of a model: put on record, made
     once, and handed back the next time the same words are asked for.
     """
 
     def __init__(self, settings: Settings | None = None, tell: Callable[[str], None] | None = None) -> None:
-        self._settings, self._tell, self._maker = settings, tell or (lambda message: None), None
+        self._settings, self._tell = settings, tell or (lambda message: None)
+        self._makers: dict[str, Any] = {}
 
     def _request(self, spec: dict[str, Any]) -> Any:
         from .. import generate
@@ -112,17 +114,22 @@ class Prompted:
         return generate.Request("audio", str(spec.get("prompt") or ""), seconds=float(seconds) if seconds else None,
                                 seed=None if seed is None else int(seed))
 
-    def maker(self) -> Any:
+    @staticmethod
+    def kind(spec: dict[str, Any]) -> str:
+        """What is asked for: music for a sound on the `music` track, a sound for any other."""
+        return "music" if spec.get("track") == "music" else "audio"
+
+    def maker(self, kind: str = "audio") -> Any:
         from .. import generate
 
-        if self._maker is None:
-            self._maker = generate.maker_for("audio", settings=self._settings)
-        return self._maker
+        if kind not in self._makers:
+            self._makers[kind] = generate.maker_for(kind, settings=self._settings)
+        return self._makers[kind]
 
     def cannot(self, name: str, spec: dict[str, Any]) -> str | None:
         """Why this sound cannot be made here, when that can be told without trying."""
         try:
-            check = getattr(self.maker(), "check", None)
+            check = getattr(self.maker(self.kind(spec)), "check", None)
             if check is not None:
                 check(self._request(spec))
         except (LookupError, RuntimeError) as error:
@@ -133,9 +140,9 @@ class Prompted:
         from .. import generate
 
         asked = self._request(spec)
-        if generate.make(asked, maker=self.maker(), dry_run=True, settings=self._settings).state == generate.WOULD:
+        if generate.make(asked, maker=self.maker(self.kind(spec)), dry_run=True, settings=self._settings).state == generate.WOULD:
             self._tell(f"  {name}: being made from its prompt")
-        done = generate.make(asked, maker=self.maker(), settings=self._settings)
+        done = generate.make(asked, maker=self.maker(self.kind(spec)), settings=self._settings)
         if done.state == generate.WAITING:
             raise generate.GenerateError(f"{done.backend} has been asked for it and has not made it yet; "
                                          "`media collect` brings it in, and then this can be rendered")
@@ -192,12 +199,16 @@ def ready(scene: conv.Scene, *, voices: Voices, among: Sequence[Path], text: str
     to_make: dict[str, int | None] = {}
     seen: set[tuple[str, bool]] = set()
     bad: set[str] = set()
+    # What a prompted sound is made from: its declaration, and the track it is played on when that names none.
+    prompts: dict[str, dict[str, Any]] = {}
     for at, track, sound, file in _played(scene):
         name, on_screen = sound or file or "", track == "video"
         if (name, on_screen) in seen:
             continue
         seen.add((name, on_screen))
         spec = scene["sounds"].get(sound) or {}
+        if sound and not spec.get("track") and track:
+            spec = dict(spec, track=track)
         written = file or spec.get("file")
         if not written:
             if sound not in scene["sounds"] or sound in left_out:
@@ -209,6 +220,7 @@ def ready(scene: conv.Scene, *, voices: Voices, among: Sequence[Path], text: str
             elif prompted is None:
                 problem(at, f"`{sound}` is made from a prompt, and nothing was given to make it with.\n{otherwise}")
             elif sound not in to_make:
+                prompts[sound] = spec
                 cannot = getattr(prompted, "cannot", None)
                 why = cannot(sound, spec) if cannot is not None else None
                 if why:
@@ -267,7 +279,7 @@ def ready(scene: conv.Scene, *, voices: Voices, among: Sequence[Path], text: str
     made: dict[str, Path] = {}
     for sound, at in to_make.items():
         try:
-            path = Path(prompted(sound, scene["sounds"][sound])).resolve()   # type: ignore[misc]
+            path = Path(prompted(sound, prompts.get(sound) or scene["sounds"][sound])).resolve()   # type: ignore[misc]
         except Exception as error:
             problem(at, f"`{sound}` could not be made from its prompt: {error}")
             continue

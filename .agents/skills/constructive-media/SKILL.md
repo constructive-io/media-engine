@@ -473,6 +473,8 @@ it lists only libraries anybody can fetch. One of them is
 everyday sounds, CC0, in banks. `media library add foley`, then `@include
 foley` at the top of a script and `[DOOR]` in it. A sound no bank has is made
 from a description: `media generate audio`, or `prompt:` under `@sounds`.
+Music too: a `prompt:` sound on the `music` track is made by the `music`
+slot, as music, and `media generate music` asks for one by itself.
 
 ## Pictures and video from a description
 
@@ -482,6 +484,7 @@ media generate image "the same harbour at night" --from harbour.png --size 1024x
 media generate video "fog lifting off the harbour" --seconds 2    # 832x480, minutes: say so before you start
 media generate video "fog drifting over the water" --from harbour.png --adapter ltx   # a still made to move: a plugin
 media generate audio "rain on a tin roof, steady" --seconds 6      # a sound, in about four seconds
+media generate music "warm felt piano and soft pads, slow, hopeful, no vocals" --seconds 60   # music, in about twenty seconds
 media generations                # every request, how it came out and where the file is
 media synthetic talk-over        # the clips of a cut that nobody filmed; status 1 when there are any
 media train ada photos/ada --word adamrsh --about "a woman" --by "Ada Marsh"   # teach the picture model a face: an hour or two
@@ -501,6 +504,11 @@ media train                      # what the picture model has been taught
   `CONSTRUCTIVE_MEDIA_EXTRA_AUDIO='{"python": "~/tools/sounds/bin/python"}'`.
   Apple silicon; about 6 GB of weights the first time. The same words are the
   same sound every time; `--again` makes another.
+- **Music needs ACE-Step, in a Python of its own.** Clone
+  `https://github.com/ACE-Step/ACE-Step-1.5`, run `uv sync` in it, then
+  `CONSTRUCTIVE_MEDIA_EXTRA_MUSIC='{"python": "/path/to/clone/.venv/bin/python"}'`.
+  About 10 GB of weights the first time. Ten to six hundred seconds, no voice;
+  describe the genre, mood, instruments and tempo, and say "no vocals".
 - **A still made to move needs the `ltx` plugin.** The engine's own video
   adapter starts from words and refuses a picture. `ltx` is in
   [media-engine-plugins](https://github.com/constructive-io/media-engine-plugins)

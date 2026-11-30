@@ -26,6 +26,7 @@ that does the job.
 | `image` | a picture made from a description | `mflux` |
 | `video` | a piece of video made from a description | `diffusers` |
 | `audio` | a sound made from a description | `moss` |
+| `music` | music made from a description, to go under a script | `acestep` |
 | `lip_sync` | a face re-timed to new speech | |
 | `effects` | audio effects | `ffmpeg` |
 | `text` | text generation and judgement | `http` |
@@ -708,6 +709,52 @@ says) and `codec` (the model that turns what the first writes into sound).
 
 `media say scene.conv out.flac --without-generated` leaves such sounds out
 of a render and says which they were.
+
+## Music
+
+`media generate music` hands a description to whatever fills the `music`
+slot, and so does a script: a sound with a `prompt:` and no `file:` that is
+on the `music` track, by its declaration or by the `[music …]` that plays it,
+is made as music, while a sound on any other track is still made by `audio`.
+What is made is a sound like any other, on record as `audio`.
+
+```
+@sounds
+BED: { prompt: "warm felt piano, soft pads, slow, hopeful, no vocals", duration: 60, track: music, loop: true }
+---
+[music BED fade-in:2]
+```
+
+`acestep` runs [ACE-Step 1.5](https://github.com/ACE-Step/ACE-Step-1.5)
+(MIT). ACE-Step wants Python 3.11 or 3.12 and brings PyTorch and much else, so
+it is run by a Python of its own, in a clone of its repository:
+
+```sh
+git clone https://github.com/ACE-Step/ACE-Step-1.5 ~/tools/acestep
+(cd ~/tools/acestep && uv sync)
+export CONSTRUCTIVE_MEDIA_EXTRA_MUSIC='{"python": "~/tools/acestep/.venv/bin/python"}'
+media generate music "warm felt piano and soft pads, slow, hopeful, no vocals" --seconds 60
+```
+
+Nothing in the engine imports it. A piece is thirty seconds unless you say,
+or a script's `duration:` does, from ten to six hundred, and comes out as a
+WAV file, two channels at 48 kHz, with no voice in it. The model is
+`CONSTRUCTIVE_MEDIA_MODEL_MUSIC`, `acestep-v15-turbo` unless you say; its
+weights, about 10 GB, are fetched the first time, into ACE-Step's own folder or
+the one `checkpoints` names. On an Apple M4 Max a minute of music takes about
+twenty seconds once they are there.
+
+The same words with the same seed are the same music, and a request with no
+seed is given one worked out from its words. `media generate music … --again`
+makes another. Describe what is heard: the genre, the mood, the instruments,
+a tempo, and "no vocals". `CONSTRUCTIVE_MEDIA_EXTRA_MUSIC` is a JSON object of
+`python`, `seconds` (how long a piece is when nobody says), `steps` (passes
+of the model, 8 for the turbo models), `shift` (how they are spread, 3 for
+the turbo models) and `checkpoints` (where the weights are kept).
+
+A service that makes music from words would fill the same slot, as a plugin:
+one that answers later has `submit`, `poll` and `fetch`, and `media collect`
+brings in what it made.
 
 ## Text
 

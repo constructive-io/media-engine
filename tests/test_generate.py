@@ -614,6 +614,10 @@ class BuiltInMakersTest(unittest.TestCase):
             self.assertEqual(found.name, name)
             self.assertIn(found.license, PERMISSIVE)
 
+    def test_music_is_a_kind_of_its_own_and_a_sound_on_record(self):
+        self.assertEqual(generate.KINDS["music"], "audio")
+        self.assertNotIn("music", generate.MEDIUMS)
+
     def test_an_unknown_medium_has_no_maker(self):
         with self.assertRaisesRegex(GenerateError, "unknown medium 'song'"):
             generate.maker_for("song")

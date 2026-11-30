@@ -664,6 +664,27 @@ class Recording(DatabaseTest, Rendered):
         with mock.patch.object(generate, "maker_for", nobody):
             self.assertEqual(scene.Prompted().cannot("WIND", {"prompt": "wind"}), "no 'audio' adapter is installed.")
 
+    def test_music_is_asked_of_the_music_slot_and_every_other_sound_of_the_audio_slot(self):
+        from constructive_media import generate
+
+        asked = []
+
+        class Maker:
+            def __init__(self, kind):
+                self.kind = kind
+
+            def check(self, request):
+                asked.append((self.kind, request.medium, request.prompt))
+
+        with mock.patch.object(generate, "maker_for", lambda kind, name=None, settings=None: Maker(kind)):
+            prompted = scene.Prompted()
+            self.assertIsNone(prompted.cannot("BED", {"prompt": "a made-up waltz", "track": "music"}))
+            self.assertIsNone(prompted.cannot("WIND", {"prompt": "wind", "track": "ambience"}))
+            self.assertIsNone(prompted.cannot("GULL", {"prompt": "one gull"}))
+        # Music is a sound all the same: the request is for audio, only the maker is another.
+        self.assertEqual(asked, [("music", "audio", "a made-up waltz"), ("audio", "audio", "wind"),
+                                 ("audio", "audio", "one gull")])
+
     def test_the_command_says_a_script_and_writes_it_down(self):
         self.listener.hears = lambda text, seed: MUDDLE if "step" in text else text
         script = self.script("[DING]\nGRACE: I am on my way over.\nADA: Mind the step by the old door.",

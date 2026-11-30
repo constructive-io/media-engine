@@ -49,6 +49,7 @@ SLOTS: dict[str, str] = {
     "image": "image generation",
     "video": "video generation",
     "audio": "a sound made from a description",
+    "music": "music made from a description, to go under a script",
     "lip_sync": "a face re-timed to new speech",
     "effects": "audio effects",
     "denoise": "a voice with the noise under it taken off",
@@ -251,6 +252,13 @@ def builtins() -> Iterator[Adapter]:
         factory=lazy("constructive_media.generate.moss:Moss"),
         license="MIT",
         summary="Sounds from a description with MOSS-SoundEffect, run by mlx-speech on Apple silicon",
+    )
+    yield Adapter(
+        slot="music",
+        name="acestep",
+        factory=lazy("constructive_media.generate.acestep:AceStep"),
+        license="MIT",
+        summary="Music from a description with ACE-Step 1.5, run in an interpreter that has it",
     )
     yield Adapter(
         slot="effects",

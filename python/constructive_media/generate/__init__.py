@@ -42,6 +42,8 @@ from ..settings import Settings
 
 #: What can be made, and what a file of it ends in. Each is also the slot that makes it.
 MEDIUMS = {"image": ".png", "video": ".mp4", "audio": ".wav"}
+#: What can be asked for, and the medium it is: music is a sound, made by the slot of its own name.
+KINDS = {**{medium: medium for medium in MEDIUMS}, "music": "audio"}
 #: The folder under the work folder that made files go to.
 FOLDER = "generated"
 #: What lineage says made them.
@@ -128,9 +130,13 @@ class Later(Protocol):
 
 
 def maker_for(medium: str, name: str | None = None, *, settings: Settings | None = None) -> Any:
-    """The chosen maker for a medium, or the configured default."""
-    if medium not in MEDIUMS:
-        raise GenerateError(f"unknown medium {medium!r}; what can be made is: {', '.join(MEDIUMS)}")
+    """The chosen maker for a medium, or the configured default.
+
+    `music` is asked for as a medium of its own and filled by the `music`
+    slot; what it makes is a sound, and is on record as `audio`.
+    """
+    if medium not in KINDS:
+        raise GenerateError(f"unknown medium {medium!r}; what can be made is: {', '.join(KINDS)}")
     return adapters.get(medium, name, settings=settings)
 
 

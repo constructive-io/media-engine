@@ -48,7 +48,7 @@ record of what was made, from what, and why stays in one database.
 * 🎙️ **[Voices](./docs/VOICES.md)** — `media clean` and `media reference` make a clip a voice can be cloned from, `media voice` gives it to a persona, `media audition` has it say lines it has never seen, and `media blend` and `media mimic` make a voice from others
 * 📚 **[Libraries](./docs/LIBRARIES.md)** — voices, sound banks and faces in repositories of their own, each voice with its consent; `media library add`, `search` and `check` use them, and `media library lock` and `install` keep a project's at a commit
 * 🧱 **[Boilerplates](./docs/PROJECTS.md)** — `media init workspace NAME` starts a project and `media init deck NAME` adds a deck to it, from a repository of templates that `pgpm init --repo` reads too
-* 🖼️ **[Pictures and video](./docs/ADAPTERS.md#pictures-and-video)** — `media generate image`, `media generate video` and `media generate audio` hand a description to a model on your own machine and put what it makes on record as generated; a script's `prompt:` sounds are made the same way; `media generations` lists every request and `media synthetic` lists the clips of a cut that nobody filmed
+* 🖼️ **[Pictures and video](./docs/ADAPTERS.md#pictures-and-video)** — `media generate image`, `media generate video`, `media generate audio` and `media generate music` hand a description to a model on your own machine and put what it makes on record as generated; a script's `prompt:` sounds are made the same way; `media generations` lists every request and `media synthetic` lists the clips of a cut that nobody filmed
 * 💬 **[Talking with a model](./docs/TALK.md)** — `media talk` serves a page on your own machine that hears you, answers a sentence at a time and stops when it is spoken over; `--measure` times each of the three models
 * 🔌 **[Plugins for the rest](#pluggable-by-design)** — `media revoice` says a recording again in another voice, `media separate` takes a voice out from over music and `media lipsync` makes a face say a recording, each through a plugin
 * ⚖️ **[One license rule](./docs/LICENSING.md)** — the code is MIT and imports only MIT, Apache-2.0 and BSD packages; `tests/test_licenses.py` fails the build otherwise, and no model weights, voices or footage are in the repository
@@ -511,8 +511,8 @@ somebody's: who said it may be learned is asked every time and kept beside it.
 
 `media generate` hands a description to a model and keeps what it makes apart
 from what was filmed. `image` is filled by [mflux](https://github.com/filipstrand/mflux)
-running FLUX.2 klein, `video` by Wan through diffusers and `audio` by
-MOSS-SoundEffect through mlx-speech, all on your own machine and all
+running FLUX.2 klein, `video` by Wan through diffusers, `audio` by
+MOSS-SoundEffect through mlx-speech and `music` by ACE-Step, all on your own machine and all
 installed by you; [docs/ADAPTERS.md](./docs/ADAPTERS.md#pictures-and-video)
 says how, and how long each takes. Every request is a row, with its words,
 model, settings and seed, whether it worked or not, and `media generations`
