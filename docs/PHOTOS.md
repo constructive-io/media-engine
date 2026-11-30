@@ -189,6 +189,50 @@ to name and what has no date, each with the name it would get, and sorts what
 is chosen or everything done in one batch. In a photograph, **Done** (or `D`)
 sorts it there and then and goes on to the next.
 
+### Look-alikes: one picture kept more than once
+
+A print scanned twice, a copy made smaller to email, a JPEG saved from a
+TIFF, the same photograph with a date written on it: the files differ, so no
+hash finds them. `media photos alike --find` finds them by how they look:
+
+1. **A fingerprint.** Each photograph is made tiny (9 by 8, grey) and each
+   pixel compared with its neighbour: 64 answers that hardly change however
+   it was resized, saved or lightened. They are kept for every quarter turn,
+   so a copy scanned on its side is found too.
+2. **Its edges.** Pages of text, or portraits against one studio backdrop,
+   have alike fingerprints too. So each close pair is compared again by its
+   edges, larger, allowing a small shift for a different crop: the same
+   picture lines up, a different page does not.
+
+A pair whose fingerprints are close and whose edges line up well is **sure**;
+one less close is **maybe**, for a person to look at. Every set comes with
+its best copy starred and why: the most pixels, the least squeezed, TIFF or
+PNG over JPEG, the sharpest at one size, a camera's date, the most names. A
+set whose copies differ a little (a caption, writing, a crop) says so, and is
+never settled without a person choosing, because the copy with the writing
+may be the one to keep.
+
+Keeping a copy gives it every name, date and done mark of the others, and
+takes the others off record. Their files go into a folder or the trash, a
+choice made each time. A file set aside is remembered by its hash, so if it
+turns up again it is a copy of the one kept, not a new photograph. If a copy
+set aside was sorted and the one kept was not, the one kept takes its place
+in the sorted folder. "Not the same photo" is kept too, and never asked again.
+
+```sh
+media photos alike --find                              # list the sets, sure first, the best copy starred
+media photos alike --keep-sure --aside ~/Pictures/Duplicates   # keep the starred copy of every sure set
+media photos alike --keep-sure --trash                 # the same, the others to the trash
+media photos empty ~/Pictures/Duplicates --apply       # to the trash: only files that are copies kept elsewhere
+media photos undo                                      # put any of it back
+```
+
+On the page, **Look-alikes** shows each set side by side: click a copy (or
+press `1`–`9`) to keep it, `Enter` to settle the set, `K` if they are not the
+same photograph. "Keep ★ in every sure set" does the lot at once, and "Empty
+the duplicates folder into the Trash" moves only files that are copies of a
+photograph kept elsewhere, each checked by its hash.
+
 ### Keeping what people said
 
 The names, dates and done marks people give are the only part that cannot be
@@ -248,9 +292,11 @@ looks at everything with another.
 | `moves` | Every file copied, renamed, sorted or set aside, by batch, and when it was put back |
 | `copies` | Every file a photograph was found as, with its whole hash |
 | `people` | What a person is called in file names, where it is not their first name |
+| `alike` | Pairs of photographs that look like one picture: how alike, whether sure, and what a person said |
+| `merged` | Files set aside for a better copy, by hash, and the copy kept |
 
 `photos` also keeps each photograph's whole hash, its lasting id, when it was
-done and the folder it was sorted into.
+done, the folder it was sorted into, its fingerprint and its sharpness.
 
 ## What it does not do yet
 
@@ -258,5 +304,5 @@ done and the folder it was sorted into.
   name copies; the EXIF in the files is not changed.
 - **HEIC.** Photographs from recent iPhones are put on record but not read;
   Pillow cannot open them without a plugin whose library is LGPL.
-- **Near duplicates.** The same photograph saved twice is one photograph only
-  when its bytes are identical; a second scan or a resized copy is another.
+- **Heavy crops.** A copy cut down to one face from a group, or a collage,
+  is not found as a look-alike: its fingerprint is of a different picture.

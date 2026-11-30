@@ -238,7 +238,8 @@ def batches() -> list[Batch]:
 def undo(batch: Any | None = None) -> tuple[Any, int, list[tuple[str, str]]]:
     """Put a batch back: the latest one not yet undone, unless one is named.
 
-    A rename, a sort or a file set aside is moved back. A copy is removed, but
+    A rename, a sort, a file set aside or dropped for a better copy, or one
+    put in the trash, is moved back. A copy is removed, but
     only while it is still the same file that was copied: a copy someone has
     since changed is left.
     """
@@ -262,20 +263,29 @@ def undo(batch: Any | None = None) -> tuple[Any, int, list[tuple[str, str]]]:
     for move_id, asset_id, mode, source, target in rows:
         source_path, target_path = Path(source), Path(target)
         try:
-            if mode in ("rename", "sort", "aside"):
+            if mode in _MOVED:
                 if source_path.exists():
                     raise OrganizeError("something is back where it came from")
+                if not target_path.exists():
+                    raise OrganizeError("it is not where it was put (emptied from the trash?)")
                 source_path.parent.mkdir(parents=True, exist_ok=True)
-                os.rename(target_path, source_path)
-                if mode != "rename":
+                try:
+                    os.rename(target_path, source_path)
+                except OSError as error:
+                    if error.errno != 18:  # another disk: copy, then remove
+                        raise
+                    shutil.move(target_path, source_path)
+                if mode in ("sort", "aside", "drop"):
                     _tidy(target_path.parent, Path(os.path.commonpath([source_path, target_path])))
-            else:
+            elif mode == "copy":
                 cur.execute("SELECT content_hash FROM media.assets WHERE id = %s", (asset_id,))
                 known = cur.fetchone()
                 if known and target_path.exists() and quick_hash(target_path) != known[0]:
                     raise OrganizeError("the copy has been changed since, so it is left")
                 target_path.unlink(missing_ok=True)
                 _tidy(target_path.parent, root)
+            else:
+                raise OrganizeError(f"a move of the kind {mode!r} cannot be put back by this version")
         except (OSError, OrganizeError) as error:
             failed.append((target, str(error)))
             continue
@@ -288,8 +298,25 @@ def undo(batch: Any | None = None) -> tuple[Any, int, list[tuple[str, str]]]:
                 unit.execute("UPDATE media.assets SET path = %s WHERE id = %s", (source, asset_id))
             if mode == "sort":
                 unit.execute("UPDATE media_image.photos SET sorted_into = NULL WHERE asset_id = %s", (asset_id,))
+            if mode in ("drop", "trash"):
+                # Back, and no longer a copy of the one kept: added again, it is a photograph of its own.
+                unit.execute("DELETE FROM media_image.merged WHERE sha256 = %s", (_sha256(source_path),))
         undone += 1
     return batch, undone, failed
+
+
+#: Moves undone by moving the file back.
+_MOVED = ("rename", "sort", "aside", "drop", "trash")
+
+
+def _sha256(path: Path) -> str:
+    import hashlib
+
+    digest = hashlib.sha256()
+    with open(path, "rb") as handle:
+        while block := handle.read(1 << 20):
+            digest.update(block)
+    return digest.hexdigest()
 
 
 def _tidy(folder: Path, root: Path | None) -> None:

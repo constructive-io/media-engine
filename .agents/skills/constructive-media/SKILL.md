@@ -4,7 +4,7 @@ description: Constructive Media — one engine for video, images, audio and voic
 compatibility: Python 3.11+, PostgreSQL 17+ with pgvector, pgpm, ffmpeg, whisper.cpp; Chrome or Chromium for video of a page
 metadata:
   author: constructive-io
-  version: "0.26.0"
+  version: "0.27.0"
 ---
 
 # Constructive Media
@@ -425,6 +425,8 @@ media photos organize --into ~/Pictures/In\ order --apply  # copy, the originals
 media photos done --ready                              # mark gone-through photographs done
 media photos sort ~/Pictures/Family/Sorted --apply      # 2005-04-09-Ada-Ben-9f2c41ab07.jpg; duplicates set aside
 media photos export ~/tags.jsonl                        # every name, date and done mark, by file hash
+media photos alike --find                              # rescans and smaller copies of one picture; best starred
+media photos alike --keep-sure --aside ~/Duplicates     # keep the best, names carried over; or --trash
 media photos undo                         # put the last batch back
 ```
 

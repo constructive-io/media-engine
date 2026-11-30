@@ -97,6 +97,10 @@ class Photos:
             from . import sorting
 
             return {**sorting.state(), "list": sorting.waiting(query.get("kind", "ready"), int(query.get("limit", 2000)))}
+        if path == "/api/alike":
+            from . import alike
+
+            return [_set(each) for each in alike.sets(sure_only=query.get("sure") == "1")]
         if path == "/api/batches":
             from . import organize
 
@@ -178,6 +182,8 @@ class Photos:
             short = sorting.set_short_name(body["person"], body.get("short"))
             steps = sorting.stale()
             return {"short": short, "renamed": sorting.apply(steps).renamed if steps else 0}
+        if path.startswith("/api/alike/"):
+            return _alike(path.rsplit("/", 1)[1], body)
         if path == "/api/organize/undo":
             batch, undone, failed = organize.undo(body.get("batch") or None)
             return {"batch": str(batch), "undone": undone, "failed": failed}
@@ -200,6 +206,42 @@ class Photos:
 
 #: What can change a sorted photograph's name: who is in it, or when it was taken.
 _RENAMES = {"/api/name", "/api/name-group", "/api/draw", "/api/date"}
+
+
+def _alike(action: str, body: dict[str, Any]) -> Any:
+    """What the Look-alikes tab asks: find them, keep one copy of a set, say a set is different, empty a folder."""
+    from . import alike
+
+    where = {"trash": True} if body.get("trash") else {"aside": _folder(body["aside"]) if body.get("aside") else None}
+    if action == "find":
+        found = alike.find()
+        return {"fingerprinted": found.fingerprinted, "pairs": found.pairs, "sure": found.sure}
+    if action == "keep":
+        return _kept([alike.keep(body["keeper"], body["others"], **where)])
+    if action == "keep-sure":
+        done = [alike.keep(each.best, [copy.id for copy in each.copies], **where)
+                for each in alike.sets(sure_only=True) if not each.differ]
+        return _kept(done)
+    if action == "different":
+        return {"different": alike.different(body["photos"])}
+    if action == "empty":
+        emptied = alike.empty(_folder(body["folder"]), apply=bool(body.get("apply")))
+        return {"batch": str(emptied.batch), "trashed": emptied.trashed, "kept": [list(item) for item in emptied.kept[:50]],
+                "keptCount": len(emptied.kept)}
+    return None
+
+
+def _kept(done: list[Any]) -> dict[str, Any]:
+    return {"sets": len(done), "dropped": sum(d.dropped for d in done), "files": sum(d.files for d in done),
+            "names": sum(d.names for d in done), "failed": [list(f) for d in done for f in d.failed],
+            "batch": str(done[-1].batch) if done else None}
+
+
+def _set(each: Any) -> dict[str, Any]:
+    return {"number": each.number, "best": each.best, "sure": each.sure, "differ": each.differ,
+            "copies": [{"id": c.id, "path": c.path, "name": Path(c.path).name, "width": c.width, "height": c.height,
+                        "bytes": c.bytes, "date": c.date, "named": c.named, "sorted": c.sorted,
+                        "reasons": c.reasons} for c in each.copies]}
 
 
 def _folder(text: str) -> Path:
@@ -228,10 +270,12 @@ def summary() -> dict[str, Any]:
                       AND persona_id IS NULL AND NOT ignored),
                   (SELECT count(*) FROM media.assets a LEFT JOIN media_image.photos p ON p.asset_id = a.id
                     WHERE a.medium = 'image' AND p.looked_at IS NULL),
-                  (SELECT count(*) FROM media_image.photos WHERE sorted_into IS NULL)""")
-    total, undated, faces, named, suggested, groups, unlooked, unsorted = cur.fetchone()
+                  (SELECT count(*) FROM media_image.photos WHERE sorted_into IS NULL),
+                  (SELECT count(*) FROM (SELECT a FROM media_image.alike WHERE verdict IS NULL
+                                         UNION SELECT b FROM media_image.alike WHERE verdict IS NULL) x)""")
+    total, undated, faces, named, suggested, groups, unlooked, unsorted, alike = cur.fetchone()
     return {"photos": total, "undated": undated, "faces": faces, "named": named, "suggested": suggested,
-            "groups": groups, "unlooked": unlooked, "unsorted": unsorted,
+            "groups": groups, "unlooked": unlooked, "unsorted": unsorted, "alike": alike,
             "years": [[year, count] for year, count in photos.years()]}
 
 

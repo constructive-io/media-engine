@@ -455,3 +455,134 @@ class GuardTest(unittest.TestCase):
         with urllib.request.urlopen(f"{server.address}/", timeout=5) as answer:
             page = answer.read().decode()
         self.assertIn(server.token, page)
+
+
+def scene(path: Path, seed: int, size=(1200, 900), turn: int = 0, quality: int = 92) -> Path:
+    """A made-up photograph: soft shapes with fine grain, the same for one seed at any size."""
+    import numpy as np
+    from PIL import Image
+
+    rng = np.random.default_rng(seed)
+    coarse = Image.fromarray((rng.random((9, 12, 3)) * 255).astype("uint8")).resize((1200, 900), Image.BICUBIC)
+    grain = (np.random.default_rng(seed + 1000).random((900, 1200, 3)) * 40 - 20)
+    image = Image.fromarray(np.clip(np.asarray(coarse, dtype=np.float32) + grain, 0, 255).astype("uint8"))
+    image = image.resize(size, Image.LANCZOS)
+    if turn:
+        image = image.rotate(90 * turn, expand=True)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    image.save(path, "JPEG", quality=quality)
+    return path
+
+
+@needs_pictures
+class AlikeTest(DatabaseTest):
+    """One picture kept more than once, its files all different."""
+
+    def setUp(self):
+        super().setUp()
+        from constructive_media import photos
+
+        self.folder = Path(tempfile.mkdtemp())
+        self.addCleanup(__import__("shutil").rmtree, self.folder, True)
+        self.aside = Path(tempfile.mkdtemp())
+        self.addCleanup(__import__("shutil").rmtree, self.aside, True)
+        scene(self.folder / "scans" / "ada-1.jpg", 1)                          # the best copy
+        scene(self.folder / "web" / "ada-2.jpg", 1, size=(400, 300), quality=60)  # made small and squeezed
+        scene(self.folder / "sideways" / "ada-3.jpg", 1, size=(800, 600), turn=1)  # scanned on its side
+        scene(self.folder / "scans" / "ben-4.jpg", 2)                          # another picture
+        photos.add(self.folder, using=_Finder())
+
+    def id_of(self, name):
+        return str(self.query("SELECT id FROM media.assets WHERE path ~ %s", (f"/{name}\\.jpg$",))[0][0])
+
+    def test_copies_are_found_however_they_were_saved_and_the_best_is_chosen(self):
+        from constructive_media.photos import alike
+
+        found = alike.find()
+        self.assertEqual(found.fingerprinted, 0, "photos add fingerprinted them")
+        [one] = alike.sets()
+        self.assertEqual({Path(c.path).name for c in one.copies}, {"ada-1.jpg", "ada-2.jpg", "ada-3.jpg"})
+        self.assertTrue(one.sure)
+        self.assertEqual(one.best, self.id_of("ada-1"))
+        self.assertIn("largest", next(c for c in one.copies if c.id == one.best).reasons)
+
+    def test_keeping_one_gives_it_the_names_and_sets_the_others_aside_and_back(self):
+        from constructive_media import photos
+        from constructive_media.faces import store
+        from constructive_media.photos import alike
+
+        alike.find()
+        [[small_face]] = self.query("SELECT f.id FROM media_image.faces f JOIN media.assets a ON a.id = f.asset_id "
+                                    "WHERE a.path ~ 'ada-2'")
+        store.name_faces([small_face], "Ada Example", new=True)
+        dates.set_by_person([self.id_of("ada-2")], dates.parse("1987"))
+        best, small, side = self.id_of("ada-1"), self.id_of("ada-2"), self.id_of("ada-3")
+        kept = alike.keep(best, [small, side], aside=self.aside)
+        self.assertEqual((kept.dropped, kept.files, kept.names, kept.failed), (2, 2, 1, []))
+        self.assertEqual(sorted(p.name for p in self.aside.iterdir()), ["ada-2.jpg", "ada-3.jpg"])
+        self.assertEqual(self.query("SELECT count(*) FROM media.assets")[0][0], 2, "the others are off record")
+        row = self.query("""SELECT pe.name, p.taken_source FROM media_image.faces f JOIN media.personas pe ON pe.id = f.persona_id
+                             JOIN media_image.photos p ON p.asset_id = f.asset_id WHERE f.asset_id = %s""", (best,))
+        self.assertEqual(tuple(row[0]), ("Ada Example", "person"))
+        self.assertEqual(alike.sets(), [])
+
+        # Found again, a copy set aside is the kept photograph's, not one of its own.
+        added = photos.add(self.aside, using=_Finder())
+        self.assertEqual(added.new, 0)
+        self.assertEqual(self.query("SELECT count(*) FROM media_image.copies WHERE asset_id = %s", (best,))[0][0], 3)
+
+        organize.undo()
+        self.assertTrue((self.folder / "web" / "ada-2.jpg").exists())
+        self.assertTrue((self.folder / "sideways" / "ada-3.jpg").exists())
+        self.assertEqual(self.query("SELECT count(*) FROM media_image.merged")[0][0], 0)
+
+    def test_different_photographs_are_not_asked_about_again(self):
+        from constructive_media.photos import alike
+
+        alike.find()
+        [one] = alike.sets()
+        alike.different([copy.id for copy in one.copies])
+        self.assertEqual(alike.sets(), [])
+        alike.find()
+        self.assertEqual(alike.sets(), [], "what a person said is kept")
+
+    def test_a_folder_of_copies_is_emptied_only_of_copies_kept_elsewhere(self):
+        from unittest import mock
+
+        from constructive_media.photos import alike
+
+        bin_ = Path(tempfile.mkdtemp())
+        self.addCleanup(__import__("shutil").rmtree, bin_, True)
+        twin = self.aside / "ada-1 copy.jpg"
+        twin.write_bytes((self.folder / "scans" / "ada-1.jpg").read_bytes())
+        stranger = scene(self.aside / "nobody.jpg", 9)
+        from constructive_media import photos
+
+        photos.add(self.aside, using=_Finder())
+        with mock.patch.object(alike, "trash_folder", return_value=bin_):
+            plan = alike.empty(self.aside)
+            self.assertEqual((plan.trashed, [Path(p).name for p, _ in plan.kept]), (1, ["nobody.jpg"]))
+            self.assertTrue(twin.exists(), "a plan moves nothing")
+            done = alike.empty(self.aside, apply=True)
+        self.assertEqual(done.trashed, 1)
+        self.assertFalse(twin.exists())
+        self.assertTrue(stranger.exists())
+        self.assertEqual([p.name for p in bin_.iterdir()], ["ada-1 copy.jpg"])
+        organize.undo()
+        self.assertTrue(twin.exists())
+
+    def test_the_page_settles_a_set(self):
+        from constructive_media.photos.serve import Photos
+
+        server = Photos(port=0)
+        self.addCleanup(server._server.server_close)
+        found = server.post("/api/alike/find", {})
+        self.assertEqual(found["sure"] >= 2, True)
+        [one] = server.get("/api/alike", {})
+        self.assertEqual(server.get("/api/summary", {})["alike"], 3)
+        others = [c["id"] for c in one["copies"] if c["id"] != one["best"]]
+        kept = server.post("/api/alike/keep", {"keeper": one["best"], "others": others, "aside": str(self.aside)})
+        self.assertEqual((kept["sets"], kept["files"], kept["failed"]), (1, 2, []))
+        self.assertEqual(server.get("/api/alike", {}), [])
+        with self.assertRaises(ValueError):
+            server.post("/api/alike/keep-sure", {"aside": "relative"})

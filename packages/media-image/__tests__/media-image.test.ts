@@ -149,3 +149,34 @@ describe('sorting', () => {
     expect(rows.map((row: { mode: string }) => row.mode)).toEqual(['sort', 'aside']);
   });
 });
+
+describe('look-alikes', () => {
+  const two = async (): Promise<[string, string]> => {
+    const { rows } = await pg.query(
+      `INSERT INTO media.assets (medium, path, content_hash)
+       VALUES ('image', 'a.jpg', 'ha'), ('image', 'b.jpg', 'hb') RETURNING id`
+    );
+    const ids = rows.map((row: { id: string }) => row.id).sort();
+    return [ids[0], ids[1]];
+  };
+
+  it('keeps each pair once, in order, with what a person said of it', async () => {
+    const [a, b] = await two();
+    await pg.query(
+      `INSERT INTO media_image.alike (a, b, distance, edges, sure, verdict) VALUES ($1, $2, 3, 0.9, true, 'different')`, [a, b]
+    );
+    await expect(
+      pg.query(`INSERT INTO media_image.alike (a, b, distance, edges, sure) VALUES ($2, $1, 3, 0.9, true)`, [a, b])
+    ).rejects.toThrow();
+  });
+
+  it('forgets a file set aside when the copy kept goes', async () => {
+    const [a] = await two();
+    await pg.query(
+      `INSERT INTO media_image.merged (sha256, quick_hash, keeper) VALUES ($1, 'q', $2)`, ['b'.repeat(64), a]
+    );
+    await pg.query(`DELETE FROM media.assets WHERE id = $1`, [a]);
+    const { rows } = await pg.query(`SELECT count(*)::int AS n FROM media_image.merged`);
+    expect(rows[0].n).toBe(0);
+  });
+});

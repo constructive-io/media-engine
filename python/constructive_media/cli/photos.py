@@ -128,6 +128,32 @@ def register(commands: argparse._SubParsersAction) -> None:
     action.add_argument("file", type=Path)
     action.set_defaults(run=run_import)
 
+    action = actions.add_parser(
+        "alike", help="find photographs that are one picture kept more than once, and keep the best copy",
+        description="Find photographs that are one picture kept more than once though their files differ: a "
+                    "print scanned twice, a smaller copy, a JPEG saved from a TIFF. Each is fingerprinted by how "
+                    "it looks, at every quarter turn, and pairs are checked by their edges. Lists each set, sure "
+                    "or maybe, with the best copy starred and why. --keep-sure keeps the starred copy of every "
+                    "sure set whose copies do not differ: it gets the others' names, dates and done marks, and "
+                    "the others are moved --aside into a folder or to the --trash, and taken off record. "
+                    "`media photos undo` puts them back.")
+    action.add_argument("--find", action="store_true", help="look for look-alikes first (fingerprints what is new)")
+    action.add_argument("--keep-sure", action="store_true", help="keep the starred copy of every sure set")
+    where = action.add_mutually_exclusive_group()
+    where.add_argument("--aside", type=Path, metavar="FOLDER", help="move the other copies into this folder")
+    where.add_argument("--trash", action="store_true", help="move the other copies to the trash")
+    action.add_argument("--show", type=int, default=20, metavar="N", help="how many sets to list (default: 20)")
+    action.set_defaults(run=run_alike)
+
+    action = actions.add_parser(
+        "empty", help="move a folder of duplicate copies to the trash, each checked to be a copy kept elsewhere",
+        description="Move every file in a folder of copies (Duplicates) to the trash, but only those whose whole "
+                    "hash is that of a photograph kept elsewhere, or of a lesser copy set aside for one. Anything "
+                    "else is left, and said why. Nothing moves without --apply.")
+    action.add_argument("folder", type=Path)
+    action.add_argument("--apply", action="store_true", help="do it, rather than say what would be done")
+    action.set_defaults(run=run_empty)
+
     command = commands.add_parser(
         "faces", help="find, group and name the faces in photographs",
         description="The faces in photographs on record: found and put into numbers by a model, grouped when "
@@ -388,4 +414,51 @@ def run_import(arguments: argparse.Namespace) -> int:
     done = sorting.import_(arguments.file)
     print(f"{done.photos} photographs found by their hash ({done.unknown} not on record): {done.named} faces "
           f"named, {done.drawn} drawn")
+    return 0
+
+
+def run_alike(arguments: argparse.Namespace) -> int:
+    from ..photos import PhotoError, alike
+
+    if arguments.find:
+        found = alike.find(say=_say)
+        print(f"{found.pairs} pairs look alike, {found.sure} surely ({found.fingerprinted} photographs fingerprinted)")
+    sets = alike.sets()
+    for each in sets[:arguments.show]:
+        flags = ("sure" if each.sure else "maybe") + (", they differ a little" if each.differ else "")
+        print(f"  set {each.number} ({flags})")
+        for copy in each.copies:
+            star = "*" if copy.id == each.best else " "
+            why = f"  [{', '.join(copy.reasons)}]" if copy.reasons else ""
+            print(f"   {star} {copy.width}x{copy.height} {copy.bytes // 1000:>6} KB  {Path(copy.path).name}{why}")
+    if len(sets) > arguments.show:
+        print(f"  ... and {len(sets) - arguments.show} more sets")
+    if not arguments.keep_sure:
+        sure = sum(each.sure and not each.differ for each in sets)
+        print(f"{len(sets)} sets, {sure} sure. Keep the starred copy of the sure ones with --keep-sure and --aside "
+              "FOLDER or --trash, or choose on the page (media photos serve, Look-alikes).")
+        return 0
+    if not arguments.trash and arguments.aside is None:
+        raise PhotoError("say where the other copies go: --aside FOLDER or --trash")
+    kept = [alike.keep(each.best, [copy.id for copy in each.copies], aside=arguments.aside, trash=arguments.trash)
+            for each in sets if each.sure and not each.differ]
+    for done in kept:
+        for source, why in done.failed:
+            print(f"  failed       {source}: {why}")
+    print(f"{len(kept)} sets settled: {sum(d.files for d in kept)} files "
+          f"{'in the trash' if arguments.trash else 'set aside'}, {sum(d.names for d in kept)} names carried over. "
+          "To put them back: media photos undo")
+    return 0
+
+
+def run_empty(arguments: argparse.Namespace) -> int:
+    from ..photos import alike
+
+    done = alike.empty(arguments.folder, apply=arguments.apply)
+    for path, why in done.kept[:20]:
+        print(f"  left         {Path(path).name}: {why}")
+    if not arguments.apply:
+        print(f"{done.trashed} files would go to the trash, {len(done.kept)} left. Nothing was changed: add --apply.")
+        return 0
+    print(f"{done.trashed} files moved to the trash, {len(done.kept)} left. To put them back: media photos undo")
     return 0

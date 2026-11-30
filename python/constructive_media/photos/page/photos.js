@@ -40,6 +40,7 @@ async function refresh() {
   $("count-groups").textContent = summary.groups || "";
   $("count-suggested").textContent = summary.suggested || "";
   $("count-unsorted").textContent = summary.unsorted || "";
+  $("count-alike").textContent = summary.alike || "";
   status(`${summary.photos.toLocaleString()} photos · ${summary.faces.toLocaleString()} faces · ` +
          `${summary.named.toLocaleString()} named` + (summary.unlooked ? ` · ${summary.unlooked} not yet looked at` : ""));
   $("names").replaceChildren(...names.map((n) => el("option", { value: n.name })));
@@ -70,7 +71,7 @@ function whoIs(text) {
 // Tabs -------------------------------------------------------------------------------------------
 
 const shown = {};
-const VIEWS = { photos: drawGrid, groups: loadGroups, review: loadReview, people: loadPeople, sort: loadSort, organize: loadBatches };
+const VIEWS = { photos: drawGrid, groups: loadGroups, review: loadReview, people: loadPeople, sort: loadSort, alike: loadAlike, organize: loadBatches };
 
 function show(view) {
   if (!(view in VIEWS)) view = "photos"; // an old or mistyped link
@@ -711,6 +712,145 @@ $("s-undo").onclick = async () => {
   loadSort();
 };
 
+// Look-alikes -------------------------------------------------------------------------------------
+
+const alikeState = { sets: [], focus: 0, keep: new Map() };
+$("a-aside").value = localStorage.getItem("alikeAside") || "";
+for (const radio of document.querySelectorAll('#alike-where input[name="a-to"]')) {
+  radio.checked = radio.value === (localStorage.getItem("alikeTo") || "aside");
+  radio.onchange = () => localStorage.setItem("alikeTo", radio.value);
+}
+$("a-aside").onchange = () => localStorage.setItem("alikeAside", $("a-aside").value.trim());
+$("alike-where").onsubmit = (event) => event.preventDefault();
+
+// Where the other copies go: the trash, or a folder (by default Duplicates beside the sorted folder).
+function alikeWhere() {
+  if (document.querySelector('#alike-where input[name="a-to"]:checked').value === "trash") return { trash: true };
+  let aside = $("a-aside").value.trim();
+  if (!aside && sortFolder()) {
+    aside = sortFolder().replace(/\/+$/, "").replace(/\/[^/]*$/, "") + "/Duplicates";
+    $("a-aside").value = aside;
+  }
+  if (!aside) { status("Say the folder the other copies go to, or choose the Trash", true); $("a-aside").focus(); return null; }
+  return { aside };
+}
+
+const kb = (n) => n > 1e6 ? `${(n / 1e6).toFixed(1)} MB` : `${Math.round(n / 1e3)} KB`;
+
+async function loadAlike() {
+  alikeState.sets = await get("/api/alike");
+  alikeState.focus = Math.min(alikeState.focus, Math.max(alikeState.sets.length - 1, 0));
+  const sure = alikeState.sets.filter((set) => set.sure && !set.differ).length;
+  $("a-sure").textContent = `Keep ★ in every sure set (${sure})`;
+  $("a-sure").disabled = !sure;
+  drawAlike();
+}
+
+function drawAlike() {
+  const sets = alikeState.sets;
+  if (!sets.length) {
+    $("alike").replaceChildren(el("p", { className: "empty", textContent: "No look-alikes waiting. Look for them, or they are all settled." }));
+    return;
+  }
+  $("alike").replaceChildren(...sets.map((set, index) => {
+    const keep = alikeState.keep.get(set.number) || set.best;
+    const copies = set.copies.map((copy, n) => {
+      const card = el("div", { className: `copy${copy.id === keep ? " keep" : ""}`, title: copy.path },
+        el("img", { src: `/thumb/${copy.id}?s=256`, loading: "lazy", alt: "" }),
+        el("div", {}, el("span", { className: "n", textContent: `${n + 1} ` }), copy.id === set.best ? "★ " : "", copy.name),
+        el("small", { textContent: `${copy.width}×${copy.height} · ${kb(copy.bytes)}${copy.date ? " · " + copy.date : ""}${copy.named ? ` · ${copy.named} named` : ""}` }),
+        copy.reasons.length ? el("div", { className: "why", textContent: copy.reasons.join(", ") }) : null);
+      card.onclick = () => { alikeState.keep.set(set.number, copy.id); alikeState.focus = index; drawAlike(); };
+      card.ondblclick = () => viewer.open(n, set.copies.map((c) => c.id));
+      return card;
+    });
+    const keepButton = el("button", { textContent: "Keep this one" });
+    keepButton.onclick = () => keepSet(index);
+    const notSame = el("button", { className: "quiet", textContent: "Not the same photo" });
+    notSame.onclick = () => notSameSet(index);
+    const head = el("div", { className: "set-head" },
+      el("strong", { textContent: `${set.copies.length} copies` }),
+      el("span", { className: `tag${set.sure ? " sure" : ""}`, textContent: set.sure ? "sure" : "maybe" }),
+      set.differ ? el("span", { className: "tag differ", textContent: "they differ a little: a caption, a crop, writing?" }) : null,
+      el("span", { className: "spacer" }), keepButton, notSame);
+    const box = el("div", { className: `set${index === alikeState.focus ? " focus" : ""}` }, head, el("div", { className: "copies" }, ...copies));
+    box.onclick = () => { if (alikeState.focus !== index) { alikeState.focus = index; drawAlike(); } };
+    return box;
+  }));
+  document.querySelector(".set.focus")?.scrollIntoView({ block: "nearest" });
+}
+
+function alikeDone(answer) {
+  const parts = [`${answer.sets} set${answer.sets === 1 ? "" : "s"} settled`, `${answer.files} files ${answer.trash ? "in the Trash" : "set aside"}`];
+  if (answer.names) parts.push(`${answer.names} names carried over`);
+  if (answer.failed && answer.failed.length) parts.push(`${answer.failed.length} not moved: ${answer.failed.slice(0, 2).map((f) => f.join(": ")).join("; ")}`);
+  $("a-result").textContent = parts.join(" · ");
+}
+
+async function keepSet(index) {
+  const set = alikeState.sets[index];
+  const where = alikeWhere();
+  if (!set || !where) return;
+  const keeper = alikeState.keep.get(set.number) || set.best;
+  const answer = await post("/api/alike/keep", { keeper, others: set.copies.map((c) => c.id).filter((id) => id !== keeper), ...where });
+  alikeDone({ ...answer, trash: where.trash });
+  alikeState.keep.delete(set.number);
+  pages = new Map();
+  await refresh();
+  await loadAlike();
+}
+
+async function notSameSet(index) {
+  const set = alikeState.sets[index];
+  if (!set) return;
+  await post("/api/alike/different", { photos: set.copies.map((c) => c.id) });
+  $("a-result").textContent = "Kept apart: not asked again";
+  await refresh();
+  await loadAlike();
+}
+
+$("a-find").onclick = async () => {
+  status("Looking at every photo… (the first time takes a minute or two)");
+  $("a-find").disabled = true;
+  try {
+    const found = await post("/api/alike/find", {});
+    $("a-result").textContent = `${found.pairs} pairs look alike, ${found.sure} of them surely` + (found.fingerprinted ? ` · ${found.fingerprinted} photos fingerprinted` : "");
+    status("Done looking");
+  } finally { $("a-find").disabled = false; }
+  await refresh();
+  loadAlike();
+};
+$("a-sure").onclick = async () => {
+  const where = alikeWhere();
+  if (!where) return;
+  const sure = alikeState.sets.filter((set) => set.sure && !set.differ).length;
+  if (!confirm(`Keep the ★ copy in each of ${sure} sure sets, and move the others ${where.trash ? "to the Trash" : "to " + where.aside}? (They can be put back.)`)) return;
+  status("Working…");
+  alikeDone({ ...(await post("/api/alike/keep-sure", where)), trash: where.trash });
+  status("Done");
+  pages = new Map();
+  await refresh();
+  loadAlike();
+};
+$("a-empty").onclick = async () => {
+  const folder = $("a-aside").value.trim() || (sortFolder() ? sortFolder().replace(/\/+$/, "").replace(/\/[^/]*$/, "") + "/Duplicates" : "");
+  if (!folder) { status("Say the duplicates folder first", true); $("a-aside").focus(); return; }
+  const plan = await post("/api/alike/empty", { folder });
+  if (!plan.trashed) { $("a-result").textContent = `Nothing in ${folder} is a copy of a photo kept elsewhere` + (plan.keptCount ? ` (${plan.keptCount} left as they are)` : ""); return; }
+  if (!confirm(`Move ${plan.trashed} files from ${folder} to the Trash? Each is checked to be a copy of a photo kept elsewhere.` + (plan.keptCount ? ` ${plan.keptCount} others are not, and are left.` : ""))) return;
+  const done = await post("/api/alike/empty", { folder, apply: true });
+  $("a-result").textContent = `${done.trashed} files moved to the Trash` + (done.keptCount ? ` · ${done.keptCount} left: ${done.kept.slice(0, 2).map((k) => k.join(": ")).join("; ")}` : "");
+};
+$("a-undo").onclick = async () => {
+  if (!confirm("Put back the last batch?")) return;
+  const done = await post("/api/organize/undo", {});
+  $("a-result").textContent = `${done.undone} files of batch ${done.batch.slice(0, 8)} put back` + (done.failed.length ? ` · ${done.failed.length} left as they were` : "") +
+    ". Copies put back are photos of their own again once their folder is added.";
+  pages = new Map();
+  await refresh();
+  loadAlike();
+};
+
 // Keys --------------------------------------------------------------------------------------------
 
 addEventListener("keydown", (event) => {
@@ -723,6 +863,15 @@ addEventListener("keydown", (event) => {
     if (event.key === "ArrowRight") viewer.step(1);
     if (event.key === "ArrowLeft") viewer.step(-1);
     if (event.key.toLowerCase() === "d" && !event.metaKey && !event.ctrlKey) viewer.done();
+    return;
+  }
+  if (shown.view === "alike" && alikeState.sets.length) {
+    const set = alikeState.sets[alikeState.focus];
+    if (/^[1-9]$/.test(event.key) && set && set.copies[Number(event.key) - 1]) { alikeState.keep.set(set.number, set.copies[Number(event.key) - 1].id); drawAlike(); }
+    else if (event.key === "Enter") { event.preventDefault(); keepSet(alikeState.focus); }
+    else if (event.key.toLowerCase() === "k") notSameSet(alikeState.focus);
+    else if (event.key === "ArrowDown") { event.preventDefault(); alikeState.focus = Math.min(alikeState.focus + 1, alikeState.sets.length - 1); drawAlike(); }
+    else if (event.key === "ArrowUp") { event.preventDefault(); alikeState.focus = Math.max(alikeState.focus - 1, 0); drawAlike(); }
     return;
   }
   if (shown.view === "review") {

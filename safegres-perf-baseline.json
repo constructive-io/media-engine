@@ -46,6 +46,12 @@
     {
       "code": "X8",
       "schema": "media_image",
+      "table": "merged",
+      "subject": "merged_at"
+    },
+    {
+      "code": "X8",
+      "schema": "media_image",
       "table": "moves",
       "subject": "done_at"
     },

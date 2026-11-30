@@ -53,15 +53,22 @@ def add(path: str | Path, project: str | None = None, *, settings: Settings | No
     say(f"{len(files)} photographs at {root}")
     new, failed = 0, []
     found: list[tuple[Any, Path]] = []
+    merged = 0
     for file in files:
         sorting.reconnect(file)
+        if keeper := _merged_into(file):
+            # A file set aside for a better copy: that copy's, not a photograph of its own.
+            found.append((keeper, file))
+            merged += 1
+            continue
         [result] = ingest.ingest(file, project, settings=settings)
         new += result.state == "ingested"
         if result.state.startswith(("failed", "unreadable")):
             failed.append(f"{file.name}: {result.state}")
         elif result.asset_id:
             found.append((result.asset_id, file))
-    say(f"  {new} new on record, {len(files) - new - len(failed)} already were")
+    say(f"  {new} new on record, {len(files) - new - len(failed) - merged} already were"
+        + (f", {merged} copies of photographs kept as a better copy" if merged else ""))
     match = "^" + _quote(str(root.resolve()))
 
     def progress(looked: store.Looked, number: int, total: int) -> None:
@@ -78,7 +85,24 @@ def add(path: str | Path, project: str | None = None, *, settings: Settings | No
     faces = sum(item.faces for item in looked)
     sizes = store.group() if store.models() else []
     suggested = store.suggest() if store.models() else 0
+    from . import alike
+
+    alike.fingerprint_all()
     return Added(len(files), new, failed, faces, len(sizes), suggested)
+
+
+def _merged_into(file: Path) -> Any:
+    """The photograph kept for this file, if it was set aside as a lesser copy of one."""
+    from ..ingest import quick_hash
+    from .sorting import sha256
+
+    cur = db.cursor()
+    cur.execute("SELECT 1 FROM media_image.merged WHERE quick_hash = %s LIMIT 1", (quick_hash(file),))
+    if not cur.fetchone():
+        return None
+    cur.execute("SELECT keeper FROM media_image.merged WHERE sha256 = %s", (sha256(file),))
+    row = cur.fetchone()
+    return row[0] if row else None
 
 
 def _quote(text: str) -> str:

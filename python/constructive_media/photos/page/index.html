@@ -16,6 +16,7 @@
     <button data-view="review">Confirm <span class="count" id="count-suggested"></span></button>
     <button data-view="people">People</button>
     <button data-view="sort">Sort <span class="count" id="count-unsorted"></span></button>
+    <button data-view="alike">Look-alikes <span class="count" id="count-alike"></span></button>
     <button data-view="organize">Organize</button>
   </nav>
   <div class="status" id="status"></div>
@@ -84,6 +85,28 @@
     </div>
     <p id="s-result" class="result"></p>
     <table id="s-table" class="sort-table"></table>
+  </section>
+
+  <section id="view-alike" class="view">
+    <form id="alike-where" class="alike-where">
+      <span>The other copies go to</span>
+      <label class="check"><input type="radio" name="a-to" value="aside" checked> a folder</label>
+      <input id="a-aside" placeholder="/Users/you/Pictures/Duplicates" spellcheck="false">
+      <label class="check"><input type="radio" name="a-to" value="trash"> the Trash</label>
+    </form>
+    <p class="hint">Photos that are one picture kept more than once: rescans, smaller copies, re-saved files. Pick the copy
+      to keep (★ is the suggestion); it gets every name, date and done mark of the others. Nothing is deleted, and every
+      batch can be put back.</p>
+    <div class="actions">
+      <button id="a-find" class="quiet">Look for look-alikes</button>
+      <button id="a-sure">Keep ★ in every sure set</button>
+      <span class="spacer"></span>
+      <button id="a-empty" class="quiet">Empty the duplicates folder into the Trash</button>
+      <button id="a-undo" class="quiet">Put back the last batch</button>
+    </div>
+    <p class="keys"><kbd>1</kbd>–<kbd>9</kbd> choose the copy to keep <kbd>Enter</kbd> keep it <kbd>K</kbd> not the same photo <kbd>↑</kbd><kbd>↓</kbd> move</p>
+    <p id="a-result" class="result"></p>
+    <div id="alike"></div>
   </section>
 
   <section id="view-organize" class="view">
