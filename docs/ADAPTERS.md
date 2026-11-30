@@ -18,6 +18,7 @@ that does the job.
 | `transcription` | speech to text, with word timings | `whispercpp` |
 | `detection` | objects and people in a frame | `onnx`, `torchvision` |
 | `speaker` | a voice as numbers, alike for one person and apart for two | `onnx` |
+| `faces` | the faces in a photograph, each as numbers alike for one person and apart for two | `onnx` |
 | `speech` | text to speech | `http`, `mlx`, `kokoro` |
 | `denoise` | a voice with the noise under it taken off | `ffmpeg` |
 | `separation` | a recording pulled apart into the voice and what was under it | |
@@ -98,6 +99,7 @@ What an adapter must do is set by its slot:
 | `database` | `constructive_media.db.Driver` | `connect(database)` returns a connection whose cursors take `%s` parameters and return tuples |
 | `transcription` | `constructive_media.transcription.Transcriber` | `transcribe(audio, language, prompt)` returns what was said as segments, with a start and an end for every word |
 | `detection` | `constructive_media.detection.Detector` | `detect(images, confidence)` returns the detections for each image, boxes as shares of the frame |
+| `faces` | `constructive_media.faces.Finder` | `find(images, confidence)` returns the faces in each image, the image turned the right way up: each a box and five points as shares of the image, a score, and its numbers at unit length. Its `model` is kept beside every face, and faces found by two models are never compared |
 | `speaker` | `constructive_media.speakers.Embedder` | `embed(sounds)` returns one row of numbers for each stretch of sound, at unit length, close together for one voice |
 | `voice_conversion` | `constructive_media.conversion.Converter` | `convert(source, target, like=clip)` writes what `source` says as a WAV file at `target`, in the voice heard in `clip`, and returns where it wrote it. The words, their timing and their tune are the recording's; the voice is the clip's. Its `name` and `model` are printed beside what it made |
 | `separation` | `constructive_media.separation.Separator` | `separate(source, folder)` writes the parts of `source` into `folder`, each a WAV file, and returns where each is by its name. One part is `voice`; the others are `rest`, or a name each. Its `name` and `model` are printed beside what it made |
@@ -196,6 +198,26 @@ measured here:
 | `onnx` | `dfine_s` | 27 on the CPU | 48.5 |
 | `torchvision` | `fasterrcnn_resnet50_fpn_v2` (default) | 9 on the GPU, 1 on the CPU | 46.7 |
 | `torchvision` | `fasterrcnn_mobilenet_v3_large_320_fpn` | 65 on the GPU, 9 on the CPU | 22.8 |
+
+## Faces
+
+`onnx`, the one built in, runs two of OpenCV's models through ONNX Runtime,
+without OpenCV: [YuNet](https://huggingface.co/opencv/face_detection_yunet)
+(MIT) finds each face and five points on it, and
+[SFace](https://huggingface.co/opencv/face_recognition_sface) (Apache-2.0)
+turns the face, cut out and turned upright by those points, into 128 numbers.
+A photograph larger than 1,400 pixels is also looked at in four overlapping
+quarters, so a face too small to find in the whole is found in a quarter.
+
+Measured on 19 family photographs of 1,632 to 2,048 pixels on one Apple
+silicon desktop, on the CPU: 40 to 95 ms a photograph, the file read
+included, and 64 faces found, the most in one photograph 13, at the back of a
+crowd. The clear faces made seven groups at a likeness of 0.5, the blurred
+ones in the crowd were left out of them, and naming two faces of one group had
+the other four suggested as the same person and no face of anyone else.
+
+What is done with the numbers is the engine's, whatever fills the slot:
+[Photographs](./PHOTOS.md).
 
 ## Speakers
 

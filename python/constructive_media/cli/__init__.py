@@ -21,11 +21,14 @@ from ..conv import ConvError
 from ..db import DatabaseError
 from ..denoise import DenoiseError
 from ..edit import EditError
+from ..faces import FaceError
 from ..ffmpeg import FfmpegError
 from ..generate import GenerateError
 from ..libraries import LibraryError
 from ..lipsync import LipSyncError
 from ..models import ModelError
+from ..photos import PhotoError
+from ..photos.organize import OrganizeError
 from ..scaffold import ScaffoldError
 from ..separation import SeparationError
 from ..settings import SettingsError
@@ -37,9 +40,9 @@ from ..talk import TalkError
 from ..text import TextError
 from ..transcription import TranscriptionError
 from . import analyze, cut, edit, init, libraries, library, listen, measure, scripts, speech, stage, system, takes
-from . import generate, microphones, talk
+from . import generate, microphones, photos, talk
 
-GROUPS = (library, analyze, listen, measure, takes, microphones, edit, cut, scripts, speech, talk, stage, generate, libraries, init, system)
+GROUPS = (library, photos, analyze, listen, measure, takes, microphones, edit, cut, scripts, speech, talk, stage, generate, libraries, init, system)
 
 
 def parser() -> argparse.ArgumentParser:
@@ -64,8 +67,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         arguments.answers = answers
     try:
         return arguments.run(arguments) or 0
-    except (AdapterError, BrowserError, CleanError, ConvError, DatabaseError, DenoiseError, EditError, FfmpegError,
-            GenerateError, LaughterError, LibraryError, LipSyncError, ModelError, ScaffoldError, SeparationError,
+    except (AdapterError, BrowserError, CleanError, ConvError, DatabaseError, DenoiseError, EditError, FaceError, FfmpegError,
+            GenerateError, LaughterError, LibraryError, LipSyncError, ModelError, OrganizeError, PhotoError, ScaffoldError, SeparationError,
             SettingsError, SpeakerError, SpeechError, StageError, TakeError, TalkError, TextError,
             TranscriptionError, UpkeepError) as error:
         print(f"media: {error}", file=sys.stderr)

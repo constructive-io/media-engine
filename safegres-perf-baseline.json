@@ -27,6 +27,42 @@
     },
     {
       "code": "X8",
+      "schema": "media_image",
+      "table": "faces",
+      "subject": "created_at"
+    },
+    {
+      "code": "X8",
+      "schema": "media_image",
+      "table": "faces",
+      "subject": "named_at"
+    },
+    {
+      "code": "X8",
+      "schema": "media_image",
+      "table": "moves",
+      "subject": "done_at"
+    },
+    {
+      "code": "X8",
+      "schema": "media_image",
+      "table": "moves",
+      "subject": "undone_at"
+    },
+    {
+      "code": "X8",
+      "schema": "media_image",
+      "table": "photos",
+      "subject": "looked_at"
+    },
+    {
+      "code": "X8",
+      "schema": "media_image",
+      "table": "photos",
+      "subject": "updated_at"
+    },
+    {
+      "code": "X8",
       "schema": "media_video",
       "table": "audio_quality",
       "subject": "computed_at"

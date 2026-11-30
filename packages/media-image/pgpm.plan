@@ -1,0 +1,9 @@
+%syntax-version=1.0.0
+%project=media-image
+%uri=media-image
+
+schemas/media_image [media-core:schemas/media/tables/geometry] 2026-11-29T12:00:00Z constructive <constructive@5b0c196eeb62> # the media_image schema
+schemas/media_image/tables/photos [schemas/media_image] 2026-11-29T12:00:00Z constructive <constructive@5b0c196eeb62> # when a photograph was taken, and how that is known
+schemas/media_image/tables/faces [schemas/media_image/tables/photos] 2026-11-29T12:00:00Z constructive <constructive@5b0c196eeb62> # every face in every photograph, and whose it is
+schemas/media_image/tables/moves [schemas/media_image/tables/faces] 2026-11-29T12:00:00Z constructive <constructive@5b0c196eeb62> # every file renamed or copied, so it can be put back
+schemas/media_image/indexes/foreign_keys [schemas/media_image/tables/moves] 2026-11-29T12:00:00Z constructive <constructive@5b0c196eeb62> # foreign keys are indexed

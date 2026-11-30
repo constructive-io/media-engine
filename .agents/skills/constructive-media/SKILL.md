@@ -1,10 +1,10 @@
 ---
 name: constructive-media
-description: Constructive Media — one engine for video, images, audio and voice, driven by the `media` command line with its state in PostgreSQL. Use when asked to "render a .conv", "turn a script into audio", "make a voiced scene", "say this script", "say this in a voice", "give a persona a voice", "clone a voice", "audition a voice", "blend two voices", "mix voices", "make a new voice from two", "make a quick voice", "a fast voice for talking", "mimic a voice", "use Kokoro", "say this recording in another voice", "revoice a recording", "convert a voice", "talk in a cloned voice", "take a voice out of a song", "separate a voice from music", "remove the music from under a voice", "make a narrated deck", "film a deck", "turn a script into a video", "make a walkthrough video", "narrate a document", "add a voice library", "set up the media engine", "ingest footage", "transcribe recordings", "find the best takes", "make a cut", "render a cut", "generate an image", "generate a video", "make a picture from a prompt", "lip sync a video", "make a face say a recording", "make a picture talk", "use LatentSync", "talk to a model", "have a voice conversation", "measure the voice latency", or to choose a model, an adapter or a plugin for the engine.
+description: Constructive Media — one engine for video, images, audio and voice, driven by the `media` command line with its state in PostgreSQL. Use when asked to "render a .conv", "turn a script into audio", "make a voiced scene", "say this script", "say this in a voice", "give a persona a voice", "clone a voice", "audition a voice", "blend two voices", "mix voices", "make a new voice from two", "make a quick voice", "a fast voice for talking", "mimic a voice", "use Kokoro", "say this recording in another voice", "revoice a recording", "convert a voice", "talk in a cloned voice", "take a voice out of a song", "separate a voice from music", "remove the music from under a voice", "make a narrated deck", "film a deck", "turn a script into a video", "make a walkthrough video", "narrate a document", "add a voice library", "set up the media engine", "ingest footage", "transcribe recordings", "find the best takes", "make a cut", "render a cut", "generate an image", "generate a video", "make a picture from a prompt", "lip sync a video", "make a face say a recording", "make a picture talk", "use LatentSync", "talk to a model", "have a voice conversation", "measure the voice latency", "tag faces in photos", "recognize family members in photos", "organize old photos", "date old photos", "rename photos by date", or to choose a model, an adapter or a plugin for the engine.
 compatibility: Python 3.11+, PostgreSQL 17+ with pgvector, pgpm, ffmpeg, whisper.cpp; Chrome or Chromium for video of a page
 metadata:
   author: constructive-io
-  version: "0.24.0"
+  version: "0.25.0"
 ---
 
 # Constructive Media
@@ -37,6 +37,9 @@ goes in, and a mixed recording comes out.
   [Pictures and video from a description](#pictures-and-video-from-a-description).
 - **Talking with a model:** a page that hears, answers and speaks, and how
   long it makes someone wait. See [Talk with a model](#talk-with-a-model).
+- **Photographs:** a folder of old family photographs dated, the faces in
+  them found, grouped and named, and the photographs copied or renamed into
+  order. See [Photographs](#photographs-dated-faces-named-put-in-order).
 - **Setting up:** the database, the speech server, the settings, an adapter or
   a plugin.
 
@@ -399,6 +402,33 @@ the facts, `--seed` for which passages). It needs no database. What it writes
 is a draft: have the person read it before `media say`. Prose needs `--by` and
 `--kind` as a voice does: do not keep the writing of somebody who has not said
 yes. See `docs/PROSE.md`.
+
+## Photographs: dated, faces named, put in order
+
+```sh
+pgpm deploy --database media --yes --package media-image   # once
+media photos add ~/Pictures/Family        # on record, dated, faces found, grouped and suggested
+media photos serve                        # the page: name groups, confirm suggestions (Y/N), fix dates, organize
+media faces people                        # who is named, and the groups still to name
+media faces name 3 "Ada Marsh" --new      # a whole group at once
+media photos date DSC0042 "Dec 1987"      # 1987, 1987-12, 1987-12-25, Dec 1987 or 1980s
+media photos organize --into ~/Pictures/In\ order          # the plan; nothing changes
+media photos organize --into ~/Pictures/In\ order --apply  # copy, the originals untouched
+media photos undo                         # put the last batch back
+```
+
+- The photographs are somebody's family. Never copy, upload or show them
+  anywhere but the person's own machine, and never put a face or a name of
+  theirs in a repository.
+- Only a person names a face. The engine groups and suggests; confirming is
+  theirs to do, on the page or with `media faces name`.
+- Show the plan before anything moves. Copy unless they ask to rename in
+  place, and say that `media photos undo` puts a batch back.
+- A date says where it came from (the camera, the file name, a folder, the
+  file, or a person). One from the file is often only the day it was copied:
+  say so rather than trusting it.
+
+See `docs/PHOTOS.md`.
 
 ## A life from a family tree
 

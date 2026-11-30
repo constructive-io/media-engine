@@ -78,6 +78,18 @@ trained on VoxCeleb and published under Apache-2.0, as ONNX files.
 | `resnet34` | ResNet34: as good, at about a third of the speed | Apache-2.0 | [Wespeaker/wespeaker-voxceleb-resnet34](https://huggingface.co/Wespeaker/wespeaker-voxceleb-resnet34) |
 | `resnet221_lm` | ResNet221: the surest that two voices are two, at a twelfth of the speed | Apache-2.0 | [Wespeaker/wespeaker-voxceleb-resnet221-LM](https://huggingface.co/Wespeaker/wespeaker-voxceleb-resnet221-LM) |
 
+## Faces: who is in a photograph
+
+`faces/onnx.py`. Both are OpenCV's own, from its
+[model zoo](https://github.com/opencv/opencv_zoo), and both are used, one after
+the other, for every photograph: YuNet finds the faces, and SFace puts each
+into numbers. They are run through ONNX Runtime without OpenCV itself.
+
+| Name | What it is | License | Published at |
+| --- | --- | --- | --- |
+| `yunet-2023mar` | YuNet: finds faces and five points on each, down to about ten pixels across | MIT | [opencv/face_detection_yunet](https://huggingface.co/opencv/face_detection_yunet) |
+| `sface-2021dec` | SFace: a face as 128 numbers, close for one person and apart for two | Apache-2.0 | [opencv/face_recognition_sface](https://huggingface.co/opencv/face_recognition_sface) |
+
 ## Speech: text to a voice
 
 The `http` adapter names no model: the server it reaches has its own. The
@@ -174,6 +186,7 @@ is reached through a plugin, never from this repository; see
 | --- | --- |
 | Ultralytics YOLO models | AGPL-3.0 |
 | WeSpeaker's `resnet34-LM` | Published under CC-BY-4.0, which is outside the rule |
+| InsightFace's face models (`buffalo_l` and the rest) | Its code is MIT, but "the pretrained models provided with this library are for non-commercial research only" |
 
 ## Slots with no model yet
 

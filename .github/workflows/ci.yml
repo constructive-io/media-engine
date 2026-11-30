@@ -19,7 +19,7 @@ jobs:
         # new module here, keeping the list sorted; edit it by hand as you like.
         # GitHub rejects an empty matrix, so this workflow is valid once the
         # workspace has its first module.
-        package: [packages/media-audio, packages/media-core, packages/media-video]
+        package: [packages/media-audio, packages/media-core, packages/media-image, packages/media-video]
 
     env:
       PGHOST: localhost
@@ -282,6 +282,7 @@ jobs:
           pgpm admin-users bootstrap --yes
           pgpm deploy --database constructive_media_test --createdb --yes --no-tty --package media-video
           pgpm deploy --database constructive_media_test --yes --no-tty --package media-audio
+          pgpm deploy --database constructive_media_test --yes --no-tty --package media-image
 
       # PyTorch comes from its CPU index: the default Linux build brings
       # NVIDIA's proprietary GPU packages, which the license test would refuse.

@@ -43,6 +43,7 @@ SLOTS: dict[str, str] = {
     "transcription": "speech to text, with word timings",
     "detection": "objects and people in a frame",
     "speaker": "a voice as numbers, alike for one person and apart for two",
+    "faces": "the faces in a photograph, each as numbers alike for one person and apart for two",
     "speech": "text to speech",
     "voice_conversion": "one voice re-spoken in another",
     "image": "image generation",
@@ -222,6 +223,13 @@ def builtins() -> Iterator[Adapter]:
         factory=lazy("constructive_media.speakers.onnx:OnnxSpeaker"),
         license="MIT",
         summary="Who is speaking, with CAM++ and other ONNX speaker models, far faster than real time",
+    )
+    yield Adapter(
+        slot="faces",
+        name="onnx",
+        factory=lazy("constructive_media.faces.onnx:OnnxFaces"),
+        license="MIT",
+        summary="Faces found with YuNet and told apart with SFace, OpenCV's own models, run on a CPU",
     )
     yield Adapter(
         slot="image",

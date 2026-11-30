@@ -1,0 +1,110 @@
+import { getConnections, PgTestClient } from 'pgsql-test';
+
+let pg: PgTestClient;
+let teardown: () => Promise<void>;
+
+beforeAll(async () => {
+  ({ pg, teardown } = await getConnections());
+});
+
+afterAll(async () => {
+  await teardown();
+});
+
+beforeEach(async () => {
+  await pg.beforeEach();
+});
+
+afterEach(async () => {
+  await pg.afterEach();
+});
+
+const photo = async (): Promise<string> => {
+  const { rows } = await pg.query(
+    `INSERT INTO media.assets (medium, path, content_hash)
+     VALUES ('image', 'photos/example.jpg', 'hash-1') RETURNING id`
+  );
+  await pg.query(`INSERT INTO media_image.photos (asset_id, width, height) VALUES ($1, 400, 300)`, [rows[0].id]);
+  return rows[0].id;
+};
+
+const person = async (slug: string): Promise<string> => {
+  const { rows } = await pg.query(
+    `INSERT INTO media.personas (slug, name) VALUES ($1, $1) RETURNING id`, [slug]
+  );
+  return rows[0].id;
+};
+
+describe('media_image.photos', () => {
+  it('takes a date with how finely it is known and what says so', async () => {
+    const id = await photo();
+    const { rows } = await pg.query(
+      `UPDATE media_image.photos SET taken_at = '1987-12-25', taken_precision = 'day', taken_source = 'person'
+        WHERE asset_id = $1 RETURNING taken_source`, [id]
+    );
+    expect(rows).toEqual([{ taken_source: 'person' }]);
+  });
+
+  it('refuses a date that does not say how it is known', async () => {
+    const id = await photo();
+    await expect(
+      pg.query(`UPDATE media_image.photos SET taken_at = '1987-12-25' WHERE asset_id = $1`, [id])
+    ).rejects.toThrow();
+  });
+
+  it('goes away with the file it describes', async () => {
+    const id = await photo();
+    await pg.query(
+      `INSERT INTO media_image.faces (asset_id, idx, model, x, y, w, h, embedding)
+       VALUES ($1, 0, 'test', 0.1, 0.1, 0.2, 0.2, '{0.6,0.8}')`, [id]
+    );
+    await pg.query(`DELETE FROM media.assets WHERE id = $1`, [id]);
+    const { rows } = await pg.query(`SELECT count(*)::int AS n FROM media_image.faces`);
+    expect(rows[0].n).toBe(0);
+  });
+});
+
+describe('media_image.faces', () => {
+  it('keeps a face when the person it was named for is removed', async () => {
+    const id = await photo();
+    const who = await person('ada');
+    await pg.query(
+      `INSERT INTO media_image.faces (asset_id, idx, model, x, y, w, h, persona_id)
+       VALUES ($1, 0, 'person', 0.1, 0.1, 0.2, 0.2, $2)`, [id, who]
+    );
+    await pg.query(`DELETE FROM media.personas WHERE id = $1`, [who]);
+    const { rows } = await pg.query(`SELECT persona_id FROM media_image.faces`);
+    expect(rows).toEqual([{ persona_id: null }]);
+  });
+
+  it('has numbers when a model found it, and none when a person drew it', async () => {
+    const id = await photo();
+    await expect(
+      pg.query(
+        `INSERT INTO media_image.faces (asset_id, idx, model, x, y, w, h)
+         VALUES ($1, 0, 'test', 0.1, 0.1, 0.2, 0.2)`, [id]
+      )
+    ).rejects.toThrow();
+  });
+
+  it('is a box inside the photograph', async () => {
+    const id = await photo();
+    await expect(
+      pg.query(
+        `INSERT INTO media_image.faces (asset_id, idx, model, x, y, w, h)
+         VALUES ($1, 0, 'person', 1.2, 0.1, 0.2, 0.2)`, [id]
+      )
+    ).rejects.toThrow();
+  });
+});
+
+describe('media_image.moves', () => {
+  it('only records a move to somewhere else', async () => {
+    await expect(
+      pg.query(
+        `INSERT INTO media_image.moves (batch, mode, from_path, to_path)
+         VALUES (gen_random_uuid(), 'rename', 'a.jpg', 'a.jpg')`
+      )
+    ).rejects.toThrow();
+  });
+});

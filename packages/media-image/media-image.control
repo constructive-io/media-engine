@@ -1,0 +1,7 @@
+# media-image extension
+comment = 'Photographs: when each was taken, the faces in it, and every file moved'
+default_version = '0.0.1'
+module_pathname = '$libdir/media-image'
+requires = 'plpgsql,media-core'
+relocatable = false
+superuser = false

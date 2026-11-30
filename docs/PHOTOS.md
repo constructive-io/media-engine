@@ -1,0 +1,194 @@
+# Photographs: a collection dated, its people named, and put in order
+
+Most collections of family photographs are thousands of files with camera
+names (`DSC01987.JPG`) in folders that say a year, if anything. This puts such
+a collection on record where it is, works out when each photograph was taken,
+finds the faces in each and groups the ones that look like one person, and
+then gives you a page to go through it on: name a group of faces at once,
+confirm the faces the engine thinks are someone's with one key each, fix a
+date, and copy or rename the photographs into order. Every move can be put
+back.
+
+```sh
+pgpm deploy --database media --yes --package media-image   # once
+
+media photos add ~/Pictures/Family          # on record, dated, faces found and grouped
+media photos serve                          # the page: name, confirm, fix dates, organize
+```
+
+Nothing leaves your machine. The page is served to this machine only, the
+photographs stay where they are, and the faces, names and dates are rows in
+your own database.
+
+## What happens to a folder
+
+`media photos add FOLDER` does five things, and only what is new is done the
+second time:
+
+1. **On record.** Every photograph in the folder and the folders in it is
+   added as an asset, as `media ingest` adds any file.
+2. **Dated.** When each was taken is read, in this order, and the first that
+   answers is kept with where it came from and how finely it is known:
+
+   | From | Says | Example |
+   | --- | --- | --- |
+   | the camera | the moment, to the second | the date written into the file (EXIF) |
+   | the file name | the day, or the moment | `IMG_20050612_143005.jpg` |
+   | a folder | the day, month, year or decade | `1987-12 Christmas`, `Dec 1987`, `Summer 1992`, `1980s` |
+   | the file | the day the file was last changed | often only the day it was copied |
+
+   A camera whose clock was never set says the 1980s, or the day it was
+   switched on, about everything it took; a scanner says the day of the scan.
+   So a camera's or a file name's date more than a year from the year its
+   folder names is passed over for the folder's. A date a person gives
+   (`media photos date`, or on the page) is kept over all of these.
+3. **Faces found.** Each photograph is looked at once by the `faces` model,
+   in the whole and, when it is large, in four overlapping quarters, so the
+   faces at the back of a family group are found too. Each face is kept with
+   its box, five points and its numbers. A face that is small, blurred or
+   turned away is kept but marked unclear: it can be named by hand, but it is
+   not grouped or guessed at.
+4. **Grouped.** The clear faces nobody has named are put in groups that look
+   like one person.
+5. **Suggested.** Each unnamed face is offered the person whose named faces
+   it is most like, if anyone's is close enough.
+
+On one Apple silicon desktop this takes about a twentieth of a second a
+photograph, reading the file included: a collection of 20,000 in under half an
+hour, once.
+
+## Naming
+
+A person always says who is who. The engine only suggests.
+
+- **Who is this?** lists the groups, largest first. Name a group and every
+  face in it is that person's; click a face that does not belong first to
+  leave it out. "Nobody to name" sets a group aside (strangers in a crowd).
+- **Confirm** lists the suggested faces, likeliest first: `Y` yes, `N` no,
+  `I` not a face, arrows to move. A "no" is remembered and never offered
+  again.
+- **The photograph** shows a box on every face. Click one to name it, or to
+  say it is not a face. "Mark a face it missed" draws a box by hand.
+
+Each named face is kept as an example of that person, and a face is compared
+with each of them, not with their average: someone at five and at fifty share
+little but their name, and a collection that spans decades has both. So the
+more faces you name, across the years, the better the suggestions get.
+
+The same names are the people of `media.personas`, the rows a voice is named
+with by `media name`, so a person is one person across photographs and
+recordings.
+
+From the command line:
+
+```sh
+media faces people                    # who is named, and the groups still to name
+media faces name 3 "Ada Lovelace" --new
+media faces group                     # group the unnamed faces again
+media faces suggest                   # offer them again
+media faces find --again              # look at every photograph again (names are kept)
+```
+
+## Dates
+
+```sh
+media photos dates                    # read every date again, and list where each came from
+media photos date "Christmas 87" 1987-12-25
+media photos date DSC0042 "Dec 1987"
+media photos date DSC0042 --clear     # take back a date a person gave
+```
+
+A date is written as finely as it is known: `1987-12-25 18:30`,
+`1987-12-25`, `1987-12`, `Dec 1987`, `1987` or `1980s`. The page has the same
+box beside each photograph.
+
+## Putting them in order
+
+```sh
+media photos organize --into ~/Pictures/In\ order          # show the plan; nothing changes
+media photos organize --into ~/Pictures/In\ order --apply  # copy
+media photos organize --rename --apply                     # or rename where they are
+media photos undo                                          # put the last batch back
+media photos undo --list
+```
+
+Copying is the default and the safe choice: the originals are not touched,
+and a pattern that turns out wrong costs a folder to delete. Renaming renames
+each photograph in its own folder, and its record follows it.
+
+A pattern names each photograph. The defaults are
+`{year}/{date} {people} {name}` to copy and `{date} {people} {name}` to
+rename, which give `2005/2005-06-12 Ada and Ben DSC01987.jpg`.
+
+| Word | Is |
+| --- | --- |
+| `{year}` | the year, the decade (`1980s`) or `undated` |
+| `{month}`, `{day}` | of the date, where it is known that finely |
+| `{date}` | the date as finely as it is known: `2005-06-12`, `2005-06`, `2005`, `1980s` |
+| `{time}` | `1430`, where the camera gave the time |
+| `{people}` | who is in it, left to right, named by a person: `Ada, Ben and Cy`, or `Ada, Ben +3` |
+| `{name}` | the file's name now, without its extension |
+| `{folder}` | the folder it is in now |
+| `{camera}` | the camera that took it |
+
+The extension is kept. Two photographs that would get one name are numbered
+(`... (2).jpg`), and a file is never written over. `--who NAME` and `--match`
+narrow it to one person's photographs, or one folder's.
+
+Each `--apply` is one batch, kept in `media_image.moves`. `media photos undo`
+renames a rename back, and removes a copy only while it is still the file that
+was copied: a copy someone has since edited is left where it is.
+
+## The page
+
+`media photos serve` serves it at `http://127.0.0.1:8790` and opens it.
+
+- **Photos**: every photograph in the order it was taken, however many there
+  are; only those on screen are drawn, from small copies made once. The years
+  down the side say how many there are from each. A date with `?` after it
+  came from a folder or the file, not the camera. A number on a photograph is
+  how many of its faces are not named yet. Filter by person, by folder, to the
+  undated, or to the photographs with faces to name. `←` `→` go through them.
+- **Who is this?**, **Confirm** and **People**, as above.
+- **Organize**: the same as `media photos organize`, with the plan shown
+  before anything is done and the last batch one button away from being put
+  back.
+
+It is served on 127.0.0.1 only and answers only to a browser that asks for it
+by that name. Every change it makes carries a token the page was given when it
+was served, so no other page open in the same browser can make one.
+
+The small copies and cut-out faces are kept in the work folder
+(`photos/thumbs` and `photos/faces`) and can be deleted at any time.
+
+## Models
+
+The `faces` slot ([adapters](./ADAPTERS.md#faces)) is filled by `onnx`:
+OpenCV's YuNet finds faces (MIT) and its SFace puts each into numbers
+(Apache-2.0), both run through ONNX Runtime. They are downloaded once, about
+40 MB, and checked against a pinned hash ([models](./MODELS.md#faces-who-is-in-a-photograph)).
+
+Better models exist. InsightFace's are the best known, and their code is MIT,
+but their weights are for non-commercial research only, so they can only come
+in as a plugin. Faces found by two models are never compared: each model's are
+grouped and suggested apart, and `media faces find --again --adapter NAME`
+looks at everything with another.
+
+## The schema
+
+`media-image` (`media_image`) depends only on `media-core`.
+
+| Table | Holds |
+| --- | --- |
+| `photos` | Each photograph's size the right way up, its camera, when it was taken with how finely and from what, and when it was looked at for faces |
+| `faces` | Every face: its box and points as shares of the photograph, its numbers and the model they are in, whether it is clear, whose it is (only ever set by a person), whose the model thinks it is and how alike, who a person said it is not, its group, and whether it was set aside |
+| `moves` | Every file copied or renamed, by batch, and when it was put back |
+
+## What it does not do yet
+
+- **Write dates into the files.** A date is kept in the database and used to
+  name copies; the EXIF in the files is not changed.
+- **HEIC.** Photographs from recent iPhones are put on record but not read;
+  Pillow cannot open them without a plugin whose library is LGPL.
+- **Duplicates.** The same photograph saved twice is two photographs unless
+  its bytes are identical.

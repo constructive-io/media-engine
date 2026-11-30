@@ -1,0 +1,310 @@
+"""Photographs: dated, their faces named and suggested, put in order and put back.
+
+The pictures are made here, with Pillow. Faces are "found" by a stand-in
+finder that reads who is in a picture from its file name, so the grouping,
+naming and suggesting are tested on known people without a model.
+"""
+
+import importlib.util
+import json
+import tempfile
+import unittest
+import urllib.error
+import urllib.request
+from datetime import datetime
+from pathlib import Path
+
+from constructive_media.photos import dates, organize
+
+from .support import DatabaseTest
+
+HAVE = all(importlib.util.find_spec(name) for name in ("PIL", "numpy"))
+needs_pictures = unittest.skipUnless(HAVE, "numpy and pillow are needed")
+
+
+def picture(path: Path, colour=(120, 90, 60), size=(64, 48), taken: str | None = None, turned: int | None = None) -> Path:
+    from PIL import Image
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    image = Image.new("RGB", size, colour)
+    exif = Image.Exif()
+    if taken:
+        exif.get_ifd(0x8769)[0x9003] = taken
+    if turned:
+        exif[0x0112] = turned
+    image.save(path, "JPEG", exif=exif.tobytes())
+    return path
+
+
+class NamesTest(unittest.TestCase):
+    def test_a_phone_names_a_file_with_the_moment(self):
+        found = dates.from_name("IMG_20050612_143005")
+        self.assertEqual((found.at, found.precision, found.source), (datetime(2005, 6, 12, 14, 30, 5), "time", "filename"))
+        self.assertEqual(dates.from_name("2005-06-12 party").precision, "day")
+
+    def test_a_camera_number_is_not_a_year(self):
+        self.assertIsNone(dates.from_name("DSC01987"))
+        self.assertIsNone(dates.from_name("IMG_2005"))
+
+    def test_a_folder_says_as_much_as_it_says(self):
+        cases = {
+            "1987-12 Christmas": (datetime(1987, 12, 1), "month"),
+            "Dec 1987": (datetime(1987, 12, 1), "month"),
+            "Summer 1992": (datetime(1992, 1, 1), "year"),
+            "1980s": (datetime(1980, 1, 1), "decade"),
+            "Grandma's 70s": (datetime(1970, 1, 1), "decade"),
+        }
+        for name, (at, precision) in cases.items():
+            with self.subTest(folder=name):
+                found = dates.from_name(name, "folder")
+                self.assertEqual((found.at, found.precision), (at, precision))
+        self.assertIsNone(dates.from_name("Beach trip", "folder"))
+
+    def test_a_person_writes_dates_their_own_way(self):
+        self.assertEqual(dates.parse("1987-12-25 18:30").precision, "time")
+        self.assertEqual(dates.parse("1987").label(), "1987")
+        self.assertEqual(dates.parse("Dec 1987").label(), "1987-12")
+        self.assertEqual(dates.parse("1980s").source, "person")
+        with self.assertRaises(ValueError):
+            dates.parse("a while ago")
+
+    def test_a_clock_never_set_is_no_date(self):
+        self.assertIsNone(dates.camera_time("1980:01:01 00:00:00"))
+        self.assertIsNone(dates.camera_time("    :  :     :  :  "))
+        self.assertEqual(dates.camera_time("2005:06:12 14:30:00\x00"), datetime(2005, 6, 12, 14, 30))
+
+
+@needs_pictures
+class DescribeTest(unittest.TestCase):
+    def test_the_camera_date_and_the_right_way_up(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = picture(Path(folder) / "DSC0001.jpg", size=(60, 40), taken="2005:06:12 14:30:00", turned=6)
+            facts = dates.describe(path)
+        self.assertEqual((facts.width, facts.height), (40, 60))
+        self.assertEqual((facts.when.at, facts.when.source), (datetime(2005, 6, 12, 14, 30), "camera"))
+
+    def test_a_folder_that_names_another_year_is_believed_over_the_camera(self):
+        with tempfile.TemporaryDirectory() as folder:
+            scan = picture(Path(folder) / "Christmas 1987" / "scan.jpg", taken="2011:03:02 10:00:00")
+            right = picture(Path(folder) / "2005" / "DSC0002.jpg", taken="2006:01:02 10:00:00")
+            loose = picture(Path(folder) / "loose" / "IMG_19991231_235959.jpg")
+            self.assertEqual(dates.describe(scan).when.label(), "1987")
+            self.assertEqual(dates.describe(right).when.source, "camera")
+            self.assertEqual(dates.describe(loose).when.source, "filename")
+
+    def test_with_nothing_else_the_files_own_day(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = picture(Path(folder) / "untitled.jpg")
+            self.assertEqual(dates.describe(path).when.source, "file")
+
+
+class PatternTest(unittest.TestCase):
+    def fill(self, pattern, **changes):
+        values = dict(at=datetime(2005, 6, 12, 14, 30), precision="time", people=["Ada", "Ben"],
+                      path=Path("/photos/Trip/DSC0001.JPG"), camera="Canon")
+        values.update(changes)
+        return organize.fill(pattern, **values)
+
+    def test_a_pattern_is_filled_in(self):
+        self.assertEqual(self.fill(organize.DEFAULT_COPY), "2005/2005-06-12 Ada and Ben DSC0001")
+        self.assertEqual(self.fill("{folder}/{date} {time} {camera}"), "Trip/2005-06-12 1430 Canon")
+
+    def test_what_is_not_known_is_left_out_tidily(self):
+        self.assertEqual(self.fill(organize.DEFAULT_COPY, at=None, precision=None, people=[]), "undated/undated DSC0001")
+        self.assertEqual(self.fill("{year}/{month}-{day} {name}", at=datetime(1980, 1, 1), precision="decade"),
+                         "1980s/DSC0001")
+
+    def test_many_people_are_counted_and_odd_characters_made_safe(self):
+        self.assertEqual(organize.people_words(["A", "B", "C", "D", "E"]), "A, B +3")
+        self.assertEqual(self.fill("{people}", people=["Ada: the elder"]), "Ada- the elder")
+
+    def test_an_unknown_word_is_named(self):
+        with self.assertRaises(organize.OrganizeError) as raised:
+            self.fill("{place}")
+        self.assertIn("{people}", str(raised.exception))
+
+
+class _Finder:
+    """Finds one face per person named in the file name (ada-ben-1.jpg), each person's numbers their own."""
+
+    name = "test"
+    model = "test-faces"
+
+    def find(self, images, confidence=0.6):
+        import numpy as np
+
+        from constructive_media.faces import Face
+
+        found = []
+        for path in images:
+            people = [part for part in Path(path).stem.split("-") if not part.isdigit()]
+            faces = []
+            for n, who in enumerate(people):
+                rng = np.random.default_rng(sum(map(ord, who)))
+                centre = rng.normal(size=128)
+                noise = np.random.default_rng(sum(map(ord, Path(path).name)) + n).normal(scale=0.08, size=128)
+                vector = centre / np.linalg.norm(centre) + noise
+                x = 0.05 + n * 0.3
+                faces.append(Face(x=x, y=0.2, w=0.2, h=0.25, score=0.95,
+                                  landmarks=(x + 0.05, 0.3, x + 0.15, 0.3, x + 0.1, 0.35, x + 0.06, 0.4, x + 0.14, 0.4),
+                                  embedding=(vector / np.linalg.norm(vector)).astype(np.float32)))
+            found.append(faces)
+        return found
+
+
+@needs_pictures
+class CollectionTest(DatabaseTest):
+    """A folder of family photographs, end to end."""
+
+    def setUp(self):
+        super().setUp()
+        self.folder = Path(tempfile.mkdtemp())
+        self.addCleanup(__import__("shutil").rmtree, self.folder, True)
+        files = ["ada-1", "ada-2", "ada-3", "ada-4", "ben-1", "ben-2", "ben-3", "ada-ben-1", "cy-1", "view-0"]
+        for n, name in enumerate(files):
+            # Every picture different, so each is its own file on record.
+            picture(self.folder / "2005" / f"{name}.jpg", colour=(20 * n, 255 - 20 * n, 7 * n), size=(1000, 800),
+                    taken=f"2005:0{1 + n % 9}:1{n % 9} 12:00:00")
+        from constructive_media import photos
+
+        self.added = photos.add(self.folder, using=_Finder())
+
+    def faces_of(self, name):
+        return [str(row[0]) for row in self.query(
+            """SELECT f.id FROM media_image.faces f JOIN media.assets a ON a.id = f.asset_id
+                WHERE a.path ~ %s ORDER BY a.path, f.idx""", (f"/{name}\\.jpg$",))]
+
+    def test_every_photograph_is_dated_and_its_faces_kept(self):
+        self.assertEqual((self.added.files, self.added.faces), (10, 11))
+        rows = self.query("SELECT taken_source, count(*) FROM media_image.photos GROUP BY 1")
+        self.assertEqual([tuple(row) for row in rows], [("camera", 10)])
+        self.assertEqual(self.query("SELECT count(*) FROM media_image.photos WHERE looked_at IS NULL")[0][0], 0)
+
+    def test_one_person_is_one_group(self):
+        from constructive_media.faces import store
+
+        groups = store.groups()
+        sizes = sorted(group.faces for group in groups)
+        self.assertEqual(sizes, [4, 5], sizes)
+
+    def test_naming_one_face_offers_the_rest_and_a_refusal_is_remembered(self):
+        from constructive_media.faces import store
+
+        store.name_faces(self.faces_of("ada-1"), "Ada Example", new=True)
+        self.assertEqual(store.suggest(), 4)
+        suggested = {row[0] for row in self.query(
+            "SELECT a.path FROM media_image.faces f JOIN media.assets a ON a.id = f.asset_id WHERE f.suggested_id IS NOT NULL")}
+        self.assertEqual({Path(path).name for path in suggested}, {"ada-2.jpg", "ada-3.jpg", "ada-4.jpg", "ada-ben-1.jpg"})
+        wrong = self.faces_of("ada-ben-1")[0]
+        store.refuse([wrong])
+        store.suggest()
+        row = self.query("SELECT suggested_id IS NULL, array_length(not_ids, 1) FROM media_image.faces WHERE id = %s",
+                         (wrong,))[0]
+        self.assertEqual(tuple(row), (True, 1))
+
+    def test_a_group_is_named_at_once_less_what_is_left_out(self):
+        from constructive_media.faces import store
+
+        ben = next(group for group in store.groups() if group.faces == 4)
+        out = str(ben.face_ids[-1])
+        self.assertEqual(store.name_group(ben.number, "Ben Example", new=True, leave_out=[out]), 3)
+        self.assertEqual([(p.name, p.faces) for p in store.people()], [("Ben Example", 3)])
+        self.assertIsNone(self.query("SELECT group_no FROM media_image.faces WHERE id = %s", (out,))[0][0])
+
+    def test_looking_again_keeps_whose_each_face_is(self):
+        from constructive_media.faces import store
+
+        store.name_faces(self.faces_of("cy-1"), "Cy Example", new=True)
+        store.look(again=True, using=_Finder())
+        self.assertEqual([(p.name, p.faces) for p in store.people()], [("Cy Example", 1)])
+
+    def test_a_face_the_model_missed_is_drawn_and_named(self):
+        from constructive_media.faces import store
+
+        [asset_id] = self.query("SELECT id FROM media.assets WHERE path ~ 'view-0'")[0]
+        store.draw(asset_id, 0.1, 0.1, 0.2, 0.2, "Dee Example", new=True)
+        rows = self.query("SELECT model, embedding IS NULL FROM media_image.faces WHERE asset_id = %s AND model = 'person'",
+                          (asset_id,))
+        self.assertEqual([tuple(row) for row in rows], [("person", True)])
+
+    def test_a_date_a_person_gives_is_kept_and_can_be_taken_back(self):
+        [[asset_id, path]] = self.query("SELECT id, path FROM media.assets WHERE path ~ 'cy-1'")
+        dates.set_by_person([asset_id], dates.parse("Dec 1987"))
+        dates.keep(asset_id, dates.describe(Path(path)))
+        self.assertEqual(self.query("SELECT taken_source FROM media_image.photos WHERE asset_id = %s", (asset_id,))[0][0],
+                         "person")
+        dates.set_by_person([asset_id], None)
+        self.assertEqual(self.query("SELECT taken_source FROM media_image.photos WHERE asset_id = %s", (asset_id,))[0][0],
+                         "camera")
+
+    def test_copies_are_made_and_taken_away_again(self):
+        from constructive_media.faces import store
+
+        store.name_faces(self.faces_of("ada-1"), "Ada Example", new=True)
+        into = self.folder / "in order"
+        moves = organize.plan(into=into)
+        self.assertEqual(len(moves), 10)
+        self.assertFalse(into.exists(), "a plan changes nothing")
+        done = organize.apply(moves)
+        self.assertEqual((done.moved, done.failed), (10, []))
+        made = sorted(str(path.relative_to(into)) for path in into.rglob("*.jpg"))
+        self.assertIn("2005/2005-01-10 Ada Example ada-1.jpg", made)
+        self.assertTrue((self.folder / "2005" / "ada-1.jpg").exists(), "the original stays")
+        batch, undone, failed = organize.undo()
+        self.assertEqual((undone, failed), (10, []))
+        self.assertEqual(list(into.rglob("*.jpg")), [])
+
+    def test_a_rename_moves_the_record_with_the_file_and_is_put_back(self):
+        moves = organize.plan(into=None, rename=True, match="/ben-1\\.jpg$")
+        self.assertEqual([m.target.name for m in moves], ["2005-05-14 ben-1.jpg"])
+        organize.apply(moves, rename=True)
+        self.assertTrue((self.folder / "2005" / "2005-05-14 ben-1.jpg").exists())
+        self.assertTrue(self.query("SELECT path FROM media.assets WHERE id = %s", (moves[0].asset_id,))[0][0]
+                        .endswith("2005-05-14 ben-1.jpg"))
+        organize.undo()
+        self.assertTrue((self.folder / "2005" / "ben-1.jpg").exists())
+        with self.assertRaises(organize.OrganizeError):
+            organize.undo()
+
+    def test_a_file_is_never_written_over(self):
+        moves = organize.plan(into=None, rename=True, pattern="same", match="ada-[12]")
+        self.assertEqual(sorted(m.target.name for m in moves), ["same (2).jpg", "same.jpg"])
+
+    def test_the_page_answers_what_it_is_asked(self):
+        from constructive_media.photos.serve import Photos
+
+        server = Photos(port=0)
+        self.addCleanup(server._server.server_close)
+        summary = server.get("/api/summary", {})
+        self.assertEqual((summary["photos"], summary["faces"]), (10, 11))
+        page = server.get("/api/photos", {"limit": "3"})
+        self.assertEqual((page["total"], len(page["photos"])), (10, 3))
+        photo = server.get(f"/api/photo/{page['photos'][0]['id']}", {})
+        self.assertEqual(len(photo["faces"]), 1)
+        answer = server.post("/api/name", {"faces": [photo["faces"][0]["id"]], "who": "Ada Example", "new": True})
+        self.assertEqual(answer["named"], 1)
+        plan = server.post("/api/organize/plan", {"into": str(self.folder / "out")})
+        self.assertEqual(plan["count"], 10)
+
+
+class GuardTest(unittest.TestCase):
+    """The page's server answers this machine's browser, and changes nothing without its token."""
+
+    def test_no_change_without_the_token_and_nothing_for_another_name(self):
+        from constructive_media.photos.serve import Photos
+        from constructive_media.settings import Settings
+
+        server = Photos(port=0, settings=Settings.from_env()).start()
+        self.addCleanup(server.stop)
+        request = urllib.request.Request(f"{server.address}/api/name", data=json.dumps({"faces": []}).encode(),
+                                          method="POST")
+        with self.assertRaises(urllib.error.HTTPError) as raised:
+            urllib.request.urlopen(request, timeout=5)
+        self.assertEqual(raised.exception.code, 403)
+        elsewhere = urllib.request.Request(f"{server.address}/", headers={"Host": "photos.example.com"})
+        with self.assertRaises(urllib.error.HTTPError) as raised:
+            urllib.request.urlopen(elsewhere, timeout=5)
+        self.assertEqual(raised.exception.code, 403)
+        with urllib.request.urlopen(f"{server.address}/", timeout=5) as answer:
+            page = answer.read().decode()
+        self.assertIn(server.token, page)

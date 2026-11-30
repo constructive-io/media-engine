@@ -1,0 +1,34 @@
+{
+  "name": "media-image",
+  "version": "0.0.1",
+  "author": "Dan Lynch <pyramation@gmail.com>",
+  "description": "Photographs: when each was taken, the faces in it, and every file moved",
+  "homepage": "https://github.com/constructive-io/media-engine",
+  "license": "MIT",
+  "publishConfig": {
+    "access": "restricted",
+    "directory": "dist"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/constructive-io/media-engine"
+  },
+  "bugs": {
+    "url": "https://github.com/constructive-io/media-engine/issues"
+  },
+  "scripts": {
+    "lint": "eslint . --fix",
+    "test": "jest",
+    "test:watch": "jest --watchAll"
+  },
+  "keywords": [
+    "postgres",
+    "pgpm",
+    "media",
+    "image"
+  ],
+  "devDependencies": {
+    "makage": "^0.8.2",
+    "pgsql-test": "^5.20.20"
+  }
+}

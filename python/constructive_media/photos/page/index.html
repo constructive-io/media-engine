@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="token" content="{{token}}">
+<title>Photographs</title>
+<link rel="stylesheet" href="/photos.css">
+</head>
+<body>
+<header class="bar">
+  <h1>Photographs</h1>
+  <nav id="tabs">
+    <button data-view="photos" class="on">Photos</button>
+    <button data-view="groups">Who is this? <span class="count" id="count-groups"></span></button>
+    <button data-view="review">Confirm <span class="count" id="count-suggested"></span></button>
+    <button data-view="people">People</button>
+    <button data-view="organize">Organize</button>
+  </nav>
+  <div class="status" id="status"></div>
+</header>
+
+<main>
+  <section id="view-photos" class="view on">
+    <aside class="rail">
+      <div class="filters">
+        <label><input type="checkbox" id="f-unnamed"> Faces to name</label>
+        <label><input type="checkbox" id="f-undated"> Undated</label>
+        <select id="f-who"><option value="">Everyone</option></select>
+        <input id="f-folder" placeholder="Folder or file name" spellcheck="false">
+      </div>
+      <ol id="years" class="years"></ol>
+    </aside>
+    <div class="scroller" id="scroller">
+      <div class="sizer" id="sizer"><div class="grid" id="grid"></div></div>
+    </div>
+  </section>
+
+  <section id="view-groups" class="view">
+    <p class="lede">Faces that look like one person. Name a group at once. Click a face that doesn't belong to leave it out.</p>
+    <div id="groups"></div>
+  </section>
+
+  <section id="view-review" class="view">
+    <div class="review-head">
+      <select id="r-who"></select>
+      <span class="keys"><kbd>Y</kbd> yes <kbd>N</kbd> no <kbd>I</kbd> not a face <kbd>←</kbd><kbd>→</kbd> move</span>
+      <button id="r-all" class="quiet">Yes to all on screen</button>
+    </div>
+    <div id="review" class="faces"></div>
+  </section>
+
+  <section id="view-people" class="view">
+    <div id="people" class="people"></div>
+    <div id="person" class="person" hidden></div>
+  </section>
+
+  <section id="view-organize" class="view">
+    <form id="organize" class="organize">
+      <fieldset>
+        <legend>How</legend>
+        <label><input type="radio" name="mode" value="copy" checked> Copy into a new folder <small>originals untouched</small></label>
+        <label><input type="radio" name="mode" value="rename"> Rename where they are</label>
+      </fieldset>
+      <label class="wide" id="into-row">Folder to copy into
+        <input name="into" placeholder="~/Pictures/Family in order" spellcheck="false"></label>
+      <label class="wide">Pattern
+        <input name="pattern" placeholder="{year}/{date} {people} {name}" spellcheck="false"></label>
+      <p class="tokens">
+        <code>{year}</code> <code>{month}</code> <code>{day}</code> <code>{date}</code> <code>{time}</code>
+        <code>{people}</code> <code>{name}</code> <code>{folder}</code> <code>{camera}</code>
+      </p>
+      <label>Only photos of <select name="who"><option value="">anyone</option></select></label>
+      <label>Only paths matching <input name="match" spellcheck="false"></label>
+      <div class="actions">
+        <button type="submit">Show the plan</button>
+        <button type="button" id="o-apply" disabled>Do it</button>
+        <button type="button" id="o-undo" class="quiet">Put back the last batch</button>
+      </div>
+    </form>
+    <div id="plan"></div>
+    <h3>Batches</h3>
+    <ol id="batches" class="batches"></ol>
+  </section>
+</main>
+
+<div id="viewer" class="viewer" hidden>
+  <div class="stage" id="stage">
+    <img id="v-img" alt="">
+    <div id="v-boxes"></div>
+    <div id="v-draw" class="drawing" hidden></div>
+  </div>
+  <aside class="side">
+    <button class="close" id="v-close" title="Close (Esc)">×</button>
+    <h2 id="v-name"></h2>
+    <p class="path" id="v-path"></p>
+    <div class="date">
+      <span id="v-date"></span> <small id="v-source"></small>
+      <form id="v-date-form"><input id="v-date-input" placeholder="1987-12-25, 1987, Dec 1987, 1980s"><button>Set</button></form>
+    </div>
+    <ul id="v-faces" class="v-faces"></ul>
+    <button id="v-drawbtn" class="quiet">Mark a face it missed</button>
+    <p class="hint">← → next photo · Esc close</p>
+  </aside>
+</div>
+
+<div id="namer" class="namer" hidden>
+  <form id="namer-form">
+    <input id="namer-input" list="names" placeholder="Who is this?" autocomplete="off" spellcheck="false">
+    <button>Name</button>
+  </form>
+  <div class="namer-more">
+    <button id="namer-nobody" class="quiet" type="button">Not a face / nobody</button>
+    <button id="namer-clear" class="quiet" type="button">Not named</button>
+  </div>
+</div>
+<datalist id="names"></datalist>
+
+<script src="/photos.js"></script>
+</body>
+</html>

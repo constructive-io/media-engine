@@ -80,6 +80,16 @@ importers:
         version: 5.20.20
     publishDirectory: dist
 
+  packages/media-image:
+    devDependencies:
+      makage:
+        specifier: ^0.8.2
+        version: 0.8.2
+      pgsql-test:
+        specifier: ^5.20.20
+        version: 5.20.20
+    publishDirectory: dist
+
   packages/media-video:
     devDependencies:
       makage:

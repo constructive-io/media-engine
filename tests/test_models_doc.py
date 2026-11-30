@@ -10,6 +10,7 @@ import unittest
 from pathlib import Path
 
 from constructive_media.detection import onnx as detection
+from constructive_media.faces import onnx as faces
 from constructive_media.speakers import onnx as speakers
 from constructive_media.transcription import whispercpp as transcription
 
@@ -26,6 +27,8 @@ def known():
         yield name, model.summary, model.license, model.files[detection.WEIGHTS].url
     for name, model in speakers.KNOWN.items():
         yield name, model.summary, model.license, model.weights.url
+    for name, (summary, license, remote) in faces.PARTS.items():
+        yield name, summary, license, remote.url
 
 
 class ModelList(unittest.TestCase):

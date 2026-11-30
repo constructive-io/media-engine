@@ -27,7 +27,7 @@ record of what was made, from what, and why stays in one database.
 
 ## Features
 
-* 🗄️ **[Postgres as its memory](#what-is-in-the-box)** — three pgpm modules, `media-core`, `media-video` and `media-audio`, hold every file, person, shot, word, cut and ruling as rows
+* 🗄️ **[Postgres as its memory](#what-is-in-the-box)** — four pgpm modules, `media-core`, `media-video`, `media-audio` and `media-image`, hold every file, person, face, shot, word, cut and ruling as rows
 * 📥 **[Ingest and lineage](#usage)** — `media ingest` registers a file or a folder, `media lineage` shows what a file was made from, and `media outputs` lists every file the engine has made
 * 🎞️ **[Shots, frames and detection](#usage)** — `media shots`, `media frames`, `media signatures` and `media detect` split each video into shots, sample them, give each a colour and motion signature, and find the objects and people in it
 * 📝 **[Transcripts put right](#usage)** — `media transcribe` writes down what is said, word by word with timings; `media vocabulary`, `media mend` and `media relisten` put right what was misheard, and `media mend --undo` puts it back
@@ -43,6 +43,7 @@ record of what was made, from what, and why stays in one database.
 * 🎚️ **[The mix](#usage)** — clips on named tracks, brought to a level, looped, faded, ducked under speech and put through effects; `media say --stems` writes each track on its own beside the mix
 * 🎭 **[The stage](./docs/STAGE.md)** — `media film` films the page that follows a render, as a deck, a document or a walkthrough; `media still` takes pictures of chosen moments, `media stage` serves it to your own browser and `media print` writes a page as a PDF
 * ✍️ **[Prose](./docs/PROSE.md)** — `media library prose` keeps how a persona writes, as passages of their own with their consent, and `media write` has any text model write a script in their manner, or a conversation between several
+* 📷 **[Photographs](./docs/PHOTOS.md)** — `media photos add` dates a folder of old photographs from the camera, the file name or the folder and finds and groups the faces in them; `media photos serve` is a page to name whole groups at once and confirm suggested faces a key at a time; `media photos organize` copies or renames them by date and who is in them, and `media photos undo` puts them back
 * 🌳 **[Lives](./docs/LIVES.md)** — `media life` reads one person's life out of a family tree file (GEDCOM) as a sheet in order, with how many records are behind each line and what the file does not say, for `media write` to tell as a story
 * 🎙️ **[Voices](./docs/VOICES.md)** — `media clean` and `media reference` make a clip a voice can be cloned from, `media voice` gives it to a persona, `media audition` has it say lines it has never seen, and `media blend` and `media mimic` make a voice from others
 * 📚 **[Libraries](./docs/LIBRARIES.md)** — voices, sound banks and faces in repositories of their own, each voice with its consent; `media library add`, `search` and `check` use them, and `media library lock` and `install` keep a project's at a commit
@@ -108,6 +109,7 @@ Early, and built in the open one layer at a time.
 | [Lives](./docs/LIVES.md): a person's life read out of a family tree file, in order, with what each line is known from, what is not known, and who may be living | Here, tested |
 | [Starting a project](./docs/PROJECTS.md): `media init` makes a workspace and its decks from a repository of boilerplates, in the format `pgpm init` reads | Here, tested |
 | Pictures, video and sounds made from a description by a model on your own machine, every request and what it made kept on record apart from what was filmed | Here, tested with stand-ins for the models |
+| [Photographs](./docs/PHOTOS.md): a collection dated from the camera, the file name or its folders, its faces found, grouped and named on a page, and copied or renamed into order with every move able to be put back | Here, tested with stand-ins for the model |
 | [Talking with a model](./docs/TALK.md): a page on your own machine that hears you, answers with a text model and says the answer back a sentence at a time, and stops when it is spoken over | Here, tested with stand-ins for the models |
 | [Plugins](#pluggable-by-design) for what the core leaves a slot open for: a recording said again in another voice, a voice taken out from over music, the face in a video made to say a recording | Here, tested with stand-ins for the models |
 | Engine: sounds made from a description | Being brought in |
@@ -121,6 +123,7 @@ The roadmap is in [docs/ROADMAP.md](./docs/ROADMAP.md).
 | [`media-core`](./packages/media-core) | `media` | Personas, voices, assets, takes, episodes and what was derived from what |
 | [`media-video`](./packages/media-video) | `media_video` | Shots, frames, transcripts, passages, timelines, scores and editing decisions |
 | [`media-audio`](./packages/media-audio) | `media_audio` | Emotions, text models, renders and human review |
+| [`media-image`](./packages/media-image) | `media_image` | Photographs: when each was taken and how that is known, the faces in each and whose they are, and every file moved |
 
 `media-core` is the spine: a persona is the same row whether a model is
 speaking in their voice or recognising it in a recording. The other modules
@@ -156,9 +159,10 @@ Deploy the schema into a database of your own:
 pgpm docker start
 eval "$(pgpm env)"
 
-# media-video and media-audio bring media-core with them
+# media-video, media-audio and media-image bring media-core with them
 pgpm deploy --database media --createdb --yes --package media-video
 pgpm deploy --database media --yes --package media-audio
+pgpm deploy --database media --yes --package media-image
 ```
 
 Install the engine with Python 3.11 or later. You also need `ffmpeg` on your
@@ -876,6 +880,7 @@ Render scripts to audio and video, mix sound, and assemble footage into cuts.
 * [media-core](https://github.com/constructive-io/media-engine/tree/main/packages/media-core): personas, voices, assets, takes, and provenance.
 * [media-video](https://github.com/constructive-io/media-engine/tree/main/packages/media-video): shots, transcripts, timelines, and editing decisions.
 * [media-audio](https://github.com/constructive-io/media-engine/tree/main/packages/media-audio): speech synthesis, renders, and review.
+* [media-image](https://github.com/constructive-io/media-engine/tree/main/packages/media-image): photographs, their dates and faces, and every file moved.
 
 ## Credits
 
