@@ -1,7 +1,7 @@
 """Any recording written down as a `.conv` script: who spoke, what they said, and when.
 
 The recording is transcribed, its voices are found as `media diarize` finds
-them, and each turn becomes one line of the script, placed in the recording
+them, and each turn becomes a line of the script (a long one, several), placed in the recording
 with `start:` and `end:` (the `source` plugin). A voice is a character named
 `VOICE1`, `VOICE2` and so on, whoever speaks most first. A voice that sounds
 like a persona in the voice library, or the cast given, is only noted beside
@@ -23,6 +23,9 @@ from .plugins import name_in_source
 
 #: A turn is broken where one person pauses this long, so a line never runs on for minutes.
 LONGEST_PAUSE_S = 4.0
+#: Nor does one go on past this: someone speaking on is broken between segments, so each line is a stretch you
+#: can cut. A single segment longer than this (rare; Whisper's are shorter) stays one line.
+LONGEST_LINE_S = 20.0
 #: Characters that would be read as markup inside a line: brackets, braces and angle brackets.
 _MARKUP = str.maketrans({"[": "(", "]": ")", "{": "(", "}": ")", "<": "(", ">": ")"})
 
@@ -45,7 +48,8 @@ def turns(segments: Sequence[Any], spoken_by: Sequence[int | None]) -> list[Turn
         text = " ".join(segment.text.split())
         if not text:
             continue
-        if out and out[-1].who == who and segment.start - out[-1].end < LONGEST_PAUSE_S:
+        if (out and out[-1].who == who and segment.start - out[-1].end < LONGEST_PAUSE_S
+                and segment.end - out[-1].start <= LONGEST_LINE_S):
             last = out[-1]
             out[-1] = Turn(who, last.start, max(last.end, segment.end), f"{last.text} {text}")
         else:
