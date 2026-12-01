@@ -73,6 +73,20 @@ class CommandLineTest(unittest.TestCase):
             self.assertEqual(status, 1)
             self.assertIn("media fillers:", err)
 
+    def test_eval_leaves_its_takes_in_the_engines_home_not_where_it_was_run(self):
+        from constructive_media import evals
+
+        with tempfile.TemporaryDirectory() as home:
+            seen = {}
+
+            def fake(slot, **given):
+                seen.update(given)
+                return {"lines": [], "folder": str(given["folder"]), "record": "r", "passed": True}
+
+            with mock.patch.dict(os.environ, {"CONSTRUCTIVE_MEDIA_HOME": home}), mock.patch.object(evals, "run", fake):
+                self.assertEqual(run("eval", "speech", "--voice", "ada")[0], 0)
+            self.assertEqual(Path(seen["folder"]), Path(home) / "evals" / "speech-default")
+
     def test_version(self):
         self.assertEqual(run("--version")[:2], (0, f"constructive-media {__version__}\n"))
 
