@@ -182,9 +182,6 @@ class Restart(unittest.TestCase):
         self.assertIn(("restart", "a-"), [(e.kind, e.text) for e in edits if e.ruling == "cut"])
 
 
-if __name__ == "__main__":
-    unittest.main()
-
 
 class Asked(unittest.TestCase):
     def test_parse(self):
@@ -221,6 +218,15 @@ class Kinda(unittest.TestCase):
         toks = [Token("word", n * 0.4, n * 0.4 + 0.3, w) for n, w in enumerate(words)]
         asked = [(e.text, e.ruling) for e in decide(toks, "standard", [Request.parse("kinda")]) if e.kind == "asked"]
         self.assertEqual(asked, [("kind of", "cut"), ("kind of", "review")])
+
+    def test_kinda_said_short_is_judged_by_what_it_means_too(self):
+        from constructive_media.fillers.decide import Request, decide
+        from constructive_media.fillers.transcript import Token
+
+        words = "management kinda terms and some kinda core knowledge".split()
+        toks = [Token("word", n * 0.4, n * 0.4 + 0.3, w) for n, w in enumerate(words)]
+        asked = [(e.text, e.ruling) for e in decide(toks, "standard", [Request.parse("kind of")]) if e.kind == "asked"]
+        self.assertEqual(asked, [("kinda", "cut"), ("kinda", "review")])
 
 
 class Numbers(unittest.TestCase):
@@ -334,3 +340,50 @@ class UmLike(unittest.TestCase):
             self.assertTrue(UM_LIKE.match(um), um)
         for word in ("TEN", "TWO", "TO", "COME", "THOUSAND", "OINT", "GOT"):
             self.assertFalse(UM_LIKE.match(word), word)
+
+
+class Review(unittest.TestCase):
+    """What a review of the port found."""
+
+    def test_a_cut_at_the_very_start_takes_its_picture_too(self):
+        from fractions import Fraction
+
+        from constructive_media.fillers.plan import Cut
+        from constructive_media.fillers.render import shots
+
+        made = shots([Cut(0.0, 0.6, [0])], 10.0, Fraction(25))
+        self.assertEqual(made[0].first, 15)
+        self.assertEqual(sum(s.last - s.first for s in made), 235)
+
+    def test_a_cut_edge_never_lands_in_a_kept_word(self):
+        from constructive_media.fillers.decide import Edit
+        from constructive_media.fillers.plan import plan
+        from constructive_media.fillers.transcript import Token
+
+        rate = 16000
+        t = np.arange(int(2.0 * rate)) / rate
+        sound = (0.3 * np.sin(2 * np.pi * 180 * t)).astype(np.float32)[:, None]
+        toks = [Token("word", 0.2, 0.7, "we"), Token("filler", 0.7, 1.0, "um"), Token("word", 1.0, 1.5, "go")]
+        edits = [Edit("filler", 0.7, 1.0, "um", "cut", 0.9, "test", (1,))]
+        for cut in plan(toks, edits, [0], sound, rate):
+            self.assertGreaterEqual(cut.start, 0.7 - 1e-9)
+            self.assertLessEqual(cut.end, 1.0 + 1e-9)
+
+    def test_stereo_is_planned_as_mono_is(self):
+        from constructive_media.fillers.decide import Edit
+        from constructive_media.fillers.plan import plan
+        from constructive_media.fillers.transcript import Token
+
+        rate = 16000
+        t = np.arange(int(2.0 * rate)) / rate
+        mono = (0.3 * np.sin(2 * np.pi * 180 * t) * (t < 0.7) + 0.3 * np.sin(2 * np.pi * 180 * t) * (t > 1.0))
+        mono = mono.astype(np.float32)
+        toks = [Token("word", 0.2, 0.65, "we"), Token("filler", 0.75, 0.95, "um"), Token("word", 1.05, 1.5, "go")]
+        edits = [Edit("filler", 0.75, 0.95, "um", "cut", 0.9, "test", (1,))]
+        one = [(c.start, c.end) for c in plan(toks, edits, [0], mono[:, None], rate)]
+        two = [(c.start, c.end) for c in plan(toks, edits, [0], np.stack([mono, mono], 1), rate)]
+        self.assertEqual(one, two)
+
+
+if __name__ == "__main__":
+    unittest.main()

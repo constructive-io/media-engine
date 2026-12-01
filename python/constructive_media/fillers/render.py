@@ -111,7 +111,8 @@ def shots(cuts: Sequence[Cut], total: float, fps: Fraction, dissolve_at: set[int
     audio_len, video_frames = 0.0, 0
     order = sorted(cuts, key=lambda c: c.start)
     for n, (a, b) in enumerate(spans):
-        first = int(round(a / frame)) if n else 0
+        # From the first frame kept, the first stretch too: a cut at the very start takes its picture with it.
+        first = int(round(a / frame))
         audio_len += b - a
         # The last frame of this shot: whichever keeps the running lengths closest.
         want = audio_len / frame - video_frames
@@ -145,6 +146,12 @@ def video(source: str | Path, info: Probe, cuts: Sequence[Cut], audio: np.ndarra
     """The cut picture with the cut sound under it. `punches` maps a shot (0 is the first) to its closer framing."""
     target = Path(target)
     target.parent.mkdir(parents=True, exist_ok=True)
+    if info.fps is None:
+        # Sound alone: no picture to cut.
+        with tempfile.TemporaryDirectory(prefix="fillers-render-") as tmp:
+            wav = write_wav(Path(tmp) / "sound.wav", audio, info.rate)
+            run("ffmpeg", "-v", "error", "-y", "-i", wav, "-c:a", "aac", "-b:a", "256k", target)
+        return target
     fps = info.fps
     frame = 1 / float(fps)
     plan = shots(cuts, info.duration, fps, dissolve_at)
@@ -155,9 +162,6 @@ def video(source: str | Path, info: Probe, cuts: Sequence[Cut], audio: np.ndarra
     with tempfile.TemporaryDirectory(prefix="fillers-render-") as tmp:
         tmp = Path(tmp)
         wav = write_wav(tmp / "sound.wav", audio, info.rate)
-        if info.fps is None:
-            run("ffmpeg", "-v", "error", "-y", "-i", wav, "-c:a", "aac", "-b:a", "256k", target)
-            return target
         parts = []
         for g, group in enumerate(_groups(plan)):
             part = tmp / f"part{g:04d}.mp4"
@@ -216,7 +220,7 @@ def _render_group(source: str | Path, group: Sequence[Shot], fps: Fraction, targ
         closer = ""
         if group[n].punch is not None and size[0]:
             c = group[n].punch
-            closer = f",crop={c.width}:{c.height}:{c.x}:{c.y},scale={size[0]}:{size[1]}:flags=lanczos,setsar=1"
+            closer = f",crop={c.width}:{c.height}:{c.x}:{c.y},scale={size[0]}:{size[1]}:flags=lanczos"
         filters.append(f"[0:v]trim=start_frame={a - first}:end_frame={b - first},setpts=PTS-STARTPTS{closer},settb=AVTB[s{n}]")
         labels.append(f"s{n}")
     chain = labels[0]

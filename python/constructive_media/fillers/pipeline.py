@@ -108,7 +108,12 @@ def run(clip: str | Path, out: str | Path, *, level: str = "standard", gap: floa
     if apply:
         saved = json.loads(Path(apply).read_text())
         edits = [decide.Edit(**{**e, "tokens": tuple(e["tokens"])}) for e in saved["edits"]]
-        chosen = [n for n, e in enumerate(edits) if e.ruling == decide.CUT]
+        # What was chosen last time, which a script or a put-back cut may have made differ from the rulings;
+        # the rulings only for a file written before `chosen` was kept.
+        if isinstance(saved.get("chosen"), list):
+            chosen = sorted({n for n in saved["chosen"] if isinstance(n, int) and 0 <= n < len(edits)})
+        else:
+            chosen = [n for n, e in enumerate(edits) if e.ruling == decide.CUT]
         say(f"from {apply}: {len(chosen)} edits to make")
     if script_file:
         edits, chosen = script.read(Path(script_file).read_text(), tokens, edits)
@@ -122,10 +127,8 @@ def run(clip: str | Path, out: str | Path, *, level: str = "standard", gap: floa
         f"{sum(e.ruling == decide.REVIEW and n not in chosen for n, e in enumerate(edits))} to review; "
         f"{len(cuts)} cuts, {sum(c.length for c in cuts):.1f}s")
 
-    (out / "script.txt").write_text(script.write(tokens, edits, chosen))
     fillers = {i for e in edits if e.kind == "filler" for i in e.tokens}
     (out / "transcript_before.txt").write_text(_lines(tokens, set(), fillers))
-    (out / "transcript_after.txt").write_text(_lines(tokens, removed, fillers))
 
     rounds: list[dict] = []
     verdict = qa.Verdict()
@@ -161,6 +164,10 @@ def run(clip: str | Path, out: str | Path, *, level: str = "standard", gap: floa
                 break
             check_inside()
             cut_sound = render.sound(source, info.rate, cuts)
+
+    # Written once listening back is over, so a cut put back is shown as kept.
+    (out / "script.txt").write_text(script.write(tokens, edits, chosen))
+    (out / "transcript_after.txt").write_text(_lines(tokens, removed, fillers))
 
     cuts.sort(key=lambda c: c.start)
     jumps: list[float] = []
