@@ -108,6 +108,60 @@ What an adapter must do is set by its slot:
 | `effects` | `constructive_media.effects.EffectBackend` | `apply(source, target, effects)` writes the audio with the effects applied, and answers a WAV file of floats with one, so a track that passes full scale on its way into a mix is not clipped. It may also say how long its effects ring, with `ring(effects)`, and a mix leaves that much room |
 | `image`, `video`, `audio` | `constructive_media.generate.Maker` | `make(request, target)` writes the picture, the piece of video or the sound a request describes to `target`. Its `name` and `model` go on record beside what it made. It may say what a request costs, with `price(request)`. One that asks a service and is answered later has `submit(request)`, `poll(job)` and `fetch(job, target)` in place of `make` (`constructive_media.generate.Later`), and `media collect` brings in what it made |
 
+## Evals
+
+Every slot that makes something can be checked. An eval looks at one piece of
+work and scores it from 0 to 1; it has a bar, the share of pieces that must
+pass, and a number of tries, after which a piece is marked for a person
+instead of being made again. Nothing is tried forever.
+
+The engine brings two:
+
+| Slot | Eval | Passes when |
+|---|---|---|
+| `speech` | `said` | the take, listened back to, is not garbled and does not begin with the end of the voice's recording. This is the check every line of a script gets; a line has 5 tries |
+| `transcription` | `words` | a line whose words are known is heard with at most 15% of them wrong |
+
+`media eval SLOT --voice PERSONA` says made-up lines in a voice, once each
+with no second try, runs every eval of the slot on them and adds the run to
+`evals.jsonl` in the engine's home, with the adapter's and the model's names.
+`--adapter NAME` picks which adapter of the slot is checked, so two can be put
+side by side. It exits 1 when the slot is below a bar.
+
+```sh
+media eval speech --voice ada --adapter mlx
+media eval transcription --voice ada --adapter whispercpp
+```
+
+Lines said by a synthetic voice test the plumbing more than they measure real
+accuracy: a transcriber hears a made voice more easily than a room of people.
+
+A plugin adds evals on top of the engine's, never in place of them. Its entry
+point is in the `constructive_media.evals` group and returns an `Eval`, a list
+of them, or a function returning either:
+
+```toml
+[project.entry-points."constructive_media.evals"]
+my_eval = "my_plugin:evals"
+```
+
+```python
+from constructive_media.evals import Eval, Score
+
+def no_long_silence(case):
+    # case: meant, heard, reference, audio (the take's path)
+    ok = ...
+    return Score(ok, 1.0 if ok else 0.0, "" if ok else "a long silence")
+
+def evals():
+    return [Eval(slot="speech", name="no-long-silence", judge=no_long_silence, bar=0.9)]
+```
+
+A plugin's speech eval runs on every take of every line that passed the
+engine's own check. A take it fails is said again, as any failed take is, with
+the eval's name and reason as the reason. An eval that raises fails the take
+and does not stop the script.
+
 ## Transcription
 
 `whispercpp` runs OpenAI's Whisper through

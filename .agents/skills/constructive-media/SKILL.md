@@ -280,7 +280,10 @@ and `CONSTRUCTIVE_MEDIA_ADAPTER_SPEECH=mlx` run the model in the engine itself.
 
 `media reference` cuts the clip, sets its loudness, writes the words said in it
 beside it and says what is wrong with it. `media audition` says a set of lines
-and reports any that came back with the clip's own words in them. Only clone a
+and reports any that came back with the clip's own words in them. `media eval
+speech --voice ada` (or `transcription`) scores the slot's adapter on lines
+whose words are known and adds the run to a record; `--adapter NAME` compares
+two adapters. Evals are in [docs/ADAPTERS.md](../../../docs/ADAPTERS.md#evals). Only clone a
 voice whose owner said yes: your own, or one you hold permission for.
 
 **Make a voice between other voices.** It needs the `mlx` speech adapter

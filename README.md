@@ -625,6 +625,7 @@ media reference recording.wav voices/ada/neutral.flac --from 12.5 --to 34 --list
 media voice ada ada --reference voices/ada/neutral.flac --new
 media say --voice ada "The lantern is lit at dusk." out/line.wav
 media audition ada
+media eval speech --voice ada             # the speech adapter scored on lines whose words are known
 ```
 
 On a Mac the speech can come from a model run in the engine's own process, with

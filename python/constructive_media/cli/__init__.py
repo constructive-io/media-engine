@@ -40,10 +40,10 @@ from ..talk import TalkError
 from ..text import TextError
 from ..transcription import TranscriptionError
 from . import analyze, cut, edit, init, libraries, library, listen, measure, scripts, speech, stage, system, takes
-from . import generate, microphones, photos, record, talk
+from . import evals, generate, microphones, photos, record, talk
 
 GROUPS = (library, photos, analyze, listen, measure, takes, microphones, edit, cut, scripts, speech, talk, stage, generate,
-          libraries, record, init, system)
+          libraries, record, evals, init, system)
 
 
 def parser() -> argparse.ArgumentParser:

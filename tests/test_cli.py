@@ -48,7 +48,7 @@ class CommandLineTest(unittest.TestCase):
                         "lipsync",
                         "film", "still", "stage", "print", "init",
                         "generate", "generations", "collect", "synthetic",
-                        "status", "adapters"):
+                        "status", "adapters", "eval"):
             self.assertIn(command, out)
 
     def test_version(self):

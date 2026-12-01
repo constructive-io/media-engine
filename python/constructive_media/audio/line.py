@@ -26,6 +26,7 @@ from pathlib import Path
 from typing import Any
 
 from .. import effects as effects_slot
+from .. import evals
 from ..effects import Effects
 from ..ffmpeg import FfmpegError
 from ..settings import Settings
@@ -47,7 +48,8 @@ ERROR = "error"
 #: Failures that are the voice's doing. Another seed mends them; other words do not.
 OF_THE_VOICE = frozenset({check.REFERENCE_BLEED, STUTTER, CUT_OFF})
 
-ATTEMPTS = 5
+#: The tries are the speech eval's: see `evals`.
+ATTEMPTS = evals.SPEECH_TRIES
 MORE_SEEDS = 6
 REWORDINGS = 3
 #: A line of this many words or fewer is never reworded.
@@ -166,7 +168,7 @@ def _take(spoken: str, voice: Voice, path: Path, seed: int, status: str, made: i
             heard = " ".join(segment.text.strip() for segment in transcriber.transcribe(path, language=language))
         except Exception as error:  # noqa: BLE001 - as above
             raise TranscriptionError(_said(error)) from error
-        verdict = check.check(spoken, heard, reference=voice.reference_text or "")
+        verdict = evals.speech(spoken, heard, reference=voice.reference_text or "", audio=path)
         if verdict.ok and repeats:
             try:
                 repeat = listen.stutter(pcm.read(path, rate=listen.LISTENING_RATE, stereo=False))
