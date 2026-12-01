@@ -113,7 +113,7 @@ def run(clip: str | Path, out: str | Path, *, level: str = "standard", gap: floa
         # What was chosen last time, which a script or a put-back cut may have made differ from the rulings;
         # the rulings only for a file written before `chosen` was kept.
         if isinstance(saved.get("chosen"), list):
-            chosen = sorted({n for n in saved["chosen"] if isinstance(n, int) and 0 <= n < len(edits)})
+            chosen = sorted({n for n in saved["chosen"] if type(n) is int and 0 <= n < len(edits)})
         else:
             chosen = [n for n, e in enumerate(edits) if e.ruling == decide.CUT]
         say(f"from {apply}: {len(chosen)} edits to make")

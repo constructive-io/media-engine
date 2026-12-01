@@ -219,6 +219,8 @@ def _by_ear(verdict, x, xs, cuts, joins, tokens, removed, model) -> None:
             in_src = sum(_fuzzy(key, k) for k in src_keys)
             # The kept word itself must be heard at least once, whatever else Whisper missed.
             if in_src and sum(_fuzzy(key, k) for k in out_keys) < max(1, in_src - meant_gone):
+                if _heard_on(side, key, at, c, tokens, expected[j], heard_out[j], cuts):
+                    continue
                 verdict.problems.append(Problem(j, "chopped", side, f"Whisper hears {tokens[idx].text!r} in the "
                                                 f"recording but not in the cut", at))
         for w in verbatim_out[j]:
@@ -227,6 +229,28 @@ def _by_ear(verdict, x, xs, cuts, joins, tokens, removed, model) -> None:
                     continue
                 side = "before" if (w.start + w.end) / 2 < at else "after"
                 verdict.problems.append(Problem(j, "residual", side, f"verbatim Whisper still hears {w.text!r}", at, 0.04))
+
+
+def _heard_on(side, key, at, cut, tokens, expected, heard, cuts) -> bool:
+    """Whether the word on `side` of the join is the one heard, when the same word is on both sides.
+
+    With "go um go" cut to "go go" and only one "go" heard, which one went missing is told by
+    where Whisper heard it; without this both edges would be pulled in for one lost word.
+    """
+    other = cut.word_after if side == "before" else cut.word_before
+    if other is None or not _fuzzy(key, norm(tokens[other].text)):
+        return False
+
+    def on(start, end):
+        return ((start + end) / 2 < at) == (side == "before")
+
+    meant = sum(1 for _, t in expected if _fuzzy(key, norm(t.text)) and on(to_output(t.start, cuts), to_output(t.end, cuts)))
+    got = sum(1 for w in heard if _fuzzy(key, w.key) and on(w.start, w.end))
+    across = sum(1 for _, t in expected if _fuzzy(key, norm(t.text))
+                 and not on(to_output(t.start, cuts), to_output(t.end, cuts)))
+    got_across = sum(1 for w in heard if _fuzzy(key, w.key) and not on(w.start, w.end))
+    # Only clear when this side has all of its own and the other side is the one short.
+    return got >= meant and got_across < across
 
 
 #: How far inside a cut a letter must be to count: the model marks letters near their middle,
