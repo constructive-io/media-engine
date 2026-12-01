@@ -322,14 +322,17 @@ def reference(
 def say(
     words: str, target: str | Path, *, persona: str, emotion: str | None = None, seed: int | None = None,
     voices: Voices | None = None, synthesizer: Callable[[str | None], Synthesizer] | None = None,
-    transcriber: Transcriber | None = None, settings: Settings | None = None, **how: Any,
+    transcriber: Transcriber | None = None, settings: Settings | None = None, layers: Any = None, **how: Any,
 ) -> dict[str, Any]:
     """Say `words` in a persona's voice and write the take that passed as `target`.
 
     The line is said, listened back to and said again until a take passes,
-    as every line of a script is; `how` is passed on to `line.speak`. When
+    as every line of a script is; `how` is passed on to `line.speak`. The
+    words are said through `layers` as a script's are (`speech.layers`): the
+    defaults unless given, `"none"` for none. When
     none passes the best is written all the same, and its status says so.
     """
+    from ..speech.layers import Layers, chosen
     from . import line
 
     if not words.strip():
@@ -339,7 +342,8 @@ def say(
     listens = transcriber if transcriber is not None else transcription_adapter(settings=settings)
     target = Path(target)
     with tempfile.TemporaryDirectory(prefix="say-") as scratch:
-        take = line.speak(words, voice, scratch, synthesizer=speaks, transcriber=listens,
+        given = (layers if isinstance(layers, Layers) else chosen(layers))(words)
+        take = line.speak(given, voice, scratch, synthesizer=speaks, transcriber=listens,
                           seed=SEED if seed is None else seed, **how)
         if take.path is None:
             raise SpeechError(f"nothing could be said: {take.verdict.heard}")

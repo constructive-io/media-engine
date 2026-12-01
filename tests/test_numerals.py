@@ -91,7 +91,7 @@ class AloudTest(unittest.TestCase):
             ("0.5% of it", "zero point five percent of it"),
             ("back in 2011", "back in twenty eleven"),
             ("$5 in the 1990s", "five dollars in the nineteen nineties"),
-            ("14-16 hours", "fourteen sixteen hours"),
+            ("14-16 hours", "fourteen to sixteen hours"),
             ("version 2.0.", "version two point oh."),
             ("105 of them", "one hundred five of them"),
             ("a v2 build", "a v2 build"),
@@ -99,7 +99,7 @@ class AloudTest(unittest.TestCase):
             ("it fell to -5 overnight", "it fell to minus five overnight"),
             ("an x-5 part", "an x-five part"),
             ("$1 a day, £1 a week", "one dollar a day, one pound a week"),
-            ("$1.50 each", "one point five oh dollars each"),
+            ("$1.50 each", "one dollar fifty each"),
             ("pick 1,2 or 3", "pick one, two or three"),
         ]:
             self.assertEqual(numerals.aloud(written), said, written)

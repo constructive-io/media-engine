@@ -11,7 +11,7 @@ import re
 from dataclasses import dataclass
 from difflib import SequenceMatcher
 
-from ..speech import numerals
+from ..speech import layers
 
 CLEAN = "clean"
 GARBLED = "garbled"
@@ -41,12 +41,15 @@ _FIGURE_WORDS = frozenset(("zero", "oh", "one", "two", "three", "four", "five", 
 
 
 def words(text: str | None) -> list[str]:
-    """The words of a text as they are compared: lower case, no punctuation, numbers in words.
+    """The words of a text as they are compared: lower case, no punctuation, numbers in words,
+    letters said one by one put back together, and addresses read out.
 
-    A transcriber writes "800,000" for *eight hundred thousand*, and "twenty-two" or "22" for
-    the same two words; neither is a mistake in the line.
+    A transcriber writes "800,000" for *eight hundred thousand*, "twenty-two" or "22" for
+    the same two words, "AWS" for *A W S* and "example.com" for *example dot com*; none of
+    them is a mistake in the line. So a line given to a voice through layers
+    (`speech.layers`) is compared with what is heard in it as it was given.
     """
-    said = numerals.aloud(text or "").lower().replace("-", " ").replace("–", " ")
+    said = layers.compared(text or "").lower().replace("-", " ").replace("–", " ")
     found = _NOT_A_WORD.sub("", said).split()
     # After "point", a nought is said "zero" as often as "oh": they are one word here.
     after_point = False
