@@ -47,11 +47,14 @@ def _lines(path: str | None) -> list[str]:
 def run_fillers(arguments: argparse.Namespace) -> int:
     import sys
 
+    for name in ("clip", "script", "apply", "remove_file"):  # `--apply=~/plan.json` is not expanded by the shell
+        if getattr(arguments, name):
+            setattr(arguments, name, str(Path(getattr(arguments, name)).expanduser()))
     # Looked for before anything is heard, so a typo costs nothing.
     given = [("recording", arguments.clip), ("--script", arguments.script), ("--apply", arguments.apply),
              ("--remove-file", arguments.remove_file)]
     for what, path in given:
-        if path and not Path(path).expanduser().is_file():
+        if path and not Path(path).is_file():
             print(f"media fillers: {what} {path}: no such file", file=sys.stderr)
             return 1
     from ..fillers.pipeline import run
