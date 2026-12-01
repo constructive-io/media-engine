@@ -51,6 +51,17 @@ class Turns(unittest.TestCase):
                 items = scene["items"] if isinstance(scene, dict) else scene.items
                 self.assertEqual(items[0]["data"], {"file": name})
 
+    def test_someone_speaking_on_is_broken_into_lines_you_can_cut(self):
+        from types import SimpleNamespace
+
+        from constructive_media.conv import written
+
+        said = [SimpleNamespace(start=n * 6.0, end=n * 6.0 + 5.5, text=f"part {n}.") for n in range(8)]
+        turns = written.turns(said, [0] * 8)
+        self.assertGreater(len(turns), 1)
+        self.assertTrue(all(t.end - t.start <= written.LONGEST_LINE_S for t in turns))
+        self.assertEqual(" ".join(t.text for t in turns), " ".join(f"part {n}." for n in range(8)))
+
     def test_what_would_read_as_markup_is_written_as_words(self):
         from constructive_media.conv import written
 
