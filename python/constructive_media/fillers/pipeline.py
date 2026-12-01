@@ -142,12 +142,23 @@ def run(clip: str | Path, out: str | Path, *, level: str = "standard", gap: floa
         nonlocal removed, chosen
         gone = qa.put_back(cuts, source16, tokens, heard_inside,
                            trusted=lambda c: any(edits[n].kind == "script" for n in c.edits))
+        spared: set[int] = set()
         for c, inside, bad in gone:
             put_back.append({"start": round(c.start, 3), "end": round(c.end, 3), "edits": c.edits,
                              "heard": inside, "not_meant": bad})
             say(f"put back {c.start:.2f}-{c.end:.2f}s: it would take {', '.join(bad)} with it")
+            # Several edits made one cut: each alone may not take the word, so each is heard alone.
+            for n in c.edits if len(c.edits) > 1 else ():
+                for alone in plan.plan(tokens, edits, [n], source, info.rate, gap=gap, crossfade=crossfade):
+                    if not any(alone.start < o.end and o.start < alone.end for o in cuts) and \
+                            not qa.taken(source16, alone, tokens)[1]:
+                        cuts.append(alone)
+                        spared.add(n)
+                        say(f"  kept {alone.start:.2f}-{alone.end:.2f}s of it: alone it takes nothing")
+        if spared:
+            cuts.sort(key=lambda cut: cut.start)
         if gone:
-            back = {n for c, _, _ in gone for n in c.edits}
+            back = {n for c, _, _ in gone for n in c.edits} - spared
             chosen = [n for n in chosen if n not in back]
             removed = {i for n in chosen for i in edits[n].tokens}
 
