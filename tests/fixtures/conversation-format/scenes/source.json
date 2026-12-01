@@ -1,0 +1,78 @@
+{
+  "characters": {
+    "HOST": {
+      "persona": "host"
+    },
+    "GUEST": {
+      "persona": "guest"
+    }
+  },
+  "sounds": {},
+  "tracks": {},
+  "items": [
+    {
+      "type": "mark",
+      "line": 5,
+      "kind": "source",
+      "data": {
+        "file": "panel.mp4"
+      }
+    },
+    {
+      "type": "line",
+      "line": 6,
+      "speaker": "HOST",
+      "text": "Welcome, everyone.",
+      "overrides": {
+        "start": 62.5,
+        "end": 69
+      },
+      "segments": [
+        {
+          "type": "text",
+          "text": "Welcome, everyone.",
+          "overrides": {}
+        }
+      ]
+    },
+    {
+      "type": "line",
+      "line": 7,
+      "speaker": "GUEST",
+      "text": "Thanks for having me.",
+      "overrides": {
+        "start": 70,
+        "end": 74.25
+      },
+      "segments": [
+        {
+          "type": "text",
+          "text": "Thanks for having me.",
+          "overrides": {}
+        }
+      ]
+    }
+  ],
+  "problems": [],
+  "index": {
+    "character": {
+      "HOST": {
+        "line": 2
+      },
+      "GUEST": {
+        "line": 3
+      }
+    },
+    "sound": {},
+    "track": {},
+    "speaker": {
+      "HOST": {
+        "line": 6
+      },
+      "GUEST": {
+        "line": 7
+      }
+    },
+    "file": {}
+  }
+}

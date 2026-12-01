@@ -1,0 +1,6 @@
+@characters
+HOST: { persona: host }
+---
+[source]
+HOST[start:10, end:8]: Too late.
+HOST[start:12]: Only a start.
