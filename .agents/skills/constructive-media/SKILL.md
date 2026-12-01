@@ -166,7 +166,29 @@ media say scene.conv out/scene.flac --only 2,3    # lines by number, as in out/s
 media say scene.conv out/scene.flac --keep        # only the music or the sounds changed: nothing is said again
 ```
 
-`--keep` still says a line that is new or whose words have changed.
+`--keep` still says a line that is new, whose words have changed, or that is
+said differently: a new break, seed or emotion, or a layer that changes it.
+
+**How words are said: layers.** The voice is not handed the script as it is
+written. Layers lay how each line is said over what it says, and the script
+keeps its words; what the voice was given is each line's `spoken` in the
+manifest, and the check compares what it hears with that. `numbers` ("2016"
+is *twenty sixteen*, "$1.5M" *one point five million dollars*), `web`
+("example.com" is *example dot com*) and `acronyms` ("FAQ" is *F A Q*) are on.
+`tech-words` and `fillers` (leaves out "um" and "uh", for a transcript said
+again) are there to switch on. A project's own names and mishearings go in a
+word list beside the script, never in the engine:
+`{"heard": {"Lumen": ["loo men"]}, "say": {"Qx": "queue ex"}, "keep": ["NOAA"]}`.
+
+```sh
+media say scene.conv --dry-run                                  # each line said differently, and nothing said
+media say scene.conv out/scene.flac --layers default,fillers,words.json
+media say scene.conv out/scene.flac --layers none               # every line as it is written
+```
+
+Run the dry run before rendering a transcript or anything with numbers,
+names or capitals in it, and read it: a name a layer gets wrong goes in the
+word list.
 
 ## A script to video
 
@@ -280,7 +302,16 @@ and `CONSTRUCTIVE_MEDIA_ADAPTER_SPEECH=mlx` run the model in the engine itself.
 
 `media reference` cuts the clip, sets its loudness, writes the words said in it
 beside it and says what is wrong with it. `media audition` says a set of lines
-and reports any that came back with the clip's own words in them. Only clone a
+and reports any that came back with the clip's own words in them. `media eval
+speech --voice ada` (or `transcription`) scores the slot's adapter on lines
+whose words are known and adds the run to a record; `--adapter NAME` compares
+two adapters. Evals are in [docs/ADAPTERS.md](../../../docs/ADAPTERS.md#evals).
+
+**Take the fillers out of a recording.** `media fillers talk.mp4 out/` cuts ums, uhs, stutters and restarts and
+writes the cut, `edl.json`, `report.md` and `script.txt`. Named words come out only when asked
+(`--remove "I think"`, or `--remove "like@1:05-1:40"` for a stretch). A person edits `script.txt`
+(`[cut]` marks what goes) and runs it again with `--script out/script.txt`. Listen to the joins the report
+lists before calling it done. It needs `whisper-cli`, and `torch` with `transformers` for wav2vec2. Only clone a
 voice whose owner said yes: your own, or one you hold permission for.
 
 **Make a voice between other voices.** It needs the `mlx` speech adapter

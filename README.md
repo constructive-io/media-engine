@@ -571,7 +571,22 @@ An echo or a room put on a line rings on under whatever follows: the next
 line comes in when the words end. `media say scene.conv out/scene.flac --only ada,7`
 says again just one persona's lines and line 7, and keeps every other line as
 it was; `--keep` says none again, for when only the music or the sounds have
-changed. A sound described by
+changed. Either still says a line whose words, breaks, seed or emotion have
+changed, or that a layer now says differently.
+
+The voice is handed each line through layers, which lay how it is said over
+what it says and leave the script as it was written: `numbers` says "2016",
+"$3.50", "70+%" and "3-5" as they are said aloud, `web` reads out
+"example.com", and `acronyms` spells "FAQ" as *F A Q* and leaves "NASA" and a
+shouted "NO" alone. Those three are on; `tech-words` and `fillers` are there
+to switch on with `--layers`, and so is a project's own word list, a `.json`
+of what a transcriber misheard (`heard`, the shape `media mend` keeps),
+how words are said (`say`) and capitals said as words (`keep`).
+`media say scene.conv --dry-run` prints every line that would be said
+differently, and says nothing. The manifest keeps what each line was given as
+`spoken`, and the check compares what it hears with that.
+
+A sound described by
 a `prompt:` is made from its words by whatever fills the `audio` slot, once,
 and kept ([docs/ADAPTERS.md](./docs/ADAPTERS.md#sounds)); pass
 `--without-generated` to leave such sounds out.
@@ -625,6 +640,8 @@ media reference recording.wav voices/ada/neutral.flac --from 12.5 --to 34 --list
 media voice ada ada --reference voices/ada/neutral.flac --new
 media say --voice ada "The lantern is lit at dusk." out/line.wav
 media audition ada
+media eval speech --voice ada             # the speech adapter scored on lines whose words are known
+media fillers talk.mp4 out/fillers         # ums, stutters and restarts cut out; edit out/fillers/script.txt and run again with --script
 ```
 
 On a Mac the speech can come from a model run in the engine's own process, with

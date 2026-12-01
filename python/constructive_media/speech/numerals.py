@@ -138,32 +138,75 @@ def _fraction(number: float) -> str:
     return f"minus {said}" if number < 0 else said
 
 
-_WRITTEN = re.compile(r"(?<![\w.])(?P<neg>-)?(?P<cur>[$£€])?(?P<num>\d[\d,]*(?:\.\d+)?)(?P<tail>st|nd|rd|th|s|%|k)?(?![\w])",
-                      re.I)
+#: A tail written straight after a number: a place in a row, a plural, a percent, "or more",
+#: a scale ("10k", "1.5M", "2B", "3bn") or a times ("10x").
+_WRITTEN = re.compile(r"(?<![\w.])(?P<neg>-)?(?P<cur>[$£€])?(?P<num>\d[\d,]*(?:\.\d+)?)"
+                      r"(?P<tail>(?i:st|nd|rd|th|k|x)|s| ?\+ ?%|%|\+|M|B|bn)?(?![\w])")
 _CURRENCY = {"$": "dollars", "£": "pounds", "€": "euros"}
 _ONE_CURRENCY = {"$": "dollar", "£": "pound", "€": "euro"}
+#: What a hundredth of each currency is called, one and more than one.
+_CENTS = {"$": ("cent", "cents"), "£": ("penny", "pence"), "€": ("cent", "cents")}
+_SCALES = {"k": "thousand", "m": "million", "b": "billion", "bn": "billion"}
 #: Figures grouped in thousands as they are written: "1,000", "12,345,678". "1,2" is two numbers.
 _GROUPED = re.compile(r"\d{1,3}(?:,\d{3})+(?:\.\d+)?")
 _SAID_FIGURES = ["oh", *UNITS[1:10]]
-#: A range written with a dash between two numbers ("14-16") is said as the two of them.
+#: A range written with a dash between two numbers ("14-16") is said "fourteen to sixteen".
 _RANGE = re.compile(r"(?<=\d)[-–](?=[$£€]?\d)")
+#: Money with its scale written as a word after it: "$1.5 million" is "one point five million dollars".
+_MONEY_SCALED = re.compile(r"(?<![\w.])(?P<cur>[$£€])(?P<num>\d[\d,]*(?:\.\d+)?)\s+(?P<scale>thousand|million|billion|trillion)\b")
+#: Cents written with their sign, before or after: "¢50", "50¢".
+_CENT_SIGN = re.compile(r"(?<![\w.])¢(?P<a>\d+)(?!\w)|(?<![\w.])(?P<b>\d+)¢")
+#: A quarter of a year: "Q1" is "Q one".
+_QUARTER = re.compile(r"\bQ(?P<n>[1-4])\b")
+#: Every hour of every day.
+_ALWAYS = re.compile(r"(?<![\w/])24/7(?![\w/])")
+#: A time of day: "3:30" is "three thirty", "3:05" "three oh five", "3:00" "three o'clock".
+_TIME = re.compile(r"(?<![\w:.])(?P<h>[01]?\d|2[0-3]):(?P<m>[0-5]\d)(?![\w:])")
 
 
 def aloud(text: str) -> str:
     """`text` with every number written in figures said in words, the way a person reading it
     out would say it: "800,000" is *eight hundred thousand*, "13th" *thirteenth*, "2011"
-    *twenty eleven*, "0.5%" *zero point five percent*, "$5" *five dollars*, "14-16" *fourteen
-    sixteen*. Counted numbers leave out the "and" an American leaves out.
+    *twenty eleven*, "0.5%" *zero point five percent*, "$5" *five dollars*, "$3.50" *three
+    dollars fifty*, "$1.5 million" and "$1.5M" *one point five million dollars*, "14-16"
+    *fourteen to sixteen*, "70+%" *seventy plus percent*, "the 1000s" *the thousands*,
+    "10x" *ten x*, "Q1" *Q one*, "3:30" *three thirty*. Counted numbers leave out the "and"
+    an American leaves out.
 
-    What it is for: a transcriber writes "800,000" where a script says "eight hundred
-    thousand", or the other way round, and the two have to be compared word for word; a
-    model that hears letters cannot place a figure at all.
+    It serves both ends of a line. On the way to a voice, so that a model that looks words
+    up is handed words. And in the check after: a transcriber writes "800,000" where a
+    script says "eight hundred thousand", or the other way round, and the two have to be
+    compared word for word.
     """
-    return _WRITTEN.sub(_said, _RANGE.sub(" ", text))
+    text = _RANGE.sub(" to ", text)
+    text = _MONEY_SCALED.sub(_money_scaled, text)
+    text = _CENT_SIGN.sub(_cent_sign, text)
+    text = _QUARTER.sub(lambda match: "Q " + UNITS[int(match["n"])], text)
+    text = _TIME.sub(_time, text)
+    text = _ALWAYS.sub("twenty-four seven", text)
+    return _WRITTEN.sub(_said, text)
+
+
+def _money_scaled(match: re.Match) -> str:
+    said = _said_plain(match["num"], "", None, match)
+    return f"{said} {match['scale']} {_CURRENCY[match['cur']]}"
+
+
+def _cent_sign(match: re.Match) -> str:
+    n = int(match["a"] or match["b"])
+    return f"{_counted(n).replace(',', '').replace(' and ', ' ')} {'cent' if n == 1 else 'cents'}"
+
+
+def _time(match: re.Match) -> str:
+    hour, minute = int(match["h"]), int(match["m"])
+    said = _under_hundred(hour)
+    if not minute:
+        return f"{said} o'clock"
+    return f"{said} {'oh ' + UNITS[minute] if minute < 10 else _under_hundred(minute)}"
 
 
 def _said(match: re.Match) -> str:
-    number, tail, currency = match["num"], (match["tail"] or "").lower(), match["cur"]
+    number, tail, currency = match["num"], (match["tail"] or "").replace(" ", ""), match["cur"]
     ending = ""
     if number.endswith(","):
         number, ending = number[:-1], ","
@@ -183,9 +226,14 @@ def _said_plain(number: str, tail: str, currency: str | None, match: re.Match) -
     if not whole.isdigit():
         return match[0]
     n = int(whole)
-    if tail in ("st", "nd", "rd", "th") and not after:
+    scale = _SCALES.get(tail.lower()) if tail not in ("", "s") else None
+    if tail.lower() in ("st", "nd", "rd", "th") and not after:
         said = _placed(n)
-    elif not after and not grouped and not currency and len(whole) == 4 and 1100 <= n <= 2099 and n % 1000 >= 10:
+    elif currency and len(after) == 2 and not scale:
+        # Money to the cent is said as money is: "three dollars fifty", "fifty cents".
+        return _to_the_cent(n, int(after), currency)
+    elif not after and not grouped and not currency and not scale and len(whole) == 4 and 1100 <= n <= 2099 \
+            and n % 1000 >= 10:
         said = _year(n)
     else:
         said = _counted(n)
@@ -193,14 +241,35 @@ def _said_plain(number: str, tail: str, currency: str | None, match: re.Match) -
             said += " point " + " ".join(_SAID_FIGURES[int(figure)] for figure in after)
     said = said.replace(",", "").replace(" and ", " ")
     if tail == "s" and not after:
+        # "the 1000s" are the thousands, not the one thousands.
+        first, _, rest = said.partition(" ")
+        if first == "one" and rest in ("hundred", "thousand", "million", "billion", "trillion"):
+            said = rest
         said = said[:-1] + "ies" if said.endswith("y") else said + "s"
     elif tail == "%":
         said += " percent"
-    elif tail == "k":
-        said += " thousand"
+    elif tail == "+%":
+        said += " plus percent"
+    elif tail == "+":
+        said += " plus"
+    elif tail.lower() == "x":
+        said += " x"
+    elif scale:
+        said += " " + scale
     if currency:
-        said += " " + (_ONE_CURRENCY if n == 1 and not after else _CURRENCY)[currency]
+        said += " " + (_ONE_CURRENCY if n == 1 and not after and not scale else _CURRENCY)[currency]
     return said
+
+
+def _to_the_cent(n: int, cents: int, currency: str) -> str:
+    whole = _counted(n).replace(",", "").replace(" and ", " ")
+    one, many = _CENTS[currency]
+    if not n:
+        return f"{_under_hundred(cents)} {one if cents == 1 else many}" if cents else f"zero {_CURRENCY[currency]}"
+    said = f"{whole} {(_ONE_CURRENCY if n == 1 else _CURRENCY)[currency]}"
+    if not cents:
+        return said
+    return f"{said} {_under_hundred(cents)}"
 
 
 def num2words(number: Any, ordinal: bool = False, lang: str = "en", to: str = "cardinal", **_: Any) -> str:

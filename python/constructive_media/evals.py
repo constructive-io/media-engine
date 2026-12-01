@@ -1,0 +1,269 @@
+"""Evals: how a step that makes something is checked, how good is good enough, and how many tries it gets.
+
+Every slot that makes something can have evals. An eval looks at one piece of
+work and says whether it passed, with a score from 0 to 1 and, when it did not
+pass, why. It also carries two numbers:
+
+- `bar`: the share of pieces that must pass before the slot is called good,
+  when `media eval` runs it on made-up material.
+- `tries`: how many times one piece is made before it is given up on and
+  marked for a person to look at. Nothing loops forever.
+
+The engine brings its own evals. A plugin adds more on top of them, never in
+place of them, by declaring an entry point in the `constructive_media.evals`
+group that resolves to an `Eval`, a list of them, or a function returning
+either:
+
+    [project.entry-points."constructive_media.evals"]
+    my_eval = "my_plugin:evals"
+
+Each eval's `judge` is given a case, a dict. For speech and transcription
+the case holds `meant` (the words given), `heard` (the words a transcriber
+heard), `reference` (the words of the voice's own recording, or "") and
+`audio` (the take, when there is one).
+
+`media eval SLOT` makes material whose words are known, runs every eval of
+the slot on it, and writes the scores down with the adapter's and model's
+names, so two adapters can be compared on the same lines. Material made by a
+voice tests the plumbing more than it measures real accuracy: a transcriber
+hears a synthetic voice more easily than a room of people.
+"""
+
+from __future__ import annotations
+
+import json
+import warnings
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from dataclasses import dataclass, replace
+from datetime import datetime, timezone
+from importlib import metadata
+from pathlib import Path
+from typing import Any
+
+from .adapters import BUILTIN, SLOTS, AdapterError
+from .audio import check
+
+ENTRY_POINT_GROUP = "constructive_media.evals"
+
+#: How many times a line of speech is said before it is marked for a person to hear.
+SPEECH_TRIES = 5
+#: The most wrong words a transcription of a known line may have and still pass.
+MOST_WRONG_WORDS = 0.15
+
+
+class EvalError(LookupError):
+    """There is no eval for what was asked."""
+
+
+@dataclass(frozen=True)
+class Score:
+    """What one eval made of one piece of work."""
+
+    ok: bool
+    value: float
+    reason: str = ""
+
+
+@dataclass(frozen=True)
+class Eval:
+    """One way of checking a slot's work."""
+
+    slot: str
+    name: str
+    judge: Callable[[Mapping[str, Any]], Score]
+    bar: float = 0.8
+    tries: int = 1
+    summary: str = ""
+    origin: str = BUILTIN
+
+    def __post_init__(self) -> None:
+        if not 0 < self.bar <= 1:
+            raise ValueError(f"eval {self.slot}/{self.name}: the bar is a share above 0 and at most 1, not {self.bar}")
+        if self.tries < 1:
+            raise ValueError(f"eval {self.slot}/{self.name}: tries must be at least 1, not {self.tries}")
+
+    def scored(self, case: Mapping[str, Any]) -> Score:
+        """The judge's score, or a failure saying what broke: an eval that breaks never stops a script."""
+        try:
+            return self.judge(case)
+        except Exception as error:  # noqa: BLE001 - a plugin's eval may fail any way it likes
+            return Score(False, 0.0, " ".join(str(error).split())[:200] or type(error).__name__)
+
+
+def _said(case: Mapping[str, Any]) -> Score:
+    verdict = check.check(case["meant"], case["heard"], reference=case.get("reference") or "")
+    return Score(verdict.ok, round(1 - verdict.word_error, 4), "" if verdict.ok else verdict.reason)
+
+
+def _words(case: Mapping[str, Any]) -> Score:
+    error = check.word_error(case["meant"], case["heard"])
+    ok = error <= MOST_WRONG_WORDS
+    return Score(ok, round(1 - error, 4), "" if ok else f"{error:.0%} of the words heard wrong")
+
+
+def builtins() -> Iterator[Eval]:
+    yield Eval("speech", "said", _said, bar=0.8, tries=SPEECH_TRIES,
+               summary="listened back to: not garbled, and not begun with the end of the voice's recording")
+    yield Eval("transcription", "words", _words, bar=0.8, tries=1,
+               summary=f"a line whose words are known, heard with at most {MOST_WRONG_WORDS:.0%} of them wrong")
+
+
+class Evals:
+    """The evals one engine has: its own, then each plugin's."""
+
+    def __init__(self) -> None:
+        self._evals: dict[str, list[Eval]] = {}
+        for one in builtins():
+            self.add(one)
+
+    def add(self, one: Eval) -> Eval:
+        if one.slot not in SLOTS:
+            raise AdapterError(f"unknown slot {one.slot!r}; slots are: {', '.join(SLOTS)}")
+        self._evals.setdefault(one.slot, []).append(one)
+        return one
+
+    def of(self, slot: str) -> list[Eval]:
+        return list(self._evals.get(slot, ()))
+
+    def slots(self) -> list[str]:
+        return sorted(slot for slot, evaluations in self._evals.items() if evaluations)
+
+    def discover(self, entry_points: Iterable[Any] | None = None) -> list[Eval]:
+        """Add the evals plugins declare. A plugin that cannot be loaded is passed over with a warning."""
+        found = metadata.entry_points(group=ENTRY_POINT_GROUP) if entry_points is None else entry_points
+        added = []
+        for entry_point in found:
+            origin = getattr(getattr(entry_point, "dist", None), "name", None) or entry_point.name
+            try:
+                loaded = entry_point.load()
+                for one in _evals_from(loaded):
+                    added.append(self.add(replace(one, origin=origin)))
+            except Exception as error:  # noqa: BLE001 - one broken plugin never stops the engine
+                warnings.warn(f"eval plugin {entry_point.name!r} was passed over: {error}", RuntimeWarning,
+                              stacklevel=2)
+        return added
+
+
+def _evals_from(loaded: Any) -> list[Eval]:
+    if callable(loaded) and not isinstance(loaded, Eval):
+        loaded = loaded()
+    found = [loaded] if isinstance(loaded, Eval) else list(loaded) if isinstance(loaded, (list, tuple)) else None
+    if found is None or not all(isinstance(one, Eval) for one in found):
+        raise TypeError(f"{loaded!r} is not an eval or a list of them")
+    return found
+
+
+_registered: Evals | None = None
+
+
+def registered() -> Evals:
+    """This engine's evals, the plugins' found once."""
+    global _registered
+    if _registered is None:
+        _registered = Evals()
+        _registered.discover()
+    return _registered
+
+
+def speech(meant: str, heard: str, *, reference: str = "", audio: Path | None = None,
+           kept: Evals | None = None) -> check.Verdict:
+    """Judge a take of a line: the engine's check, then every plugin's speech eval on a take that passed it.
+
+    A take that fails a plugin's eval is said again as any failed take is,
+    with the eval's name and reason as the reason.
+    """
+    verdict = check.check(meant, heard, reference=reference)
+    if not verdict.ok:
+        return verdict
+    case = {"meant": meant, "heard": heard, "reference": reference, "audio": audio}
+    for one in (kept or registered()).of("speech"):
+        if one.origin == BUILTIN:
+            continue
+        score = one.scored(case)
+        if not score.ok:
+            return replace(verdict, ok=False, reason=f"{one.name}: {score.reason or 'failed'}")
+    return verdict
+
+
+def run(
+    slot: str, *, persona: str, folder: str | Path, emotion: str | None = None, adapter: str | None = None,
+    lines: Sequence[str] | None = None, seed: int | None = None, voices: Any = None,
+    synthesizer: Callable[[str | None], Any] | None = None, transcriber: Any = None, settings: Any = None,
+    record: str | Path | None = None, kept: Evals | None = None, tell: Callable[[str], None] | None = None,
+) -> dict[str, Any]:
+    """Run every eval of `slot` on made-up lines said in a persona's voice, and write the scores down.
+
+    Each line is said once and heard once, with no second try: a second try
+    is what hides an adapter that only works half the time. `adapter` picks
+    which adapter of the slot is measured. The run is added as one JSON line
+    to `record`, beside the runs before it. The takes are left in `folder`.
+    """
+    from .audio.voice import LINES, SEED
+    from .speech import StoredVoices
+    from .speech import synthesizer as speech_adapter
+    from .transcription import transcriber as transcription_adapter
+
+    kept = kept or registered()
+    evaluations = kept.of(slot)
+    if not evaluations:
+        raise EvalError(f"no eval for {slot!r}; there are evals for: {', '.join(kept.slots())}")
+    lines = [one.strip() for one in (LINES if lines is None else lines) if one.strip()]
+    if not lines:
+        raise EvalError("an eval needs lines to say")
+    voice = (voices if voices is not None else StoredVoices()).find(persona, emotion)
+    engine = adapter if slot == "speech" and adapter else voice.engine
+    speaks = synthesizer(engine) if synthesizer else speech_adapter(engine, settings=settings)
+    listens = transcriber if transcriber is not None else transcription_adapter(
+        adapter if slot == "transcription" else None, settings=settings)
+    measured = speaks if slot == "speech" else listens
+    folder = Path(folder)
+    folder.mkdir(parents=True, exist_ok=True)
+    first = SEED if seed is None else seed
+
+    cases = []
+    for number, words in enumerate(lines, start=1):
+        path, heard, error = folder / f"line_{number:02d}.wav", "", None
+        try:
+            speaks.say(words, path, voice=voice, seed=first + number * 7)
+            heard = " ".join(segment.text.strip() for segment in listens.transcribe(path))
+        except Exception as failed:  # noqa: BLE001 - one line that breaks is a line that failed
+            error = " ".join(str(failed).split())[:200] or type(failed).__name__
+        cases.append(({"meant": words, "heard": heard, "reference": voice.reference_text or "",
+                       "audio": path if path.is_file() else None}, error))
+
+    results = []
+    for one in evaluations:
+        scored = [Score(False, 0.0, f"error: {error}") if error else one.scored(case) for case, error in cases]
+        good = sum(score.ok for score in scored)
+        results.append({"eval": one.name, "origin": one.origin, "bar": one.bar, "good": good, "of": len(scored),
+                        "passed": good >= one.bar * len(scored), "scores": scored})
+        if tell:
+            tell(f"{slot} ({measured.name}, {measured.model}): {one.name}: {good} of {len(scored)} lines passed, "
+                 f"bar {one.bar:.0%}: " + ("passed" if results[-1]["passed"] else "failed"))
+
+    first_eval = results[0]
+    said = []
+    for number, ((case, error), score) in enumerate(zip(cases, first_eval["scores"]), start=1):
+        said.append({"line": number, "text": case["meant"], "heard": case["heard"],
+                     "file": str(case["audio"]) if case["audio"] else None, "ok": score.ok,
+                     "value": score.value, "reason": score.reason,
+                     "word_error": round(check.word_error(case["meant"], case["heard"]), 4) if not error else 1.0})
+    told = {
+        "slot": slot, "eval": first_eval["eval"], "adapter": measured.name, "model": measured.model,
+        "when": datetime.now(timezone.utc).isoformat(timespec="seconds"), "persona": voice.persona,
+        "folder": str(folder), "good": first_eval["good"], "of": first_eval["of"],
+        "word_error": round(sum(one["word_error"] for one in said) / len(said), 4),
+        "passed": all(one["passed"] for one in results),
+        "evals": [{key: value for key, value in one.items() if key != "scores"} for one in results],
+        "lines": said,
+    }
+    if record is None:
+        from .settings import Settings
+
+        record = (settings or Settings.from_env()).home / "evals.jsonl"
+    record = Path(record)
+    record.parent.mkdir(parents=True, exist_ok=True)
+    with record.open("a", encoding="utf-8") as file:
+        file.write(json.dumps(told, ensure_ascii=False) + "\n")
+    told["record"] = str(record)
+    return told

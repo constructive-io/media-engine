@@ -557,6 +557,82 @@ class Checking(Rendered):
             self.render()
 
 
+class Layered(Rendered):
+    """Lines said through layers: the voice is given one thing and the script keeps another."""
+
+    def asked(self):
+        return [text for text, _, _ in self.speaker.asked]
+
+    def test_a_line_is_said_through_the_default_layers_and_keeps_its_words(self):
+        report = self.render("ADA: In 2020 we moved to FAQ.\nGRACE: I am on my way over.")
+        self.assertEqual(self.asked(), ["In twenty twenty we moved to F A Q.", "I am on my way over."])
+        first, second = report["lines"]
+        self.assertEqual(report["layers"], ["numbers", "web", "acronyms"])
+        self.assertEqual(first["text"], "In 2020 we moved to FAQ.")
+        self.assertEqual(first["spoken"], "In twenty twenty we moved to F A Q.")
+        self.assertEqual(first["said_as"], "In twenty twenty we moved to F A Q.")
+        self.assertIsNone(second["spoken"])
+        self.assertEqual(first["status"], line.CLEAN)
+        # What is heard is compared with what was given.
+        self.listener.hears = lambda text, seed: "In 2020 we moved to FAQ."
+        self.speaker.asked.clear()
+        again = self.render("ADA: In 2020 we moved to FAQ.")
+        self.assertEqual((again["lines"][0]["status"], again["lines"][0]["word_error"]), (line.CLEAN, 0.0))
+
+    def test_no_layers_says_the_line_as_it_is_written(self):
+        report = self.render("ADA: In 2020 we moved to FAQ.", layers="none")
+        self.assertEqual(self.asked(), ["In 2020 we moved to FAQ."])
+        self.assertEqual(report["layers"], [])
+        self.assertIsNone(report["lines"][0]["spoken"])
+
+    def test_a_line_whose_only_change_is_how_it_is_said_is_said_again(self):
+        body = "ADA: Um, the lantern is lit.\nGRACE: I am on my way over."
+        self.render(body)
+        self.speaker.asked.clear()
+        again = self.render(keep=True, layers="default,fillers")
+        self.assertEqual(self.asked(), ["The lantern is lit."])
+        self.assertEqual([one.get("reused", False) for one in again["lines"]], [False, True])
+        self.assertIn("[001] ada: said again, being said differently", self.told[-4] + self.told[-3] + self.told[-2])
+        # And with --only for somebody else, the same.
+        self.speaker.asked.clear()
+        self.render(only="grace", layers="default")
+        self.assertEqual(self.asked(), ["Um, the lantern is lit.", "I am on my way over."])
+
+    def test_a_new_break_a_seed_or_an_emotion_says_a_line_again(self):
+        self.render("ADA: The lantern is lit. Mind the step.\nGRACE: I am on my way over.")
+        for changed, said in [
+            ("ADA: The lantern is lit. <break 0.5> Mind the step.", ["The lantern is lit.", "Mind the step."]),
+            ("ADA: The lantern is lit. <break 1> Mind the step.", ["The lantern is lit.", "Mind the step."]),
+            ("ADA[seed:9]: The lantern is lit. <break 1> Mind the step.", ["The lantern is lit.", "Mind the step."]),
+            ("ADA[warm, seed:9]: The lantern is lit. <break 1> Mind the step.",
+             ["The lantern is lit.", "Mind the step."]),
+            ("ADA[warm, seed:9]: The lantern is lit. <break 1> Mind the step.", []),
+        ]:
+            with self.subTest(changed=changed):
+                self.speaker.asked.clear()
+                self.render(changed + "\nGRACE: I am on my way over.", keep=True)
+                self.assertEqual(self.asked(), said)
+
+    def test_a_render_from_before_layers_keeps_a_line_the_layers_leave_alone(self):
+        body = "ADA: In 2020 we moved to FAQ.\nGRACE: I am on my way over."
+        self.render(body, layers="none")
+        manifest = self.here / "out/night.manifest.json"
+        written = json.loads(manifest.read_text())
+        for one in written["lines"]:
+            del one["said_as"], one["asked"]
+        manifest.write_text(json.dumps(written))
+        self.speaker.asked.clear()
+        again = self.render(keep=True)
+        self.assertEqual(self.asked(), ["In twenty twenty we moved to F A Q."])
+        self.assertEqual([one.get("reused", False) for one in again["lines"]], [False, True])
+
+    def test_a_word_list_beside_the_script_is_read_from_there(self):
+        (self.here / "words.json").write_text(json.dumps({"heard": {"Lumen": ["loo men"]}}))
+        report = self.render("ADA: The loo men lantern is lit.", layers="default,words.json")
+        self.assertEqual(self.asked(), ["The Lumen lantern is lit."])
+        self.assertEqual(report["layers"], ["words.json", "numbers", "web", "acronyms"])
+
+
 @needs_numpy
 @needs_ffmpeg
 class Recording(DatabaseTest, Rendered):

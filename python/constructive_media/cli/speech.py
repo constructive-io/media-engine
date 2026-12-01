@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import os
 import sys
+from pathlib import Path
 from typing import Any
 
 
@@ -85,7 +86,14 @@ def register(commands: Any) -> None:
                     "the output, as in `media say --voice ada \"The lantern is lit.\" out.wav`.",
     )
     command.add_argument("script", help="a .conv script; with --voice, the words to say")
-    command.add_argument("output", help="the file to write; its ending says what kind, such as .flac or .wav")
+    command.add_argument("output", nargs="?",
+                         help="the file to write; its ending says what kind, such as .flac or .wav")
+    command.add_argument("--layers", metavar="LIST",
+                         help="how the words are said, laid over what they say, with commas between: numbers, "
+                              "web and acronyms (on unless taken away), tech-words, fillers, a word list's "
+                              ".json, `default`, `-NAME` to take one away, or `none` (default: default)")
+    command.add_argument("--dry-run", action="store_true",
+                         help="print every line the layers say differently from how it is written, and say nothing")
     command.add_argument("--voice", metavar="WHO", help="say the words given, in this persona's voice, "
                                                         "instead of rendering a script")
     command.add_argument("--emotion", metavar="NAME", help="with --voice: the emotion to say them in "
@@ -382,8 +390,53 @@ def run_purge(arguments: argparse.Namespace) -> int | None:
 
 
 def run_say(arguments: argparse.Namespace) -> int | None:
-    if arguments.voice:
-        return _say_words(arguments)
+    from ..speech.layers import LayerError
+
+    if arguments.dry_run:
+        return _layered(arguments)
+    if not arguments.output:
+        print("media: give the file to write, or --dry-run to only see how the words would be said", file=sys.stderr)
+        return 2
+    try:
+        if arguments.voice:
+            return _say_words(arguments)
+        return _say_script(arguments)
+    except LayerError as error:
+        print(f"media: {error}", file=sys.stderr)
+        return 2
+
+
+def _layered(arguments: argparse.Namespace) -> int | None:
+    """What `--dry-run` prints: each line the layers change, as written and as it would be said."""
+    from ..speech.layers import LayerError, chosen
+
+    try:
+        if arguments.voice:
+            layers = chosen(arguments.layers)
+            print(layers(arguments.script))
+            return None
+        if not os.path.isfile(arguments.script):
+            print(f"media: {arguments.script}: no such file", file=sys.stderr)
+            return 2
+        from .. import conv, libraries
+        from ..audio import scene
+
+        layers = chosen(arguments.layers, here=Path(arguments.script).parent)
+        found = scene.layered(arguments.script, layers,
+                              banks=[*conv.bank_folders(arguments.script, arguments.banks), *libraries.banks()])
+    except LayerError as error:
+        print(f"media: {error}", file=sys.stderr)
+        return 2
+    for one in found:
+        print(f"[{one['line']:03d}] {one['speaker']}  ({', '.join(one['layers'])})")
+        print(f"      {one['text']}")
+        print(f"   -> {one['spoken']}")
+    print(f"{len(found)} line{'' if len(found) == 1 else 's'} said differently from how "
+          f"{'it is' if len(found) == 1 else 'they are'} written; layers: {', '.join(layers.names) or 'none'}")
+    return None
+
+
+def _say_script(arguments: argparse.Namespace) -> int | None:
     if arguments.emotion or arguments.seed is not None:
         print("media: --emotion and --seed go with --voice; in a script they are written on the line",
               file=sys.stderr)
@@ -404,6 +457,7 @@ def run_say(arguments: argparse.Namespace) -> int | None:
         how["reword"] = line.rewording(text.writer())
     report = scene.render(
         arguments.script, arguments.output, banks=[*conv.bank_folders(arguments.script, arguments.banks), *libraries.banks()],
+        layers=arguments.layers,
         sounds=arguments.sounds, shared=libraries.sounds(), stems=arguments.stems,
         only=arguments.only, keep=arguments.keep, gap=scene.GAP if arguments.gap is None else arguments.gap,
         loudness=None if arguments.as_mixed else scene.LOUDNESS if arguments.loudness is None else arguments.loudness,
@@ -431,7 +485,7 @@ def _say_words(arguments: argparse.Namespace) -> int | None:
 
     how = {"attempts": arguments.attempts} if arguments.attempts is not None else {}
     told = voice.say(arguments.script, arguments.output, persona=slug(arguments.voice), emotion=arguments.emotion,
-                     seed=arguments.seed, **how)
+                     seed=arguments.seed, layers=arguments.layers, **how)
     takes = "1 take" if told["attempts"] == 1 else f"{told['attempts']} takes"
     print(f"{told['persona']}/{told['emotion']} seed {told['seed']}, {takes}, {told['status']}: {arguments.output}")
     if told["status"] == line.NEEDS_REVIEW:

@@ -26,6 +26,7 @@ from pathlib import Path
 from typing import Any
 
 from .. import effects as effects_slot
+from .. import evals
 from ..effects import Effects
 from ..ffmpeg import FfmpegError
 from ..settings import Settings
@@ -47,7 +48,8 @@ ERROR = "error"
 #: Failures that are the voice's doing. Another seed mends them; other words do not.
 OF_THE_VOICE = frozenset({check.REFERENCE_BLEED, STUTTER, CUT_OFF})
 
-ATTEMPTS = 5
+#: The tries are the speech eval's: see `evals`.
+ATTEMPTS = evals.SPEECH_TRIES
 MORE_SEEDS = 6
 REWORDINGS = 3
 #: A line of this many words or fewer is never reworded.
@@ -166,7 +168,7 @@ def _take(spoken: str, voice: Voice, path: Path, seed: int, status: str, made: i
             heard = " ".join(segment.text.strip() for segment in transcriber.transcribe(path, language=language))
         except Exception as error:  # noqa: BLE001 - as above
             raise TranscriptionError(_said(error)) from error
-        verdict = check.check(spoken, heard, reference=voice.reference_text or "")
+        verdict = evals.speech(spoken, heard, reference=voice.reference_text or "", audio=path)
         if verdict.ok and repeats:
             try:
                 repeat = listen.stutter(pcm.read(path, rate=listen.LISTENING_RATE, stereo=False))
@@ -223,7 +225,7 @@ def perform(
     segments: Sequence[dict[str, Any]], folder: str | Path, *, persona: str, voices: Voices,
     synthesizer: Callable[[str | None], Synthesizer], transcriber: Transcriber, seed: int, name: str = "line",
     emotion: str | None = None, line_seed: int | None = None, backend: str | None = None,
-    settings: Settings | None = None, **how: Any,
+    settings: Settings | None = None, layered: Callable[[str], str] | None = None, **how: Any,
 ) -> Line:
     """Say a line of a script, which may be several pieces said one after another.
 
@@ -234,19 +236,22 @@ def perform(
     `synthesizer`
     is given the name of a voice's engine and returns what speaks it.
     `line_seed` pins every piece to one seed unless the piece has its own.
-    `how` is passed on to `speak`.
+    `how` is passed on to `speak`. `layered` turns each piece's words into
+    what the voice is given (`speech.layers`); the line's text stays as it
+    was written, and what was given is the take's `spoken`.
 
     A line of one plain piece is that piece. Otherwise each piece is said
     and checked by itself, and they are joined. The whole is as good as its
     worst piece, and it is that piece's verdict the whole is given.
     """
     folder = Path(folder)
+    given = layered or (lambda text: text)
     segments = joined(segments)
     said = [piece for piece in segments if piece["type"] == "text"]
     if len(said) == 1 and len(segments) == 1 and not said[0].get("overrides"):
         voice = _pinned(voices.find(persona, emotion), line_seed)
-        take = speak(said[0]["text"], voice, folder, synthesizer=synthesizer(voice.engine), transcriber=transcriber,
-                     seed=seed, name=name, **how)
+        take = speak(given(said[0]["text"]), voice, folder, synthesizer=synthesizer(voice.engine),
+                     transcriber=transcriber, seed=seed, name=name, **how)
         return Line(take, voice, said[0]["text"])
 
     pieces: list[tuple[str, Any]] = []
@@ -262,8 +267,8 @@ def perform(
         asked = piece.get("overrides") or {}
         voice = _pinned(voices.find(persona, asked.get("emotion", emotion)), asked.get("seed", line_seed))
         # Each piece has takes of its own, so each has a name of its own.
-        take = speak(piece["text"], voice, folder, synthesizer=synthesizer(voice.engine), transcriber=transcriber,
-                     seed=seed + len(takes) * 7, name=f"{name}_s{len(takes)}", **how)
+        take = speak(given(piece["text"]), voice, folder, synthesizer=synthesizer(voice.engine),
+                     transcriber=transcriber, seed=seed + len(takes) * 7, name=f"{name}_s{len(takes)}", **how)
         takes.append(take)
         if take.path is None:
             continue
