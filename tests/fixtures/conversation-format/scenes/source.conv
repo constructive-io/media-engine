@@ -1,0 +1,7 @@
+@characters
+HOST: { persona: host }
+GUEST: { persona: guest }
+---
+[source panel.mp4]
+HOST[start:1:02.5, end:1:09]: Welcome, everyone.
+GUEST[from:70, end:74.25]: Thanks for having me.
