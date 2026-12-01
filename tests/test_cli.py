@@ -62,6 +62,16 @@ class CommandLineTest(unittest.TestCase):
                     self.assertEqual(status, 1)
                     self.assertIn(says, err)
                     self.assertNotIn("Traceback", err)
+            if not HAVE_NUMPY:
+                return
+            plan = Path(folder) / "plan.json"
+            plan.write_text('{"edits": [{"no": 1}]}')
+            from constructive_media.fillers import pipeline
+
+            with mock.patch.object(pipeline, "analyse", return_value=[]), mock.patch.object(pipeline, "probe"):
+                status, _, err = run("fillers", str(clip), folder, "--apply", str(plan))
+            self.assertEqual(status, 1)
+            self.assertIn("media fillers:", err)
 
     def test_version(self):
         self.assertEqual(run("--version")[:2], (0, f"constructive-media {__version__}\n"))
