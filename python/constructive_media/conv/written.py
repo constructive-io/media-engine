@@ -23,7 +23,8 @@ from .plugins import name_in_source
 
 #: A turn is broken where one person pauses this long, so a line never runs on for minutes.
 LONGEST_PAUSE_S = 4.0
-#: Nor does one go on past this: someone speaking on is broken between segments, so each line is a stretch you can cut.
+#: Nor does one go on past this: someone speaking on is broken between segments, so each line is a stretch you
+#: can cut. A single segment longer than this (rare; Whisper's are shorter) stays one line.
 LONGEST_LINE_S = 20.0
 #: Characters that would be read as markup inside a line: brackets, braces and angle brackets.
 _MARKUP = str.maketrans({"[": "(", "]": ")", "{": "(", "}": ")", "<": "(", ">": ")"})
