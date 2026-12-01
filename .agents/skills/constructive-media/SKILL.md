@@ -1,6 +1,6 @@
 ---
 name: constructive-media
-description: Constructive Media — one engine for video, images, audio and voice, driven by the `media` command line with its state in PostgreSQL. Use when asked to "render a .conv", "turn a script into audio", "make a voiced scene", "say this script", "say this in a voice", "give a persona a voice", "clone a voice", "audition a voice", "blend two voices", "mix voices", "make a new voice from two", "make a quick voice", "a fast voice for talking", "mimic a voice", "use Kokoro", "say this recording in another voice", "revoice a recording", "convert a voice", "talk in a cloned voice", "take a voice out of a song", "separate a voice from music", "remove the music from under a voice", "make a narrated deck", "film a deck", "turn a script into a video", "make a walkthrough video", "narrate a document", "add a voice library", "set up the media engine", "ingest footage", "transcribe recordings", "find the best takes", "make a cut", "render a cut", "generate an image", "generate a video", "make a picture from a prompt", "lip sync a video", "make a face say a recording", "make a picture talk", "use LatentSync", "talk to a model", "have a voice conversation", "measure the voice latency", "tag faces in photos", "recognize family members in photos", "organize old photos", "date old photos", "rename photos by date", "sort my photos", "find duplicate photos", "remove duplicate photos", "open the photos page", or to choose a model, an adapter or a plugin for the engine.
+description: Constructive Media — one engine for video, images, audio and voice, driven by the `media` command line with its state in PostgreSQL. Use when asked to "render a .conv", "turn a script into audio", "make a voiced scene", "say this script", "say this in a voice", "give a persona a voice", "clone a voice", "audition a voice", "blend two voices", "mix voices", "make a new voice from two", "make a quick voice", "a fast voice for talking", "mimic a voice", "use Kokoro", "say this recording in another voice", "revoice a recording", "convert a voice", "talk in a cloned voice", "take a voice out of a song", "separate a voice from music", "remove the music from under a voice", "remove filler words", "cut the ums out of a recording", "clean up a talk", "turn a recording into a script", "write a recording as a .conv", "who is speaking in this recording", "recognise a voice", "evaluate a speech model", "compare transcription models", "say numbers and acronyms properly", "preview how a line will be said", "make a narrated deck", "film a deck", "turn a script into a video", "make a walkthrough video", "narrate a document", "add a voice library", "set up the media engine", "ingest footage", "transcribe recordings", "find the best takes", "make a cut", "render a cut", "generate an image", "generate a video", "make a picture from a prompt", "lip sync a video", "make a face say a recording", "make a picture talk", "use LatentSync", "talk to a model", "have a voice conversation", "measure the voice latency", "tag faces in photos", "recognize family members in photos", "organize old photos", "date old photos", "rename photos by date", "sort my photos", "find duplicate photos", "remove duplicate photos", "open the photos page", or to choose a model, an adapter or a plugin for the engine.
 compatibility: Python 3.11+, PostgreSQL 17+ with pgvector, pgpm, ffmpeg, whisper.cpp; Chrome or Chromium for video of a page
 metadata:
   author: constructive-io
@@ -32,6 +32,10 @@ goes in, and a mixed recording comes out.
 - **Footage to a cut:** ingesting recordings, transcribing them, telling voices
   apart, ranking what is worth using, assembling and rendering a cut. See
   [references/footage.md](references/footage.md).
+- **A recording cleaned up and written down:** filler words cut out of a talk,
+  any recording written as a `.conv` with each line's times, a voice offered
+  the persona it sounds like, a model scored with `media eval`. See
+  [A recording cleaned up and written down](#a-recording-cleaned-up-and-written-down).
 - **Pictures and video from a description:** asking a model for one, and
   keeping what it made apart from what was filmed. See
   [Pictures and video from a description](#pictures-and-video-from-a-description).
@@ -305,13 +309,7 @@ beside it and says what is wrong with it. `media audition` says a set of lines
 and reports any that came back with the clip's own words in them. `media eval
 speech --voice ada` (or `transcription`) scores the slot's adapter on lines
 whose words are known and adds the run to a record; `--adapter NAME` compares
-two adapters. Evals are in [docs/ADAPTERS.md](../../../docs/ADAPTERS.md#evals).
-
-**Take the fillers out of a recording.** `media fillers talk.mp4 out/` cuts ums, uhs, stutters and restarts and
-writes the cut, `edl.json`, `report.md` and `script.txt`. Named words come out only when asked
-(`--remove "I think"`, or `--remove "like@1:05-1:40"` for a stretch). A person edits `script.txt`
-(`[cut]` marks what goes) and runs it again with `--script out/script.txt`. Listen to the joins the report
-lists before calling it done. It needs `whisper-cli`, and `torch` with `transformers` for wav2vec2. Only clone a
+two adapters. Evals are in [docs/ADAPTERS.md](../../../docs/ADAPTERS.md#evals). Only clone a
 voice whose owner said yes: your own, or one you hold permission for.
 
 **Make a voice between other voices.** It needs the `mlx` speech adapter
@@ -441,6 +439,43 @@ the facts, `--seed` for which passages). It needs no database. What it writes
 is a draft: have the person read it before `media say`. Prose needs `--by` and
 `--kind` as a voice does: do not keep the writing of somebody who has not said
 yes. See `docs/PROSE.md`.
+
+## A recording cleaned up and written down
+
+For a recording of real people: a talk, a panel, an interview, a call.
+
+```sh
+media fillers talk.mp4 out/                       # ums, uhs, stutters and restarts cut out
+media fillers talk.mp4 out/ --remove "I think"    # and named words, everywhere or `"like@1:05-1:40"`
+media fillers talk.mp4 out/ --script out/script.txt  # the cut a person marked in script.txt
+media transcript talk.mp4 talk.conv               # the recording as a .conv: a line a turn, placed in it
+```
+
+**Fillers.** `media fillers` writes the cut, `edl.json`, `report.md` and
+`script.txt`. Edges are taken from the sound, a word running into a cut rings
+out, and every cut is listened to letter by letter: one that would take a word
+is put back, and laughter or a long pause is never cut. Named words ("like",
+"I think") come out only when asked. A person edits `script.txt` (`[cut]` marks
+what goes) and runs it again with `--script`. Listen to the joins the report
+lists before calling it done. It needs `whisper-cli`, and `torch` with
+`transformers` for wav2vec2.
+
+**Written down.** `media transcript` needs no library and no database: it
+transcribes one file, finds its voices, and writes `[source FILE]` then one
+`VOICE1[start:…, end:…]: …` line a turn, whoever speaks most first. `--voices N`
+when you know how many people speak. The script reads back with `media conv`,
+and `start:`/`end:` say where in the recording each line is.
+
+**Whose voice.** A voice that sounds like a persona in the voice library, or a
+voice named in another recording, is offered with how alike it is: `sounds like
+ada (0.71)?` in `media speakers` and a comment in a written `.conv`. It is only
+an offer: `media name RECORDING voice2 ada` confirms it, and `--new --character`
+makes someone nobody knew a character who is offered from then on.
+
+**Is a model good enough?** `media eval speech --voice ada` or `media eval
+transcription --voice ada` scores an adapter on made-up lines whose words are
+known, against a bar, and writes the run down with the model's name. Compare
+two with `--adapter`. See [docs/ADAPTERS.md](../../../docs/ADAPTERS.md#evals).
 
 ## Photographs: dated, faces named, put in order
 
