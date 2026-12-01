@@ -641,6 +641,7 @@ media voice ada ada --reference voices/ada/neutral.flac --new
 media say --voice ada "The lantern is lit at dusk." out/line.wav
 media audition ada
 media eval speech --voice ada             # the speech adapter scored on lines whose words are known
+media fillers talk.mp4 out/fillers         # ums, stutters and restarts cut out; edit out/fillers/script.txt and run again with --script
 ```
 
 On a Mac the speech can come from a model run in the engine's own process, with

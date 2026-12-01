@@ -31,6 +31,7 @@ IMPORTED = {
     "mlx_audio": ("mlx-audio", "MIT"),
     "mlx_speech": ("mlx-speech", "MIT"),
     "numpy": ("numpy", "BSD-3-Clause"),
+    "scipy": ("scipy", "BSD-3-Clause"),
     "onnxruntime": ("onnxruntime", "MIT"),
     "pg8000": ("pg8000", "BSD-3-Clause"),
     "spacy": ("spacy", "MIT"),

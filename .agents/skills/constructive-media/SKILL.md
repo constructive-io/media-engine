@@ -305,7 +305,13 @@ beside it and says what is wrong with it. `media audition` says a set of lines
 and reports any that came back with the clip's own words in them. `media eval
 speech --voice ada` (or `transcription`) scores the slot's adapter on lines
 whose words are known and adds the run to a record; `--adapter NAME` compares
-two adapters. Evals are in [docs/ADAPTERS.md](../../../docs/ADAPTERS.md#evals). Only clone a
+two adapters. Evals are in [docs/ADAPTERS.md](../../../docs/ADAPTERS.md#evals).
+
+**Take the fillers out of a recording.** `media fillers talk.mp4 out/` cuts ums, uhs, stutters and restarts and
+writes the cut, `edl.json`, `report.md` and `script.txt`. Named words come out only when asked
+(`--remove "I think"`, or `--remove "like@1:05-1:40"` for a stretch). A person edits `script.txt`
+(`[cut]` marks what goes) and runs it again with `--script out/script.txt`. Listen to the joins the report
+lists before calling it done. It needs `whisper-cli`, and `torch` with `transformers` for wav2vec2. Only clone a
 voice whose owner said yes: your own, or one you hold permission for.
 
 **Make a voice between other voices.** It needs the `mlx` speech adapter
