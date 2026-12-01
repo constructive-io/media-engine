@@ -15,6 +15,7 @@ clip is heard again only when it changes.
 
 from __future__ import annotations
 
+import hashlib
 import json
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -52,15 +53,17 @@ def clips(voices: Any = None) -> list[tuple[str, Path]]:
         for emotion in sorted(emotions, key=lambda emotion: (emotion != "neutral", emotion)):
             voice = voices.find(persona, emotion)
             reference = getattr(voice, "reference_audio", None)
-            if reference and Path(reference).is_file() and str(reference) not in seen:
-                seen.add(str(reference))
+            # One clip may be two people's (a shared reading): each is offered.
+            if reference and Path(reference).is_file() and (persona, str(reference)) not in seen:
+                seen.add((persona, str(reference)))
                 out.append((persona, Path(reference)))
     return out
 
 
 def _kept(model: str, settings: Settings | None) -> Path:
     settings = settings or Settings.from_env()
-    return settings.work_dir / "speakers" / f"library-{model.replace('/', '-')}.json"
+    # A hash, not the name made safe: two model names that differ only in their slashes are two models.
+    return settings.work_dir / "speakers" / f"library-{hashlib.sha256(model.encode()).hexdigest()[:16]}.json"
 
 
 def cached(model: str, *, settings: Settings | None = None) -> list[tuple[str, None, list[float]]]:
@@ -72,7 +75,17 @@ def cached(model: str, *, settings: Settings | None = None) -> list[tuple[str, N
         kept = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return []
-    return [(row["persona"], None, row["centre"]) for row in kept.get("clips", [])]
+    if kept.get("model") != model:
+        return []
+    # A clip changed or gone since it was heard is not offered from what it was.
+    return [(row["persona"], None, row["centre"]) for row in kept.get("clips", []) if _unchanged(row)]
+
+
+def _unchanged(row: dict[str, Any]) -> bool:
+    try:
+        return Path(row["clip"]).stat().st_mtime_ns == row.get("stamp")
+    except (OSError, KeyError, TypeError):
+        return False
 
 
 def known(embedder: Embedder, *, voices: Any = None, settings: Settings | None = None) -> list[tuple[str, None, list[float]]]:
@@ -86,14 +99,15 @@ def known(embedder: Embedder, *, voices: Any = None, settings: Settings | None =
     before: dict[str, Any] = {}
     if path.is_file():
         try:
-            before = {row["clip"]: row for row in json.loads(path.read_text(encoding="utf-8")).get("clips", [])}
+            kept = json.loads(path.read_text(encoding="utf-8"))
+            before = {(row["persona"], row["clip"]): row for row in kept.get("clips", [])} if kept.get("model") == embedder.model else {}
         except (OSError, ValueError):
             before = {}
     rows = []
     for persona, clip in clips(voices):
         stamp = clip.stat().st_mtime_ns
-        old = before.get(str(clip))
-        if old and old.get("stamp") == stamp and old.get("persona") == persona:
+        old = before.get((persona, str(clip)))
+        if old and old.get("stamp") == stamp:
             rows.append(old)
             continue
         centre = _centre(clip, embedder)

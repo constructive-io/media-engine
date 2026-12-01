@@ -88,6 +88,23 @@ class Library(unittest.TestCase):
     def test_nothing_worked_out_is_nothing_cached(self):
         self.assertEqual(library.cached("no-such-model", settings=self.settings), [])
 
+    def test_a_clip_two_people_share_is_offered_as_either(self):
+        shared = GivenVoices([Voice("ada", reference_audio=str(self.root / "ada.wav")),
+                              Voice("ann", reference_audio=str(self.root / "ada.wav"))])
+        self.assertEqual([who for who, _ in library.clips(shared)], ["ada", "ann"])
+
+    def test_two_models_whose_names_differ_only_in_a_slash_are_kept_apart(self):
+        self.assertNotEqual(library._kept("acme/voice-v1", self.settings), library._kept("acme-voice-v1", self.settings))
+
+    def test_a_clip_changed_since_it_was_heard_is_not_offered_from_what_it_was(self):
+        import os
+
+        embedder = ByNote()
+        library.known(embedder, voices=self.voices, settings=self.settings)
+        clip = self.root / "ben.wav"
+        os.utime(clip, ns=(clip.stat().st_atime_ns, clip.stat().st_mtime_ns + 10**9))
+        self.assertEqual([who for who, _, _ in library.cached(embedder.model, settings=self.settings)], ["ada"])
+
 
 if __name__ == "__main__":
     unittest.main()
