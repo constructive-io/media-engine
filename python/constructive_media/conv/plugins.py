@@ -131,8 +131,17 @@ def video() -> Plugin:
     return Plugin(name="video", tracks=("video",), track_rules={"video": _clip}, finalize=_clips_are_files)
 
 
+#: The three characters a recording's name is written with escapes: brackets would end the mark.
+_IN_NAME = {"%25": "%", "%5B": "[", "%5D": "]"}
+
+
+def name_in_source(file: str) -> str:
+    """How a recording's name is written in `[source …]`: `[`, `]` and `%` escaped."""
+    return file.replace("%", "%25").replace("[", "%5B").replace("]", "%5D")
+
+
 def _source(said: str, wrong: Callable[[str], None]) -> dict[str, Any]:
-    file = said.strip()
+    file = re.sub(r"%(25|5B|5D)", lambda m: _IN_NAME["%" + m[1].upper()], said.strip(), flags=re.IGNORECASE)
     if not file:
         wrong("`[source]` needs the recording, e.g. `[source talk.mp4]`")
     return {"file": file}
