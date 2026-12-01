@@ -385,5 +385,54 @@ class Review(unittest.TestCase):
         self.assertEqual(one, two)
 
 
+class Framing(unittest.TestCase):
+    def test_the_speaker_is_found_through_the_faces_slot(self):
+        from types import SimpleNamespace
+
+        from constructive_media.faces import Face
+        from constructive_media.fillers import framing
+
+        small = Face(0.1, 0.1, 0.1, 0.1, 0.9, (0.12, 0.15, 0.18, 0.15, 0.15, 0.17, 0.13, 0.19, 0.17, 0.19))
+        big = Face(0.5, 0.2, 0.3, 0.3, 0.9, (0.55, 0.30, 0.75, 0.32, 0.65, 0.38, 0.58, 0.44, 0.72, 0.44))
+        asked = []
+        finder = SimpleNamespace(find=lambda images, confidence: asked.append(confidence) or [[small, big]])
+        self.assertEqual(framing.speaker("frame.png", 1000, 500, finder), (650.0, 155.0))
+        self.assertEqual(asked, [framing.PERSON])
+        nobody = SimpleNamespace(find=lambda images, confidence: [[]])
+        self.assertIsNone(framing.speaker("frame.png", 1000, 500, nobody))
+
+
+class ByEar(unittest.TestCase):
+    def heard(self, src, out):
+        """Run the by-ear check with Whisper standing in: `src` heard in the recording, `out` in the cut."""
+        from unittest import mock
+
+        from constructive_media.fillers import qa
+        from constructive_media.fillers.plan import Cut
+        from constructive_media.fillers.transcript import Token
+        from constructive_media.fillers.words import Word
+
+        toks = [Token("word", 0.0, 0.3, "go"), Token("word", 0.4, 0.6, "and"), Token("word", 0.7, 0.9, "we"),
+                Token("filler", 1.0, 1.3, "um"), Token("word", 1.4, 1.7, "go"), Token("word", 1.8, 2.1, "now")]
+        cut = Cut(0.95, 1.35, [0], 2, 4)
+
+        def said(text):
+            return [Word(n * 0.3, n * 0.3 + 0.2, w) for n, w in enumerate(text.split())]
+
+        answers = iter([[said(out)], [said(src)], [said(out)]])
+        verdict = qa.Verdict()
+        rate = qa.LISTEN_RATE
+        with mock.patch.object(qa.asr, "transcribe_each", lambda *a, **k: next(answers)):
+            qa._by_ear(verdict, np.zeros(int(2.0 * rate), np.float32), np.zeros(int(2.4 * rate), np.float32),
+                       [cut], [0.95], toks, {3}, "stand-in")
+        return [(p.kind, p.side) for p in verdict.problems]
+
+    def test_a_word_beside_the_join_is_missed_though_the_same_word_is_heard_elsewhere(self):
+        self.assertIn(("chopped", "after"), self.heard("go and we um go now", "go and we now"))
+
+    def test_nothing_is_wrong_when_every_word_is_there(self):
+        self.assertEqual(self.heard("go and we um go now", "go and we go now"), [])
+
+
 if __name__ == "__main__":
     unittest.main()
