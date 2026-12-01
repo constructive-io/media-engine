@@ -56,7 +56,7 @@ won. It leaves unclear lines unnamed, never changes a line a person named,
 and says when a microphone seems to carry more than one of the voices
 `media diarize` found. Run it again after `media name` or `media wear`.
 
-`media transcript RECORDING OUT.conv` needs no library: it transcribes one file, finds its voices,
+`media transcript RECORDING OUT.conv` is the exception to the database: it reads one file and writes one script, and needs no library: it transcribes one file, finds its voices,
 and writes a `.conv` with `[source FILE]` and one `VOICE1[start:…, end:…]: …` line a turn. A voice
 like a library persona is noted in a comment beside its character, never named.
 

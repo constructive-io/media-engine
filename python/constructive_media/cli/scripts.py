@@ -249,7 +249,12 @@ def run_transcript(arguments: argparse.Namespace) -> int:
     if not os.path.isfile(arguments.recording):
         print(f"media: {arguments.recording}: no such file", file=sys.stderr)
         return 2
-    told = written.write(arguments.recording, arguments.output, voices=arguments.voices, language=arguments.language)
+    try:
+        told = written.write(arguments.recording, arguments.output, voices=arguments.voices,
+                             language=arguments.language)
+    except OSError as error:
+        print(f"media: {arguments.output}: {error.strerror or error}", file=sys.stderr)
+        return 1
     print(f"{told['output']}: {told['lines']} lines, {told['voices']} voices"
           + (f", {told['unknown']} lines nobody could be told from" if told["unknown"] else ""))
     for who, offered in told["offers"].items():
