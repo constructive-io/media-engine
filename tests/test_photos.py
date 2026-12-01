@@ -86,7 +86,7 @@ class NamesTest(unittest.TestCase):
 class DescribeTest(unittest.TestCase):
     def test_the_camera_date_and_the_right_way_up(self):
         with tempfile.TemporaryDirectory() as folder:
-            path = picture(Path(folder) / "a" / "b" / "c" / "DSC0001.jpg", size=(60, 40), taken="2005:06:12 14:30:00", turned=6)
+            path = picture(Path(folder) / "a" / "b" / "c" / "d" / "DSC0001.jpg", size=(60, 40), taken="2005:06:12 14:30:00", turned=6)
             facts = dates.describe(path)
         self.assertEqual((facts.width, facts.height), (40, 60))
         self.assertEqual((facts.when.at, facts.when.source), (datetime(2005, 6, 12, 14, 30), "camera"))
@@ -105,7 +105,7 @@ class DescribeTest(unittest.TestCase):
 
     def test_with_nothing_else_the_files_own_day(self):
         with tempfile.TemporaryDirectory() as folder:
-            path = picture(Path(folder) / "a" / "b" / "c" / "untitled.jpg")  # past the temporary folder's name
+            path = picture(Path(folder) / "a" / "b" / "c" / "d" / "untitled.jpg")  # four folders: past the temporary one
             self.assertEqual(dates.describe(path).when.source, "file")
 
 
