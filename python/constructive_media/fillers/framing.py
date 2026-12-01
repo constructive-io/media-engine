@@ -6,21 +6,21 @@ second camera, not as a jump; an editor does this by hand on every panel. Nothin
 picture is made up, so nothing can melt. The price is softness: the closer shot is the
 same pixels made bigger.
 
-The speaker is found by torchvision's keypoint model (BSD-3-Clause): of the faces seen
-clearly, the biggest (eye to ear). The crop puts their eyes a little above the middle,
+The speaker is found by the engine's `faces` slot: of the faces seen clearly, the
+biggest. The crop puts their eyes a little above the middle,
 the way a camera operator would, and never goes past the edge of the frame.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
-
-import numpy as np
+from pathlib import Path
+from typing import Any
 
 ZOOM = 1.15
 #: Where the speaker's eyes sit in the closer shot, from the top.
 EYES_AT = 0.38
-CLEAR = 3.0
+#: How sure the face finder must be of a face.
 PERSON = 0.7
 
 
@@ -34,37 +34,21 @@ class Punch:
     height: int
 
 
-_network = None
+def speaker(image: Path, width: int, height: int, finder: Any = None) -> tuple[float, float] | None:
+    """Where the speaker's eyes are in a frame (pixels): the biggest face seen clearly, or None.
 
+    Faces are found by the engine's `faces` slot, so the model is a setting like any other.
+    """
+    if finder is None:
+        from ..faces import finder as faces_finder
 
-def _model():
-    global _network
-    if _network is None:
-        from torchvision.models.detection import KeypointRCNN_ResNet50_FPN_Weights, keypointrcnn_resnet50_fpn
-
-        _network = keypointrcnn_resnet50_fpn(weights=KeypointRCNN_ResNet50_FPN_Weights.DEFAULT, progress=False).eval()
-    return _network
-
-
-def speaker(frame: np.ndarray) -> tuple[float, float] | None:
-    """Where the speaker's eyes are (pixels): the biggest face seen clearly, or None."""
-    import torch
-
-    with torch.no_grad():
-        found = _model()([torch.from_numpy(np.ascontiguousarray(frame)).permute(2, 0, 1).float() / 255])[0]
-    best, size = None, 0.0
-    for k, score in enumerate(found["scores"]):
-        if score < PERSON:
-            continue
-        points = found["keypoints"][k, :5, :2].numpy()  # nose, eyes, ears
-        sure = found["keypoints_scores"][k, :5].numpy()
-        if np.median(sure) < CLEAR:
-            continue
-        span = float(np.ptp(points[:, 0]))
-        if span > size:
-            eyes = points[1:3].mean(axis=0)
-            best, size = (float(eyes[0]), float(eyes[1])), span
-    return best
+        finder = faces_finder()
+    found = [face for face in finder.find([Path(image)], confidence=PERSON)[0] if len(face.landmarks) >= 4]
+    if not found:
+        return None
+    face = max(found, key=lambda face: face.w)
+    left_x, left_y, right_x, right_y = face.landmarks[:4]
+    return (left_x + right_x) / 2 * width, (left_y + right_y) / 2 * height
 
 
 def punch(width: int, height: int, eyes: tuple[float, float] | None, zoom: float = ZOOM) -> Punch:

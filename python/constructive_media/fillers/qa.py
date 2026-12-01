@@ -212,7 +212,13 @@ def _by_ear(verdict, x, xs, cuts, joins, tokens, removed, model) -> None:
             if idx is None or not any(i == idx for i, _ in expected[j]):
                 continue
             key = norm(tokens[idx].text)
-            if any(_fuzzy(key, k) for k in src_keys) and not any(_fuzzy(key, k) for k in out_keys):
+            # Counted, not looked for: with "go" twice in the window, the one left elsewhere
+            # must not stand in for the one beside the join.
+            meant_gone = sum(1 for i in removed if tokens[i].kind == "word" and _fuzzy(key, norm(tokens[i].text))
+                             and src_win[j].start <= tokens[i].start < src_win[j].end)
+            in_src = sum(_fuzzy(key, k) for k in src_keys)
+            # The kept word itself must be heard at least once, whatever else Whisper missed.
+            if in_src and sum(_fuzzy(key, k) for k in out_keys) < max(1, in_src - meant_gone):
                 verdict.problems.append(Problem(j, "chopped", side, f"Whisper hears {tokens[idx].text!r} in the "
                                                 f"recording but not in the cut", at))
         for w in verbatim_out[j]:

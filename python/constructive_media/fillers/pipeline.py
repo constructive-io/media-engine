@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import re
+import tempfile
 import time
 from collections.abc import Sequence
 from dataclasses import asdict
@@ -22,6 +23,7 @@ import numpy as np
 
 from . import __version__, acoustic, asr, decide, plan, qa, render, script
 from .media import listenable, pcm, probe, thumbnails
+from .media import run as call
 from .transcript import Token, build
 
 ROUNDS = 3
@@ -246,10 +248,18 @@ def _punches(clip: Path, info, cuts, jumps: Sequence[float], zoom: float, say) -
         if inside:
             closer.add(n)
     out = {}
-    for n in sorted(closer):
-        middle = (plan_[n].first + plan_[n].last) // 2
-        frame = render.source_frames(clip, middle, 1, info.fps, info.width, info.height)[0]
-        out[n] = framing.punch(info.width, info.height, framing.speaker(frame), zoom)
+    finder = None
+    with tempfile.TemporaryDirectory(prefix="fillers-faces-") as tmp:
+        for n in sorted(closer):
+            middle = (plan_[n].first + plan_[n].last) // 2
+            still = Path(tmp) / f"shot{n:04d}.png"
+            call("ffmpeg", "-v", "error", "-y", "-ss", f"{middle / fps:.3f}", "-i", clip, "-frames:v", "1", still)
+            if finder is None:
+                from ..faces import finder as faces_finder
+
+                finder = faces_finder()
+            eyes = framing.speaker(still, info.width, info.height, finder) if still.is_file() else None
+            out[n] = framing.punch(info.width, info.height, eyes, zoom)
     say(f"punch-ins: {len(out)} of {len(plan_)} shots shown {zoom:g}x closer, "
         f"{sum((n in out) != (n + 1 in out) for n in range(len(jumps)))} of {sum(j > JUMP for j in jumps)} joins that jump "
         f"hidden as a change of camera")
