@@ -430,6 +430,29 @@ class ByEar(unittest.TestCase):
     def test_a_word_beside_the_join_is_missed_though_the_same_word_is_heard_elsewhere(self):
         self.assertIn(("chopped", "after"), self.heard("go and we um go now", "go and we now"))
 
+    def test_the_same_word_either_side_of_a_join_is_blamed_on_the_side_that_lost_it(self):
+        from unittest import mock
+
+        from constructive_media.fillers import qa
+        from constructive_media.fillers.plan import Cut
+        from constructive_media.fillers.transcript import Token
+        from constructive_media.fillers.words import Word
+
+        toks = [Token("word", 0.0, 0.3, "we"), Token("word", 0.4, 0.7, "go"), Token("filler", 0.8, 1.1, "um"),
+                Token("word", 1.2, 1.5, "go"), Token("word", 1.6, 1.9, "now")]
+        cut = Cut(0.75, 1.15, [0], 1, 3)
+        # In the cut the join is at 0.75; the "go" after it is gone, the one before is heard.
+        out = [Word(0.0, 0.3, "we"), Word(0.4, 0.7, "go"), Word(0.9, 1.2, "now")]
+        src = [Word(0.0, 0.3, "we"), Word(0.4, 0.7, "go"), Word(0.8, 1.1, "um"), Word(1.2, 1.5, "go"),
+               Word(1.6, 1.9, "now")]
+        answers = iter([[out], [src], [out]])
+        verdict = qa.Verdict()
+        rate = qa.LISTEN_RATE
+        with mock.patch.object(qa.asr, "transcribe_each", lambda *a, **k: next(answers)):
+            qa._by_ear(verdict, np.zeros(int(1.6 * rate), np.float32), np.zeros(int(2.0 * rate), np.float32),
+                       [cut], [0.75], toks, {2}, "stand-in")
+        self.assertEqual([(p.kind, p.side) for p in verdict.problems if p.kind == "chopped"], [("chopped", "after")])
+
     def test_nothing_is_wrong_when_every_word_is_there(self):
         self.assertEqual(self.heard("go and we um go now", "go and we go now"), [])
 
