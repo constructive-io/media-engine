@@ -93,6 +93,9 @@ class DescribeTest(unittest.TestCase):
 
     def test_a_folder_that_names_another_year_is_believed_over_the_camera(self):
         with tempfile.TemporaryDirectory() as folder:
+            # Deep enough that the random name of the folder made for the test, which can
+            # look like a year ("tmpx1987ab"), is past the folders a date is looked for in.
+            folder = Path(folder) / "a" / "b" / "c"
             scan = picture(Path(folder) / "Christmas 1987" / "scan.jpg", taken="2011:03:02 10:00:00")
             right = picture(Path(folder) / "2005" / "DSC0002.jpg", taken="2006:01:02 10:00:00")
             loose = picture(Path(folder) / "loose" / "IMG_19991231_235959.jpg")
@@ -102,7 +105,7 @@ class DescribeTest(unittest.TestCase):
 
     def test_with_nothing_else_the_files_own_day(self):
         with tempfile.TemporaryDirectory() as folder:
-            path = picture(Path(folder) / "untitled.jpg")
+            path = picture(Path(folder) / "a" / "b" / "c" / "untitled.jpg")  # past the temporary folder's name
             self.assertEqual(dates.describe(path).when.source, "file")
 
 
