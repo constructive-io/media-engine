@@ -76,7 +76,9 @@ def script(recording: str | Path, said: Sequence[Turn], offers: dict[str, Sequen
     lines += ["---", f"[source {name_in_source(Path(recording).name)}]"]
     for turn in said:
         words = re.sub(r"\s+", " ", turn.text.translate(_MARKUP)).strip()
-        lines.append(f"{turn.who}[start:{_clock(turn.start)}, end:{_clock(turn.end)}]: {words}")
+        # A segment the transcriber heard as taking no time still ends after it starts, or the script won't read.
+        end = max(round(turn.end, 2), round(turn.start, 2) + 0.01)
+        lines.append(f"{turn.who}[start:{_clock(turn.start)}, end:{_clock(end)}]: {words}")
     return "\n".join(lines) + "\n"
 
 
