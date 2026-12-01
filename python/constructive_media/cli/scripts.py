@@ -24,6 +24,19 @@ def register(commands: Any) -> None:
     command.set_defaults(run=run_conv)
 
     command = commands.add_parser(
+        "transcript", help="write any recording down as a .conv script: who spoke, what they said, and when",
+        description="Transcribe a recording, find its voices, and write one line for each turn, placed in the "
+                    "recording with start: and end:. Each voice is a character, VOICE1 speaking most; one that "
+                    "sounds like a persona in the voice library is noted beside it, never named for you. "
+                    "The script reads back with media conv.",
+    )
+    command.add_argument("recording", help="a sound or video file")
+    command.add_argument("output", help="the .conv file to write")
+    command.add_argument("--voices", type=int, metavar="N", help="how many people speak, when you know")
+    command.add_argument("--language", default="en", help="the language spoken (default: en)")
+    command.set_defaults(run=run_transcript)
+
+    command = commands.add_parser(
         "write", help="have a text model write a script as a persona writes, or as several talking together",
         description="Write a .conv script about something, in the manner of a persona whose prose a library "
                     "holds (media library prose): the text model is told who they are and how they write, "
@@ -227,4 +240,23 @@ def run_life(arguments: argparse.Namespace) -> int:
     if person.living():
         print("  note: the file has no death for them. A story about a living person is theirs to agree to")
     print(f"  a story from it: media write WHO \"the life of {person.name}\" --notes {arguments.out}")
+    return 0
+
+
+def run_transcript(arguments: argparse.Namespace) -> int:
+    from ..conv import written
+
+    if not os.path.isfile(arguments.recording):
+        print(f"media: {arguments.recording}: no such file", file=sys.stderr)
+        return 2
+    try:
+        told = written.write(arguments.recording, arguments.output, voices=arguments.voices,
+                             language=arguments.language)
+    except OSError as error:
+        print(f"media: {arguments.output}: {error.strerror or error}", file=sys.stderr)
+        return 1
+    print(f"{told['output']}: {told['lines']} lines, {told['voices']} voices"
+          + (f", {told['unknown']} lines nobody could be told from" if told["unknown"] else ""))
+    for who, offered in told["offers"].items():
+        print(f"  {who} sounds like " + ", or ".join(f"{name} ({alike:.2f})" for name, alike in offered))
     return 0

@@ -19,7 +19,7 @@ report the problems it gives, word for word.
     load      a script on disk as a scene, with the banks it includes found for it
     parse     a script's text as a scene, or `ConvError` with everything wrong in it
     banks     where `@include` finds a sound bank: `Files` on disk, `Memory` for tests
-    plugins   what adds to the grammar: effects, slides, speakers, video, and your own
+    plugins   what adds to the grammar: effects, slides, source, speakers, video, and your own
     schema    the keys each place in a script takes, and what makes a plugin
 
 It differs from the reference in one place. Seconds that cannot be read, as in
@@ -35,14 +35,14 @@ from collections.abc import Sequence
 
 from .banks import Bank, Files, Finder, Memory, Missing, read
 from .parse import ConvError, Problem, Scene, in_order, parse, report
-from .plugins import REVERBS, WIDGETS, defaults, effects, slides, speakers, video
+from .plugins import REVERBS, WIDGETS, defaults, effects, slides, source, speakers, video
 from .schema import Key, Plugin
 from .values import did_you_mean, similarity
 
 __all__ = [
     "Bank", "ConvError", "Files", "Finder", "Key", "Memory", "Missing", "Plugin", "Problem", "REVERBS",
     "Scene", "WIDGETS", "bank_folders", "defaults", "did_you_mean", "effects", "in_order", "load", "parse", "read",
-    "report", "similarity", "slides", "speakers", "video",
+    "report", "similarity", "slides", "source", "speakers", "video",
 ]
 
 

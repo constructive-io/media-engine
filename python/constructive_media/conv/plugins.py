@@ -4,6 +4,7 @@
     slides    `[slide ID]`, `[slide ID step:N]`: a deck shows that slide from here
     speakers  `[speakers faces captions]`: what a player shows for whoever is speaking
     video     `[video CLIP]`: a clip takes the screen and the scene waits for it
+    source    `[source FILE]` and a line's `start:`/`end:`: where, in a recording, a line was said
 
 A slide and a speakers marker are silent and take no time. A renderer records
 when each one falls.
@@ -15,7 +16,7 @@ import re
 from collections.abc import Callable, Sequence
 from typing import Any
 
-from .schema import Plugin, named, number, text, yes_no
+from .schema import Plugin, named, number, text, time, yes_no
 from .values import did_you_mean
 
 REVERBS = ("room", "hall", "cathedral", "plate")
@@ -130,5 +131,29 @@ def video() -> Plugin:
     return Plugin(name="video", tracks=("video",), track_rules={"video": _clip}, finalize=_clips_are_files)
 
 
+def _source(said: str, wrong: Callable[[str], None]) -> dict[str, Any]:
+    file = said.strip()
+    if not file:
+        wrong("`[source]` needs the recording, e.g. `[source talk.mp4]`")
+    return {"file": file}
+
+
+def _placed(scene: dict[str, Any], problem: Callable[[dict[str, Any], str], None]) -> None:
+    for item in scene["items"]:
+        if item["type"] != "line":
+            continue
+        start, end = item["overrides"].get("start"), item["overrides"].get("end")
+        if (start is None) != (end is None):
+            problem(item, "a line placed in a recording needs both `start:` and `end:`")
+        elif start is not None and end <= start:
+            problem(item, f"`end:` ({end:g}) must come after `start:` ({start:g})")
+
+
+def source() -> Plugin:
+    """For a script written from a recording: `[source FILE]`, and when in it each line was said."""
+    return Plugin(name="source", keys={"line": {"start": time(), "end": time()}},
+                  directives={"source": _source}, finalize=_placed)
+
+
 def defaults() -> tuple[Plugin, ...]:
-    return effects(), slides(), speakers(), video()
+    return effects(), slides(), source(), speakers(), video()

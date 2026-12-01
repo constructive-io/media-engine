@@ -1,0 +1,111 @@
+"""Any recording written down as a `.conv`: made-up voices, a stand-in transcriber and embedder."""
+
+import tempfile
+import unittest
+from pathlib import Path
+
+from constructive_media.conv import ConvError, parse
+
+from .support import HAVE_FFMPEG, HAVE_NUMPY, ByNote, make_voices, settings_in
+
+LINES = [("ada", 9.0), ("ben", 9.0), ("ada", 6.0), ("ben", 7.5)]
+
+
+class Placed(unittest.TestCase):
+    SRC = "@characters\nHOST: { persona: host }\n---\n[source talk.mp4]\nHOST[from:1:02.5, end:69]: Welcome.\n"
+
+    def test_a_line_says_where_in_the_recording_it_was_said(self):
+        scene = parse(self.SRC)
+        items = scene["items"] if isinstance(scene, dict) else scene.items
+        self.assertEqual(items[0], {"type": "mark", "line": 4, "kind": "source", "data": {"file": "talk.mp4"}})
+        self.assertEqual(items[1]["overrides"], {"start": 62.5, "end": 69})
+
+    def test_a_line_placed_badly_is_refused(self):
+        for wrong, says in [(self.SRC.replace("end:69", "end:60"), "must come after"),
+                            (self.SRC.replace(", end:69", ""), "both `start:` and `end:`"),
+                            ("[source]\n", "needs the recording")]:
+            with self.subTest(says=says), self.assertRaisesRegex(ConvError, says):
+                parse(wrong)
+
+
+class Turns(unittest.TestCase):
+    def test_one_voice_speaking_on_is_one_line_and_a_long_pause_breaks_it(self):
+        from types import SimpleNamespace
+
+        from constructive_media.conv import written
+
+        said = [SimpleNamespace(start=s, end=e, text=t) for s, e, t in
+                [(0.0, 2.0, "Hello."), (2.2, 4.0, "Welcome."), (4.5, 6.0, "Thanks."), (11.0, 12.0, "So."),
+                 (12.5, 13.0, "Right.")]]
+        turns = written.turns(said, [0, 0, 1, 1, None])
+        self.assertEqual([(t.who, t.start, t.end, t.text) for t in turns],
+                         [("VOICE1", 0.0, 4.0, "Hello. Welcome."), ("VOICE2", 4.5, 6.0, "Thanks."),
+                          ("VOICE2", 11.0, 12.0, "So."), ("UNKNOWN", 12.5, 13.0, "Right.")])
+
+    def test_what_would_read_as_markup_is_written_as_words(self):
+        from constructive_media.conv import written
+
+        text = written.script("talk.wav", [written.Turn("VOICE1", 0.0, 1.0, "a [note] {aside: no} <5> here")])
+        self.assertIn("VOICE1[start:0.00, end:1.00]: a (note) (aside: no) (5) here", text)
+        parse(text)
+
+
+@unittest.skipUnless(HAVE_FFMPEG and HAVE_NUMPY, "ffmpeg and numpy are needed")
+class Written(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name)
+        self.spans = make_voices(self.root / "talk.wav", LINES)
+
+    def transcriber(self):
+        from types import SimpleNamespace
+
+        from constructive_media.transcription import Segment
+
+        words = ["Good morning to you all.", "And to you, thank you.", "Shall we begin then?", "Yes, let us begin."]
+        segments = [Segment(start, end, text) for (start, end), text in zip(self.spans, words)]
+        return SimpleNamespace(transcribe=lambda audio, language="en", prompt=None: segments)
+
+    def test_a_two_voice_recording_comes_back_as_a_script_that_parses_with_its_times(self):
+        from constructive_media.conv import written
+
+        target = self.root / "talk.conv"
+        told = written.write(self.root / "talk.wav", target, transcriber=self.transcriber(), embedder=ByNote(),
+                             library=[("ada", None, None)], voices=2)
+        self.assertEqual((told["lines"], told["voices"], told["unknown"]), (4, 2, 0))
+        scene = parse(target.read_text())
+        items = scene["items"] if isinstance(scene, dict) else scene.items
+        lines = [item for item in items if item["type"] == "line"]
+        # One person each, taking turns: the first and third lines are one voice, the others the other.
+        speakers = [line["speaker"] for line in lines]
+        self.assertEqual(speakers[0], speakers[2])
+        self.assertEqual(speakers[1], speakers[3])
+        self.assertNotEqual(speakers[0], speakers[1])
+        # The times cut the right stretch: each line is where it was said.
+        for line, (start, end) in zip(lines, self.spans):
+            self.assertAlmostEqual(line["overrides"]["start"], start, places=2)
+            self.assertAlmostEqual(line["overrides"]["end"], end, places=2)
+        self.assertEqual(lines[0]["text"], "Good morning to you all.")
+        self.assertIn("[source talk.wav]", target.read_text())
+
+    def test_a_voice_like_a_library_persona_is_noted_and_not_named(self):
+        from constructive_media.conv import written
+        from constructive_media.speakers import library
+        from constructive_media.speech import GivenVoices, Voice
+
+        embedder = ByNote()
+        make_voices(self.root / "ada.wav", [("ada", 8.0)])
+        clip = library.known(embedder, voices=GivenVoices([Voice("ada", reference_audio=str(self.root / "ada.wav"))]),
+                             settings=settings_in(self.root))
+        target = self.root / "talk.conv"
+        told = written.write(self.root / "talk.wav", target, transcriber=self.transcriber(), embedder=embedder,
+                             library=clip, voices=2)
+        self.assertEqual([offers[0][0] for offers in told["offers"].values()], ["ada"])
+        text = target.read_text()
+        self.assertRegex(text, r"# VOICE\d sounds like ada \(\d\.\d\d\)")
+        self.assertNotIn("persona: ada", text)
+
+
+if __name__ == "__main__":
+    unittest.main()

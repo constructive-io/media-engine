@@ -198,6 +198,7 @@ media take interview --offset desk -31.25  # say an offset outright; sync builds
 media diarize                        # tell the voices in each recording apart
 media speakers                       # each recording's voices, and a clip of each to listen to
 media name interview voice1 "Ottoline Varga" --new  # say whose voice it is
+media transcript talk.mp4 talk.conv  # any recording as a .conv: a line a turn, each placed in the recording
 media wear interview collar "Ottoline Varga"  # say who wore a microphone
 media microphones interview          # give each line to whoever's microphone heard it loudest
 media loudness                       # how loud each shot is against the minute around it
