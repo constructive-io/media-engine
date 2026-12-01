@@ -56,6 +56,8 @@ from ..ffmpeg import FfmpegError
 from ..settings import Settings
 from ..speech import SpeechError, StoredVoices, Synthesizer, Voices
 from ..speech import synthesizer as speech_adapter
+from ..speech.layers import Layers
+from ..speech.layers import chosen as chosen_layers
 from ..transcription import Transcriber
 from ..transcription import transcriber as transcription_adapter
 from . import line as lines
@@ -303,7 +305,8 @@ def render(
     loudness: float | None = LOUDNESS,
     label: str | None = None, without_generated: bool = False, tell: Callable[[str], None] | None = None,
     backend: str | None = None, settings: Settings | None = None,
-    prompted: Callable[[str, dict[str, Any]], Path] | None = None, **how: Any,
+    prompted: Callable[[str, dict[str, Any]], Path] | None = None,
+    layers: Layers | str | Sequence[str] | None = None, **how: Any,
 ) -> dict[str, Any]:
     """Render a script to `target`, in the kind of file its name asks for.
 
@@ -317,10 +320,15 @@ def render(
     `without_generated` leaves such sounds out. `how` is passed on to every line: `attempts`, `reword` and the rest
     of what `line.speak` takes.
 
+    `layers` say how each line is said, laid over what it says
+    (`speech.layers`): the defaults unless given, `"none"` for none. A word
+    list named by a relative path is read from beside the script.
+
     `only` renders again just some lines of a scene rendered here before:
     personas, or lines by number, as a list or with commas between. Every
-    other line is the one already kept, as long as its words are the same.
-    `keep` says none again: every line already said here with the same words is
+    other line is the one already kept, as long as it would be said the same:
+    the same words through the same layers, the same breaks, seed and emotion.
+    `keep` says none again: every line already said here and said the same is
     kept, which is what a change to the music or the sounds wants, and only a
     line that is new or has changed is said.
 
@@ -331,6 +339,7 @@ def render(
     script, target = Path(script), Path(target)
     said = tell or (lambda message: None)
     scene = conv.load(script, banks=[str(folder) for folder in banks])
+    layers = layers if isinstance(layers, Layers) else chosen_layers(layers, here=script.parent)
     voices = voices if voices is not None else StoredVoices()
     found = ready(scene, voices=voices, among=folders(script, sounds, shared), text=conv.read(script),
                   without_generated=without_generated, source=str(script),
@@ -358,7 +367,7 @@ def render(
                      synthesizer=synthesizer or (lambda engine: speech_adapter(engine, settings=settings)),
                      transcriber=transcriber, chosen=chosen,
                      before={old["line"]: old for old in before.get("lines", [])},
-                     said=said, backend=backend, settings=settings, how=how)
+                     said=said, backend=backend, settings=settings, how=how, layers=layers)
         for item in scene["items"]:
             walk.step(item)
         placed, missing = _place(mixer, walk.plays, walk.stops, scene["sounds"], found, walk.clock)
@@ -384,6 +393,7 @@ def render(
         "listening": {"adapter": walk.transcriber.name, "model": walk.transcriber.model}
                      if walk.transcriber is not None else (before.get("listening") if reused else None),
         "gap": gap,
+        "layers": layers.names,
         "loudness": loud,
         "needs_review": sum(record["status"] == lines.NEEDS_REVIEW for record in walk.records),
         "lines": walk.records,
@@ -523,11 +533,12 @@ class _Walk:
     def __init__(self, scene: conv.Scene, found: Ready, mixer: mix.Mixer, *, gap: float, kept: Path, scratch: Path,
                  voices: Voices, synthesizer: Callable[[str | None], Synthesizer], transcriber: Transcriber | None,
                  chosen: set[str] | None, before: dict[int, dict[str, Any]], said: Callable[[str], None],
-                 backend: str | None, settings: Settings | None, how: dict[str, Any]):
+                 backend: str | None, settings: Settings | None, how: dict[str, Any], layers: Layers | None = None):
         self.scene, self.found, self.mixer, self.gap = scene, found, mixer, gap
         self.kept, self.scratch, self.voices = kept, scratch, voices
         self.transcriber, self.chosen, self.before, self.said = transcriber, chosen, before, said
         self.backend, self.settings, self.how = backend, settings, how
+        self.layers = layers or Layers()
         self.clock, self.number = 0.0, 0
         self.plays: list[_Play] = []
         self.stops: list[_Stop] = []
@@ -606,10 +617,13 @@ class _Walk:
         track = asked.get("track") or character.get("track") or "dialogue"
         file = self.kept / f"line_{number:03d}.wav"
 
-        found = self._kept(number, persona, text, file)
+        given = said_as(segments, self.layers)
+        wanted = {"emotion": asked.get("emotion", character.get("emotion")), "seed": asked.get("seed")}
+        found = self._kept(number, persona, text, given, wanted, file)
         if found is None:
             found = self._say(item, number, persona, character, file)
             found.update(line=number, script_line=item["line"], speaker=speaker, persona=persona, text=text)
+        found.update(said_as=given, asked=wanted)
         sound = pcm.read(file, rate=self.mixer.rate)
         # An echo or a room goes on after the words do, and rings under whatever comes next.
         seconds = max(0.0, len(sound) / self.mixer.rate - float(found.get("rings") or 0.0))
@@ -632,12 +646,27 @@ class _Walk:
                                  seconds=round(seconds, 3)))
         self.clock += seconds + self.gap
 
-    def _kept(self, number: int, persona: str, text: str, file: Path) -> dict[str, Any] | None:
-        """The line as it was said last time, when this render is not for it and nothing about it has changed."""
+    def _kept(self, number: int, persona: str, text: str, given: str, wanted: dict[str, Any],
+              file: Path) -> dict[str, Any] | None:
+        """The line as it was said last time, when this render is not for it and nothing about it has changed.
+
+        Nothing has changed when the same persona was given the same words in
+        the same pieces, with the same breaks between them, the same emotion
+        and the same seed asked for. A line kept from a render made before
+        layers were written down is kept while the layers leave its words as
+        they are.
+        """
         if self.chosen is None or persona in self.chosen or str(number) in self.chosen:
             return None
         old = self.before.get(number)
         if old is None or not file.is_file() or old.get("persona") != persona or old.get("text") != text:
+            return None
+        if "said_as" in old:
+            if old["said_as"] != given or (old.get("asked") or {}) != wanted:
+                self.said(f"  [{number:03d}] {persona}: said again, being said differently")
+                return None
+        elif self.layers(text) != text:
+            self.said(f"  [{number:03d}] {persona}: said again, being said differently")
             return None
         self.said(f"  [{number:03d}] {persona}: kept as it was")
         return dict(old, reused=True)
@@ -650,7 +679,7 @@ class _Walk:
             item["segments"], self.scratch, persona=persona, voices=self.voices, synthesizer=self._speaker,
             transcriber=self.transcriber, seed=FIRST_SEED + number * SEED_STEP, name=f"line_{number:03d}",
             emotion=asked.get("emotion", character.get("emotion")), line_seed=asked.get("seed"),
-            backend=self.backend, settings=self.settings, **self.how,
+            backend=self.backend, settings=self.settings, layered=self.layers, **self.how,
         )
         take, verdict, status = said.take, said.take.verdict, said.take.status
         if self._first and verdict.reason == lines.ERROR:
@@ -799,6 +828,41 @@ def _track_of(scene: conv.Scene, sound: str) -> str:
 
 def _persona(scene: conv.Scene, speaker: str) -> str:
     return (scene["characters"].get(speaker) or {}).get("persona") or speaker.lower()
+
+
+def said_as(segments: Sequence[dict[str, Any]], layers: Callable[[str], str]) -> str:
+    """What a voice is given for a line, written out: its words through the layers, the breaks
+    between its pieces, and what a piece asks for of its own. Two lines with the same are said alike."""
+    parts = []
+    for piece in lines.joined(segments):
+        if piece["type"] == "text":
+            asked = piece.get("overrides") or {}
+            parts.append(layers(piece["text"]) + (" " + json.dumps(asked, sort_keys=True) if asked else ""))
+        elif piece["type"] == "break":
+            parts.append(f"<break {float(piece['seconds']):g}>")
+    return " ".join(parts)
+
+
+def layered(script: str | Path, layers: Layers | str | Sequence[str] | None = None, *,
+            banks: Sequence[str | Path] = ()) -> list[dict[str, Any]]:
+    """Each line of a script that the layers say differently from how it is written, and nothing
+    said: the line's number as a render counts it, who says it, its words, what the voice would be
+    given, and which layers changed it."""
+    script = Path(script)
+    scene = conv.load(script, banks=[str(folder) for folder in banks])
+    layers = layers if isinstance(layers, Layers) else chosen_layers(layers, here=script.parent)
+    found, number = [], 0
+    for item in scene["items"]:
+        if item["type"] != "line" or not _text(item):
+            continue
+        number += 1
+        pieces = [piece["text"] for piece in lines.joined(item["segments"]) if piece["type"] == "text"]
+        given = [layers(piece) for piece in pieces]
+        if given != pieces:
+            fired = [name for name in layers.names if any(name in layers.fired(piece) for piece in pieces)]
+            found.append({"line": number, "script_line": item["line"], "speaker": item["speaker"],
+                          "text": " ".join(pieces), "spoken": " ".join(given), "layers": fired})
+    return found
 
 
 def _text(item: dict[str, Any]) -> str:
