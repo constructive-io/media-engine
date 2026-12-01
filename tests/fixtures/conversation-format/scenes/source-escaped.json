@@ -1,0 +1,52 @@
+{
+  "characters": {
+    "HOST": {
+      "persona": "host"
+    }
+  },
+  "sounds": {},
+  "tracks": {},
+  "items": [
+    {
+      "type": "mark",
+      "line": 4,
+      "kind": "source",
+      "data": {
+        "file": "take [2] at 100%.mp4"
+      }
+    },
+    {
+      "type": "line",
+      "line": 5,
+      "speaker": "HOST",
+      "text": "Again, from the top.",
+      "overrides": {
+        "start": 3,
+        "end": 5.5
+      },
+      "segments": [
+        {
+          "type": "text",
+          "text": "Again, from the top.",
+          "overrides": {}
+        }
+      ]
+    }
+  ],
+  "problems": [],
+  "index": {
+    "character": {
+      "HOST": {
+        "line": 2
+      }
+    },
+    "sound": {},
+    "track": {},
+    "speaker": {
+      "HOST": {
+        "line": 5
+      }
+    },
+    "file": {}
+  }
+}
