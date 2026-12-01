@@ -51,6 +51,18 @@ class CommandLineTest(unittest.TestCase):
                         "status", "adapters", "eval", "fillers"):
             self.assertIn(command, out)
 
+    def test_fillers_says_what_is_missing_before_it_listens(self):
+        with tempfile.TemporaryDirectory() as folder:
+            clip = Path(folder) / "talk.wav"
+            clip.write_bytes(b"")
+            for given, says in [(("/no/such.mp4",), "recording /no/such.mp4: no such file"),
+                                ((str(clip), "--apply", "/no/plan.json"), "--apply /no/plan.json: no such file")]:
+                with self.subTest(says=says):
+                    status, _, err = run("fillers", *given[:1], folder, *given[1:])
+                    self.assertEqual(status, 1)
+                    self.assertIn(says, err)
+                    self.assertNotIn("Traceback", err)
+
     def test_version(self):
         self.assertEqual(run("--version")[:2], (0, f"constructive-media {__version__}\n"))
 

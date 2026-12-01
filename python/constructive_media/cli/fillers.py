@@ -45,11 +45,24 @@ def _lines(path: str | None) -> list[str]:
 
 
 def run_fillers(arguments: argparse.Namespace) -> int:
+    import sys
+
+    # Looked for before anything is heard, so a typo costs nothing.
+    given = [("recording", arguments.clip), ("--script", arguments.script), ("--apply", arguments.apply),
+             ("--remove-file", arguments.remove_file)]
+    for what, path in given:
+        if path and not Path(path).expanduser().is_file():
+            print(f"media fillers: {what} {path}: no such file", file=sys.stderr)
+            return 1
     from ..fillers.pipeline import run
 
-    run(arguments.clip, arguments.out, level=arguments.level, gap=arguments.gap, crossfade=arguments.crossfade,
-        picture=arguments.picture, punch_zoom=arguments.punch_zoom, model=arguments.model,
-        dry_run=arguments.dry_run, script_file=arguments.script, apply=arguments.apply,
-        remove=arguments.remove + _lines(arguments.remove_file), say=lambda line: print(line, flush=True))
+    try:
+        run(arguments.clip, arguments.out, level=arguments.level, gap=arguments.gap, crossfade=arguments.crossfade,
+            picture=arguments.picture, punch_zoom=arguments.punch_zoom, model=arguments.model,
+            dry_run=arguments.dry_run, script_file=arguments.script, apply=arguments.apply,
+            remove=arguments.remove + _lines(arguments.remove_file), say=lambda line: print(line, flush=True))
+    except (RuntimeError, OSError, ValueError, KeyError) as error:
+        print(f"media fillers: {error}", file=sys.stderr)
+        return 1
     print(f"see {arguments.out}/report.md, and edit {arguments.out}/script.txt to change what is cut")
     return 0
