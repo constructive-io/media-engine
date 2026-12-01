@@ -68,8 +68,10 @@ class Voice:
     best: tuple[float, ...] = ()
     #: Whose it is, when a name was carried over from an earlier run.
     persona: str | None = None
-    #: Whose it sounds like, from voices named in other recordings.
+    #: Whose it sounds like, from voices named in other recordings and the library's clips.
     like: str | None = None
+    #: Everyone it may be, best first, each with how alike (`library.Offer`). Offered only, never applied.
+    offers: tuple = ()
 
 
 @dataclass(frozen=True)
@@ -283,6 +285,7 @@ def find(
     waiting = cur.fetchall()
     if waiting and embedder is None:
         embedder = default_embedder(settings=settings)
+    clips = _library(embedder, settings) if waiting else []
     done = []
     for asset_id, path, source in waiting:
         cur.execute(
@@ -295,7 +298,7 @@ def find(
         sounds = cuts(source, [(start, end) for _, start, end in spans[0] + spans[1]])
         telling = tell(segments, sounds, spans, embedder, voices=voices, alike=alike, least=least)
         with db.transaction():
-            telling = _write(asset_id, [row[0] for row in rows], telling, embedder.model)
+            telling = _write(asset_id, [row[0] for row in rows], telling, embedder.model, clips)
         done.append(Found(asset_id, Path(path).name, source, embedder.model, telling))
     return done
 
@@ -334,9 +337,22 @@ def whose(centre: Sequence[float], known: Sequence[tuple[str, Any, Any]],
     return best
 
 
-def _write(asset_id: Any, segment_ids: Sequence[Any], telling: Telling, model: str) -> Telling:
+def _library(embedder: Embedder, settings: Settings | None) -> list[tuple[str, None, Any]]:
+    """The voice library's clips in this embedder's numbers; none when there is no library to read."""
+    from . import library
+
+    try:
+        return library.known(embedder, settings=settings)
+    except Exception:  # noqa: BLE001 - a library that cannot be read only means no offers from it
+        return []
+
+
+def _write(asset_id: Any, segment_ids: Sequence[Any], telling: Telling, model: str,
+           clips: Sequence[tuple[str, None, Any]] = ()) -> Telling:
     """Store a recording's voices in place of those it had. Returns them with names."""
     from dataclasses import replace
+
+    from . import library
 
     before = named(model, asset_id=asset_id)
     others = named(model, asset_id=asset_id, elsewhere=True)
@@ -344,7 +360,7 @@ def _write(asset_id: Any, segment_ids: Sequence[Any], telling: Telling, model: s
     cur.execute("DELETE FROM media_video.speaker_clusters WHERE asset_id = %s", (asset_id,))
     voices, given = [], []
     for index, voice in enumerate(telling.voices):
-        kept, like = whose(voice.centre, before, SAME), whose(voice.centre, others)
+        kept = whose(voice.centre, before, SAME)
         cur.execute(
             """INSERT INTO media_video.speaker_clusters
                  (asset_id, label, persona_id, n_segments, method, model, centroid,
@@ -356,8 +372,9 @@ def _write(asset_id: Any, segment_ids: Sequence[Any], telling: Telling, model: s
         (cluster_id,) = cur.fetchone()
         given += [{"segment": str(segment_ids[n]), "cluster": str(cluster_id)}
                   for n, speaker in enumerate(telling.spoken_by) if speaker == index]
+        offered = () if kept else tuple(library.offers(voice.centre, clips, others))
         voices.append(replace(voice, persona=kept[0] if kept else None,
-                              like=like[0] if like and not kept else None))
+                              like=offered[0].who if offered else None, offers=offered))
     cur.execute(
         """UPDATE media_video.segments s SET cluster_id = g.cluster
              FROM jsonb_to_recordset(%s) AS g(segment uuid, cluster uuid)

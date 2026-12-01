@@ -292,8 +292,9 @@ same instant, and each file is recorded with the offset it was cut under.
 are and which lines each one spoke. It does not know who anyone is. It calls
 them `voice1`, `voice2` and so on and cuts a short clip of each; you listen and
 say who it is with `media name`, once, and every line that voice spoke carries the
-name. A voice already named in one recording is suggested when it is heard in
-another, and never applied without you. An hour and three quarters of talk is
+name. A voice already named in one recording, or one that sounds like a clip in
+the voice library, is offered with how alike it is (`sounds like ada (0.71)?`)
+and never applied without you. An hour and three quarters of talk is
 gone over in about fifteen seconds. `media diarize --dry-run` finds the voices
 and stores nothing, and `media speakers --people` adds each named person up
 over every recording: how many lines, how long, and in how many recordings.

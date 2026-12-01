@@ -308,8 +308,12 @@ the same whatever fills the slot:
   name. Two people merged into one voice cannot be put right without going
   over the recording again.
 - **Names are yours to give.** A voice is `voice1` until `media name` says who it
-  is. Going over a recording again keeps its names, and a voice named in one
-  recording is suggested in the next, as a suggestion only.
+  is. Going over a recording again keeps its names. A voice named in one
+  recording, or like a persona's clip in the voice library, is offered in the
+  next with how alike it is, up to three people, as an offer only: `media name`
+  says yes, and `--new --character` makes someone nobody knew a character who is
+  offered wherever they are heard again. The library's clips are heard once for
+  each speaker model and kept in the work folder.
 
 Measured on real recordings of people talking, checked against voices that had
 been named by hand:

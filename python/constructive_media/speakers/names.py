@@ -15,8 +15,8 @@ from pathlib import Path
 from typing import Any
 
 from .. import db
-from . import SpeakerError
-from .voices import named, whose
+from . import SpeakerError, library
+from .voices import named
 
 
 @dataclass(frozen=True)
@@ -29,8 +29,10 @@ class Listed:
     cohesion: float | None
     #: Whose it is.
     persona: str | None
-    #: Whose it sounds like, from another recording, when it has no name.
+    #: Whose it sounds like, from another recording or the library, when it has no name.
     like: str | None
+    #: Everyone it may be, best first, with how alike (`library.Offer`).
+    offers: tuple = ()
 
 
 @dataclass(frozen=True)
@@ -43,7 +45,7 @@ class Recording:
     unknown: int
 
 
-def listed(match: str | None = None) -> list[Recording]:
+def listed(match: str | None = None, *, settings: Any = None) -> list[Recording]:
     """Every recording whose voices have been found, and what is known of each."""
     cur = db.cursor()
     cur.execute(
@@ -73,12 +75,13 @@ def listed(match: str | None = None) -> list[Recording]:
         rows = cur.fetchall()
         model = next((row[5] for row in rows if row[5]), None)
         others = named(model, asset_id=asset_id, elsewhere=True) if model else []
+        clips = library.cached(model, settings=settings) if model else []
         voices = []
         for label, segments, speech_s, cohesion, persona, _, centre in rows:
-            like = whose(centre, others) if centre and not persona else None
+            offered = tuple(library.offers(centre, clips, others)) if centre and not persona else ()
             voices.append(Listed(label, segments or 0, float(speech_s or 0.0),
                                  None if cohesion is None else float(cohesion),
-                                 persona, like[0] if like else None))
+                                 persona, offered[0].who if offered else None, offered))
         recordings.append(Recording(asset_id, Path(path).name, model, voices, unknown))
     return recordings
 

@@ -248,7 +248,7 @@ def run_diarize(arguments: argparse.Namespace) -> None:
         print(f"  {found.name}")
         for voice in found.telling.voices:
             _voice(voice.label, voice.segments, voice.speech_s, voice.cohesion, voice.persona, voice.like,
-                   None if looking else cards.card(found.asset_id, voice.label))
+                   None if looking else cards.card(found.asset_id, voice.label), voice.offers)
         if found.telling.unknown:
             print(f"    {found.telling.unknown} segments left unknown: too short or too unclear to tell")
     print(f"{len(done)} recordings gone over with {listener.name} ({listener.model}): "
@@ -280,11 +280,14 @@ def run_speakers(arguments: argparse.Namespace) -> None:
         print(f"  {recording.name}")
         for voice in recording.voices:
             _voice(voice.label, voice.segments, voice.speech_s, voice.cohesion, voice.persona, voice.like,
-                   cards.card(recording.asset_id, voice.label))
+                   cards.card(recording.asset_id, voice.label), voice.offers)
         if recording.unknown:
             print(f"    {recording.unknown} segments unknown")
     unnamed = sum(voice.persona is None for recording in recordings for voice in recording.voices)
     print(f"{len(recordings)} recordings, {unnamed} voices without a name")
+    if any(voice.offers for recording in recordings for voice in recording.voices):
+        print("a voice that sounds like someone is only offered: say it is them with "
+              "`media name RECORDING VOICE WHO`, or a new character with --new --character")
 
 
 def run_name(arguments: argparse.Namespace) -> int | None:
@@ -307,8 +310,10 @@ MIXED = 0.5
 
 
 def _voice(label: str, segments: int, speech_s: float, cohesion: float | None,
-           persona: str | None, like: str | None, card: Any) -> None:
-    whose = persona or (f"sounds like {like}" if like else "")
+           persona: str | None, like: str | None, card: Any, offers: Any = ()) -> None:
+    if offers:
+        like = ", or ".join(f"{offer.who} ({offer.alike:.2f})" for offer in offers)
+    whose = persona or (f"sounds like {like}?" if like else "")
     minutes, seconds = divmod(round(speech_s), 60)
     mixed = "  may be more than one person" if cohesion is not None and cohesion < MIXED else ""
     print(f"    {label:<8} {segments:>5} segments  {minutes:>3}:{seconds:02d}  {whose}{mixed}".rstrip())

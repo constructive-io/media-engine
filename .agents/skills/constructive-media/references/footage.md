@@ -56,7 +56,10 @@ and says when a microphone seems to carry more than one of the voices
 `media diarize` found. Run it again after `media name` or `media wear`.
 
 `media diarize --dry-run` finds the voices and stores nothing, which is the
-way to try `--voices` or `--alike` before settling. `media speakers --people`
+way to try `--voices` or `--alike` before settling. A voice that sounds like a
+voice named elsewhere, or like a persona's clip in the voice library, is shown
+as `sounds like ada (0.71)?`: only an offer. Confirm it with `media name`, or
+make an unknown voice a character with `media name REC voice3 "Narrator" --new --character`. `media speakers --people`
 adds each named person up over every recording.
 
 A wrong name in a transcript is mended, not transcribed again: record what
