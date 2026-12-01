@@ -101,7 +101,11 @@ KIND_MEANS = frozenset({"what", "which", "some", "any", "every", "this", "that",
 
 
 def _means(phrase: tuple[str, ...], before: str, after: str) -> str | None:
-    """Why this occurrence is likely meaning, not filler; None when it reads as filler."""
+    """Why this occurrence is likely meaning, not filler; None when it reads as filler.
+
+    A form said short ("kinda", "y'know") is judged as the words it stands for.
+    """
+    phrase = SPOKEN.get(phrase, phrase)
     if phrase == ("like",):
         if before in LIKE_MEANS:
             return f"\"{before} like\" is usually meaning"

@@ -101,7 +101,9 @@ def plan(tokens: Sequence[Token], edits: Sequence[Edit], chosen: Sequence[int], 
             groups.append([s, e, [n]])
         last_k = k
 
-    level = _level(sound, rate)
+    # One mono copy for every edge, not one per edge: a long recording has hundreds.
+    mono = sound.mean(1) if sound.ndim > 1 else sound
+    level = _level(mono, rate)
     db = 10 * np.log10(level + 1e-12)
     room = float(np.percentile(db, 10))
     cuts: list[Cut] = []
@@ -144,8 +146,13 @@ def plan(tokens: Sequence[Token], edits: Sequence[Edit], chosen: Sequence[int], 
         else:
             a = _quietest(level, rate, a, lo=max(pe, a - SNAP_S), hi=min(a + SNAP_S, s + 0.02 if not only_pause else a + SNAP_S))
             b = _quietest(level, rate, b, lo=max(e - 0.02 if not only_pause else b - SNAP_S, b - SNAP_S), hi=min(nx, b + SNAP_S))
-        a = _zero(sound, rate, a)
-        b = _in_step(sound, rate, a, b) if voiced else _zero(sound, rate, b)
+        a = _zero(mono, rate, a)
+        b = _in_step(mono, rate, a, b) if voiced else _zero(mono, rate, b)
+        # Snapping and matching move an edge a few milliseconds: never into a kept word.
+        if before is not None:
+            a = max(a, pe)
+        if after is not None:
+            b = min(b, nx)
         if b - a < 0.03:
             continue
         if cuts and a < cuts[-1].end + 0.03:  # never two cuts that touch: one
