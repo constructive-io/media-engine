@@ -120,6 +120,25 @@ class VoicesTest(DatabaseTest):
         self.assertEqual(self.said_by(asset)[:2], [ADA, "Ben Example"])
         self.assertEqual(self.query("SELECT kind FROM media.personas"), [("character",)])
 
+    def test_a_voice_is_offered_the_library_persona_it_sounds_like_and_nothing_is_applied(self):
+        from unittest import mock
+
+        from constructive_media.speakers import library
+
+        make_voices(self.root / "ada-clip.wav", [("ada", 8.0)])
+        self.recording("afterwards")
+        settings = settings_in(self.root / "home")
+        with mock.patch.object(library, "clips", return_value=[("ada", self.root / "ada-clip.wav")]):
+            (found,) = self.find("afterwards", least=12, settings=settings)
+        offered = {voice.label: [(offer.who, offer.source) for offer in voice.offers] for voice in found.telling.voices}
+        self.assertEqual(offered["voice1"][:1], [("ada", "library")])
+        self.assertEqual([voice.like for voice in found.telling.voices][:1], ["ada"])
+        # Offered, not applied: no voice has a person until someone names it.
+        self.assertEqual(self.query(
+            "SELECT count(*) FROM media_video.speaker_clusters WHERE persona_id IS NOT NULL"), [(0,)])
+        (listed,) = names.listed("afterwards", settings=settings)
+        self.assertEqual([offer.who for offer in listed.voices[0].offers][:1], ["ada"])
+
     def test_a_named_voice_is_suggested_where_it_is_heard_again(self):
         self.recording("meeting")
         self.find()
