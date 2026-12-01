@@ -7,6 +7,9 @@ try:
 except ImportError:  # pragma: no cover
     np = None
 
+if np is None:  # pragma: no cover
+    raise unittest.SkipTest("numpy is not installed")
+
 
 @unittest.skipIf(np is None, "numpy is not installed")
 class Parts(unittest.TestCase):
