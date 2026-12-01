@@ -19,6 +19,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from .plugins import name_in_source
+
 #: A turn is broken where one person pauses this long, so a line never runs on for minutes.
 LONGEST_PAUSE_S = 4.0
 #: Characters that would be read as markup inside a line: brackets, braces and angle brackets.
@@ -67,7 +69,7 @@ def script(recording: str | Path, said: Sequence[Turn], offers: dict[str, Sequen
         offered = offers.get(who) or ()
         if offered:
             lines.append(f"# {who} sounds like " + ", or ".join(f"{offer.who} ({offer.alike:.2f})" for offer in offered))
-    lines += ["---", f"[source {Path(recording).name}]"]
+    lines += ["---", f"[source {name_in_source(Path(recording).name)}]"]
     for turn in said:
         words = re.sub(r"\s+", " ", turn.text.translate(_MARKUP)).strip()
         lines.append(f"{turn.who}[start:{_clock(turn.start)}, end:{_clock(turn.end)}]: {words}")

@@ -42,6 +42,15 @@ class Turns(unittest.TestCase):
                          [("VOICE1", 0.0, 4.0, "Hello. Welcome."), ("VOICE2", 4.5, 6.0, "Thanks."),
                           ("VOICE2", 11.0, 12.0, "So."), ("UNKNOWN", 12.5, 13.0, "Right.")])
 
+    def test_a_recording_named_with_brackets_is_still_its_source(self):
+        from constructive_media.conv import written
+
+        for name in ["talk [final].mp4", "a]b 100%.mp4", "x %20.mp4"]:
+            with self.subTest(name=name):
+                scene = parse(written.script(name, [written.Turn("VOICE1", 0.0, 1.0, "hi")]))
+                items = scene["items"] if isinstance(scene, dict) else scene.items
+                self.assertEqual(items[0]["data"], {"file": name})
+
     def test_what_would_read_as_markup_is_written_as_words(self):
         from constructive_media.conv import written
 
