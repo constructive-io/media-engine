@@ -1,0 +1,113 @@
+"""Any recording written down as a `.conv` script: who spoke, what they said, and when.
+
+The recording is transcribed, its voices are found as `media diarize` finds
+them, and each turn becomes one line of the script, placed in the recording
+with `start:` and `end:` (the `source` plugin). A voice is a character named
+`VOICE1`, `VOICE2` and so on, whoever speaks most first. A voice that sounds
+like a persona in the voice library, or the cast given, is only noted beside
+its character as a comment; nothing is named for you.
+
+The script that comes back parses, and its times cut the right stretch: a
+line's `start:` and `end:` are where its first and last segments were heard.
+"""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Sequence
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+#: A turn is broken where one person pauses this long, so a line never runs on for minutes.
+LONGEST_PAUSE_S = 4.0
+#: Characters that would be read as markup inside a line: brackets, braces and angle brackets.
+_MARKUP = str.maketrans({"[": "(", "]": ")", "{": "(", "}": ")", "<": "(", ">": ")"})
+
+
+@dataclass(frozen=True)
+class Turn:
+    """One person speaking without anyone else between."""
+
+    who: str
+    start: float
+    end: float
+    text: str
+
+
+def turns(segments: Sequence[Any], spoken_by: Sequence[int | None]) -> list[Turn]:
+    """Segments put together while one voice keeps speaking. A segment nobody could be told from is UNKNOWN."""
+    out: list[Turn] = []
+    for segment, voice in zip(segments, spoken_by):
+        who = f"VOICE{voice + 1}" if voice is not None else "UNKNOWN"
+        text = " ".join(segment.text.split())
+        if not text:
+            continue
+        if out and out[-1].who == who and segment.start - out[-1].end < LONGEST_PAUSE_S:
+            last = out[-1]
+            out[-1] = Turn(who, last.start, max(last.end, segment.end), f"{last.text} {text}")
+        else:
+            out.append(Turn(who, segment.start, segment.end, text))
+    return out
+
+
+def _clock(seconds: float) -> str:
+    minutes, rest = divmod(round(seconds, 2), 60)
+    return f"{int(minutes)}:{rest:05.2f}" if minutes else f"{rest:.2f}"
+
+
+def script(recording: str | Path, said: Sequence[Turn], offers: dict[str, Sequence[Any]] | None = None) -> str:
+    """The `.conv` text: the cast, the source, and one placed line a turn."""
+    offers = offers or {}
+    cast = sorted({turn.who for turn in said}, key=lambda who: (who == "UNKNOWN", len(who), who))
+    lines = [f"# Written from {Path(recording).name}. Each voice is a character until someone says who it is.",
+             "@characters"]
+    for who in cast:
+        lines.append(f"{who}: {{ persona: {who.lower()} }}")
+        offered = offers.get(who) or ()
+        if offered:
+            lines.append(f"# {who} sounds like " + ", or ".join(f"{offer.who} ({offer.alike:.2f})" for offer in offered))
+    lines += ["---", f"[source {Path(recording).name}]"]
+    for turn in said:
+        words = re.sub(r"\s+", " ", turn.text.translate(_MARKUP)).strip()
+        lines.append(f"{turn.who}[start:{_clock(turn.start)}, end:{_clock(turn.end)}]: {words}")
+    return "\n".join(lines) + "\n"
+
+
+def write(
+    recording: str | Path, target: str | Path, *, voices: int | None = None, transcriber: Any = None,
+    embedder: Any = None, library: Any = None, settings: Any = None, language: str = "en",
+) -> dict[str, Any]:
+    """Transcribe `recording`, find its voices, and write the script to `target`.
+
+    `library` is the voice library's rows to offer from (`speakers.library.known`); by
+    default they are worked out, and a library that cannot be read offers nobody.
+    """
+    from ..speakers import embedder as default_embedder
+    from ..speakers import library as voice_library
+    from ..speakers import voices as found
+    from ..transcription import transcriber as default_transcriber
+    from .parse import parse
+
+    recording, target = Path(recording), Path(target)
+    listens = transcriber if transcriber is not None else default_transcriber(settings=settings)
+    segments = [segment for segment in listens.transcribe(recording, language=language) if segment.text.strip()]
+    hears = embedder if embedder is not None else default_embedder(settings=settings)
+    spans = found.lay([(segment.start, segment.end) for segment in segments])
+    sounds = found.cuts(recording, [(start, end) for _, start, end in spans[0] + spans[1]])
+    telling = found.tell([(segment.start, segment.end) for segment in segments], sounds, spans, hears, voices=voices)
+    if library is None:
+        try:
+            library = voice_library.known(hears, settings=settings)
+        except Exception:  # noqa: BLE001 - no library to read only means nobody is offered
+            library = []
+    offers = {f"VOICE{n + 1}": voice_library.offers(voice.centre, library)
+              for n, voice in enumerate(telling.voices)}
+    said = turns(segments, telling.spoken_by)
+    text = script(recording, said, offers)
+    parse(text, source=str(target))  # what is written always reads back
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(text, encoding="utf-8")
+    return {"output": str(target), "lines": len(said), "voices": len(telling.voices),
+            "unknown": sum(turn.who == "UNKNOWN" for turn in said),
+            "offers": {who: [(offer.who, offer.alike) for offer in offered] for who, offered in offers.items() if offered}}

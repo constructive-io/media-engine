@@ -32,6 +32,7 @@ media take interview --offset desk -31.25  # say an offset outright; sync builds
 media diarize                        # tell the voices in each recording apart
 media speakers                       # each recording's voices, and a clip of each to listen to
 media name interview voice1 "Ottoline Varga" --new  # say whose voice it is
+media transcript talk.mp4 talk.conv  # a recording written down as a .conv, no library needed
 media wear interview collar "Ottoline Varga"  # say who wore a microphone
 media microphones interview          # give each line to whoever's microphone heard it loudest
 ```
@@ -54,6 +55,10 @@ first with `--dry-run`; `--clips` cuts a short clip of what each microphone
 won. It leaves unclear lines unnamed, never changes a line a person named,
 and says when a microphone seems to carry more than one of the voices
 `media diarize` found. Run it again after `media name` or `media wear`.
+
+`media transcript RECORDING OUT.conv` needs no library: it transcribes one file, finds its voices,
+and writes a `.conv` with `[source FILE]` and one `VOICE1[start:…, end:…]: …` line a turn. A voice
+like a library persona is noted in a comment beside its character, never named.
 
 `media diarize --dry-run` finds the voices and stores nothing, which is the
 way to try `--voices` or `--alike` before settling. A voice that sounds like a
