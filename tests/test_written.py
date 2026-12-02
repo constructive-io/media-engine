@@ -62,6 +62,16 @@ class Turns(unittest.TestCase):
         self.assertTrue(all(t.end - t.start <= written.LONGEST_LINE_S for t in turns))
         self.assertEqual(" ".join(t.text for t in turns), " ".join(f"part {n}." for n in range(8)))
 
+    def test_a_line_heard_as_taking_no_time_still_reads(self):
+        from constructive_media.conv import written
+
+        for start, end in [(1526.45, 1526.45), (3.004, 3.006), (59.999, 59.999)]:
+            with self.subTest(start=start):
+                scene = parse(written.script("talk.wav", [written.Turn("UNKNOWN", start, end, "Yeah.")]))
+                items = scene["items"] if isinstance(scene, dict) else scene.items
+                placed = items[1]["overrides"]
+                self.assertGreater(placed["end"], placed["start"])
+
     def test_what_would_read_as_markup_is_written_as_words(self):
         from constructive_media.conv import written
 
