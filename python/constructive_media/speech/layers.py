@@ -281,13 +281,17 @@ def chosen(asked: str | Sequence[str] | None = None, *, here: str | Path | None 
     """The layers asked for, by name or by a word list's path, in a string with commas or a list.
 
     None is the defaults. `none` is no layer at all; `default` the defaults;
-    `-NAME` takes one away. A word list is a path to a `.json` file, read
-    from `here` when it is not absolute.
+    `-NAME` takes one away, and a list that starts by taking one away starts
+    from the defaults (`-numbers` is web and acronyms). A word list is a path
+    to a `.json` file, read from `here` when it is not absolute.
     """
     if asked is None:
         asked = [DEFAULT_WORD]
     elif isinstance(asked, str):
         asked = asked.split(",")
+    asked = [piece.strip() for piece in asked if piece.strip()]
+    if asked and asked[0].startswith("-"):
+        asked = [DEFAULT_WORD, *asked]
     on: list[str] = []
     lists: list[Words] = []
     for one in (piece.strip() for piece in asked):

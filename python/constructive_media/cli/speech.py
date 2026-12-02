@@ -91,7 +91,7 @@ def register(commands: Any) -> None:
     command.add_argument("--layers", metavar="LIST",
                          help="how the words are said, laid over what they say, with commas between: numbers, "
                               "web and acronyms (on unless taken away), tech-words, fillers, a word list's "
-                              ".json, `default`, `-NAME` to take one away, or `none` (default: default)")
+                              ".json, `default`, `-NAME` to take one away (on its own, from the defaults), or `none` (default: default)")
     command.add_argument("--dry-run", action="store_true",
                          help="print every line the layers say differently from how it is written, and say nothing")
     command.add_argument("--voice", metavar="WHO", help="say the words given, in this persona's voice, "
