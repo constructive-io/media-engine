@@ -106,6 +106,8 @@ def run(clip: str | Path, out: str | Path, *, level: str = "standard", gap: floa
     tokens = analyse(clip, out, model=model, say=say)
     requests = [decide.Request.parse(r) for r in remove]
     edits = decide.decide(tokens, level, requests)
+    for asked in decide.unheard(requests, tokens):
+        say(f"asked to remove {' '.join(asked.phrase)!r} ({asked.where()}): not heard there, so nothing is taken out for it")
     chosen = [n for n, e in enumerate(edits) if e.ruling == decide.CUT]
     if apply:
         saved = json.loads(Path(apply).read_text())

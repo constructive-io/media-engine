@@ -163,6 +163,20 @@ def _asked(words: Sequence[tuple[int, Token]], requests: Sequence[Request]) -> l
     return out
 
 
+def unheard(requests: Sequence[Request], tokens: Sequence[Token]) -> list[Request]:
+    """The words asked to be taken out that are not said anywhere in the stretch they were asked for."""
+    words = [t for t in tokens if t.kind == "word"]
+    keys = [t.key for t in words]
+    missing = []
+    for asked in requests:
+        heard = any(tuple(keys[k:k + len(form)]) == form
+                    and asked.start <= words[k].start and words[k + len(form) - 1].end <= asked.end
+                    for form in _forms(asked.phrase) for k in range(len(words) - len(form) + 1))
+        if not heard:
+            missing.append(asked)
+    return missing
+
+
 def decide(tokens: Sequence[Token], level: str = "standard", requests: Sequence[Request] = ()) -> list[Edit]:
     edits: list[Edit] = []
     words = [(i, t) for i, t in enumerate(tokens) if t.kind == "word"]
