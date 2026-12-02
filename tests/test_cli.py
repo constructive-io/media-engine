@@ -1,6 +1,7 @@
 import contextlib
 import io
 import os
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -86,6 +87,20 @@ class CommandLineTest(unittest.TestCase):
             with mock.patch.dict(os.environ, {"CONSTRUCTIVE_MEDIA_HOME": home}), mock.patch.object(evals, "run", fake):
                 self.assertEqual(run("eval", "speech", "--voice", "ada")[0], 0)
             self.assertEqual(Path(seen["folder"]), Path(home) / "evals" / "speech-default")
+
+    @unittest.skipUnless(HAVE_FFMPEG, "ffmpeg is needed")
+    def test_transcript_says_plainly_when_there_is_nothing_to_hear(self):
+        with tempfile.TemporaryDirectory() as folder:
+            words = Path(folder) / "notes.mp4"
+            words.write_text("not a recording")
+            silent = Path(folder) / "silent.mp4"
+            subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", "color=c=black:s=64x64:d=1",
+                            str(silent)], check=True)
+            for given, says in [(words, "not a recording ffmpeg can read"), (silent, "no sound in it")]:
+                with self.subTest(says=says):
+                    status, _, err = run("transcript", str(given), str(Path(folder) / "out.conv"))
+                    self.assertEqual(status, 2)
+                    self.assertIn(says, err)
 
     def test_version(self):
         self.assertEqual(run("--version")[:2], (0, f"constructive-media {__version__}\n"))
