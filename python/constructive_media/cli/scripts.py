@@ -8,6 +8,8 @@ import os
 import sys
 from typing import Any
 
+from .listen import people
+
 
 def register(commands: Any) -> None:
     command = commands.add_parser(
@@ -32,7 +34,7 @@ def register(commands: Any) -> None:
     )
     command.add_argument("recording", help="a sound or video file")
     command.add_argument("output", help="the .conv file to write")
-    command.add_argument("--voices", type=int, metavar="N", help="how many people speak, when you know")
+    command.add_argument("--voices", type=people, metavar="N", help="how many people speak, when you know")
     command.add_argument("--language", default="en", help="the language spoken (default: en)")
     command.set_defaults(run=run_transcript)
 
