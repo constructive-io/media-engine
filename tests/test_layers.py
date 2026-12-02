@@ -163,6 +163,9 @@ class ChosenTest(unittest.TestCase):
         self.assertEqual(layers.chosen("default,-acronyms").names, ["numbers", "web"])
         self.assertEqual(layers.chosen("-acronyms").names, ["numbers", "web"])
         self.assertEqual(layers.chosen("-numbers,fillers").names, ["fillers", "web", "acronyms"])
+        with tempfile.TemporaryDirectory() as folder:
+            (Path(folder) / "-words.json").write_text("{}")
+            self.assertEqual(layers.chosen("-words.json", here=folder).names, ["-words.json"])
         self.assertEqual(layers.chosen("none").names, [])
         self.assertEqual(layers.chosen("none")(self.LINE), self.LINE)
         self.assertEqual(layers.chosen(["default", "none", "web"]).names, ["web"])

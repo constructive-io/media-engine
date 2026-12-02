@@ -290,7 +290,7 @@ def chosen(asked: str | Sequence[str] | None = None, *, here: str | Path | None 
     elif isinstance(asked, str):
         asked = asked.split(",")
     asked = [piece.strip() for piece in asked if piece.strip()]
-    if asked and asked[0].startswith("-"):
+    if asked and asked[0].startswith("-") and asked[0][1:] in PRESETS:  # not a word list named "-words.json"
         asked = [DEFAULT_WORD, *asked]
     on: list[str] = []
     lists: list[Words] = []
