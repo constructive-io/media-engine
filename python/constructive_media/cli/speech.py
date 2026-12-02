@@ -253,6 +253,45 @@ def register(commands: Any) -> None:
     command.set_defaults(run=run_revoice)
 
     command = commands.add_parser(
+        "adr", help="replace a recording's dialogue with clean voices, one stem a person, in time with the picture",
+        description="Dialogue replacement. Each line of a script placed in a recording (media transcript writes "
+                    "one) is said again by the voice_conversion adapter in the voice cast for its character: the "
+                    "words, timing and tune stay the recording's, so it still matches the picture. Writes "
+                    "character-converted.wav and character-original.wav (voice1-converted.wav) for each one cast, mixed-converted.wav, "
+                    "adr.json, and preview.mp4 when the recording has a picture. Every stem starts at --from and "
+                    "is as long as the stretch asked for: lay them all at one point on a timeline. As in "
+                    "`media adr talk.mp4 talk.conv adr --voice VOICE1=dan --voice VOICE2=guest.wav`.",
+    )
+    command.add_argument("recording", help="the recording the script was written from: sound or video")
+    command.add_argument("script", help="a .conv whose lines say where they were said (start: and end:)")
+    command.add_argument("folder", help="where to write the stems")
+    command.add_argument("--voice", action="append", default=[], metavar="CHARACTER=WHO", required=True,
+                         help="who a character is said as: a persona (VOICE1=dan, or VOICE1=dan:warm for one of "
+                              "their voices) or a clip of the voice (VOICE2=guest.wav); give it for each one")
+    command.add_argument("--from", dest="start", type=float, metavar="SECONDS",
+                         help="make stems from here in the recording (default: its start); stems start here")
+    command.add_argument("--to", dest="end", type=float, metavar="SECONDS",
+                         help="make stems up to here (default: its end)")
+    command.add_argument("--offset", type=float, default=0.0, metavar="SECONDS",
+                         help="move every line by this much, later when more than 0: for a script whose times "
+                              "are not the recording's (default: 0)")
+    command.add_argument("--pad", type=float, default=0.10, metavar="SECONDS",
+                         help="the recording kept either side of each line, so first and last sounds are whole "
+                              "(default: 0.1)")
+    command.add_argument("--fade", type=float, default=0.02, metavar="SECONDS",
+                         help="how long each piece fades in and out, so pieces do not click (default: 0.02)")
+    command.add_argument("--keep-under", type=float, default=0.0, metavar="SECONDS",
+                         help="lines shorter than this keep their original sound on the converted stem too; a "
+                              "converter makes little of a quick \"yeah\" (default: 0, every line converted)")
+    command.add_argument("--converter-options", metavar="JSON",
+                         help="how the converter runs, over CONSTRUCTIVE_MEDIA_EXTRA_VOICE_CONVERSION, such as "
+                              "'{\"steps\": 30, \"guidance\": 0.7, \"length\": 1.0}' for seedvc: length above 1 "
+                              "says it slower, below 1 faster")
+    command.add_argument("--no-preview", action="store_true", help="do not write preview.mp4")
+    command.add_argument("--json", action="store_true", help="print the whole report as JSON")
+    command.set_defaults(run=run_adr)
+
+    command = commands.add_parser(
         "separate", help="pull a recording apart into the voice and what was under it",
         description="Write the voice in a recording and what was under it as files of their own, as in "
                     "`media separate song.wav parts`: parts/voice.wav, and parts/rest.wav or a file for each "
@@ -672,6 +711,50 @@ def run_revoice(arguments: argparse.Namespace) -> int | None:
     print(f"  {told['seconds']:.1f} s said again in {told['took']:.1f} s by {told['adapter']} {told['model']}".rstrip())
     if told["alike"] <= told["before"]:
         print("  it is no more like that voice than it was: listen before it is used")
+    return None
+
+
+def run_adr(arguments: argparse.Namespace) -> int | None:
+    import json
+
+    from .. import ffmpeg
+    from ..audio import adr
+
+    options = None
+    if arguments.converter_options:
+        try:
+            options = json.loads(arguments.converter_options)
+        except ValueError as error:
+            print(f"media: --converter-options is not JSON: {error}", file=sys.stderr)
+            return 2
+        if not isinstance(options, dict):
+            print('media: --converter-options is a JSON object, such as {"steps": 30}', file=sys.stderr)
+            return 2
+    for path in (arguments.recording, arguments.script):
+        if not os.path.isfile(os.path.expanduser(path)):
+            print(f"media: {path}: no such file", file=sys.stderr)
+            return 2
+    casting = [adr.cast(given) for given in arguments.voice]
+    progress = None if arguments.json else (lambda said: print(f"  {said}", file=sys.stderr, flush=True))
+    told = adr.replace_dialogue(arguments.recording, arguments.script, arguments.folder, casting,
+                                pad=arguments.pad, fade=arguments.fade, offset=arguments.offset,
+                                start=arguments.start, end=arguments.end, keep_under=arguments.keep_under,
+                                converter_options=options, progress=progress)
+    found = ffmpeg.probe(os.path.expanduser(arguments.recording))
+    if not arguments.no_preview and found is not None and found.medium == "video":
+        told["preview"] = str(adr.preview(os.path.expanduser(arguments.recording), told["mixed"],
+                                          os.path.join(told["folder"], "preview.mp4"), start=told["start"],
+                                          end=told["end"]))
+    if arguments.json:
+        print(json.dumps(told, indent=2, ensure_ascii=False))
+        return None
+    kept = sum(line["kept"] for line in told["lines"])
+    print(f"{told['folder']}: {len(told['lines'])} lines said again"
+          + (f", {kept} short ones kept as they were" if kept else "")
+          + f", {told['start']:.2f} to {told['end']:.2f} s")
+    for character, files in told["stems"].items():
+        print(f"  {character} as {files['voice']}: {files['converted']}")
+    print(f"  all together: {told['mixed']}" + (f"; on the picture: {told['preview']}" if "preview" in told else ""))
     return None
 
 

@@ -8,7 +8,7 @@ import os
 import sys
 from typing import Any
 
-from .listen import people
+from .listen import people, positive
 
 
 def register(commands: Any) -> None:
@@ -36,6 +36,19 @@ def register(commands: Any) -> None:
     command.add_argument("output", help="the .conv file to write")
     command.add_argument("--voices", type=people, metavar="N", help="how many people speak, when you know")
     command.add_argument("--language", default="en", help="the language spoken (default: en)")
+    command.add_argument("--whole-segments", action="store_true",
+                         help="give each sentence the recogniser heard to one voice, as before, in place of "
+                              "giving each word to whoever said it")
+    command.add_argument("--word-step", type=positive, metavar="SECONDS", default=0.25,
+                         help="how often the voice is judged within a sentence (default: 0.25)")
+    command.add_argument("--word-around", type=positive, metavar="SECONDS", default=0.6,
+                         help="how many seconds either side of each moment are heard to judge it (default: 0.6)")
+    command.add_argument("--word-margin", type=float, metavar="N", default=0.06,
+                         help="how much nearer one voice must sound than the next for a moment to count, "
+                              "0 to 1 (default: 0.06)")
+    command.add_argument("--shortest-run", type=positive, metavar="SECONDS", default=0.35,
+                         help="the shortest run of words taken for someone else's line (default: 0.35); "
+                              "shorter, and a quick \"yeah\" gets its own line, but so do more mistakes")
     command.set_defaults(run=run_transcript)
 
     command = commands.add_parser(
@@ -260,7 +273,9 @@ def run_transcript(arguments: argparse.Namespace) -> int:
         return 2
     try:
         told = written.write(arguments.recording, arguments.output, voices=arguments.voices,
-                             language=arguments.language)
+                             language=arguments.language, by_word=not arguments.whole_segments,
+                             word_settings={"step": arguments.word_step, "around": arguments.word_around,
+                                            "margin": arguments.word_margin, "shortest": arguments.shortest_run})
     except OSError as error:
         print(f"media: {arguments.output}: {error.strerror or error}", file=sys.stderr)
         return 1

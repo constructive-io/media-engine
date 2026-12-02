@@ -139,3 +139,65 @@ class Written(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+@unittest.skipUnless(HAVE_FFMPEG and HAVE_NUMPY, "needs ffmpeg and numpy")
+class ByWord(unittest.TestCase):
+    """A sentence holding two people is split at the word where one stops and the other starts."""
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name)
+        # ada, ben, then one breath of ada running straight into ben.
+        self.spans = make_voices(self.root / "talk.wav", [("ada", 9.0), ("ben", 9.0), (("ada", "ben"), 8.0)])
+
+    def transcriber(self):
+        from types import SimpleNamespace
+
+        from constructive_media.transcription import Segment, Word
+
+        def timed(start, end, text):
+            words = text.split()
+            step = (end - start) / len(words)
+            return Segment(start, end, text, tuple(Word(start + n * step, start + (n + 1) * step, word)
+                                                   for n, word in enumerate(words)))
+
+        said = ["one two three four five six seven eight nine ten eleven twelve",
+                "red orange yellow green blue indigo violet black white grey pink brown",
+                "ada says this part now and ben says that part then"]
+        segments = [timed(start, end, text) for (start, end), text in zip(self.spans, said)]
+        return SimpleNamespace(transcribe=lambda audio, language="en", prompt=None: segments)
+
+    def lines(self, **how):
+        from constructive_media.conv import written
+
+        target = self.root / "talk.conv"
+        written.write(self.root / "talk.wav", target, transcriber=self.transcriber(), embedder=ByNote(),
+                      library=[], voices=2, **how)
+        scene = parse(target.read_text())
+        items = scene["items"] if isinstance(scene, dict) else scene.items
+        return [item for item in items if item["type"] == "line"]
+
+    def test_each_word_goes_to_whoever_said_it(self):
+        lines = self.lines()
+        self.assertEqual(len(lines), 4)
+        ada, ben = lines[0]["speaker"], lines[1]["speaker"]
+        self.assertEqual([line["speaker"] for line in lines[2:]], [ada, ben])
+        self.assertTrue(lines[2]["text"].startswith("ada says"))
+        self.assertTrue(lines[3]["text"].endswith("that part then"))
+        # The change is placed near where ben started, halfway through the last breath.
+        middle = (self.spans[2][0] + self.spans[2][1]) / 2
+        self.assertLess(abs(lines[3]["overrides"]["start"] - middle), 1.0)
+
+    def assertWhole(self, lines):
+        # The mixed breath stays one piece, given to one voice: ada's words are nobody's line of her own.
+        ada = lines[0]["speaker"]
+        self.assertFalse(any("ada says" in line["text"] for line in lines if line["speaker"] == ada))
+        self.assertTrue(any("ada says this part now and ben says that part then" in line["text"] for line in lines))
+
+    def test_whole_segments_gives_each_sentence_to_one_voice(self):
+        self.assertWhole(self.lines(by_word=False))
+
+    def test_a_long_shortest_run_leaves_the_sentence_whole(self):
+        self.assertWhole(self.lines(word_settings={"shortest": 30.0}))

@@ -32,7 +32,7 @@ record of what was made, from what, and why stays in one database.
 * 🎞️ **[Shots, frames and detection](#usage)** — `media shots`, `media frames`, `media signatures` and `media detect` split each video into shots, sample them, give each a colour and motion signature, and find the objects and people in it
 * 📝 **[Transcripts put right](#usage)** — `media transcribe` writes down what is said, word by word with timings; `media vocabulary`, `media mend` and `media relisten` put right what was misheard, and `media mend --undo` puts it back
 * 🗣️ **[Speakers and personas](#usage)** — `media diarize` finds the voices in a recording and offers each the persona it sounds like, from the voice library or another recording, with how alike (`sounds like ada (0.71)?`); `media name` confirms whose it is, and a persona is the same row whether a model speaks in their voice or recognises it
-* 🧾 **[A recording written down](#usage)** — `media transcript talk.mp4 talk.conv` writes any recording as a `.conv`, a line a turn (a long turn broken at about 20 s), each placed in the recording with `start:` and `end:`, no library or database needed
+* 🧾 **[A recording written down](#usage)** — `media transcript talk.mp4 talk.conv` writes any recording as a `.conv`, a line a turn (a long turn broken at about 20 s), each placed in the recording with `start:` and `end:`, each word given to whoever said it, no library or database needed
 * 🧹 **[Fillers cut out](#usage)** — `media fillers talk.mp4 out/` takes ums, stutters and restarts out of a recording, with joins taken from the sound and a letter-by-letter check that puts back a cut it hears taking a word (listen to the joins the report lists); edit `script.txt` and run it again with `--script`
 * 🎬 **[Takes and sync](#usage)** — `media group`, `media match` and `media sync` put the cameras and recorders that rolled together on one timeline; `media sync --check` checks the offsets and `media microphones` tells who spoke each line
 * 📏 **[Sound and picture measured](#usage)** — `media loudness`, `media audible`, `media laughter` and `media coordination` measure how loud a shot is against what surrounds it, how well a line can be heard, where people laugh and how what is lit moves
@@ -55,7 +55,7 @@ record of what was made, from what, and why stays in one database.
 * 🖼️ **[Pictures and video](./docs/ADAPTERS.md#pictures-and-video)** — `media generate image`, `media generate video`, `media generate audio` and `media generate music` hand a description to a model on your own machine and put what it makes on record as generated; a script's `prompt:` sounds are made the same way; `media generations` lists every request and `media synthetic` lists the clips of a cut that nobody filmed
 * 💬 **[Talking with a model](./docs/TALK.md)** — `media talk` serves a page on your own machine that hears you, answers a sentence at a time and stops when it is spoken over; `--measure` times each of the three models
 * 🎤 **[Recording a voice](./docs/LIBRARIES.md)** — `media record LIBRARY` serves a page that gives words to read in each mood, shows the microphone live, checks every take for length, level and room noise, and cuts the take you keep into the library's clip, with the consent you give
-* 🔌 **[Plugins for the rest](#pluggable-by-design)** — `media revoice` says a recording again in another voice, `media separate` takes a voice out from over music and `media lipsync` makes a face say a recording, each through a plugin
+* 🔌 **[Plugins for the rest](#pluggable-by-design)** — `media revoice` says a recording again in another voice, `media adr` replaces a video's dialogue with a clean stem a person, `media separate` takes a voice out from over music and `media lipsync` makes a face say a recording, each through a plugin
 * ⚖️ **[One license rule](./docs/LICENSING.md)** — the code is MIT and imports only MIT, Apache-2.0 and BSD packages; `tests/test_licenses.py` fails the build otherwise, and no model weights, voices or footage are in the repository
 * 🤖 **[Agent skills](#working-with-an-ai-agent)** — `npx skills add constructive-io/media-engine` gives a coding agent the skill in `.agents/skills/constructive-media`: setting up, a script to sound, footage to a cut
 
@@ -77,7 +77,7 @@ a package of its own:
 | --- | --- | --- | --- |
 | [`pedalboard-effects`](https://github.com/constructive-io/media-engine-plugins/tree/main/plugins/pedalboard-effects) | `effects` | `pedalboard` | The reverb, delay, compression and gain a script asks for, through pedalboard |
 | [`ultralytics-detection`](https://github.com/constructive-io/media-engine-plugins/tree/main/plugins/ultralytics-detection) | `detection` | `ultralytics` | Ultralytics YOLO detectors for `media detect` |
-| [`seedvc-conversion`](https://github.com/constructive-io/media-engine-plugins/tree/main/plugins/seedvc-conversion) | `voice_conversion` | `seedvc` | `media revoice`, and `media talk --voice WHO --quick NAME` |
+| [`seedvc-conversion`](https://github.com/constructive-io/media-engine-plugins/tree/main/plugins/seedvc-conversion) | `voice_conversion` | `seedvc` | `media revoice`, `media adr`, and `media talk --voice WHO --quick NAME` |
 | [`ltx-video`](https://github.com/constructive-io/media-engine-plugins/tree/main/plugins/ltx-video) | `video` | `ltx` | A still made to move: `media generate video "…" --from PICTURE --adapter ltx` |
 | [`demucs-separation`](https://github.com/constructive-io/media-engine-plugins/tree/main/plugins/demucs-separation) | `separation` | `demucs` | `media separate`: a voice taken out from over music |
 | [`latentsync-lipsync`](https://github.com/constructive-io/media-engine-plugins/tree/main/plugins/latentsync-lipsync) | `lip_sync` | `latentsync` | `media lipsync`: the face in a video made to say a recording |
@@ -681,6 +681,18 @@ kept. That takes a model the engine does not hold: a
 ```sh
 media revoice take.wav out/take-as-ada.wav --voice ada
 media talk --voice ada --quick af_heart     # a quick voice, said again in a cloned one
+```
+
+A video whose sound is poor can have its dialogue replaced: each person said
+again in a clean voice, a persona's or one cut from the recording, with the
+words and timing kept so it still matches the picture. It writes a converted and
+an original stem for each person, all starting at the same moment, and the
+picture with the new sound
+([docs/VOICES.md](./docs/VOICES.md#dialogue-replacement)):
+
+```sh
+media transcript talk.mp4 talk.conv
+media adr talk.mp4 talk.conv adr/ --voice VOICE1=ada --voice VOICE2=guest.wav
 ```
 
 A voice with music under it can be taken out from over the music. That is a

@@ -216,6 +216,88 @@ def tell(
     return Telling(found, spoken_by, sum(len(votes) > 1 for votes in heard.values()))
 
 
+#: Within a segment, the voice is judged every this many seconds, from the sound around that moment.
+STEP_S = 0.25
+AROUND_S = 0.6
+#: How much more a moment must sound like one voice than the next to be counted.
+MOMENT_MARGIN = 0.06
+#: Words said by someone else for less than this are left with the voice around them.
+SHORTEST_RUN_S = 0.35
+
+
+def by_word(
+    recording: str | Path,
+    segments: Sequence[Any],
+    telling: Telling,
+    embedder: Embedder,
+    *,
+    step: float = STEP_S,
+    around: float = AROUND_S,
+    margin: float = MOMENT_MARGIN,
+    shortest: float = SHORTEST_RUN_S,
+) -> list[list[tuple[int | None, float, float, str]]]:
+    """Each segment as the runs of its words that one voice said: `(voice, start, end, text)`.
+
+    A recogniser's segment is a sentence or so, and a sentence can hold the
+    end of one person and the start of the next, or a "yeah" from across the
+    table. Every word is judged by the voices heard while it was said, against
+    the voices `tell` found, and the segment is split where a run of words is
+    clearly someone else's. A segment without timed words, or nobody's, stays
+    whole.
+
+    `step` is how often the voice is judged, `around` how many seconds either
+    side of that moment are heard, `margin` how much nearer one voice must be
+    than the next for the moment to count, and `shortest` how long a run of
+    words must last to be taken for someone else's.
+    """
+    import numpy as np
+
+    pieces: list[list[tuple[int | None, float, float, str]]] = [
+        [(voice, segment.start, segment.end, " ".join(segment.text.split()))]
+        for segment, voice in zip(segments, telling.spoken_by)]
+    if not telling.voices:
+        return pieces
+    centres = np.array([voice.centre for voice in telling.voices], dtype=np.float64)
+    worded = [n for n, segment in enumerate(segments)
+              if telling.spoken_by[n] is not None and any(word.text.strip() for word in segment.words)]
+    moments = sorted({round(float(at), 3) for n in worded
+                      for at in np.arange(segments[n].start, segments[n].end + 1e-9, step)})
+    if not moments:
+        return pieces
+    rows = _embedded(cuts(recording, [(max(0.0, at - around), at + around) for at in moments]),
+                     len(moments), embedder)
+    heard: list[tuple[float, int]] = []
+    for at, row in zip(moments, rows):
+        if row is None:
+            continue
+        alike = centres @ np.asarray(row[0], dtype=np.float64)
+        order = sorted(range(len(alike)), key=lambda voice: -alike[voice])
+        if len(order) == 1 or alike[order[0]] - alike[order[1]] >= margin:
+            heard.append((at, order[0]))
+    for n in worded:
+        segment, voice = segments[n], telling.spoken_by[n]
+        runs: list[list[Any]] = []
+        for word in (word for word in segment.words if word.text.strip()):
+            votes = Counter(who for at, who in heard if word.start - 0.05 <= at <= word.end + 0.05)
+            who = min(votes, key=lambda one: (-votes[one], one != voice, one)) if votes else voice
+            if runs and runs[-1][0] == who:
+                runs[-1][1].append(word)
+            else:
+                runs.append([who, [word]])
+        kept: list[list[Any]] = []
+        for who, words in runs:
+            if kept and (kept[-1][0] == who or words[-1].end - words[0].start < shortest):
+                kept[-1][1].extend(words)
+            else:
+                kept.append([who, words])
+        if len(kept) > 1 and kept[0][1][-1].end - kept[0][1][0].start < shortest:
+            kept[1][1][:0] = kept.pop(0)[1]
+        if len(kept) > 1:
+            pieces[n] = [(who, words[0].start, words[-1].end, " ".join(word.text.strip() for word in words))
+                         for who, words in kept]
+    return pieces
+
+
 def _embedded(sounds: Iterable[tuple[int, Any]], count: int, embedder: Embedder) -> list[Any]:
     """For each span, its row of numbers and how long its sound was, or None."""
     rows: list[Any] = [None] * count

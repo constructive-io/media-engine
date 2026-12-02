@@ -404,3 +404,56 @@ voice's, since that is what the converter was handed.
 **The voice a recording is said again in is somebody's, and so is the
 recording.** It takes the same permission as cloning the voice would, and the
 say-so of whoever's reading it is.
+
+## Dialogue replacement
+
+A video recorded with a far microphone, or in a room that rings, can keep its
+picture and get clean voices: each line of a script placed in it is said again,
+through the same `voice_conversion` slot as `media revoice`, in the voice cast
+for whoever said it. The words, their timing and their tune are the
+recording's, so the new sound still matches the mouths.
+
+```sh
+media transcript talk.mp4 talk.conv
+# read talk.conv; put right who said what, and where
+media reference talk.mp4 guest.wav --from 99.3 --to 113.6 --listen   # a clip of someone with no persona
+media adr talk.mp4 talk.conv adr/ --voice VOICE1=ada --voice VOICE2=guest.wav
+```
+
+What it writes in `adr/`:
+
+| File | What it is |
+| --- | --- |
+| `voice1-converted.wav` | that person's lines, said again, each at its own time, silence between |
+| `voice1-original.wav` | the recording cut on the same lines: to mix under the converted one, or to swap a line back |
+| `mixed-converted.wav` | every converted stem together |
+| `preview.mp4` | the picture with `mixed-converted.wav` in place of its sound, when the recording has a picture |
+| `adr.json` | every line, where it was laid, and every setting |
+
+Every stem is 48 kHz, one channel, starts at `--from` (the recording's start
+by default) and is as long as the stretch asked for: an editor lays them all
+at one point on the timeline and they line up.
+
+The voice for someone with no persona is best cut from the recording itself,
+where they speak alone: 15 to 20 seconds, nothing clipped, as little of the
+room as there is. A clip from elsewhere of the same person sounds cleaner and
+less like they did that day.
+
+Every number is a setting:
+
+| Flag | Default | What it does |
+| --- | --- | --- |
+| `--pad SECONDS` | 0.1 | the recording kept either side of each line, so its first and last sounds are whole |
+| `--fade SECONDS` | 0.02 | each piece fades in and out, so the pieces do not click |
+| `--offset SECONDS` | 0 | every line moved by this much, later when more than 0: for a script whose times are not the recording's |
+| `--from`, `--to` | the whole | the stretch to make stems for; the stems start at `--from` |
+| `--keep-under SECONDS` | 0 | lines shorter than this keep their original sound on the converted stem too |
+| `--converter-options JSON` | the setting | how the adapter runs, over `CONSTRUCTIVE_MEDIA_EXTRA_VOICE_CONVERSION`; for seedvc `steps`, `guidance`, and `length` (above 1 slower, below 1 faster) |
+
+It follows the script. Where `media transcript` put a word on the wrong person
+it is said in the wrong voice, so read the script first: the transcript gives
+each word to whoever said it, and tuning it (`--shortest-run`, `--word-margin`)
+or a hand edit puts the rest right. Where two people speak at once, both are
+said in the voice of the line's speaker; the original stems are there for
+those moments. Listen to ten seconds of `preview.mp4` before the whole.
+

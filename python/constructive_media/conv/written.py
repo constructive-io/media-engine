@@ -17,6 +17,7 @@ import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 from .plugins import name_in_source
@@ -85,8 +86,12 @@ def script(recording: str | Path, said: Sequence[Turn], offers: dict[str, Sequen
 def write(
     recording: str | Path, target: str | Path, *, voices: int | None = None, transcriber: Any = None,
     embedder: Any = None, library: Any = None, settings: Any = None, language: str = "en",
+    by_word: bool = True, word_settings: dict[str, float] | None = None,
 ) -> dict[str, Any]:
     """Transcribe `recording`, find its voices, and write the script to `target`.
+
+    Each word goes to whoever said it (`speakers.voices.by_word`, tuned by
+    `word_settings`); `by_word=False` gives each recognised sentence to one voice.
 
     `library` is the voice library's rows to offer from (`speakers.library.known`); by
     default they are worked out, and a library that cannot be read offers nobody.
@@ -111,7 +116,15 @@ def write(
             library = []
     offers = {f"VOICE{n + 1}": voice_library.offers(voice.centre, library)
               for n, voice in enumerate(telling.voices)}
-    said = turns(segments, telling.spoken_by)
+    # A segment can hold the end of one person and the start of the next: each word goes to whoever said it.
+    if by_word:
+        split = [piece for pieces in found.by_word(recording, segments, telling, hears, **(word_settings or {}))
+                 for piece in pieces]
+    else:
+        split = [(voice, segment.start, segment.end, segment.text)
+                 for segment, voice in zip(segments, telling.spoken_by)]
+    said = turns([SimpleNamespace(start=start, end=end, text=text) for _, start, end, text in split],
+                 [voice for voice, _, _, _ in split])
     text = script(recording, said, offers)
     parse(text, source=str(target))  # what is written always reads back
     target.parent.mkdir(parents=True, exist_ok=True)
