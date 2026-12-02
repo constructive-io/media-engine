@@ -163,6 +163,12 @@ def _asked(words: Sequence[tuple[int, Token]], requests: Sequence[Request]) -> l
     return out
 
 
+def unheard(requests: Sequence[Request], edits: Sequence[Edit]) -> list[Request]:
+    """The words asked to be taken out that were not heard anywhere they were asked for."""
+    return [asked for asked in requests
+            if not any(e.kind == "asked" and f"asked to remove {' '.join(asked.phrase)!r}" in e.why for e in edits)]
+
+
 def decide(tokens: Sequence[Token], level: str = "standard", requests: Sequence[Request] = ()) -> list[Edit]:
     edits: list[Edit] = []
     words = [(i, t) for i, t in enumerate(tokens) if t.kind == "word"]

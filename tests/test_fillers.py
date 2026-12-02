@@ -457,5 +457,16 @@ class ByEar(unittest.TestCase):
         self.assertEqual(self.heard("go and we um go now", "go and we go now"), [])
 
 
+class Asked(unittest.TestCase):
+    def test_words_asked_for_but_never_heard_are_named(self):
+        from constructive_media.fillers import decide
+        from constructive_media.fillers.transcript import Token
+
+        tokens = [Token("word", n * 0.5, n * 0.5 + 0.4, w) for n, w in enumerate("so basically it works".split())]
+        requests = [decide.Request.parse("basically"), decide.Request.parse("zebra crossing")]
+        edits = decide.decide(tokens, "standard", requests)
+        self.assertEqual([" ".join(r.phrase) for r in decide.unheard(requests, edits)], ["zebra crossing"])
+
+
 if __name__ == "__main__":
     unittest.main()
