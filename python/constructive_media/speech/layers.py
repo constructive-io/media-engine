@@ -155,25 +155,44 @@ def words_said(text: str, said: Mapping[str, str]) -> str:
 _FILLER = re.compile(r"(?i)(?:,\s*)?(?<![\w'’-])(?:u+m+|u+h+|uhm|erm|er|hmm+|mm+)(?![\w'’-])(?:\s*[,…]+|\.\.\.)?")
 
 
+#: "Mm-hmm", "uh-huh" and "mhm" say yes: they are words, not fillers.
+_YES = re.compile(r"(?i)(?<![\w'’-])(?:m+[- ]?h+m+|u+h[- ]?h+u+h+|m+hm+)(?![\w'’-])")
+
+
+_EMPTY_SENTENCE = re.compile(r"(?i)(^\s*|[.!?]\s+)(?:(?:u+m+|u+h+|uhm|erm|er|hmm+|mm+)(?![\w'’-])[,\s]*)+[.!?…]+(?=\s|$)")
+
+
 def fillers(text: str) -> str:
     """"um", "uh", "erm" and "hmm" left out, with the commas around them: "Um, I, uh, think" is "I think".
 
-    A filler that began a sentence leaves the word after it to begin it.
+    A filler that began a sentence leaves the word after it to begin it. "Mm-hmm" and
+    "uh-huh" are a yes and stay, and a line that is nothing but fillers is left as it is.
     """
     if not _FILLER.search(text):
         return text
+    yeses: list[str] = []
+
+    def kept(match: re.Match) -> str:
+        yeses.append(match[0])
+        return f"\x01{len(yeses) - 1}\x01"
+
+    out = _YES.sub(kept, text)
+    # A sentence that is only fillers goes with its full stop: "What? Um. Why?" is "What? Why?".
+    while (fewer := _EMPTY_SENTENCE.sub(lambda match: match[1], out)) != out:  # "Um. Uh. Why?" too
+        out = fewer
 
     def gone(match: re.Match) -> str:
         first = match[0].lstrip(", ")[:1]
         return " \x00" if first.isupper() else " "
 
-    out = _FILLER.sub(gone, text)
+    out = _FILLER.sub(gone, out)
     out = re.sub(r"\s+([,.;:!?])", r"\1", out)
     out = re.sub(r"\s{2,}", " ", out).strip()
     out = re.sub(r"^[,.;:…]+\s*", "", out)
     out = re.sub(r"([,;:])(?=[.!?])", "", out)
     out = re.sub(r"\x00\s*(\w)", lambda match: match[1].upper(), out)
-    return out.replace("\x00", "").strip()
+    out = re.sub(r"\x01(\d+)\x01", lambda match: yeses[int(match[1])], out.replace("\x00", "")).strip()
+    return out if re.search(r"\w", out) else text
 
 
 # ── a project's words ───────────────────────────────────────────────────────
