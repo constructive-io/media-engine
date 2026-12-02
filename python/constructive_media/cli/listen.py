@@ -10,6 +10,17 @@ from ..speakers.cluster import ALIKE
 from .analyze import MATCH_HELP
 
 
+def people(given: str) -> int:
+    """`--voices`: how many people speak, one at least."""
+    try:
+        count = int(given)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"{given!r} is not a number of people") from None
+    if count < 1:
+        raise argparse.ArgumentTypeError(f"{count} people cannot speak; leave --voices out to have it worked out")
+    return count
+
+
 def register(commands: Any) -> None:
     command = commands.add_parser("transcribe", help="write down what is said in each recording, word by word")
     command.add_argument("--match", help=MATCH_HELP)
@@ -91,7 +102,7 @@ def register(commands: Any) -> None:
                     "speaks most) and a card: a few seconds of it to listen to. Name them with `media name`.",
     )
     command.add_argument("--match", help=MATCH_HELP)
-    command.add_argument("--voices", type=int, metavar="N",
+    command.add_argument("--voices", type=people, metavar="N",
                          help="how many people speak, when you know; otherwise it is worked out")
     command.add_argument("--alike", type=float, metavar="0-1", default=ALIKE,
                          help="how alike two groups of speech must sound to be one person "

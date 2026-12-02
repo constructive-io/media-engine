@@ -102,6 +102,15 @@ class CommandLineTest(unittest.TestCase):
                     self.assertEqual(status, 2)
                     self.assertIn(says, err)
 
+    def test_a_number_of_people_is_one_at_least(self):
+        for command in ("transcript", "diarize"):
+            for count in ("0", "-2", "x"):
+                with self.subTest(command=command, count=count):
+                    status, _, err = run(command, *(["talk.wav", "talk.conv"] if command == "transcript" else []),
+                                         f"--voices={count}")
+                    self.assertEqual(status, 2)
+                    self.assertIn("--voices", err)
+
     def test_version(self):
         self.assertEqual(run("--version")[:2], (0, f"constructive-media {__version__}\n"))
 
