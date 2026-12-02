@@ -159,7 +159,7 @@ _FILLER = re.compile(r"(?i)(?:,\s*)?(?<![\w'’-])(?:u+m+|u+h+|uhm|erm|er|hmm+|m
 _YES = re.compile(r"(?i)(?<![\w'’-])(?:m+[- ]?h+m+|u+h[- ]?h+u+h+|m+hm+)(?![\w'’-])")
 
 
-_EMPTY_SENTENCE = re.compile(r"(?i)(^|[.!?]\s+)(?:(?:u+m+|u+h+|uhm|erm|er|hmm+|mm+)(?![\w'’-])[,\s]*)+[.!?…]+(?=\s|$)")
+_EMPTY_SENTENCE = re.compile(r"(?i)(^\s*|[.!?]\s+)(?:(?:u+m+|u+h+|uhm|erm|er|hmm+|mm+)(?![\w'’-])[,\s]*)+[.!?…]+(?=\s|$)")
 
 
 def fillers(text: str) -> str:
@@ -178,7 +178,8 @@ def fillers(text: str) -> str:
 
     out = _YES.sub(kept, text)
     # A sentence that is only fillers goes with its full stop: "What? Um. Why?" is "What? Why?".
-    out = _EMPTY_SENTENCE.sub(lambda match: match[1], out)
+    while (fewer := _EMPTY_SENTENCE.sub(lambda match: match[1], out)) != out:  # "Um. Uh. Why?" too
+        out = fewer
 
     def gone(match: re.Match) -> str:
         first = match[0].lstrip(", ")[:1]
