@@ -101,6 +101,10 @@ class PresetsTest(unittest.TestCase):
             ("Mm-hmm, I agree.", "Mm-hmm, I agree."),
             ("Uh-huh. Hmm, so, um, yes.", "Uh-huh. So yes."),
             ("What? Um. Why?", "What? Why?"),
+            ("Um. Why?", "Why?"),
+            ("Uh, um... Right.", "Right."),
+            ("Um, I thought... maybe.", "I thought... maybe."),
+            ("Wait... um, what?", "Wait... what?"),
             ("Um.", "Um."),
             ("Uh, um...", "Uh, um..."),
         ]:

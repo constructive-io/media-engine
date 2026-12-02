@@ -159,6 +159,9 @@ _FILLER = re.compile(r"(?i)(?:,\s*)?(?<![\w'’-])(?:u+m+|u+h+|uhm|erm|er|hmm+|m
 _YES = re.compile(r"(?i)(?<![\w'’-])(?:m+[- ]?h+m+|u+h[- ]?h+u+h+|m+hm+)(?![\w'’-])")
 
 
+_EMPTY_SENTENCE = re.compile(r"(?i)(^|[.!?]\s+)(?:(?:u+m+|u+h+|uhm|erm|er|hmm+|mm+)(?![\w'’-])[,\s]*)+[.!?…]+(?=\s|$)")
+
+
 def fillers(text: str) -> str:
     """"um", "uh", "erm" and "hmm" left out, with the commas around them: "Um, I, uh, think" is "I think".
 
@@ -174,6 +177,8 @@ def fillers(text: str) -> str:
         return f"\x01{len(yeses) - 1}\x01"
 
     out = _YES.sub(kept, text)
+    # A sentence that is only fillers goes with its full stop: "What? Um. Why?" is "What? Why?".
+    out = _EMPTY_SENTENCE.sub(lambda match: match[1], out)
 
     def gone(match: re.Match) -> str:
         first = match[0].lstrip(", ")[:1]
@@ -184,7 +189,6 @@ def fillers(text: str) -> str:
     out = re.sub(r"\s{2,}", " ", out).strip()
     out = re.sub(r"^[,.;:…]+\s*", "", out)
     out = re.sub(r"([,;:])(?=[.!?])", "", out)
-    out = re.sub(r"([.!?])(?:[\s\x00]*[.,;:])+(?=\s|$)", "\\1 \x00", out)  # "What? Um. Why?" is "What? Why?"
     out = re.sub(r"\x00\s*(\w)", lambda match: match[1].upper(), out)
     out = re.sub(r"\x01(\d+)\x01", lambda match: yeses[int(match[1])], out.replace("\x00", "")).strip()
     return out if re.search(r"\w", out) else text
