@@ -99,6 +99,7 @@ class Replaced(unittest.TestCase):
         self.assertEqual(len(told["lines"]), 4)
         report = json.loads((self.root / "out" / "adr.json").read_text())
         self.assertEqual(report["stems"]["ADA"]["voice"], "ada-clip.wav")
+        self.assertEqual((report["adapter"], report["model"]), ("halving", "halving-1"))
         self.assertTrue((self.root / "out" / "mixed-converted.wav").is_file())
 
     def test_a_short_line_kept_as_it_was(self):
@@ -135,6 +136,28 @@ class Replaced(unittest.TestCase):
         self.run_it(pad=0.0, fade=0.0, offset=0.5)
         heard = np.flatnonzero(np.abs(self.stem("ada-converted.wav")) > 1e-4)
         self.assertAlmostEqual(heard[0] / adr.RATE, self.spans[0][0] + 0.5, delta=0.03)
+
+    def test_a_line_at_the_very_start_is_not_moved_early(self):
+        import numpy as np
+
+        from constructive_media.audio import adr, pcm
+
+        self.script.write_text("@characters\nADA: { persona: ada }\n---\n[source talk.wav]\n"
+                               f"ADA[start:0.000, end:{self.spans[0][1]:.3f}]: Line.\n")
+        adr.replace_dialogue(self.root / "talk.wav", self.script, self.root / "out",
+                             [adr.cast(f"ADA={self.root / 'ada-clip.wav'}")], converter=Halving(), fade=0.0)
+        source = pcm.read(self.root / "talk.wav", rate=adr.RATE, stereo=False)
+        inside = slice(1000, int(self.spans[0][1] * adr.RATE) - 1000)
+        self.assertTrue(np.allclose(self.stem("ada-converted.wav")[inside], source[inside] * 0.5, atol=2e-3))
+
+    def test_a_character_named_as_the_mix_is_refused(self):
+        from constructive_media.audio import adr
+        from constructive_media.speech import SpeechError
+
+        self.script.write_text(self.script.read_text().replace("ADA", "MIXED"))
+        with self.assertRaises(SpeechError):
+            adr.replace_dialogue(self.root / "talk.wav", self.script, self.root / "out",
+                                 [adr.cast(f"MIXED={self.root / 'ada-clip.wav'}")], converter=Halving())
 
     def test_a_character_nobody_speaks_as_and_an_empty_stretch_are_refused(self):
         from constructive_media.audio import adr

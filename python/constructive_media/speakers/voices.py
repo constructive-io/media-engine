@@ -291,7 +291,8 @@ def by_word(
             else:
                 kept.append([who, words])
         if len(kept) > 1 and kept[0][1][-1].end - kept[0][1][0].start < shortest:
-            kept[1][1][:0] = kept.pop(0)[1]
+            leading = kept.pop(0)[1]
+            kept[0][1][:0] = leading
         if len(kept) > 1:
             pieces[n] = [(who, words[0].start, words[-1].end, " ".join(word.text.strip() for word in words))
                          for who, words in kept]

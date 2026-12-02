@@ -201,3 +201,46 @@ class ByWord(unittest.TestCase):
 
     def test_a_long_shortest_run_leaves_the_sentence_whole(self):
         self.assertWhole(self.lines(word_settings={"shortest": 30.0}))
+
+
+class LeadingRun(unittest.TestCase):
+    """A short run of words leading a sentence goes with the run after it, whatever follows."""
+
+    def judged(self, voices_at):
+        from types import SimpleNamespace
+
+        from constructive_media.speakers import voices as found
+        from constructive_media.transcription import Segment, Word
+
+        words = tuple(Word(n * 0.2, n * 0.2 + 0.2, f"w{n}") for n in range(len(voices_at)))
+        segment = Segment(0.0, words[-1].end, " ".join(word.text for word in words), words)
+        telling = found.Telling([SimpleNamespace(centre=(1.0, 0.0)), SimpleNamespace(centre=(0.0, 1.0))], [0])
+        heard = {round(word.start + 0.1, 3): voice for word, voice in zip(words, voices_at)}
+
+        def cuts(recording, spans):
+            for n, (start, end) in enumerate(spans):
+                yield n, (start + end) / 2
+
+        class Embedder:
+            def embed(self, sounds):
+                import numpy as np
+
+                rows = []
+                for middle in sounds:
+                    near = min(heard, key=lambda at: abs(at - float(middle)))
+                    rows.append([1.0, 0.0] if heard[near] == 0 else [0.0, 1.0])
+                return np.array(rows, dtype=np.float32)
+
+        from unittest import mock
+
+        with mock.patch.object(found, "cuts", cuts), \
+                mock.patch.object(found, "_embedded",
+                                  lambda sounds, count, embedder: [(row, 1.2) for row in
+                                                                   Embedder().embed([s for _, s in sounds])]):
+            return found.by_word("talk.wav", [segment], telling, None, step=0.2, around=0.0, shortest=0.35)[0]
+
+    @unittest.skipUnless(HAVE_NUMPY, "numpy is needed")
+    def test_one_short_word_then_one_long_run_is_one_piece(self):
+        pieces = self.judged([1] + [0] * 6)
+        self.assertEqual(len(pieces), 1)
+        self.assertTrue(pieces[0][3].startswith("w0 w1"))

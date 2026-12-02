@@ -751,7 +751,7 @@ def run_adr(arguments: argparse.Namespace) -> int | None:
     kept = sum(line["kept"] for line in told["lines"])
     print(f"{told['folder']}: {len(told['lines'])} lines said again"
           + (f", {kept} short ones kept as they were" if kept else "")
-          + f", {told['start']:.2f} to {told['end']:.2f} s")
+          + f", {told['start']:.2f} to {told['end']:.2f} s, by {told['adapter']} {told['model'] or ''}".rstrip())
     for character, files in told["stems"].items():
         print(f"  {character} as {files['voice']}: {files['converted']}")
     print(f"  all together: {told['mixed']}" + (f"; on the picture: {told['preview']}" if "preview" in told else ""))

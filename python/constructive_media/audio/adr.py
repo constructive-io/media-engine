@@ -43,6 +43,8 @@ from ..speech import SpeechError, StoredVoices, Voices
 from . import pcm
 
 RATE = 48_000
+#: The name the stems together are written under, which no character's may be.
+MIXED = "mixed"
 PAD_S = 0.10
 FADE_S = 0.02
 
@@ -132,6 +134,14 @@ def replace_dialogue(
     if not casting:
         raise SpeechError("say who at least one character is to be said as")
     lines = placed_lines(script)
+    named: dict[str, str] = {}
+    for one in casting:
+        name = slug(one.character) or one.character
+        if name == MIXED or name in named:
+            raise SpeechError(f"{one.character}: its stem would be written over "
+                              + (f"by {named[name]}'s" if name in named else "by the mix")
+                              + ": give it another name in the script")
+        named[name] = one.character
     characters = {line["who"] for line in lines}
     unknown = sorted({one.character for one in casting} - characters)
     if unknown:
@@ -173,7 +183,7 @@ def replace_dialogue(
             # Where in the recording, and where on the stem, which start at `first`.
             a = max(0, int(round((said_from - pad) * RATE)))
             b = min(len(sound), int(round((said_to + pad) * RATE)))
-            at = int(round((said_from - pad - first) * RATE))
+            at = a - int(round(first * RATE))
             piece = _faded(sound[a:b].copy(), edge)
             short = line["end"] - line["start"] < keep_under
             if short:
@@ -205,10 +215,10 @@ def replace_dialogue(
     top = float(np.abs(together).max()) if len(together) else 0.0
     if top > 0.98:
         together = together * (0.98 / top)
-    mixed = pcm.write(folder / "mixed-converted.wav", together, RATE)
+    mixed = pcm.write(folder / f"{MIXED}-converted.wav", together, RATE)
     told = {"recording": str(source), "script": str(script), "folder": str(folder), "start": round(first, 3),
             "end": round(last, 3), "offset": offset, "pad": pad, "fade": fade, "keep_under": keep_under,
-            "adapter": getattr(changes, "name", None), "stems": written_files, "mixed": str(mixed),
+            "adapter": getattr(changes, "name", None), "model": getattr(changes, "model", None), "stems": written_files, "mixed": str(mixed),
             "lines": report}
     (folder / "adr.json").write_text(json.dumps(told, indent=2, ensure_ascii=False), encoding="utf-8")
     return told
