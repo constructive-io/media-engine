@@ -96,6 +96,23 @@ def _spare_the_room(clip, tokens, edits, chosen, say) -> tuple[list[int], list[d
     return keep, spared
 
 
+def _clean_parts(cut, cuts, tokens, edits, source, rate, source16, *, gap=None, crossfade=0.020) -> list:
+    """The edits of a cut put back that, each cut alone, take no word and touch no other cut.
+
+    Several edits made one cut and the whole heard a word inside it; one of them alone may not.
+    """
+    if len(cut.edits) < 2:
+        return []
+    kept: list = []
+    for n in cut.edits:
+        for alone in plan.plan(tokens, edits, [n], source, rate, gap=gap, crossfade=crossfade):
+            if any(alone.start < o.end and o.start < alone.end for o in [*cuts, *kept]):
+                continue
+            if not qa.taken(source16, alone, tokens)[1]:
+                kept.append(alone)
+    return kept
+
+
 def run(clip: str | Path, out: str | Path, *, level: str = "standard", gap: float | None = None,
         crossfade: float = 0.020, picture: str = "auto", punch_zoom: float = 1.15, model: str = "large-v3-turbo", dry_run: bool = False,
         script_file: str | Path | None = None, apply: str | Path | None = None, remove: Sequence[str] = (),
@@ -147,14 +164,10 @@ def run(clip: str | Path, out: str | Path, *, level: str = "standard", gap: floa
             put_back.append({"start": round(c.start, 3), "end": round(c.end, 3), "edits": c.edits,
                              "heard": inside, "not_meant": bad})
             say(f"put back {c.start:.2f}-{c.end:.2f}s: it would take {', '.join(bad)} with it")
-            # Several edits made one cut: each alone may not take the word, so each is heard alone.
-            for n in c.edits if len(c.edits) > 1 else ():
-                for alone in plan.plan(tokens, edits, [n], source, info.rate, gap=gap, crossfade=crossfade):
-                    if not any(alone.start < o.end and o.start < alone.end for o in cuts) and \
-                            not qa.taken(source16, alone, tokens)[1]:
-                        cuts.append(alone)
-                        spared.add(n)
-                        say(f"  kept {alone.start:.2f}-{alone.end:.2f}s of it: alone it takes nothing")
+            for alone in _clean_parts(c, cuts, tokens, edits, source, info.rate, source16, gap=gap, crossfade=crossfade):
+                cuts.append(alone)
+                spared.update(alone.edits)
+                say(f"  kept {alone.start:.2f}-{alone.end:.2f}s of it: alone it takes nothing")
         if spared:
             cuts.sort(key=lambda cut: cut.start)
         if gone:

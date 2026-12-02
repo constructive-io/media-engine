@@ -457,5 +457,26 @@ class ByEar(unittest.TestCase):
         self.assertEqual(self.heard("go and we um go now", "go and we go now"), [])
 
 
+class CleanParts(unittest.TestCase):
+    def test_a_cut_put_back_keeps_each_edit_that_alone_takes_nothing(self):
+        from unittest import mock
+
+        from constructive_media.fillers import pipeline
+        from constructive_media.fillers.plan import Cut
+
+        whole = Cut(0.1, 5.7, [0, 1, 2])
+        alone = {0: Cut(0.1, 0.4, [0]), 1: Cut(0.5, 5.3, [1]), 2: Cut(5.4, 5.7, [2])}
+        takes = {(0.5, 5.3): ["HELP"]}
+        with mock.patch.object(pipeline.plan, "plan", lambda t, e, chosen, *a, **k: [alone[chosen[0]]]), \
+                mock.patch.object(pipeline.qa, "taken", lambda s, c, t: ("", takes.get((c.start, c.end), []))):
+            kept = pipeline._clean_parts(whole, [Cut(6.0, 6.5, [3])], [], [], None, 48000, None)
+            self.assertEqual([(c.start, c.end) for c in kept], [(0.1, 0.4), (5.4, 5.7)])
+            # One edit is its own cut already: nothing to split.
+            self.assertEqual(pipeline._clean_parts(Cut(0.1, 0.4, [0]), [], [], [], None, 48000, None), [])
+            # A part that would overlap a cut still there is left out.
+            self.assertEqual([(c.start, c.end) for c in pipeline._clean_parts(whole, [Cut(5.5, 6.0, [3])], [], [], None,
+                                                                                 48000, None)], [(0.1, 0.4)])
+
+
 if __name__ == "__main__":
     unittest.main()
