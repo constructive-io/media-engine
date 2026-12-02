@@ -32,7 +32,7 @@ record of what was made, from what, and why stays in one database.
 * 🎞️ **[Shots, frames and detection](#usage)** — `media shots`, `media frames`, `media signatures` and `media detect` split each video into shots, sample them, give each a colour and motion signature, and find the objects and people in it
 * 📝 **[Transcripts put right](#usage)** — `media transcribe` writes down what is said, word by word with timings; `media vocabulary`, `media mend` and `media relisten` put right what was misheard, and `media mend --undo` puts it back
 * 🗣️ **[Speakers and personas](#usage)** — `media diarize` finds the voices in a recording and offers each the persona it sounds like, from the voice library or another recording, with how alike (`sounds like ada (0.71)?`); `media name` confirms whose it is, and a persona is the same row whether a model speaks in their voice or recognises it
-* 🧾 **[A recording written down](#usage)** — `media transcript talk.mp4 talk.conv` writes any recording as a `.conv`, a line a turn, each placed in the recording with `start:` and `end:`, no library or database needed
+* 🧾 **[A recording written down](#usage)** — `media transcript talk.mp4 talk.conv` writes any recording as a `.conv`, a line a turn (a long turn broken at about 20 s), each placed in the recording with `start:` and `end:`, no library or database needed
 * 🧹 **[Fillers cut out](#usage)** — `media fillers talk.mp4 out/` takes ums, stutters and restarts out of a recording, with joins taken from the sound and a letter-by-letter check that puts back a cut it hears taking a word (listen to the joins the report lists); edit `script.txt` and run it again with `--script`
 * 🎬 **[Takes and sync](#usage)** — `media group`, `media match` and `media sync` put the cameras and recorders that rolled together on one timeline; `media sync --check` checks the offsets and `media microphones` tells who spoke each line
 * 📏 **[Sound and picture measured](#usage)** — `media loudness`, `media audible`, `media laughter` and `media coordination` measure how loud a shot is against what surrounds it, how well a line can be heard, where people laugh and how what is lit moves
@@ -202,7 +202,7 @@ media take interview --offset desk -31.25  # say an offset outright; sync builds
 media diarize                        # tell the voices in each recording apart
 media speakers                       # each recording's voices, and a clip of each to listen to
 media name interview voice1 "Ottoline Varga" --new  # say whose voice it is
-media transcript talk.mp4 talk.conv  # any recording as a .conv: a line a turn, each placed in the recording
+media transcript talk.mp4 talk.conv  # any recording as a .conv: a line a turn (a long turn broken at about 20 s), each placed in the recording
 media wear interview collar "Ottoline Varga"  # say who wore a microphone
 media microphones interview          # give each line to whoever's microphone heard it loudest
 media loudness                       # how loud each shot is against the minute around it
