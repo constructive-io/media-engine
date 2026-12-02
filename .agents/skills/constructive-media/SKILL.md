@@ -448,7 +448,7 @@ For a recording of real people: a talk, a panel, an interview, a call.
 media fillers talk.mp4 out/                       # ums, uhs, stutters and restarts cut out
 media fillers talk.mp4 out/ --remove "I think"    # and named words, everywhere or `"like@1:05-1:40"`
 media fillers talk.mp4 out/ --script out/script.txt  # the cut a person marked in script.txt
-media transcript talk.mp4 talk.conv               # the recording as a .conv: a line a turn, placed in it
+media transcript talk.mp4 talk.conv               # the recording as a .conv: a line a turn (a long turn broken at about 20 s), placed in it
 ```
 
 **Fillers.** `media fillers` writes the cut, `edl.json`, `report.md` and
@@ -462,7 +462,7 @@ lists before calling it done. It needs `whisper-cli`, and `torch` with
 
 **Written down.** `media transcript` needs no library and no database: it
 transcribes one file, finds its voices, and writes `[source FILE]` then one
-`VOICE1[start:…, end:…]: …` line a turn, whoever speaks most first. `--voices N`
+`VOICE1[start:…, end:…]: …` line a turn (a long turn, several of about 20 s), whoever speaks most first. `--voices N`
 when you know how many people speak. The script reads back with `media conv`,
 and `start:`/`end:` say where in the recording each line is.
 
