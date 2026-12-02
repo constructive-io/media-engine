@@ -249,6 +249,13 @@ def run_transcript(arguments: argparse.Namespace) -> int:
     if not os.path.isfile(arguments.recording):
         print(f"media: {arguments.recording}: no such file", file=sys.stderr)
         return 2
+    from .. import ffmpeg
+
+    found = ffmpeg.probe(arguments.recording)
+    if found is None or not found.has_audio:
+        print(f"media: {arguments.recording}: " + ("not a recording ffmpeg can read" if found is None else "no sound in it"),
+              file=sys.stderr)
+        return 2
     try:
         told = written.write(arguments.recording, arguments.output, voices=arguments.voices,
                              language=arguments.language)
