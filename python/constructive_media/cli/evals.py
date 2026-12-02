@@ -23,7 +23,7 @@ def register(commands: Any) -> None:
     command.add_argument("--adapter", metavar="NAME", help="which of the slot's adapters to check (default: the configured one)")
     command.add_argument("--lines", metavar="FILE", help="a text file of lines to say, one a line, instead of the engine's")
     command.add_argument("--seed", type=int, help="the seed the first line is said with")
-    command.add_argument("--out", metavar="FOLDER", help="where the takes are left (default: eval/<slot>-<adapter>)")
+    command.add_argument("--out", metavar="FOLDER", help="where the takes are left (default: evals/<slot>-<adapter> in the engine's home)")
     command.add_argument("--record", metavar="FILE", help="the record runs are added to (default: evals.jsonl in the engine's home)")
     command.add_argument("--json", action="store_true", help="print the whole run as JSON")
     command.set_defaults(run=run_eval)
@@ -40,7 +40,12 @@ def run_eval(arguments: argparse.Namespace) -> int:
             return 2
         with open(arguments.lines, encoding="utf-8") as file:
             lines = [line.strip() for line in file if line.strip() and not line.lstrip().startswith("#")]
-    folder = arguments.out or os.path.join("eval", f"{arguments.slot}-{arguments.adapter or 'default'}")
+    if arguments.out:
+        folder = arguments.out
+    else:  # beside the record, not in whatever folder the command was run from
+        from ..settings import Settings
+
+        folder = Settings.from_env().home / "evals" / f"{arguments.slot}-{arguments.adapter or 'default'}"
     try:
         told = evals.run(arguments.slot, persona=slug(arguments.voice), emotion=arguments.emotion,
                          adapter=arguments.adapter, lines=lines, seed=arguments.seed, folder=folder,
