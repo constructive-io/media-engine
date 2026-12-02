@@ -457,15 +457,17 @@ class ByEar(unittest.TestCase):
         self.assertEqual(self.heard("go and we um go now", "go and we go now"), [])
 
 
-class Asked(unittest.TestCase):
+class AskedButNotSaid(unittest.TestCase):
     def test_words_asked_for_but_never_heard_are_named(self):
         from constructive_media.fillers import decide
         from constructive_media.fillers.transcript import Token
 
         tokens = [Token("word", n * 0.5, n * 0.5 + 0.4, w) for n, w in enumerate("so basically it works".split())]
-        requests = [decide.Request.parse("basically"), decide.Request.parse("zebra crossing")]
-        edits = decide.decide(tokens, "standard", requests)
-        self.assertEqual([" ".join(r.phrase) for r in decide.unheard(requests, edits)], ["zebra crossing"])
+        requests = [decide.Request.parse(r) for r in ("basically", "zebra crossing", "basically@0:00-0:00.4",
+                                                         "basically@0:00.4-0:01")]
+        # Each is looked for in its own stretch, though the same words were asked for elsewhere too.
+        self.assertEqual([(" ".join(r.phrase), r.start) for r in decide.unheard(requests, tokens)],
+                         [("zebra crossing", 0.0), ("basically", 0.0)])
 
 
 if __name__ == "__main__":
