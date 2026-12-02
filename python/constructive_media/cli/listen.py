@@ -10,6 +10,17 @@ from ..speakers.cluster import ALIKE
 from .analyze import MATCH_HELP
 
 
+def positive(given: str) -> float:
+    """A number of seconds more than nothing, for argparse."""
+    try:
+        value = float(given)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"{given!r} is not a number") from None
+    if not value > 0 or value != value or value == float("inf"):
+        raise argparse.ArgumentTypeError(f"{given} should be more than 0")
+    return value
+
+
 def people(given: str) -> int:
     """`--voices`: how many people speak, one at least."""
     try:

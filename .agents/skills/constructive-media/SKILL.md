@@ -1,6 +1,6 @@
 ---
 name: constructive-media
-description: Constructive Media — one engine for video, images, audio and voice, driven by the `media` command line with its state in PostgreSQL. Use when asked to "render a .conv", "turn a script into audio", "make a voiced scene", "say this script", "say this in a voice", "give a persona a voice", "clone a voice", "audition a voice", "blend two voices", "mix voices", "make a new voice from two", "make a quick voice", "a fast voice for talking", "mimic a voice", "use Kokoro", "say this recording in another voice", "revoice a recording", "convert a voice", "talk in a cloned voice", "take a voice out of a song", "separate a voice from music", "remove the music from under a voice", "remove filler words", "cut the ums out of a recording", "clean up a talk", "turn a recording into a script", "write a recording as a .conv", "who is speaking in this recording", "recognise a voice", "evaluate a speech model", "compare transcription models", "say numbers and acronyms properly", "preview how a line will be said", "make a narrated deck", "film a deck", "turn a script into a video", "make a walkthrough video", "narrate a document", "add a voice library", "set up the media engine", "ingest footage", "transcribe recordings", "find the best takes", "make a cut", "render a cut", "generate an image", "generate a video", "make a picture from a prompt", "lip sync a video", "make a face say a recording", "make a picture talk", "use LatentSync", "talk to a model", "have a voice conversation", "measure the voice latency", "tag faces in photos", "recognize family members in photos", "organize old photos", "date old photos", "rename photos by date", "sort my photos", "find duplicate photos", "remove duplicate photos", "open the photos page", or to choose a model, an adapter or a plugin for the engine.
+description: Constructive Media — one engine for video, images, audio and voice, driven by the `media` command line with its state in PostgreSQL. Use when asked to "render a .conv", "turn a script into audio", "make a voiced scene", "say this script", "say this in a voice", "give a persona a voice", "clone a voice", "audition a voice", "blend two voices", "mix voices", "make a new voice from two", "make a quick voice", "a fast voice for talking", "mimic a voice", "use Kokoro", "say this recording in another voice", "revoice a recording", "ADR", "replace the dialogue in a video", "fix bad audio in a video", "clean voices for each person in a video", "make stems for each speaker", "convert a voice", "talk in a cloned voice", "take a voice out of a song", "separate a voice from music", "remove the music from under a voice", "remove filler words", "cut the ums out of a recording", "clean up a talk", "turn a recording into a script", "write a recording as a .conv", "who is speaking in this recording", "recognise a voice", "evaluate a speech model", "compare transcription models", "say numbers and acronyms properly", "preview how a line will be said", "make a narrated deck", "film a deck", "turn a script into a video", "make a walkthrough video", "narrate a document", "add a voice library", "set up the media engine", "ingest footage", "transcribe recordings", "find the best takes", "make a cut", "render a cut", "generate an image", "generate a video", "make a picture from a prompt", "lip sync a video", "make a face say a recording", "make a picture talk", "use LatentSync", "talk to a model", "have a voice conversation", "measure the voice latency", "tag faces in photos", "recognize family members in photos", "organize old photos", "date old photos", "rename photos by date", "sort my photos", "find duplicate photos", "remove duplicate photos", "open the photos page", or to choose a model, an adapter or a plugin for the engine.
 compatibility: Python 3.11+, PostgreSQL 17+ with pgvector, pgpm, ffmpeg, whisper.cpp; Chrome or Chromium for video of a page
 metadata:
   author: constructive-io
@@ -400,6 +400,32 @@ media revoice take.wav out/take-as-ada.wav --like ada.flac  # or a recording of 
 media talk --voice ada --quick af_heart                     # a conversation: said quickly, then again in ada's voice
 ```
 
+**Dialogue replacement (ADR).** When a video's sound is poor (a far
+microphone, a room that rings), each person can be said again in a clean voice
+with their words and timing kept, so it still matches the picture:
+
+```sh
+media transcript talk.mp4 talk.conv               # who speaks when, each word given to whoever said it
+media adr talk.mp4 talk.conv adr/ --voice VOICE1=dan --voice VOICE2=guest2.wav --voice VOICE3=guest3.wav
+```
+
+It writes `voice1-converted.wav` and `voice1-original.wav` for each one cast
+(48 kHz, all starting at `--from`, as long as the stretch asked for, so an
+editor lays them at one point and they line up), `mixed-converted.wav`,
+`adr.json`, and `preview.mp4` when the recording has a picture. A character is
+a persona (`VOICE1=dan`, `VOICE1=dan:warm`) or a clip of the voice
+(`VOICE2=guest.wav`). For someone with no persona, cut the clip from the
+recording itself: `media reference talk.mp4 guest.wav --from S --to S --listen`
+on 15 to 20 s of only them, nothing clipped, ending after a sentence. Read the
+script first and put right who said what: `media adr` follows it line by line.
+Every number is a setting: `--pad` and `--fade` at the edges of a line,
+`--offset` to move every line, `--from`/`--to` for a stretch, `--keep-under`
+to leave quick lines ("yeah") as they were, and `--converter-options` for the
+adapter (seedvc: `steps`, `guidance`, and `length`, above 1 slower, below 1
+faster). Where two people speak at once both are said in one voice: say so,
+and point the editor to the original stems there. Send the person a 10 s
+stretch of `preview.mp4` before the whole.
+
 `media revoice` prints two numbers: how like the voice the recording was, and
 how like it the result is. A clone scores about 0.8; a conversion scored 0.79
 for one voice and 0.38 to 0.53 for another. Report both numbers, and when the
@@ -463,7 +489,11 @@ lists before calling it done. It needs `whisper-cli`, and `torch` with
 **Written down.** `media transcript` needs no library and no database: it
 transcribes one file, finds its voices, and writes `[source FILE]` then one
 `VOICE1[start:…, end:…]: …` line a turn (a long turn, several of about 20 s), whoever speaks most first. `--voices N`
-when you know how many people speak. The script reads back with `media conv`,
+when you know how many people speak. Each word goes to whoever said it, so a
+sentence that holds the end of one person and the start of the next is split
+where they change, and a quick "yeah" from across the table is a line of its
+own; `--whole-segments` turns that off, and `--word-step`, `--word-around`,
+`--word-margin` and `--shortest-run` tune it. The script reads back with `media conv`,
 and `start:`/`end:` say where in the recording each line is.
 
 **Whose voice.** A voice that sounds like a persona in the voice library, or a

@@ -139,3 +139,108 @@ class Written(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+@unittest.skipUnless(HAVE_FFMPEG and HAVE_NUMPY, "needs ffmpeg and numpy")
+class ByWord(unittest.TestCase):
+    """A sentence holding two people is split at the word where one stops and the other starts."""
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name)
+        # ada, ben, then one breath of ada running straight into ben.
+        self.spans = make_voices(self.root / "talk.wav", [("ada", 9.0), ("ben", 9.0), (("ada", "ben"), 8.0)])
+
+    def transcriber(self):
+        from types import SimpleNamespace
+
+        from constructive_media.transcription import Segment, Word
+
+        def timed(start, end, text):
+            words = text.split()
+            step = (end - start) / len(words)
+            return Segment(start, end, text, tuple(Word(start + n * step, start + (n + 1) * step, word)
+                                                   for n, word in enumerate(words)))
+
+        said = ["one two three four five six seven eight nine ten eleven twelve",
+                "red orange yellow green blue indigo violet black white grey pink brown",
+                "ada says this part now and ben says that part then"]
+        segments = [timed(start, end, text) for (start, end), text in zip(self.spans, said)]
+        return SimpleNamespace(transcribe=lambda audio, language="en", prompt=None: segments)
+
+    def lines(self, **how):
+        from constructive_media.conv import written
+
+        target = self.root / "talk.conv"
+        written.write(self.root / "talk.wav", target, transcriber=self.transcriber(), embedder=ByNote(),
+                      library=[], voices=2, **how)
+        scene = parse(target.read_text())
+        items = scene["items"] if isinstance(scene, dict) else scene.items
+        return [item for item in items if item["type"] == "line"]
+
+    def test_each_word_goes_to_whoever_said_it(self):
+        lines = self.lines()
+        self.assertEqual(len(lines), 4)
+        ada, ben = lines[0]["speaker"], lines[1]["speaker"]
+        self.assertEqual([line["speaker"] for line in lines[2:]], [ada, ben])
+        self.assertTrue(lines[2]["text"].startswith("ada says"))
+        self.assertTrue(lines[3]["text"].endswith("that part then"))
+        # The change is placed near where ben started, halfway through the last breath.
+        middle = (self.spans[2][0] + self.spans[2][1]) / 2
+        self.assertLess(abs(lines[3]["overrides"]["start"] - middle), 1.0)
+
+    def assertWhole(self, lines):
+        # The mixed breath stays one piece, given to one voice: ada's words are nobody's line of her own.
+        ada = lines[0]["speaker"]
+        self.assertFalse(any("ada says" in line["text"] for line in lines if line["speaker"] == ada))
+        self.assertTrue(any("ada says this part now and ben says that part then" in line["text"] for line in lines))
+
+    def test_whole_segments_gives_each_sentence_to_one_voice(self):
+        self.assertWhole(self.lines(by_word=False))
+
+    def test_a_long_shortest_run_leaves_the_sentence_whole(self):
+        self.assertWhole(self.lines(word_settings={"shortest": 30.0}))
+
+
+class LeadingRun(unittest.TestCase):
+    """A short run of words leading a sentence goes with the run after it, whatever follows."""
+
+    def judged(self, voices_at):
+        from types import SimpleNamespace
+
+        from constructive_media.speakers import voices as found
+        from constructive_media.transcription import Segment, Word
+
+        words = tuple(Word(n * 0.2, n * 0.2 + 0.2, f"w{n}") for n in range(len(voices_at)))
+        segment = Segment(0.0, words[-1].end, " ".join(word.text for word in words), words)
+        telling = found.Telling([SimpleNamespace(centre=(1.0, 0.0)), SimpleNamespace(centre=(0.0, 1.0))], [0])
+        heard = {round(word.start + 0.1, 3): voice for word, voice in zip(words, voices_at)}
+
+        def cuts(recording, spans):
+            for n, (start, end) in enumerate(spans):
+                yield n, (start + end) / 2
+
+        class Embedder:
+            def embed(self, sounds):
+                import numpy as np
+
+                rows = []
+                for middle in sounds:
+                    near = min(heard, key=lambda at: abs(at - float(middle)))
+                    rows.append([1.0, 0.0] if heard[near] == 0 else [0.0, 1.0])
+                return np.array(rows, dtype=np.float32)
+
+        from unittest import mock
+
+        with mock.patch.object(found, "cuts", cuts), \
+                mock.patch.object(found, "_embedded",
+                                  lambda sounds, count, embedder: [(row, 1.2) for row in
+                                                                   Embedder().embed([s for _, s in sounds])]):
+            return found.by_word("talk.wav", [segment], telling, None, step=0.2, around=0.0, shortest=0.35)[0]
+
+    @unittest.skipUnless(HAVE_NUMPY, "numpy is needed")
+    def test_one_short_word_then_one_long_run_is_one_piece(self):
+        pieces = self.judged([1] + [0] * 6)
+        self.assertEqual(len(pieces), 1)
+        self.assertTrue(pieces[0][3].startswith("w0 w1"))
