@@ -95,6 +95,18 @@ class PresetsTest(unittest.TestCase):
             with self.subTest(written=written):
                 self.assertEqual(layers.fillers(written), said)
 
+    def test_a_yes_stays_and_a_line_of_only_fillers_is_left_alone(self):
+        for written, said in [
+            ("Well, what? Mm hmm. What?", "Well, what? Mm hmm. What?"),
+            ("Mm-hmm, I agree.", "Mm-hmm, I agree."),
+            ("Uh-huh. Hmm, so, um, yes.", "Uh-huh. So yes."),
+            ("What? Um. Why?", "What? Why?"),
+            ("Um.", "Um."),
+            ("Uh, um...", "Uh, um..."),
+        ]:
+            with self.subTest(written=written):
+                self.assertEqual(layers.fillers(written), said)
+
     def test_tech_words_are_said_as_they_are_said(self):
         self.assertEqual(layers.words_said("PostgreSQL behind nginx", layers.TECH), "Postgres Q L behind engine X")
         # Only the word as it is written.
