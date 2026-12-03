@@ -17,8 +17,9 @@
 How it is made, in one pass of ffmpeg:
 
 - **The cut list.** The lines, in the order written, each from its `in:` (or `start:`) to its `out:` (or
-  `end:`). Two lines that follow each other in the recording with a pause of under BRIDGE seconds between
-  them, joined by a plain cut, play through the pause, so a conversation is not chopped.
+  `end:`). Two lines that follow each other in the recording, with no join written between them, play
+  through the pause between them (up to BRIDGE seconds), so a short plays as it was said; `[cut]` between
+  them cuts the pause out.
 - **Framing.** `zoom`, `x` and `y` are keys on one timeline across the short (a value holds until the
   next key), each reached from the last with its ease. A key at a word is timed by spreading the line's
   time over its letters. The frame is a window of the output's shape moved over the picture each frame (a
@@ -52,8 +53,9 @@ from typing import Any
 from .. import ffmpeg
 from ..settings import Settings
 
-#: Two lines in a row in the recording, joined by a cut, play through a pause shorter than this.
-BRIDGE = 1.5
+#: Two lines that follow each other in the recording, with no join written between them, play through a
+#: pause up to this long; `[cut]` between them cuts it out.
+BRIDGE = 5.0
 #: Each join's xfade transition, by kind and way.
 XFADE = {
     ("dissolve", None): "fade", ("fade", None): "fadegrays", ("dip", "black"): "fadeblack",
@@ -124,7 +126,7 @@ def plan(script: str | Path, *, video: str | Path | None = None) -> dict[str, An
         clips.append({"line": item["line"], "who": item["speaker"], "start": float(o["start"]),
                       "end": float(o["end"]), "a": float(o.get("in", o["start"])),
                       "b": float(o.get("out", o["end"])), "words": words, "keys": item.get("keys", []),
-                      "inline": _inline_frames(item), "join": join or {"kind": "cut"},
+                      "inline": _inline_frames(item), "join": join or {"kind": "cut", "written": False},
                       "hold": float(o.get("hold", hold))})
         join = None
     if not clips:
@@ -162,11 +164,12 @@ def _inline_frames(item: dict[str, Any]) -> list[tuple[int, dict[str, Any]]]:
 
 
 def _bridge(clips: list[dict[str, Any]]) -> None:
-    """A short pause between two lines that follow each other in the recording, at a plain cut, is played."""
+    """The pause between two lines that follow each other in the recording, untrimmed and with no join written
+    between them, is played, so a conversation is not chopped."""
+    clips[0]["join"].pop("written", None)
     for before, after in zip(clips, clips[1:]):
-        join = after["join"]
-        plain = join["kind"] == "cut" and "lead" not in join and "trail" not in join
-        if plain and before["b"] == before["end"] and after["a"] == after["start"] and 0 <= after["a"] - before["b"] < BRIDGE:
+        unwritten = after["join"].pop("written", True) is False
+        if unwritten and before["b"] == before["end"] and after["a"] == after["start"] and 0 <= after["a"] - before["b"] <= BRIDGE:
             before["b"] = after["a"]
 
 
@@ -519,8 +522,11 @@ def render(script: str | Path, target: str | Path, *, video: str | Path | None =
                          f"loudnorm=I={made['loud']:g}:TP=-1.0:LRA=11,apad[aout]")
             audio = ["-map", "[aout]", "-c:a", "aac", "-b:a", "160k", "-ar", "48000"]
         target.parent.mkdir(parents=True, exist_ok=True)
+        # The graph goes in a file: a long one (a person followed look by look) is past a command line's limit.
+        script = Path(work) / "graph.txt"
+        script.write_text(";".join(graph), encoding="utf-8")
         ffmpeg.run(ffmpeg.FFMPEG, "-hide_banner", "-loglevel", "error", "-y", *inputs,
-                   "-filter_complex", ";".join(graph), "-map", "[out]", *audio,
+                   *_graph_file(script), "-map", "[out]", *audio,
                    "-c:v", "libx264", "-preset", "fast", "-crf", "20", "-pix_fmt", "yuv420p",
                    "-t", f"{span:.3f}", "-movflags", "+faststart", target)
     written = ffmpeg.probe(target)
@@ -585,6 +591,20 @@ def _picture(k: int, clip: dict[str, Any], keys: Sequence[dict[str, Any]], spans
             f"[r{k}]scale={w}:{h}:force_original_aspect_ratio=decrease[w{k}];"
             f"[b{k}][w{k}]overlay=(W-w)/2:(H-h)/2,setsar=1[fit{k}];"
             f"[f{k}][fit{k}]overlay=0:0:enable='{when}',setsar=1,settb=AVTB[v{k}]")
+
+
+def _graph_file(script: Path) -> list[str | Path]:
+    """How this ffmpeg reads a filter graph from a file: `-/filter_complex` from version 7, before it
+    `-filter_complex_script`."""
+    import re as _re
+    import subprocess
+
+    try:
+        said = subprocess.run([ffmpeg.FFMPEG, "-hide_banner", "-version"], capture_output=True, text=True).stdout
+        major = int(_re.search(r"version n?(\d+)", said)[1])
+    except Exception:
+        major = 7
+    return ["-/filter_complex", script] if major >= 7 else ["-filter_complex_script", script]
 
 
 def _sound(k: int, sound: dict[str, Any], skip: float) -> str:
@@ -657,7 +677,8 @@ def _caption_track(made: dict[str, Any], size: tuple[int, int], work: Path, font
 
 
 def write(target: str | Path, *, video: str | Path, chosen: dict[str, Any], characters: dict[str, Any],
-          aspect: str, size: tuple[int, int], loud: float, captions: bool, framing: str, note: str = "") -> Path:
+          aspect: str, size: tuple[int, int], loud: float, captions: bool, framing: str, note: str = "",
+          font: str | Path | None = None) -> Path:
     """The script of a short `media shorts` made: its lines, framing, captions and output, to edit and make
     again with `media shorts render`."""
     from ..conv.plugins import name_in_source
@@ -679,7 +700,8 @@ def write(target: str | Path, *, video: str | Path, chosen: dict[str, Any], char
     shape = aspect if aspect in SIZES or aspect == "original" else "9:16"
     out += ["---", f"[source {name_in_source(where)}]",
             f"[output {shape} size:{size[0]}x{size[1]} loud:{loud:g}]",
-            "[captions pop]" if captions else "[captions off]", f"[frame follow:{follow}]"]
+            ("[captions pop" + (f' font:"{Path(font).expanduser().resolve()}"' if font else "") + "]") if captions
+            else "[captions off]", f"[frame follow:{follow}]"]
     reached = -math.inf
     for line in sorted(chosen["lines"], key=lambda l: l["start"]):
         words = re.sub(r"\s+", " ", line["text"].translate(_MARKUP)).strip()

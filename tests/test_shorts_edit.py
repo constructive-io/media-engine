@@ -45,6 +45,12 @@ class Plans(unittest.TestCase):
         self.assertEqual(made["seconds"], 6.5)
         self.assertEqual((made["aspect"], made["loud"], made["captions"]["style"]), ("9:16", -14.0, "pop"))
 
+    def test_a_pause_plays_unless_it_is_cut(self):
+        made = self.plan("A[start:10, end:14]: one\nB[start:17, end:21]: two\n[cut]\nA[start:23, end:25]: three\n")
+        self.assertEqual([(c["a"], c["b"]) for c in made["clips"]], [(10, 17), (17, 21), (23, 25)])
+        self.assertEqual(made["seconds"], 13.0)
+        self.assertEqual([c["join"] for c in made["clips"][1:]], [{"kind": "cut"}, {"kind": "cut"}])
+
     def test_a_transition_overlaps_two_pictures_and_a_j_cut_moves_the_sound(self):
         made = self.plan("A[start:10, end:14]: one\n[join dissolve for:0.5]\nB[start:20, end:24]: two\n"
                          "[cut lead:0.4]\nA[start:30, end:33]: three\n")
@@ -111,14 +117,16 @@ class Writing(unittest.TestCase):
             (Path(folder) / "talk [1].mp4").write_bytes(b"")
             out = Path(folder) / "shorts"
             out.mkdir()
+            (Path(folder) / "brand font.ttf").write_bytes(b"")
             script = edit.write(out / "short-01.conv", video=Path(folder) / "talk [1].mp4", chosen=chosen,
                                 characters={"HOST": {"persona": "dan"}}, aspect="9:16", size=(1080, 1920), loud=-14,
-                                captions=True, framing="group")
+                                captions=True, framing="group", font=Path(folder) / "brand font.ttf")
             text = script.read_text()
             made = edit.plan(script)
         self.assertIn("[source ../talk %5B1%5D.mp4]", text)
         self.assertIn("HOST: { persona: dan }", text)
         self.assertIn("[frame follow:group]", text)
+        self.assertEqual(made["captions"]["font"], str((Path(folder) / "brand font.ttf").resolve()))
         self.assertIn("# GUEST, said over the line before", text)
         self.assertEqual([(c["who"], c["a"], c["b"]) for c in made["clips"]], [("HOST", 6.2, 14.0), ("GUEST", 14.0, 20.0)])
         self.assertEqual(made["clips"][0]["words"], "Postgres (was) built (at) Berkeley.".split())
@@ -169,7 +177,7 @@ class Made(unittest.TestCase):
 
     def test_a_push_in_and_a_pan_are_seen_in_the_frames(self):
         told = self.render("[output 1:1 size:360x360]\n[captions off]\n[frame centre]\n"
-                           "A[start:1, end:3, zoom:1->2]: one two three\n"
+                           "A[start:1, end:3, zoom:1->2]: one two three\n[cut]\n"
                            "B[start:6, end:9, zoom:2, offset:-1/0->1/0, ease:linear]: four five six\n")
         self.assertEqual((told["size"], told["seconds"]), ([360, 360], 5.0))
         middle, seen = self.where(told["output"], 0.05)
@@ -220,7 +228,7 @@ class Made(unittest.TestCase):
         from .test_shorts import Finder
 
         told = self.render("[output 9:16 size:360x640]\n[captions off]\n[frame follow:faces]\n"
-                           "A[start:1, end:3]: one\nB[start:6, end:8, follow:B]: two\n", finder=Finder())
+                           "A[start:1, end:3]: one\n[cut]\nB[start:6, end:8, follow:B]: two\n", finder=Finder())
         middle, _ = self.where(told["output"], 1.0)
         self.assertAlmostEqual(middle, 0.68, delta=0.04)                   # on the stand-in's face
         self.assertEqual(len(told["notes"]), 1)
@@ -234,7 +242,7 @@ class Made(unittest.TestCase):
                                         _voices=lambda looks, said, rate: {"B": [7]})
         with mock.patch.dict(sys.modules, {"constructive_media.reframe": reframe}):
             told = self.render("[output 9:16 size:360x640]\n[captions off]\n"
-                               "A[start:1, end:3]: one\nB[start:6, end:8, follow:B]: two\n", finder=Finder())
+                               "A[start:1, end:3]: one\n[cut]\nB[start:6, end:8, follow:B]: two\n", finder=Finder())
         self.assertEqual(told["notes"], [])
         middle, _ = self.where(told["output"], 3.0)
         self.assertAlmostEqual(middle, 0.2, delta=0.05)                    # on B's face, told by their voice
@@ -276,6 +284,15 @@ class FromShorts(unittest.TestCase):
             again = edit.render(written, root / "again.mp4", finder=Finder())
             self.assertAlmostEqual(again["seconds"], first["seconds"], delta=0.3)
             self.assertEqual(ffmpeg.probe(again["output"]).width, 1080)
+
+    def test_the_graph_is_read_from_a_file_as_this_ffmpeg_reads_one(self):
+        from constructive_media.shorts import edit
+
+        for said, flag in (("ffmpeg version 6.1.1-3ubuntu5", "-filter_complex_script"),
+                           ("ffmpeg version n8.0 Copyright", "-/filter_complex")):
+            done = mock.Mock(stdout=said)
+            with self.subTest(said=said), mock.patch("subprocess.run", return_value=done):
+                self.assertEqual(edit._graph_file(Path("g.txt"))[0], flag)
 
     def test_the_command(self):
         from .test_cli import run

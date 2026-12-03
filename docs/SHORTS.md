@@ -115,8 +115,9 @@ holds and punches in at "totally".
 
 How it is made, in one pass of ffmpeg:
 
-- **The cut list** is the lines in the order written. Two lines in a row in the recording, joined by a
-  plain cut, play through a pause of under 1.5 s between them, so a conversation isn't chopped.
+- **The cut list** is the lines in the order written. Two lines that follow each other in the recording,
+  with nothing written between them, play through the pause between them (up to 5 s), so a short plays
+  as it was said; write `[cut]` between them to cut the pause out.
 - **Framing** is one timeline of keys across the short: a value holds until the next key and is
   reached with its ease (`in-out` unless said). A key at a word is timed by spreading the line's time
   over its letters, so a line whose text is cut short in the script times its words wrongly: keep the

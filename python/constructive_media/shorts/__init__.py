@@ -207,7 +207,7 @@ def make(
 
         written = edit.write(out / f"{name}.conv", video=source, chosen=chosen, characters=characters, aspect=aspect,
                              size=size, loud=loud, captions=captions, framing=crop["framing"],
-                             note=f"picked for: {'; '.join(chosen['why'][:4])}")
+                             note=f"picked for: {'; '.join(chosen['why'][:4])}", font=font)
         with tempfile.TemporaryDirectory(prefix="shorts-") as work:
             overlay = _captions(chosen, size, Path(work), font) if captions else None
             _cut(source, target, chosen, crop, size, overlay, loud)
