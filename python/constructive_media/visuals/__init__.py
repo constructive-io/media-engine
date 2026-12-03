@@ -8,9 +8,9 @@ them, a frame a value; the engine lays the recording back under the picture.
 
     media visualize song.wav out/song.mp4 --scene stage.vim3d
 
-Nothing in this repository fills the slot: a scene renderer is a program of
-its own, so an adapter for one is a plugin, in
-[media-engine-plugins](https://github.com/constructive-io/media-engine-plugins).
+`vim3d` fills the slot (`constructive_media.vim3d`): a Vim3D scene of text
+commands, with the channels loaded into it by name, drawn by the vim3d
+program (BSD-3-Clause), which is installed separately.
 
 The channels, each one value a frame:
 

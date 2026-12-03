@@ -1,6 +1,6 @@
 ---
 name: constructive-media
-description: Constructive Media — one engine for video, images, audio and voice, driven by the `media` command line with its state in PostgreSQL. Use when asked to "render a .conv", "turn a script into audio", "make a voiced scene", "say this script", "say this in a voice", "give a persona a voice", "clone a voice", "audition a voice", "blend two voices", "mix voices", "make a new voice from two", "make a quick voice", "a fast voice for talking", "mimic a voice", "use Kokoro", "say this recording in another voice", "revoice a recording", "ADR", "replace the dialogue in a video", "fix bad audio in a video", "clean voices for each person in a video", "make stems for each speaker", "convert a voice", "talk in a cloned voice", "take a voice out of a song", "separate a voice from music", "remove the music from under a voice", "remove filler words", "cut the ums out of a recording", "clean up a talk", "turn a recording into a script", "write a recording as a .conv", "who is speaking in this recording", "recognise a voice", "evaluate a speech model", "compare transcription models", "say numbers and acronyms properly", "preview how a line will be said", "make a narrated deck", "film a deck", "turn a script into a video", "make a walkthrough video", "narrate a document", "add a voice library", "set up the media engine", "ingest footage", "transcribe recordings", "find the best takes", "make a cut", "render a cut", "generate an image", "generate a video", "make a picture from a prompt", "lip sync a video", "make a face say a recording", "make a picture talk", "use LatentSync", "make a music visualizer", "visualize a song", "a 3D scene that moves with the music", "make visuals for a podcast", "use Vim3D", "talk to a model", "have a voice conversation", "measure the voice latency", "tag faces in photos", "recognize family members in photos", "organize old photos", "date old photos", "rename photos by date", "sort my photos", "find duplicate photos", "remove duplicate photos", "open the photos page", or to choose a model, an adapter or a plugin for the engine.
+description: Constructive Media — one engine for video, images, audio and voice, driven by the `media` command line with its state in PostgreSQL. Use when asked to "render a .conv", "turn a script into audio", "make a voiced scene", "say this script", "say this in a voice", "give a persona a voice", "clone a voice", "audition a voice", "blend two voices", "mix voices", "make a new voice from two", "make a quick voice", "a fast voice for talking", "mimic a voice", "use Kokoro", "say this recording in another voice", "revoice a recording", "ADR", "replace the dialogue in a video", "fix bad audio in a video", "clean voices for each person in a video", "make stems for each speaker", "convert a voice", "talk in a cloned voice", "take a voice out of a song", "separate a voice from music", "remove the music from under a voice", "remove filler words", "cut the ums out of a recording", "clean up a talk", "turn a recording into a script", "write a recording as a .conv", "who is speaking in this recording", "recognise a voice", "evaluate a speech model", "compare transcription models", "say numbers and acronyms properly", "preview how a line will be said", "make a narrated deck", "film a deck", "turn a script into a video", "make a walkthrough video", "narrate a document", "add a voice library", "set up the media engine", "ingest footage", "transcribe recordings", "find the best takes", "make a cut", "render a cut", "generate an image", "generate a video", "make a picture from a prompt", "lip sync a video", "make a face say a recording", "make a picture talk", "use LatentSync", "make a music visualizer", "visualize a song", "a 3D scene that moves with the music", "make visuals for a podcast", "use Vim3D", "render a scene", "render a 3D scene", "render with Blender", "use Cycles", "use EEVEE", "render frames", "preview a 3D scene", "render a glTF", "render USD", "export a Vim3D scene to Blender", "split a render across machines", "talk to a model", "have a voice conversation", "measure the voice latency", "tag faces in photos", "recognize family members in photos", "organize old photos", "date old photos", "rename photos by date", "sort my photos", "find duplicate photos", "remove duplicate photos", "open the photos page", or to choose a model, an adapter or a plugin for the engine.
 compatibility: Python 3.11+, PostgreSQL 17+ with pgvector, pgpm, ffmpeg, whisper.cpp; Chrome or Chromium for video of a page
 metadata:
   author: constructive-io
@@ -679,20 +679,50 @@ The engine hears the recording once a frame as channels: `loudness`, `bass`,
 up, for turning). A visualizer draws with them and the recording goes under
 the picture.
 
-- **Nothing in the engine draws.** It needs the `vim3d` plugin from
-  media-engine-plugins and the vim3d program built from
-  https://github.com/pyramation/vim3d (`cd src && make`); say where it is with
-  `CONSTRUCTIVE_MEDIA_EXTRA_VISUALS='{"binary": "…/vim3d"}'` unless it is on the PATH.
+- **Vim3D draws it, built in,** but the `vim3d` program is installed apart:
+  build it from https://github.com/pyramation/vim3d (`cd src && make`); say
+  where it is with `CONSTRUCTIVE_MEDIA_EXTRA_VISUALS='{"binary": "…/vim3d"}'`
+  unless it is on the PATH. `media adapters` shows the slot.
 - **A scene is text.** Vim3D's commands, one a line; the channels are loaded
   first, so `register ball ty bass 1 16 2` lifts `ball` from 2 to 18 with the
-  bass. With no `--scene` the plugin's own is drawn. The plugin's README lists
-  what can be moved.
+  bass. With no `--scene` the engine's own stage is drawn. docs/ADAPTERS.md
+  (Visuals) lists what can be moved.
 - **Vim3D opens a window while it records**, so it needs a screen, and the
   size asked for has to fit on it.
 - **Tune with flags, not code:** `--floor`, `--attack`, `--release`, `--bands`,
   `--fps`. `--features FILE` keeps the channels as JSON to look at, or to draw
   with something else.
 - **Send ten seconds first** (`--from`, `--to`) before a whole song.
+
+## A scene rendered into frames
+
+```sh
+media draw stage.vim3d out/preview --frames 0-89 --video                    # Vim3D: seconds
+media draw stage.vim3d out/final --frames 0-89 --video --renderer blender   # the same scene, by Blender
+media draw shot.glb out/final --renderer blender --engine eevee --frames 1-240
+media draw job.json
+```
+
+- **Pick the renderer for the job.** `vim3d` (built in) for quick previews and
+  for scenes made by procedural edits: it draws hundreds of frames a second,
+  needs a screen, and reads Vim3D scenes. `blender` (the `blender-render`
+  plugin, GPL-3.0 as Blender is) for final frames with real light: Cycles or
+  EEVEE, no window, glTF or USD, about a second a frame on a GPU. The first
+  Cycles render on a machine compiles its GPU kernels and takes minutes once.
+- **Preview with Vim3D, finish with Blender.** The same `.vim3d` file goes to
+  Blender with `--renderer blender`: Vim3D exports it to glTF first (the
+  bridge), frame for frame. If it comes out dark, raise the lights with
+  `CONSTRUCTIVE_MEDIA_EXTRA_RENDER='{"vim3d": {"lux": 3000}}'`.
+- **Read `result.json`**, not the console: `status`, each frame with its
+  seconds, `timings`, `notes`, and `errors` as `{code, message, frame}`.
+  `media draw` returns 1 when the job failed.
+- **Look at a frame first.** Render one (`--frames 20`) at a small size, open
+  it, fix the camera and light, then the range.
+- **Long ranges split by frame numbers** (`--frames 0-119` here, `--frames
+  120-239` there): frames are named by their own number.
+- **Settings, never code:** each renderer's binary, default engine, device and
+  limits (seconds, frames, pixels, bytes) go in `CONSTRUCTIVE_MEDIA_EXTRA_RENDER`
+  under its name. docs/ADAPTERS.md (Rendering) has them all.
 
 ## A face made to say a recording
 

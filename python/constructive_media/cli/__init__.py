@@ -27,6 +27,7 @@ from ..generate import GenerateError
 from ..libraries import LibraryError
 from ..lipsync import LipSyncError
 from ..visuals import VisualsError
+from ..render import RenderError
 from ..models import ModelError
 from ..photos import PhotoError
 from ..photos.organize import OrganizeError
@@ -72,7 +73,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     except (AdapterError, BrowserError, CleanError, ConvError, DatabaseError, DenoiseError, EditError, FaceError, FfmpegError,
             GenerateError, LaughterError, LibraryError, LipSyncError, ModelError, OrganizeError, PhotoError, ScaffoldError, SeparationError,
             SettingsError, SpeakerError, SpeechError, StageError, TakeError, TalkError, TextError,
-            TranscriptionError, UpkeepError, VisualsError) as error:
+            TranscriptionError, UpkeepError, VisualsError, RenderError) as error:
         print(f"media: {error}", file=sys.stderr)
         return 1
     except ModuleNotFoundError as error:

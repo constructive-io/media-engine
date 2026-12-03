@@ -58,6 +58,7 @@ SLOTS: dict[str, str] = {
     "embedding": "text and image embeddings",
     "browser": "a page opened and watched, for a film of it",
     "visuals": "a moving picture drawn in time with a recording",
+    "render": "a scene file made into numbered frames",
 }
 
 
@@ -316,6 +317,20 @@ def builtins() -> Iterator[Adapter]:
         factory=lazy("constructive_media.browser.chrome:Chrome"),
         license="MIT",
         summary="A page filmed or printed by a Chrome or Chromium on this machine, run with no window",
+    )
+    yield Adapter(
+        slot="visuals",
+        name="vim3d",
+        factory=lazy("constructive_media.vim3d:Vim3D"),
+        license="MIT",
+        summary="A Vim3D scene moved by a recording, drawn by the vim3d program (BSD-3-Clause) on this machine",
+    )
+    yield Adapter(
+        slot="render",
+        name="vim3d",
+        factory=lazy("constructive_media.vim3d:Vim3D"),
+        license="MIT",
+        summary="Quick preview frames of a Vim3D scene, drawn in OpenGL by the vim3d program; exports it to glTF",
     )
 
 
