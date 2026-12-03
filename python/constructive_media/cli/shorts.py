@@ -1,0 +1,49 @@
+"""Short films cut from a long recording."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+
+
+def register(commands: argparse._SubParsersAction) -> None:
+    from ..shorts import ASPECTS
+
+    command = commands.add_parser(
+        "shorts", help="cut short films from a long recording: picked, framed, captioned, made loud enough",
+        description="Cut short films from a long recording, the fast and cheap way: the picks come from what can "
+                    "be counted in its script (talk going back and forth, questions, openings that start a thought, "
+                    "claims, pace), each short is framed for its size on the faces in it, captioned and made as "
+                    "loud as a phone expects, in one pass of ffmpeg. As in `media shorts talk.mp4 out/ --count 3`.",
+    )
+    command.add_argument("video", help="the recording to cut from")
+    command.add_argument("folder", help="where the shorts, shorts.json and index.md go")
+    command.add_argument("--script", metavar="FILE", help="its script (.conv), as media transcript writes; made and "
+                         "kept as script.conv in the folder when not given")
+    command.add_argument("--count", type=int, default=3, help="how many shorts (default: 3)")
+    command.add_argument("--aspect", choices=list(ASPECTS), default="9:16",
+                         help="9:16 for TikTok, Reels and Shorts; 1:1; 4:5; or original (default: 9:16)")
+    command.add_argument("--shortest", type=float, default=25.0, help="the shortest a short may be, in seconds (25)")
+    command.add_argument("--longest", type=float, default=60.0, help="the longest, in seconds (60)")
+    command.add_argument("--no-captions", dest="captions", action="store_false", help="no captions")
+    command.add_argument("--font", metavar="FILE", help="a .ttf or .otf for the captions")
+    command.add_argument("--loud", type=float, default=-14.0, metavar="LUFS", help="how loud, in LUFS (-14)")
+    command.add_argument("--json", action="store_true", help="print the whole report as JSON")
+    command.set_defaults(run=run_shorts)
+
+
+def run_shorts(arguments: argparse.Namespace) -> None:
+    from .. import shorts
+
+    told = shorts.make(arguments.video, arguments.folder, script=arguments.script, count=arguments.count,
+                       aspect=arguments.aspect, shortest=arguments.shortest, longest=arguments.longest,
+                       captions=arguments.captions, font=arguments.font, loud=arguments.loud,
+                       progress=lambda line: print(line, file=sys.stderr))
+    if arguments.json:
+        print(json.dumps(told, indent=2, ensure_ascii=False))
+        return
+    for number, short in enumerate(told["shorts"], start=1):
+        print(f"{number}. {short['file']} ({short['seconds']:.0f} s): {short['title']}")
+        print(f"   {'; '.join(short['why'])}")
+    print(f"{told['folder']}/index.md says what each is and why")

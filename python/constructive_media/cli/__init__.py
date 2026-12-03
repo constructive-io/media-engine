@@ -46,10 +46,11 @@ from ..talk import TalkError
 from ..text import TextError
 from ..transcription import TranscriptionError
 from . import analyze, cut, edit, init, libraries, library, listen, measure, scripts, speech, stage, system, takes
-from . import captions, evals, fillers, generate, highlights, microphones, photos, record, reframe, talk
+from . import captions, evals, fillers, generate, highlights, microphones, photos, record, reframe, shorts, talk
+from ..shorts import ShortsError
 
 GROUPS = (library, photos, analyze, listen, measure, takes, microphones, edit, cut, scripts, speech, talk, stage, generate,
-          libraries, record, evals, fillers, captions, reframe, highlights, init, system)
+          libraries, record, evals, fillers, captions, reframe, highlights, shorts, init, system)
 
 
 def parser() -> argparse.ArgumentParser:
@@ -77,7 +78,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     except (AdapterError, BrowserError, CaptionError, CleanError, ConvError, DatabaseError, DenoiseError, EditError, FaceError, FfmpegError,
             GenerateError, LaughterError, LibraryError, LipSyncError, ModelError, OrganizeError, PhotoError, ReframeError, ScaffoldError, SeparationError,
             SettingsError, SpeakerError, SpeechError, StageError, TakeError, TalkError, TextError,
-            HighlightError, TranscriptionError, UpkeepError, VisualsError, RenderError, SceneWriteError) as error:
+from . import captions, evals, fillers, generate, highlights, microphones, photos, record, reframe, shorts, talk
+from ..shorts import ShortsError
+
+GROUPS = (library, photos, analyze, listen, measure, takes, microphones, edit, cut, scripts, speech, talk, stage, generate,
+          libraries, record, evals, fillers, captions, reframe, highlights, shorts, init, system)
         print(f"media: {error}", file=sys.stderr)
         return 1
     except ModuleNotFoundError as error:
