@@ -45,6 +45,13 @@ class Plans(unittest.TestCase):
         self.assertEqual(made["seconds"], 6.5)
         self.assertEqual((made["aspect"], made["loud"], made["captions"]["style"]), ("9:16", -14.0, "pop"))
 
+    def test_leads_and_trails_never_cross(self):
+        made = self.plan("A[start:0, end:1]: one\n[cut trail:0.75]\nB[start:10, end:11]: two\n"
+                         "[cut lead:0.75]\nA[start:20, end:21]: three\n")
+        sounds = [c["sound"] for c in made["clips"]]
+        self.assertTrue(all(s["seconds"] > 0 for s in sounds), sounds)
+        self.assertTrue(all(a["at"] <= b["at"] for a, b in zip(sounds, sounds[1:])), sounds)
+
     def test_a_pause_plays_unless_it_is_cut(self):
         made = self.plan("A[start:10, end:14]: one\nB[start:17, end:21]: two\n[cut]\nA[start:23, end:25]: three\n")
         self.assertEqual([(c["a"], c["b"]) for c in made["clips"]], [(10, 17), (17, 21), (23, 25)])
@@ -288,8 +295,11 @@ class FromShorts(unittest.TestCase):
     def test_the_graph_is_read_from_a_file_as_this_ffmpeg_reads_one(self):
         from constructive_media.shorts import edit
 
-        for said, flag in (("ffmpeg version 6.1.1-3ubuntu5", "-filter_complex_script"),
-                           ("ffmpeg version n8.0 Copyright", "-/filter_complex")):
+        for said, flag in (("-filter_complex_script <filename>  read complex filtergraph description from a file",
+                            "-filter_complex_script"),
+                           ("-filter_complex_script <filename>  deprecated, use -/filter_complex instead",
+                            "-/filter_complex"),
+                           ("-filter_complex <graph_description>  create a complex filtergraph", "-/filter_complex")):
             done = mock.Mock(stdout=said)
             with self.subTest(said=said), mock.patch("subprocess.run", return_value=done):
                 self.assertEqual(edit._graph_file(Path("g.txt"))[0], flag)

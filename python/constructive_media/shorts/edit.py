@@ -199,6 +199,9 @@ def _place(clips: list[dict[str, Any]]) -> None:
     end = clips[-1]["at"] + clips[-1]["seconds"]
     edits.append(end)
     fades.append(0.0)
+    # Edit points never cross: each line keeps at least a moment of its own sound, whatever leads and trails ask.
+    for k in range(1, len(edits)):
+        edits[k] = min(max(edits[k], edits[k - 1] + 0.05), end)
     for k, clip in enumerate(clips):
         first = max(edits[k] - fades[k] / 2, 0.0)
         last = min(edits[k + 1] + fades[k + 1] / 2, end)
@@ -594,17 +597,17 @@ def _picture(k: int, clip: dict[str, Any], keys: Sequence[dict[str, Any]], spans
 
 
 def _graph_file(script: Path) -> list[str | Path]:
-    """How this ffmpeg reads a filter graph from a file: `-/filter_complex` from version 7, before it
-    `-filter_complex_script`."""
-    import re as _re
+    """How this ffmpeg reads a filter graph from a file, as its own help says: `-/filter_complex` where it
+    names it (version 7 on) or no longer has `-filter_complex_script`; `-filter_complex_script` before."""
     import subprocess
 
     try:
-        said = subprocess.run([ffmpeg.FFMPEG, "-hide_banner", "-version"], capture_output=True, text=True).stdout
-        major = int(_re.search(r"version n?(\d+)", said)[1])
+        said = subprocess.run([ffmpeg.FFMPEG, "-hide_banner", "-h", "long"], capture_output=True, text=True).stdout
     except Exception:
-        major = 7
-    return ["-/filter_complex", script] if major >= 7 else ["-filter_complex_script", script]
+        said = ""
+    if "-filter_complex_script" in said and "-/filter_complex" not in said:
+        return ["-filter_complex_script", script]
+    return ["-/filter_complex", script]
 
 
 def _sound(k: int, sound: dict[str, Any], skip: float) -> str:
