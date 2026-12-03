@@ -1,6 +1,6 @@
 ---
 name: constructive-media
-description: Constructive Media — one engine for video, images, audio and voice, driven by the `media` command line with its state in PostgreSQL. Use when asked to "render a .conv", "turn a script into audio", "make a voiced scene", "say this script", "say this in a voice", "give a persona a voice", "clone a voice", "audition a voice", "blend two voices", "mix voices", "make a new voice from two", "make a quick voice", "a fast voice for talking", "mimic a voice", "use Kokoro", "say this recording in another voice", "revoice a recording", "ADR", "replace the dialogue in a video", "fix bad audio in a video", "clean voices for each person in a video", "make stems for each speaker", "convert a voice", "talk in a cloned voice", "take a voice out of a song", "separate a voice from music", "remove the music from under a voice", "remove filler words", "cut the ums out of a recording", "clean up a talk", "turn a recording into a script", "write a recording as a .conv", "who is speaking in this recording", "recognise a voice", "evaluate a speech model", "compare transcription models", "say numbers and acronyms properly", "preview how a line will be said", "make a narrated deck", "film a deck", "turn a script into a video", "make a walkthrough video", "narrate a document", "add a voice library", "set up the media engine", "ingest footage", "transcribe recordings", "find the best takes", "make a cut", "render a cut", "generate an image", "generate a video", "make a picture from a prompt", "lip sync a video", "make a face say a recording", "make a picture talk", "use LatentSync", "talk to a model", "have a voice conversation", "measure the voice latency", "tag faces in photos", "recognize family members in photos", "organize old photos", "date old photos", "rename photos by date", "sort my photos", "find duplicate photos", "remove duplicate photos", "open the photos page", or to choose a model, an adapter or a plugin for the engine.
+description: Constructive Media — one engine for video, images, audio and voice, driven by the `media` command line with its state in PostgreSQL. Use when asked to "render a .conv", "turn a script into audio", "make a voiced scene", "say this script", "say this in a voice", "give a persona a voice", "clone a voice", "audition a voice", "blend two voices", "mix voices", "make a new voice from two", "make a quick voice", "a fast voice for talking", "mimic a voice", "use Kokoro", "say this recording in another voice", "revoice a recording", "ADR", "replace the dialogue in a video", "fix bad audio in a video", "clean voices for each person in a video", "make stems for each speaker", "convert a voice", "talk in a cloned voice", "take a voice out of a song", "separate a voice from music", "remove the music from under a voice", "remove filler words", "cut the ums out of a recording", "clean up a talk", "turn a recording into a script", "write a recording as a .conv", "who is speaking in this recording", "recognise a voice", "evaluate a speech model", "compare transcription models", "say numbers and acronyms properly", "preview how a line will be said", "make a narrated deck", "film a deck", "turn a script into a video", "make a walkthrough video", "narrate a document", "add a voice library", "set up the media engine", "ingest footage", "transcribe recordings", "find the best takes", "make a cut", "render a cut", "generate an image", "generate a video", "make a picture from a prompt", "lip sync a video", "make a face say a recording", "make a picture talk", "use LatentSync", "make a music visualizer", "visualize a song", "a 3D scene that moves with the music", "make visuals for a podcast", "use Vim3D", "talk to a model", "have a voice conversation", "measure the voice latency", "tag faces in photos", "recognize family members in photos", "organize old photos", "date old photos", "rename photos by date", "sort my photos", "find duplicate photos", "remove duplicate photos", "open the photos page", or to choose a model, an adapter or a plugin for the engine.
 compatibility: Python 3.11+, PostgreSQL 17+ with pgvector, pgpm, ffmpeg, whisper.cpp; Chrome or Chromium for video of a page
 metadata:
   author: constructive-io
@@ -666,6 +666,33 @@ media train                      # what the picture model has been taught
   `media synthetic` on it.
 - A request handed to a service (an adapter from a plugin) prints `asked`;
   `media collect` brings in what the service made.
+
+## A picture that moves with a recording
+
+```sh
+media visualize song.wav out/song.mp4 --adapter vim3d
+media visualize talk.mp4 out/talk.mp4 --scene stage.vim3d --from 60 --to 70 --size 1920x1080
+```
+
+The engine hears the recording once a frame as channels: `loudness`, `bass`,
+`mid`, `treble`, `onset` (a new sound starting) and `travel` (loudness added
+up, for turning). A visualizer draws with them and the recording goes under
+the picture.
+
+- **Nothing in the engine draws.** It needs the `vim3d` plugin from
+  media-engine-plugins and the vim3d program built from
+  https://github.com/pyramation/vim3d (`cd src && make`); say where it is with
+  `CONSTRUCTIVE_MEDIA_EXTRA_VISUALS='{"binary": "…/vim3d"}'` unless it is on the PATH.
+- **A scene is text.** Vim3D's commands, one a line; the channels are loaded
+  first, so `register ball ty bass 1 16 2` lifts `ball` from 2 to 18 with the
+  bass. With no `--scene` the plugin's own is drawn. The plugin's README lists
+  what can be moved.
+- **Vim3D opens a window while it records**, so it needs a screen, and the
+  size asked for has to fit on it.
+- **Tune with flags, not code:** `--floor`, `--attack`, `--release`, `--bands`,
+  `--fps`. `--features FILE` keeps the channels as JSON to look at, or to draw
+  with something else.
+- **Send ten seconds first** (`--from`, `--to`) before a whole song.
 
 ## A face made to say a recording
 

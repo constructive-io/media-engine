@@ -32,6 +32,7 @@ that does the job.
 | `text` | text generation and judgement | `http` |
 | `embedding` | text and image embeddings | `http` |
 | `browser` | a page opened, watched and printed | `chrome` |
+| `visuals` | a moving picture drawn in time with a recording | |
 
 Slots fill in as the engine lands; see the [roadmap](./ROADMAP.md). `media adapters`
 lists what is installed on your machine, built in and plugged in.
@@ -105,6 +106,7 @@ What an adapter must do is set by its slot:
 | `voice_conversion` | `constructive_media.conversion.Converter` | `convert(source, target, like=clip)` writes what `source` says as a WAV file at `target`, in the voice heard in `clip`, and returns where it wrote it. The words, their timing and their tune are the recording's; the voice is the clip's. Its `name` and `model` are printed beside what it made |
 | `separation` | `constructive_media.separation.Separator` | `separate(source, folder)` writes the parts of `source` into `folder`, each a WAV file, and returns where each is by its name. One part is `voice`; the others are `rest`, or a name each. Its `name` and `model` are printed beside what it made |
 | `lip_sync` | `constructive_media.lipsync.Syncer` | `sync(video, speech, target)` writes `video` to `target`, an MP4 file, with the mouth of the face in it saying `speech`, and returns where it wrote it. The picture runs as long as the speech; sound in what it writes is ignored. Its `name` and `model` are printed beside what it made |
+| `visuals` | `constructive_media.visuals.Visualizer` | `draw(channels, target, fps=, width=, height=, scene=)` writes a silent MP4 to `target` with one frame for each value in `channels` (`loudness`, `bass`, `mid`, `treble`, `onset`, `travel`, all as long as each other), and returns where it wrote it. `scene` is a file in the adapter's own words, or none for its own. The engine lays the recording under it. Its `name` and `model` are printed beside what it made |
 | `effects` | `constructive_media.effects.EffectBackend` | `apply(source, target, effects)` writes the audio with the effects applied, and answers a WAV file of floats with one, so a track that passes full scale on its way into a mix is not clipped. It may also say how long its effects ring, with `ring(effects)`, and a mix leaves that much room |
 | `image`, `video`, `audio` | `constructive_media.generate.Maker` | `make(request, target)` writes the picture, the piece of video or the sound a request describes to `target`. Its `name` and `model` go on record beside what it made. It may say what a request costs, with `price(request)`. One that asks a service and is answered later has `submit(request)`, `poll(job)` and `fetch(job, target)` in place of `make` (`constructive_media.generate.Later`), and `media collect` brings in what it made |
 
@@ -877,6 +879,44 @@ one line. `separation.apart(recording, folder)` is what the command calls:
 it checks what the adapter gave back, writes the parts where they were asked
 for, and measures how loud each is beside the recording, so a part with
 nothing in it is seen to have nothing in it.
+
+## Visuals
+
+The engine listens to a recording and writes down, once a frame, how it
+sounds; a visualizer draws a picture that moves with those numbers, and the
+engine lays the recording under it.
+
+```sh
+media visualize song.wav out/song.mp4 --scene stage.vim3d
+media visualize talk.mp4 out/talk.mp4 --from 60 --to 70 --size 1920x1080 --features out/talk.json
+```
+
+The channels, each one value a frame and, but `travel`, from 0 to 1:
+
+| Channel | What it is |
+| --- | --- |
+| `loudness` | how loud, the loudest moment 1 |
+| `bass`, `mid`, `treble` | the same for the sound below, between and above the two `--bands` (250 and 2000 Hz) |
+| `onset` | high where a new sound starts, falling away after |
+| `travel` | the loudness added up, a second at full loudness being 1: for what should keep turning while there is sound |
+
+| Flag | Default | What it does |
+| --- | --- | --- |
+| `--scene FILE` | the adapter's own | what to draw, in the adapter's own words |
+| `--fps` | 30 | frames, and channel values, a second |
+| `--size WxH` | 1280x720 | the picture, two even numbers |
+| `--from`, `--to` | the whole recording | the stretch to draw |
+| `--floor DB` | 50 | decibels under the loudest moment that count as silence; the recording's own quietest twentieth is 0 when it is louder, so music that is never still moves the picture across the whole range |
+| `--attack`, `--release` | 0.03, 0.25 | seconds a channel takes to rise to a louder sound and to fall back |
+| `--bands LOW,HIGH` | 250,2000 | where bass ends and treble starts, in Hz |
+| `--features FILE` | none | also write the channels as JSON, for anything else to draw with |
+
+Nothing built in fills the slot: a renderer is a program of its own, so an
+adapter is a plugin. `vim3d` is
+[Vim3D](https://github.com/pyramation/vim3d), a vi-style 3D scene program
+(BSD-3-Clause) whose scenes are text, so a scene says which channel moves
+what (`register ball ty bass 1 16 2`). The plugin is in
+[media-engine-plugins](https://github.com/constructive-io/media-engine-plugins/tree/main/plugins/vim3d-visuals).
 
 ## Lip sync
 
