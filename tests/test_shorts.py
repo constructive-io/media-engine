@@ -48,6 +48,19 @@ class Picks(unittest.TestCase):
                 if a is not b:
                     self.assertFalse(a["start"] < b["end"] and b["start"] < a["end"])
 
+    def test_lines_spoken_over_each_other_end_where_the_latest_does(self):
+        from constructive_media import shorts
+
+        talk = [line("A", 0.0, 20.0, "Postgres started at Berkeley and grew from there."),
+                line("B", 5.0, 9.0, "Right."),
+                line("A", 20.5, 30.0, "It was the first of its kind.")]
+        # A and B together last until A ends at 20 s, not until B does at 9 s, so they are too long for 5-12 s.
+        for window in shorts.windows(talk, 5, 12):
+            self.assertFalse(window[0]["start"] == 0.0 and len(window) > 1)
+        picked = shorts.pick(talk, 2, shortest=5, longest=12)
+        self.assertTrue(all(not (p["start"] == 0.0 and p["end"] < 20.0) for p in picked))
+        self.assertEqual(shorts.pick(talk, 1, shortest=15, longest=25)[0]["end"], 20.0)
+
     def test_captions_in_pieces_timed_from_the_start_of_the_short(self):
         from constructive_media import shorts
 

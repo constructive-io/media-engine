@@ -74,8 +74,11 @@ def windows(lines: Sequence[dict[str, Any]], shortest: float, longest: float) ->
     for first in range(len(lines)):
         if not _starts(lines, first):
             continue
+        latest = 0.0
         for last in range(first, len(lines)):
-            span = lines[last]["end"] - lines[first]["start"]
+            # The end is the latest any of its lines ends: lines spoken over each other can end out of order.
+            latest = max(latest, lines[last]["end"])
+            span = latest - lines[first]["start"]
             if span > longest:
                 break
             if span >= shortest:
@@ -95,7 +98,7 @@ def score(window: Sequence[dict[str, Any]], *, aim: float) -> tuple[float, list[
     """How likely a stretch is to stand on its own and hold a viewer, from what can be counted, and why."""
     text = " ".join(line["text"] for line in window)
     words = re.findall(r"[A-Za-z0-9']+", text.lower())
-    span = window[-1]["end"] - window[0]["start"]
+    span = max(line["end"] for line in window) - window[0]["start"]
     said, why = 0.0, []
     turns = sum(1 for a, b in zip(window, window[1:]) if a["who"] != b["who"])
     if turns:
@@ -136,7 +139,7 @@ def pick(lines: Sequence[dict[str, Any]], count: int, *, shortest: float, longes
     ranked = sorted(((score(w, aim=aim), w) for w in windows(lines, shortest, longest)), key=lambda s: -s[0][0])
     chosen: list[dict[str, Any]] = []
     for (said, why), window in ranked:
-        start, end = window[0]["start"], window[-1]["end"]
+        start, end = window[0]["start"], max(line["end"] for line in window)
         if any(start < c["end"] and c["start"] < end for c in chosen):
             continue
         chosen.append({"start": round(start, 2), "end": round(end, 2), "score": said, "why": why,
@@ -480,7 +483,9 @@ def _captions(chosen: dict[str, Any], size: tuple[int, int], work: Path, font: s
     listed, at = [], 0.0
     span = chosen["end"] - chosen["start"]
     for number, (start, end, words) in enumerate(pieces(chosen)):
-        start, end = max(start, 0.0), min(end, span)
+        # A caption starts no earlier than the last one ended (lines spoken over each other overlap), so each
+        # stays at its own time in the one track the pictures make.
+        start, end = max(start, 0.0, at), min(end, span)
         if end <= start:
             continue
         if start > at:
@@ -530,8 +535,9 @@ def _cut(source: Path, target: Path, chosen: dict[str, Any], crop: dict[str, Any
         # Where no one is there, the whole picture, fitted inside the frame over a blur of itself.
         when = "+".join(f"between(t\\,{a:.3f}\\,{b:.3f})" for a, b in crop["fit"])
         graph += (f";[b]split=2[c][d];[c]scale={size[0]}:{size[1]}:force_original_aspect_ratio=increase,"
-                  f"crop={size[0]}:{size[1]},boxblur=24:2[blur];[d]scale={size[0]}:-2[whole];"
-                  f"[blur][whole]overlay=0:(H-h)/2[fitted];[framed][fitted]overlay=0:0:enable='{when}'[pic]")
+                  f"crop={size[0]}:{size[1]},boxblur=24:2[blur];"
+                  f"[d]scale={size[0]}:{size[1]}:force_original_aspect_ratio=decrease[whole];"
+                  f"[blur][whole]overlay=(W-w)/2:(H-h)/2[fitted];[framed][fitted]overlay=0:0:enable='{when}'[pic]")
     else:
         graph += ";[b]nullsink;[framed]null[pic]"
     inputs = ["-ss", f"{chosen['start']:.3f}", "-t", f"{span:.3f}", "-i", source]
