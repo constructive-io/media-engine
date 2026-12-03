@@ -34,6 +34,7 @@ record of what was made, from what, and why stays in one database.
 * 🗣️ **[Speakers and personas](#usage)** — `media diarize` finds the voices in a recording and offers each the persona it sounds like, from the voice library or another recording, with how alike (`sounds like ada (0.71)?`); `media name` confirms whose it is, and a persona is the same row whether a model speaks in their voice or recognises it
 * 🧾 **[A recording written down](#usage)** — `media transcript talk.mp4 talk.conv` writes any recording as a `.conv`, a line a turn (a long turn broken at about 20 s), each placed in the recording with `start:` and `end:`, each word given to whoever said it, no library or database needed
 * 🧹 **[Fillers cut out](#usage)** — `media fillers talk.mp4 out/` takes ums, stutters and restarts out of a recording, with joins taken from the sound and a letter-by-letter check that puts back a cut it hears taking a word (listen to the joins the report lists); edit `script.txt` and run it again with `--script`
+* 💬 **[Captions](#usage)** — `media captions talk.mp4 out.mp4` draws the words said on the video as they are said: a few big words at a time with the one being said highlighted (`pop`, for short vertical videos) or a line or two of subtitles (`lines`); font, size, colours, outline and place are settings, and the words are kept to caption again (`--save-words`, `--words`)
 * 🎬 **[Takes and sync](#usage)** — `media group`, `media match` and `media sync` put the cameras and recorders that rolled together on one timeline; `media sync --check` checks the offsets and `media microphones` tells who spoke each line
 * 📏 **[Sound and picture measured](#usage)** — `media loudness`, `media audible`, `media laughter` and `media coordination` measure how loud a shot is against what surrounds it, how well a line can be heard, where people laugh and how what is lit moves
 * 🏅 **[Scores, recipes and rankings](#usage)** — `media passages`, `media flag` and `media score` turn what was measured into scores from 0 to 1; `media recipe` says which count and `media rank` lists the best
@@ -649,6 +650,7 @@ media say --voice ada "The lantern is lit at dusk." out/line.wav
 media audition ada
 media eval speech --voice ada             # the speech adapter scored on lines whose words are known
 media fillers talk.mp4 out/fillers         # ums, stutters and restarts cut out; edit out/fillers/script.txt and run again with --script
+media captions talk.mp4 talk-captioned.mp4 --save-words talk.words.json   # the words drawn on it as they are said
 ```
 
 On a Mac the speech can come from a model run in the engine's own process, with

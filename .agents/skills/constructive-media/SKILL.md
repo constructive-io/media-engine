@@ -1,6 +1,6 @@
 ---
 name: constructive-media
-description: Constructive Media — one engine for video, images, audio and voice, driven by the `media` command line with its state in PostgreSQL. Use when asked to "render a .conv", "turn a script into audio", "make a voiced scene", "say this script", "say this in a voice", "give a persona a voice", "clone a voice", "audition a voice", "blend two voices", "mix voices", "make a new voice from two", "make a quick voice", "a fast voice for talking", "mimic a voice", "use Kokoro", "say this recording in another voice", "revoice a recording", "ADR", "replace the dialogue in a video", "fix bad audio in a video", "clean voices for each person in a video", "make stems for each speaker", "convert a voice", "talk in a cloned voice", "take a voice out of a song", "separate a voice from music", "remove the music from under a voice", "remove filler words", "cut the ums out of a recording", "clean up a talk", "turn a recording into a script", "write a recording as a .conv", "who is speaking in this recording", "recognise a voice", "evaluate a speech model", "compare transcription models", "say numbers and acronyms properly", "preview how a line will be said", "make a narrated deck", "film a deck", "turn a script into a video", "make a walkthrough video", "narrate a document", "add a voice library", "set up the media engine", "ingest footage", "transcribe recordings", "find the best takes", "make a cut", "render a cut", "generate an image", "generate a video", "make a picture from a prompt", "lip sync a video", "make a face say a recording", "make a picture talk", "use LatentSync", "make a music visualizer", "visualize a song", "a 3D scene that moves with the music", "make visuals for a podcast", "use Vim3D", "render a scene", "render a 3D scene", "render with Blender", "use Cycles", "use EEVEE", "render frames", "preview a 3D scene", "render a glTF", "render USD", "export a Vim3D scene to Blender", "split a render across machines", "write a 3D scene from a prompt", "make a scene from a description", "generate a Vim3D scene", "talk to a model", "have a voice conversation", "measure the voice latency", "tag faces in photos", "recognize family members in photos", "organize old photos", "date old photos", "rename photos by date", "sort my photos", "find duplicate photos", "remove duplicate photos", "open the photos page", or to choose a model, an adapter or a plugin for the engine.
+description: Constructive Media — one engine for video, images, audio and voice, driven by the `media` command line with its state in PostgreSQL. Use when asked to "render a .conv", "turn a script into audio", "make a voiced scene", "say this script", "say this in a voice", "give a persona a voice", "clone a voice", "audition a voice", "blend two voices", "mix voices", "make a new voice from two", "make a quick voice", "a fast voice for talking", "mimic a voice", "use Kokoro", "say this recording in another voice", "revoice a recording", "ADR", "replace the dialogue in a video", "fix bad audio in a video", "clean voices for each person in a video", "make stems for each speaker", "convert a voice", "talk in a cloned voice", "take a voice out of a song", "separate a voice from music", "remove the music from under a voice", "remove filler words", "cut the ums out of a recording", "add captions", "burn in subtitles", "caption a video", "TikTok-style captions", "word-by-word captions", "clean up a talk", "turn a recording into a script", "write a recording as a .conv", "who is speaking in this recording", "recognise a voice", "evaluate a speech model", "compare transcription models", "say numbers and acronyms properly", "preview how a line will be said", "make a narrated deck", "film a deck", "turn a script into a video", "make a walkthrough video", "narrate a document", "add a voice library", "set up the media engine", "ingest footage", "transcribe recordings", "find the best takes", "make a cut", "render a cut", "generate an image", "generate a video", "make a picture from a prompt", "lip sync a video", "make a face say a recording", "make a picture talk", "use LatentSync", "make a music visualizer", "visualize a song", "a 3D scene that moves with the music", "make visuals for a podcast", "use Vim3D", "render a scene", "render a 3D scene", "render with Blender", "use Cycles", "use EEVEE", "render frames", "preview a 3D scene", "render a glTF", "render USD", "export a Vim3D scene to Blender", "split a render across machines", "write a 3D scene from a prompt", "make a scene from a description", "generate a Vim3D scene", "talk to a model", "have a voice conversation", "measure the voice latency", "tag faces in photos", "recognize family members in photos", "organize old photos", "date old photos", "rename photos by date", "sort my photos", "find duplicate photos", "remove duplicate photos", "open the photos page", or to choose a model, an adapter or a plugin for the engine.
 compatibility: Python 3.11+, PostgreSQL 17+ with pgvector, pgpm, ffmpeg, whisper.cpp; Chrome or Chromium for video of a page
 metadata:
   author: constructive-io
@@ -475,6 +475,8 @@ media fillers talk.mp4 out/                       # ums, uhs, stutters and resta
 media fillers talk.mp4 out/ --remove "I think"    # and named words, everywhere or `"like@1:05-1:40"`
 media fillers talk.mp4 out/ --script out/script.txt  # the cut a person marked in script.txt
 media transcript talk.mp4 talk.conv               # the recording as a .conv: a line a turn (a long turn broken at about 20 s), placed in it
+media captions talk.mp4 out.mp4 --save-words talk.words.json   # the words drawn on it as they are said
+media captions short.mp4 short-cap.mp4 --words talk.words.json --from 61 --to 105 --upper   # a stretch, in capitals
 ```
 
 **Fillers.** `media fillers` writes the cut, `edl.json`, `report.md` and
@@ -485,6 +487,20 @@ is put back, and laughter or a long pause is never cut. Named words ("like",
 what goes) and runs it again with `--script`. Listen to the joins the report
 lists before calling it done. It needs `whisper-cli`, and `torch` with
 `transformers` for wav2vec2.
+
+**Captions.** `media captions` transcribes the video (or takes a words file
+from `--save-words`, so it is heard once) and draws the words on it as they
+are said. `pop` (the default) shows a few big words at a time, the one being
+said highlighted and a little larger, wrapped to fit a 9:16 picture: the look
+of a short vertical video. `lines` is a line or two of subtitles a sentence at
+a time. `--font` (a file or a name on this machine), `--size`, `--colour`,
+`--highlight`, `--outline`, `--position lower|middle|upper`, `--max-words` and
+`--upper` set the look; `--from`/`--to` caption a stretch, timed from its
+start; `--ass FILE` also writes them for an editing program. They are drawn
+with Pillow and laid on by ffmpeg's `overlay`, so they look the same on every
+machine whatever its ffmpeg was built with. Look at a frame before calling it
+done: a word cut off at the edge, or captions over a face, mean a smaller
+`--size` or another `--position`.
 
 **Written down.** `media transcript` needs no library and no database: it
 transcribes one file, finds its voices, and writes `[source FILE]` then one

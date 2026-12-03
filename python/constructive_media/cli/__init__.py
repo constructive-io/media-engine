@@ -17,6 +17,7 @@ from ..audio.clean import CleanError
 from ..audio.laughter import LaughterError
 from ..audio.upkeep import UpkeepError
 from ..browser import BrowserError
+from ..captions import CaptionError
 from ..conv import ConvError
 from ..db import DatabaseError
 from ..denoise import DenoiseError
@@ -43,10 +44,10 @@ from ..talk import TalkError
 from ..text import TextError
 from ..transcription import TranscriptionError
 from . import analyze, cut, edit, init, libraries, library, listen, measure, scripts, speech, stage, system, takes
-from . import evals, fillers, generate, microphones, photos, record, talk
+from . import captions, evals, fillers, generate, microphones, photos, record, talk
 
 GROUPS = (library, photos, analyze, listen, measure, takes, microphones, edit, cut, scripts, speech, talk, stage, generate,
-          libraries, record, evals, fillers, init, system)
+          libraries, record, evals, fillers, captions, init, system)
 
 
 def parser() -> argparse.ArgumentParser:
@@ -71,7 +72,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         arguments.answers = answers
     try:
         return arguments.run(arguments) or 0
-    except (AdapterError, BrowserError, CleanError, ConvError, DatabaseError, DenoiseError, EditError, FaceError, FfmpegError,
+    except (AdapterError, BrowserError, CaptionError, CleanError, ConvError, DatabaseError, DenoiseError, EditError, FaceError, FfmpegError,
             GenerateError, LaughterError, LibraryError, LipSyncError, ModelError, OrganizeError, PhotoError, ScaffoldError, SeparationError,
             SettingsError, SpeakerError, SpeechError, StageError, TakeError, TalkError, TextError,
             TranscriptionError, UpkeepError, VisualsError, RenderError, SceneWriteError) as error:

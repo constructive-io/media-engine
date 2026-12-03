@@ -32,7 +32,7 @@ repository, under its own license.
 | `pg8000` | BSD-3-Clause | The PostgreSQL driver | the core |
 | `numpy` | BSD-3-Clause | Arithmetic on pixels and on sound | `[video]`, `[detection]`, `[speakers]`, `[audio]` |
 | `scipy` | BSD-3-Clause | Resampling and reading sound for `media fillers` | `[audio]` |
-| `pillow` | MIT-CMU | Reading image files | `[detection]` |
+| `pillow` | MIT-CMU | Reading image files; drawing captions | `[detection]`, `[captions]` |
 | `onnxruntime` | MIT | Running the default detector and the speaker models | `[detection]`, `[speakers]` |
 | `torch`, `torchvision` | BSD-3-Clause | The second detector | `[torchvision]` |
 | `onnx` | Apache-2.0 | Building a small model in the tests | `[test]` |
