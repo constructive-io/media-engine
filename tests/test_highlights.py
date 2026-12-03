@@ -101,6 +101,11 @@ class Sentences(unittest.TestCase):
             self.assertEqual(highlights.load_words(held), TALK)
             (Path(folder) / "list.json").write_text(json.dumps(TALK[:3]))
             self.assertEqual(len(highlights.load_words(Path(folder) / "list.json")), 3)
+            for broken in ("nowhere.json", "garbled.json"):
+                with self.subTest(broken=broken), self.assertRaises(highlights.HighlightError):
+                    if broken == "garbled.json":
+                        (Path(folder) / broken).write_text("{not json")
+                    highlights.load_words(Path(folder) / broken)
             (Path(folder) / "bad.json").write_text(json.dumps([{"text": "x"}]))
             with self.assertRaises(highlights.HighlightError):
                 highlights.load_words(Path(folder) / "bad.json")
@@ -118,7 +123,7 @@ class Found(unittest.TestCase):
             {"moments": [
                 {"from": 3, "to": 5, "title": "Tested wrong", "hook": "Most databases are tested wrong",
                  "why": "a bold claim, then the reason", "score": 7, "sentiment": "provocative"},
-                {"from": 8, "to": 8, "title": "The pager", "hook": "three in the morning", "why": "a story",
+                {"from": 8, "to": 8, "title": "The pager", "hook": "and then the pager went off", "why": "a story",
                  "score": 6, "sentiment": "funny"},
                 {"from": 1, "to": 2, "title": "Hello", "hook": "welcome", "why": "", "score": 2, "sentiment": "warm"},
                 {"from": "x", "to": 2},
@@ -155,6 +160,27 @@ class Found(unittest.TestCase):
         first = told["highlights"][0]
         self.assertEqual(first["start"], 7.6)
         self.assertTrue(first["text"].startswith("VOICE2: most databases"), first["text"])
+
+    def test_every_moment_keeps_to_the_limits_after_its_hook(self):
+        from constructive_media import highlights
+
+        said = highlights.sentences(words_of([("A", 0.0, " ".join(["word"] * 100) + "."),
+                                              ("A", 45.0, "Short one here.")]))
+        last, ends = highlights._within(said, 0, 0, None, 5.0, 20.0)      # one 40 s sentence, cut at a word
+        self.assertEqual(last, 0)
+        self.assertLessEqual(ends, 20.0)
+        self.assertIsNone(highlights._within(said, 1, 1, None, 20.0, 60.0))  # too short, nothing after it
+        told = self.pick([{"moments": [{"from": 1, "to": 1, "title": "Hello", "hook": "", "why": "", "score": 9,
+                                        "sentiment": ""}]}, {"scores": {}}], )
+        for moment in told["highlights"]:
+            self.assertGreaterEqual(moment["end"] - moment["start"], 5.0)
+
+    def test_the_hook_is_looked_for_only_inside_the_clip(self):
+        from constructive_media import highlights
+
+        said = highlights.sentences(TALK)
+        self.assertIsNone(highlights._hooked(said, 2, "Really, why do you say that?", last=2))
+        self.assertIsNotNone(highlights._hooked(said, 2, "Really, why do you say that?", last=3))
 
     def test_overlapping_picks_keep_the_better(self):
         told = self.pick([

@@ -80,7 +80,10 @@ def save_words(words: Sequence[Mapping[str, Any]], path: str | Path) -> Path:
 
 def load_words(path: str | Path) -> list[dict[str, Any]]:
     """Words kept by `save_words`, or a plain list of them."""
-    held = json.loads(Path(path).expanduser().read_text(encoding="utf-8"))
+    try:
+        held = json.loads(Path(path).expanduser().read_text(encoding="utf-8"))
+    except (OSError, ValueError) as error:
+        raise HighlightError(f"{path}: {error}") from None
     words = held.get("words") if isinstance(held, dict) else held
     if not isinstance(words, list) or not all(isinstance(w, dict) and {"start", "end", "text"} <= set(w)
                                               for w in words):
@@ -303,7 +306,31 @@ def _fit(said: Sequence[Sentence], first: int, last: int, shortest: float, longe
     return first, last
 
 
-def _hooked(said: Sequence[Sentence], first: int, hook: str) -> float | None:
+def _within(said: Sequence[Sentence], first: int, last: int, begins: float | None, shortest: float,
+            longest: float) -> tuple[int, float | None] | None:
+    """The moment's last sentence, and where it ends when that is inside it, so it runs `shortest` to `longest`.
+
+    Once the start has moved to the hook, the end is moved again: on by whole sentences to reach `shortest`,
+    back by whole sentences to keep to `longest`, and inside its last sentence, at a word, when that one
+    sentence alone runs too long. None when it cannot be made long enough.
+    """
+    start = begins if begins is not None else said[first].start
+    while said[last].end - start < shortest and last + 1 < len(said) and said[last + 1].end - start <= longest:
+        last += 1
+    while said[last].end - start > longest and last > first:
+        last -= 1
+    ends = None
+    if said[last].end - start > longest:
+        inside = [w for w in said[last].words if float(w["end"]) - start <= longest and float(w["end"]) > start]
+        if not inside:
+            return None
+        ends = float(inside[-1]["end"])
+    if (ends if ends is not None else said[last].end) - start < shortest:
+        return None
+    return last, ends
+
+
+def _hooked(said: Sequence[Sentence], first: int, hook: str, last: int | None = None) -> float | None:
     """Where in the moment's first sentences the model's hook begins, to the word: the clip starts there.
 
     The hook is the model's quote of the opening line. Its first words are looked for among the words of the
@@ -313,7 +340,8 @@ def _hooked(said: Sequence[Sentence], first: int, hook: str) -> float | None:
     quoted = re.findall(r"[a-z0-9']+", hook.lower())[:5]
     if len(quoted) < 3:
         return None
-    words = [w for s in said[first:first + 2] for w in s.words]
+    until = first + 2 if last is None else min(first + 2, last + 1)
+    words = [w for s in said[first:until] for w in s.words]
     plain = [re.sub(r"[^a-z0-9']", "", str(w["text"]).lower()) for w in words]
     best, at = 0, None
     for k in range(len(words)):
@@ -366,11 +394,15 @@ def find(
             if any(s.signals.get("held") for s in said[first:last + 1]):
                 continue
             hook = str(moment.get("hook") or "").strip()
-            begins = _hooked(said, first, hook)
+            begins = _hooked(said, first, hook, last)
             # A hook said in the next sentence starts the moment there.
             while begins is not None and first < last and said[first].end < begins:
                 first += 1
-            found.append({"first": first, "last": last, "begins": begins,
+            kept = _within(said, first, last, begins, shortest, longest)
+            if kept is None:
+                continue
+            last, ends = kept
+            found.append({"first": first, "last": last, "begins": begins, "ends": ends,
                           "title": str(moment.get("title") or "").strip(),
                           "hook": str(moment.get("hook") or "").strip(), "why": str(moment.get("why") or "").strip(),
                           "score": _number(moment.get("score")), "sentiment": str(moment.get("sentiment") or "")})
@@ -425,7 +457,7 @@ def _apart(moments: Sequence[dict[str, Any]], said: Sequence[Sentence] | None = 
         if said is None:
             return float(m["first"]), float(m["last"] + 1)
         begins = m.get("begins")
-        return (begins if begins is not None else said[m["first"]].start), said[m["last"]].end
+        return (begins if begins is not None else said[m["first"]].start), (m.get("ends") or said[m["last"]].end)
 
     kept: list[dict[str, Any]] = []
     for moment in moments:
@@ -449,7 +481,8 @@ def _shown(said: Sequence[Sentence], moment: Mapping[str, Any]) -> dict[str, Any
         if s.speaker not in speakers:
             speakers.append(s.speaker)
     return {
-        "start": round(begins if begins is not None else span[0].start, 2), "end": round(span[-1].end, 2),
+        "start": round(begins if begins is not None else span[0].start, 2),
+        "end": round(moment.get("ends") or span[-1].end, 2),
         "title": moment["title"],
         "hook": moment["hook"], "why": moment["why"], "score": round(moment["score"], 2),
         "sentiment": moment["sentiment"], "speakers": speakers,
