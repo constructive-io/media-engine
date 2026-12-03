@@ -78,11 +78,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     except (AdapterError, BrowserError, CaptionError, CleanError, ConvError, DatabaseError, DenoiseError, EditError, FaceError, FfmpegError,
             GenerateError, LaughterError, LibraryError, LipSyncError, ModelError, OrganizeError, PhotoError, ReframeError, ScaffoldError, SeparationError,
             SettingsError, SpeakerError, SpeechError, StageError, TakeError, TalkError, TextError,
-from . import captions, evals, fillers, generate, highlights, microphones, photos, record, reframe, shorts, talk
-from ..shorts import ShortsError
-
-GROUPS = (library, photos, analyze, listen, measure, takes, microphones, edit, cut, scripts, speech, talk, stage, generate,
-          libraries, record, evals, fillers, captions, reframe, highlights, shorts, init, system)
+            HighlightError, TranscriptionError, UpkeepError, VisualsError, RenderError, SceneWriteError,
+            ShortsError) as error:
         print(f"media: {error}", file=sys.stderr)
         return 1
     except ModuleNotFoundError as error:
