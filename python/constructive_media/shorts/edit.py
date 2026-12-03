@@ -201,12 +201,16 @@ def _place(clips: list[dict[str, Any]]) -> None:
     fades.append(0.0)
     # Edit points never cross: each line keeps at least a moment of its own sound, whatever leads and trails ask.
     for k in range(1, len(edits)):
-        edits[k] = min(max(edits[k], edits[k - 1] + 0.05), end)
+        if edits[k] <= edits[k - 1]:
+            edits[k] = min(edits[k - 1] + 0.02, end)
     for k, clip in enumerate(clips):
         first = max(edits[k] - fades[k] / 2, 0.0)
         last = min(edits[k + 1] + fades[k + 1] / 2, end)
-        clip["sound"] = {"at": round(first, 3), "seconds": round(last - first, 3),
-                         "from": round(clip["a"] + first - clip["at"], 3),
+        source = clip["a"] + first - clip["at"]
+        if source < 0:                      # a lead asks for sound before the recording starts: start later
+            first, source = first - source, 0.0
+        clip["sound"] = {"at": round(first, 3), "seconds": round(max(last - first, 0.0), 3),
+                         "from": round(source, 3),
                          "fade_in": round(fades[k], 3), "fade_out": round(fades[k + 1], 3)}
 
 
@@ -315,10 +319,17 @@ def expression(keys: Sequence[dict[str, Any]], prop: str, origin: float, span: f
         parts.append((b, body))
     if not parts:
         return f"{DEFAULTS.get(prop, 0):.6g}"
-    made = parts[-1][1]
-    for b, body in reversed(parts[:-1]):
-        made = f"if(lt({t}\\,{b:.4f})\\,{body}\\,{made})"
-    return made
+    return _choose([b for b, _ in parts[:-1]], [body for _, body in parts], t)
+
+
+def _choose(breaks: Sequence[float], bodies: Sequence[str], t: str) -> str:
+    """bodies[i] while `t` is before breaks[i] (the last after them all), as a balanced tree of if(), so its
+    depth grows with the log of their number: ffmpeg parses no deeper than 100."""
+    if len(bodies) == 1:
+        return bodies[0]
+    middle = len(bodies) // 2
+    return (f"if(lt({t}\\,{breaks[middle - 1]:.4f})\\,{_choose(breaks[:middle - 1], bodies[:middle], t)}\\,"
+            f"{_choose(breaks[middle:], bodies[middle:], t)})")
 
 
 def steps(points: Sequence[tuple[float, float]], t: str, default: float) -> str:
@@ -326,10 +337,7 @@ def steps(points: Sequence[tuple[float, float]], t: str, default: float) -> str:
     kept = [p for n, p in enumerate(points) if n == 0 or abs(p[1] - points[n - 1][1]) > 1e-9]
     if not kept:
         return f"{default:.6g}"
-    made = f"{kept[-1][1]:.6g}"
-    for (at, value), (after, _) in reversed(list(zip(kept, kept[1:]))):
-        made = f"if(lt({t}\\,{after:.4f})\\,{value:.6g}\\,{made})"
-    return made
+    return _choose([at for at, _ in kept[1:]], [f"{value:.6g}" for _, value in kept], t)
 
 
 # ------------------------------------------------------------------------------------------- framing
@@ -401,7 +409,8 @@ WHO_RATE = 4.0
 DEAD_ZONE = 0.12
 
 
-def people(source: Path, made: dict[str, Any], share: float, progress: Callable[[str], None] | None = None
+def people(source: Path, made: dict[str, Any], share: float, progress: Callable[[str], None] | None = None,
+           finder: Any = None, settings: Settings | None = None
            ) -> dict[str, dict[int, tuple[float, list[float], list[float], list[bool]]]]:
     """Where each character's face is, clip by clip, when the engine can tell whose face is whose: faces are
     followed across every line of the short, and each voice is matched to the face whose mouth moves while
@@ -420,7 +429,7 @@ def people(source: Path, made: dict[str, Any], share: float, progress: Callable[
         looks, said, where = [], [], []
         for k, clip in enumerate(made["clips"]):
             seen = reframe._look(source, clip["a"], clip["seconds"], WHO_RATE, int(shown.width), int(shown.height),
-                                 None, None, None)
+                                 finder, None, settings)
             offset = len(looks) / WHO_RATE
             where.append((k, len(looks), len(seen)))
             looks += seen
@@ -491,7 +500,7 @@ def render(script: str | Path, target: str | Path, *, video: str | Path | None =
 
     def who_is_who() -> dict[str, Any]:
         if "people" not in known:
-            known["people"] = people(source, made, share, progress)
+            known["people"] = people(source, made, share, progress, finder, settings)
         return known["people"]
 
     for k, clip in enumerate(clips):
@@ -577,7 +586,8 @@ def _picture(k: int, clip: dict[str, Any], keys: Sequence[dict[str, Any]], spans
     cw, ch = window
     wr, hr = f"({cw}/({zoom}))", f"({ch}/({zoom}))"
     cx = (f"clip(({mx})*{width}+({x})*(({f})*{wr}/2+(1-({f}))*({width}-{wr})/2)\\,{wr}/2\\,{width}-{wr}/2)")
-    cy = (f"clip(({f})*(({my})*{height}+{HEADROOM}*{hr})+(1-({f}))*{height}/2+({y})*({height}-{hr})/2"
+    cy = (f"clip(({f})*(({my})*{height}+{HEADROOM}*{hr})+(1-({f}))*{height}/2"
+          f"+({y})*(({f})*{hr}/2+(1-({f}))*({height}-{hr})/2)"
           f"\\,{hr}/2\\,{height}-{hr}/2)")
     left, right = f"{cx}-{wr}/2", f"{cx}+{wr}/2"
     top, bottom = f"{cy}-{hr}/2", f"{cy}+{hr}/2"

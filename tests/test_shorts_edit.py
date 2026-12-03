@@ -52,6 +52,31 @@ class Plans(unittest.TestCase):
         self.assertTrue(all(s["seconds"] > 0 for s in sounds), sounds)
         self.assertTrue(all(a["at"] <= b["at"] for a, b in zip(sounds, sounds[1:])), sounds)
 
+    def test_sound_keeps_with_its_picture_when_a_lead_reaches_before_the_recording(self):
+        made = self.plan("A[start:10, end:12]: one\n[cut lead:0.4]\nB[start:0, end:2]: two\n")
+        sound = made["clips"][1]["sound"]
+        self.assertEqual(sound["from"], 0.0)
+        self.assertAlmostEqual(sound["at"], 2.0, places=2)            # the picture's own start: none to lead with
+
+    def test_ordered_edit_points_are_left_where_they_are(self):
+        made = self.plan("A[start:0, end:0.01]: a\n[cut]\nB[start:10, end:10.01]: b\n[cut]\nA[start:20, end:21]: c\n")
+        third = made["clips"][2]
+        self.assertAlmostEqual(third["sound"]["from"] - 20, third["sound"]["at"] - third["at"], places=3)
+        self.assertLess(third["sound"]["from"], 20.0)
+
+    def test_expressions_stay_shallow_however_many_steps(self):
+        from constructive_media.shorts import edit
+
+        made = edit.steps([(n * 0.25, n % 7 / 10) for n in range(400)], "t", 0.5)
+        depth = most = 0
+        for ch in made:
+            depth += ch == "("
+            depth -= ch == ")"
+            most = max(most, depth)
+        self.assertLess(most, 40)
+        keys = [{"property": "zoom", "value": 1 + n % 5 / 10, "at": n * 0.1, "ease": "linear"} for n in range(300)]
+        self.assertLess(edit.expression(keys, "zoom", 0.0, 30.0, "t").count("if("), 300)
+
     def test_a_pause_plays_unless_it_is_cut(self):
         made = self.plan("A[start:10, end:14]: one\nB[start:17, end:21]: two\n[cut]\nA[start:23, end:25]: three\n")
         self.assertEqual([(c["a"], c["b"]) for c in made["clips"]], [(10, 17), (17, 21), (23, 25)])
@@ -254,7 +279,10 @@ class Made(unittest.TestCase):
         self.assertEqual(len(told["notes"]), 1)
         self.assertIn("B followed by the faces", told["notes"][0])
 
+        asked = []
+
         def look(source, first, seconds, rate, width, height, finder, detector, settings):
+            asked.append(finder)
             seen = types.SimpleNamespace(x=0.15, y=0.3, w=0.1, h=0.2, track=7, cx=0.2)
             return [[seen] for _ in range(int(seconds * rate))]
 
@@ -264,6 +292,7 @@ class Made(unittest.TestCase):
             told = self.render("[output 9:16 size:360x640]\n[captions off]\n"
                                "A[start:1, end:3]: one\n[cut]\nB[start:6, end:8, follow:B]: two\n", finder=Finder())
         self.assertEqual(told["notes"], [])
+        self.assertIsInstance(asked[0], Finder)                           # the caller's finder, passed on
         middle, _ = self.where(told["output"], 3.0)
         self.assertAlmostEqual(middle, 0.2, delta=0.05)                    # on B's face, told by their voice
 
