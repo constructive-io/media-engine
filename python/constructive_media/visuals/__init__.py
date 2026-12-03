@@ -216,7 +216,11 @@ def visualize(
             # What a render job writes in its folder must not be the recording or the video being made.
             for written in ("video.mp4", "job.json", "result.json", "frames", "bridge"):
                 held = folder / written
-                for other, what in ((source, "the recording"), (target, "the video being made")):
+                kept_channels = Path(features).expanduser() if features is not None else None
+                for other, what in ((source, "the recording"), (target, "the video being made"),
+                                    (kept_channels, "the channels' file (--features)")):
+                    if other is None:
+                        continue
                     if held.resolve() == other.resolve() or (held.exists() and other.exists()
                                                              and os.path.samefile(held, other)):
                         raise VisualsError(f"--keep {folder}: the render job would write {written} over {what}; "

@@ -205,6 +205,10 @@ class ByRenderer(unittest.TestCase):
                     self.assertRaisesRegex(visuals.VisualsError, "over the video being made"):
                 visuals.visualize(sound, root / "kept" / "video.mp4", scene=scene, renderer="painter", width=64,
                                   height=36, fps=10, keep=root / "kept")
+            with mock.patch.object(render, "renderer", lambda *a, **k: painter), \
+                    self.assertRaisesRegex(visuals.VisualsError, "channels' file"):
+                visuals.visualize(sound, root / "other.mp4", scene=scene, renderer="painter", width=64, height=36,
+                                  fps=10, keep=root / "kept2", features=root / "kept2" / "result.json")
             painter.fails = 3
             with mock.patch.object(render, "renderer", lambda *a, **k: painter), \
                     self.assertRaisesRegex(visuals.VisualsError, "painter: renderer: it fell over"):
