@@ -9,7 +9,7 @@ the picks come from what can be counted in it:
 
 - a stretch of whole lines, between `shortest` and `longest` seconds, that is not a run of silence;
 - talk going back and forth between people, and questions asked;
-- an opening that starts a thought ("Postgres was built to...") rather than continues one ("And so...");
+- an opening that starts a thought ("The first version shipped in...") rather than continues one ("And so...");
 - words that carry a claim: numbers, firsts, "never", "actually", "the problem";
 - talk at a lively pace.
 
@@ -482,10 +482,12 @@ def _captions(chosen: dict[str, Any], size: tuple[int, int], work: Path, font: s
     Image.new("RGBA", size, (0, 0, 0, 0)).save(blank)
     listed, at = [], 0.0
     span = chosen["end"] - chosen["start"]
-    for number, (start, end, words) in enumerate(pieces(chosen)):
-        # A caption starts no earlier than the last one ended (lines spoken over each other overlap), so each
-        # stays at its own time in the one track the pictures make.
-        start, end = max(start, 0.0, at), min(end, span)
+    # One track shows one caption at a time: each starts at its own time, and one that is still showing when
+    # the next starts (lines spoken over each other) gives way to it there.
+    timed = sorted(pieces(chosen), key=lambda piece: piece[0])
+    for number, (start, end, words) in enumerate(timed):
+        following = timed[number + 1][0] if number + 1 < len(timed) else span
+        start, end = max(start, 0.0, at), min(end, span, max(following, start))
         if end <= start:
             continue
         if start > at:

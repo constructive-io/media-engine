@@ -17,7 +17,7 @@ def line(who, start, end, text):
 
 TALK = [
     line("HOST", 0.0, 6.0, "and so that was the thing about it."),
-    line("HOST", 6.2, 14.0, "Postgres was built at Berkeley in the eighties. Why does that still matter?"),
+    line("HOST", 6.2, 14.0, "Quillstore was built at Halden in the eighties. Why does that still matter?"),
     line("GUEST", 14.2, 24.0, "Because the first version never had a test suite, and it actually failed often."),
     line("HOST", 24.2, 30.0, "Really? How many bugs did you find?"),
     line("GUEST", 30.2, 38.0, "About twenty memory errors before it even booted."),
@@ -42,7 +42,7 @@ class Picks(unittest.TestCase):
         self.assertEqual(chosen[0]["start"], 6.2)
         self.assertTrue(any("change" in w for w in chosen[0]["why"]))
         self.assertTrue(any("question" in w for w in chosen[0]["why"]))
-        self.assertEqual(chosen[0]["title"], "Postgres was built at Berkeley in the eighties")
+        self.assertEqual(chosen[0]["title"], "Quillstore was built at Halden in the eighties")
         for a in chosen:
             for b in chosen:
                 if a is not b:
@@ -51,7 +51,7 @@ class Picks(unittest.TestCase):
     def test_lines_spoken_over_each_other_end_where_the_latest_does(self):
         from constructive_media import shorts
 
-        talk = [line("A", 0.0, 20.0, "Postgres started at Berkeley and grew from there."),
+        talk = [line("A", 0.0, 20.0, "Quillstore started at Halden and grew from there."),
                 line("B", 5.0, 9.0, "Right."),
                 line("A", 20.5, 30.0, "It was the first of its kind.")]
         # A and B together last until A ends at 20 s, not until B does at 9 s, so they are too long for 5-12 s.
@@ -60,6 +60,18 @@ class Picks(unittest.TestCase):
         picked = shorts.pick(talk, 2, shortest=5, longest=12)
         self.assertTrue(all(not (p["start"] == 0.0 and p["end"] < 20.0) for p in picked))
         self.assertEqual(shorts.pick(talk, 1, shortest=15, longest=25)[0]["end"], 20.0)
+
+    def test_an_overlapped_caption_gives_way_and_the_next_keeps_its_time(self):
+        from constructive_media import shorts
+
+        chosen = {"start": 0.0, "end": 15.0, "lines": [line("A", 0.0, 10.0, "one two three"),
+                                                        line("B", 5.0, 15.0, "four five six")]}
+        with tempfile.TemporaryDirectory() as folder:
+            plan = shorts._captions(chosen, (64, 64), Path(folder), None).read_text().splitlines()
+        durations = [float(l.split()[1]) for l in plan if l.startswith("duration")]
+        self.assertAlmostEqual(sum(durations), 15.0, places=2)
+        self.assertAlmostEqual(durations[0], 5.0, places=2)      # A shows until B starts at 5 s
+        self.assertAlmostEqual(durations[1], 10.0, places=2)     # B from its own start to its end
 
     def test_captions_in_pieces_timed_from_the_start_of_the_short(self):
         from constructive_media import shorts
