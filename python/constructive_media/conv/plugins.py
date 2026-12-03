@@ -5,6 +5,7 @@
     speakers  `[speakers faces captions]`: what a player shows for whoever is speaking
     video     `[video CLIP]`: a clip takes the screen and the scene waits for it
     source    `[source FILE]` and a line's `start:`/`end:`: where, in a recording, a line was said
+    edit      cutting a recording: trims, framing keys, `[frame]`, `[cut]`, `[join]`, `[captions]`, `[output]`
 
 A slide and a speakers marker are silent and take no time. A renderer records
 when each one falls.
@@ -165,4 +166,6 @@ def source() -> Plugin:
 
 
 def defaults() -> tuple[Plugin, ...]:
-    return effects(), slides(), source(), speakers(), video()
+    from .edit import edit
+
+    return effects(), slides(), source(), speakers(), video(), edit()

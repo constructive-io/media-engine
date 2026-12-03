@@ -68,9 +68,70 @@ Each short is one pass of ffmpeg.
 | `short-01-<title>.mp4` … | each short, 1080 wide |
 | `short-01-<title>.jpg` … | a still from it |
 | `short-01-<title>.framings.png` … | each framing tried, on the same frames, with its grade |
+| `short-01-<title>.conv` … | its script: edit it and make the short again (below) |
 | `shorts.json` | every short: where in the recording it came from, its title, its score and why, who speaks, how it was framed, its words |
 | `index.md` | the same, to read |
 | `script.conv` | the recording's script, when it was made here |
+
+## Edit a short as a script
+
+Each short comes with its script, a `.conv` (the format's
+[§11.5 Edit](https://github.com/constructive-io/conversation-format/blob/main/SPEC.md#115-edit)).
+Change the text and make it again:
+
+```sh
+media shorts render out/short-01-postgres.conv out/short-01-postgres.mp4
+```
+
+```
+[source ../talk.mp4]
+[output 9:16 size:1080x1920 loud:-14]
+[captions pop highlight:#01a1ff]
+[frame follow:faces]
+GUEST[start:1:26.81, end:1:34.21, follow:centre, zoom:1.2, offset:-0.6/0->0.6/0]: So I turned it on ...
+[cut lead:0.4]
+HOST[start:1:34.43, end:1:35.69, follow:group]: Memory leaks.
+[join dissolve for:0.5]
+GUEST[start:1:35.75, end:1:53.39, out:1:44.5, zoom:1]: Memory leaks, corruption, ... bounce <key zoom:1.3> things. And so basically that like by itself <key zoom:1.7 ease:hold> totally improved Postgres. ...
+```
+
+That is a pan across the room on the first line, the host heard 0.4 s
+before he is seen (a J-cut), the whole group on his line, a dissolve, then a push-in to "things" that
+holds and punches in at "totally".
+
+| To | Write |
+| --- | --- |
+| cut a line shorter | `in:` / `out:` on it (inside its `start:` and `end:`) |
+| change the order | move the lines |
+| zoom in on a line | `zoom:1.3`; a push-in over it, `zoom:1->1.3` |
+| pan | `offset:-0.5/0->0.5/0` (with `follow:centre` it crosses the room) |
+| move at a word | `<key zoom:1.25>` before the word; `ease:hold` (or `<frame zoom:1.6>`) is a punch-in |
+| move at a time | `zoom:1@0 1.3@2.5 1.1@4`, seconds into the line |
+| follow someone else | `follow:GUEST`, `follow:group`, `centre`, `wide`, `fit`; `<key follow:HOST>` at a word cuts to them |
+| join two lines | `[join dissolve for:0.4]`, `dip:white`, `whip:left`, `slide:up`, `wipe:right`, `zoom`, `circle:open`, `radial`, `blur`, `pixelize` |
+| hear the next line first, or this one over the next | `[cut lead:0.4]` (a J-cut), `[cut trail:0.4]` (an L-cut); on any join |
+| captions | `[captions pop]`, `lines`, `off`; `font:`, `size:`, `colour:`, `highlight:` |
+| the size and loudness | `[output 1:1 loud:-16]` |
+
+How it is made, in one pass of ffmpeg:
+
+- **The cut list** is the lines in the order written. Two lines in a row in the recording, joined by a
+  plain cut, play through a pause of under 1.5 s between them, so a conversation isn't chopped.
+- **Framing** is one timeline of keys across the short: a value holds until the next key and is
+  reached with its ease (`in-out` unless said). A key at a word is timed by spreading the line's time
+  over its letters, so a line whose text is cut short in the script times its words wrongly: keep the
+  whole line's words. The window is moved over the picture every frame (a `perspective` warp), so moves
+  are smooth. `x` and `y` move the window by half its size per unit from whoever it follows, or across
+  the room it has when it follows `centre`.
+- **Following someone by name** needs the engine to tell whose face is whose: each voice matched to
+  the face whose mouth moves while it speaks, across all the lines of the short, so a listener can be
+  followed too. That is `media reframe`'s matching; without it, a name is followed by the faces, and
+  the render says so.
+- **Joins** are xfade's transitions; a transition overlaps the two pictures by its length. **The
+  sound** is laid out apart from the picture: each line's sound runs to the middle of its join, moved
+  by `lead:` or `trail:`, with a crossfade.
+
+`[recipe …]` is read but not yet used: the fast way's picks are counted, not weighed by a recipe.
 
 ## Better, and slower
 
