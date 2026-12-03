@@ -39,8 +39,14 @@ def register(commands: Any) -> None:
 
 
 def run_captions(arguments: argparse.Namespace) -> None:
+    from pathlib import Path
+
     from .. import captions
 
+    if arguments.save_words:
+        kept = Path(arguments.save_words).expanduser().resolve()
+        if kept in (Path(arguments.video).expanduser().resolve(), Path(arguments.output).expanduser().resolve()):
+            raise captions.CaptionError(f"{arguments.save_words} is a video here: keep the words somewhere else")
     words = captions.load_words(arguments.words) if arguments.words else captions.words_of(arguments.video)
     if arguments.save_words:
         captions.save_words(words, arguments.save_words)

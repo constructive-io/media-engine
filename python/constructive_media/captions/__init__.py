@@ -182,7 +182,7 @@ def _groups(words: Sequence[dict[str, Any]], style: str, max_words: int, max_cha
             if style == "pop":
                 full = len(last) >= max_words or len(" ".join(w["text"] for w in last + [word])) > max_chars
             else:
-                full = len(" ".join(w["text"] for w in last + [word])) > 2 * max_chars
+                full = len(_wrapped([w["text"] for w in last + [word]], max_chars)) > 2
             if not (full or pause >= PAUSE_S or ended):
                 last.append(word)
                 continue
@@ -340,12 +340,14 @@ def burn(video: str | Path, words: Sequence[dict[str, Any]], target: str | Path,
         raise CaptionError(f"{source}: no such video")
     if out.suffix.lower() not in (".mp4", ".mov", ".m4v"):
         raise CaptionError(f"{out.name}: captions are written as an .mp4, .mov or .m4v")
-    if out.exists() and out.resolve() == source.resolve():
+    if out.resolve() == source.resolve():
         raise CaptionError(f"{out} is the video given: write the captioned one somewhere else")
+    if ass is not None and Path(ass).expanduser().resolve() in (source.resolve(), out.resolve()):
+        raise CaptionError(f"{ass} is a video here: write the .ass file somewhere else")
     shown = ffmpeg.probe(source)
     if shown is None or shown.medium != "video" or not shown.width:
         raise CaptionError(f"{source} holds no picture")
-    width, height = int(shown.width), int(shown.height or 0)
+    width, height = _shown_size(source, int(shown.width), int(shown.height or 0))
     first = max(0.0, start)
     last = float(shown.duration_s or 0) if end is None else min(float(shown.duration_s or end), end)
     if last <= first:
@@ -390,6 +392,20 @@ def burn(video: str | Path, words: Sequence[dict[str, Any]], target: str | Path,
             "words": sum(1 for w in words if w["end"] > first and w["start"] < last), "captions": len(made),
             "size": [width, height], "font": looks.font or "Pillow's own", "font_size": looks.size,
             "ass": str(written_ass) if written_ass else None}
+
+
+def _shown_size(source: Path, width: int, height: int) -> tuple[int, int]:
+    """The picture's size as it is shown: turned a quarter, as a phone's video often is, it is the other way round."""
+    try:
+        said = ffmpeg.run(ffmpeg.FFPROBE, "-v", "error", "-select_streams", "v:0", "-show_entries",
+                          "stream_side_data=rotation:stream_tags=rotate", "-of", "json", source).stdout
+        stream = (json.loads(said).get("streams") or [{}])[0]
+    except (ffmpeg.FfmpegError, ValueError):
+        return width, height
+    turns = [float(d["rotation"]) for d in stream.get("side_data_list") or [] if "rotation" in d]
+    if not turns and "rotate" in (stream.get("tags") or {}):
+        turns = [float(stream["tags"]["rotate"])]
+    return (height, width) if turns and round(abs(turns[0])) % 180 == 90 else (width, height)
 
 
 def write_ass(made: Iterable[Caption], target: str | Path, *, width: int, height: int, looks: Look) -> Path:

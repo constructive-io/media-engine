@@ -93,6 +93,14 @@ class When(unittest.TestCase):
         with self.assertRaises(captions.CaptionError):
             captions.captions(words(), style="karaoke")
 
+    def test_lines_never_make_three(self):
+        from constructive_media import captions
+
+        many = [{"start": k * 0.3, "end": k * 0.3 + 0.25, "text": "seventh"} for k in range(9)]
+        shown = captions.captions(many, style="lines", max_chars=38)
+        self.assertTrue(all(len(c.lines) <= 2 for c in shown), [c.lines for c in shown])
+        self.assertEqual(sum(len(line) for c in shown for line in c.lines), 9)
+
 
 @unittest.skipUnless(HAVE_PILLOW, "Pillow is needed")
 class Look(unittest.TestCase):
@@ -165,9 +173,21 @@ class Burned(unittest.TestCase):
         told = captions.burn(self.video, words(), self.root / "part.mp4", start=2.0, end=3.5, style="lines")
         self.assertAlmostEqual(ffmpeg.probe(self.root / "part.mp4").duration_s, 1.5, delta=0.2)
         self.assertEqual((told["start"], told["end"]), (2.0, 3.5))
-        for target, how in ((self.root / "x.gif", {}), (self.video, {}), (self.root / "y.mp4", {"start": 9.0})):
+        for target, how in ((self.root / "x.gif", {}), (self.video, {}), (self.root / "y.mp4", {"start": 9.0}),
+                            (self.root / "z.mp4", {"ass": self.video}), (self.root / "z.mp4", {"ass": self.root / "z.mp4"})):
             with self.subTest(target=target, how=how), self.assertRaises(captions.CaptionError):
                 captions.burn(self.video, words(), target, **how)
+
+    def test_a_video_turned_a_quarter_is_captioned_as_it_is_shown(self):
+        from constructive_media import captions, ffmpeg
+
+        turned = self.root / "turned.mp4"
+        ffmpeg.run(ffmpeg.FFMPEG, "-hide_banner", "-loglevel", "error", "-display_rotation", "90", "-i", self.video,
+                   "-c", "copy", turned)
+        told = captions.burn(turned, words(), self.root / "upright.mp4")
+        self.assertEqual(told["size"], [240, 320])
+        found = ffmpeg.probe(self.root / "upright.mp4")
+        self.assertEqual((found.width, found.height), (240, 320))
 
     def test_the_command(self):
         from constructive_media import captions
@@ -180,3 +200,9 @@ class Burned(unittest.TestCase):
                          "--upper", "--json"])
         self.assertEqual(code, 0)
         self.assertEqual(json.loads(out.getvalue())["style"], "pop")
+        before = self.video.read_bytes()
+        with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+            code = main(["captions", str(self.video), str(self.root / "d.mp4"), "--words", str(self.root / "w.json"),
+                         "--save-words", str(self.video)])
+        self.assertEqual(code, 1)
+        self.assertEqual(self.video.read_bytes(), before)
