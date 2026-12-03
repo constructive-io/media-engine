@@ -33,6 +33,7 @@ from ..vim3d.writing import SceneWriteError
 from ..models import ModelError
 from ..photos import PhotoError
 from ..photos.organize import OrganizeError
+from ..reframe import ReframeError
 from ..scaffold import ScaffoldError
 from ..separation import SeparationError
 from ..settings import SettingsError
@@ -44,10 +45,10 @@ from ..talk import TalkError
 from ..text import TextError
 from ..transcription import TranscriptionError
 from . import analyze, cut, edit, init, libraries, library, listen, measure, scripts, speech, stage, system, takes
-from . import captions, evals, fillers, generate, microphones, photos, record, talk
+from . import captions, evals, fillers, generate, microphones, photos, record, reframe, talk
 
 GROUPS = (library, photos, analyze, listen, measure, takes, microphones, edit, cut, scripts, speech, talk, stage, generate,
-          libraries, record, evals, fillers, captions, init, system)
+          libraries, record, evals, fillers, captions, reframe, init, system)
 
 
 def parser() -> argparse.ArgumentParser:
@@ -73,7 +74,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         return arguments.run(arguments) or 0
     except (AdapterError, BrowserError, CaptionError, CleanError, ConvError, DatabaseError, DenoiseError, EditError, FaceError, FfmpegError,
-            GenerateError, LaughterError, LibraryError, LipSyncError, ModelError, OrganizeError, PhotoError, ScaffoldError, SeparationError,
+            GenerateError, LaughterError, LibraryError, LipSyncError, ModelError, OrganizeError, PhotoError, ReframeError, ScaffoldError, SeparationError,
             SettingsError, SpeakerError, SpeechError, StageError, TakeError, TalkError, TextError,
             TranscriptionError, UpkeepError, VisualsError, RenderError, SceneWriteError) as error:
         print(f"media: {error}", file=sys.stderr)

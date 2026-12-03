@@ -83,6 +83,7 @@ class OnnxFaces:
 
     def faces(self, image: Any, confidence: float = 0.6) -> list[Face]:
         """The faces in a Pillow RGB image, each with its numbers."""
+        self._load()
         width, height = image.size
         found = self._look(image, 0, 0, width, height, confidence)
         if max(width, height) > TILE_ABOVE:

@@ -1098,6 +1098,50 @@ none), `device` (`auto`, `gpu` or `cpu`) and `limits`. For Vim3D: `binary`
 plugin is in
 [media-engine-plugins](https://github.com/constructive-io/media-engine-plugins/tree/main/plugins/blender-render).
 
+## Reframing
+
+A wide video cut down to a tall one (or square) that follows the people in it,
+for vertical clips:
+
+```sh
+media reframe talk.mp4 talk-tall.mp4 --from 60 --to 120                       # follow whoever is talking
+media reframe talk.mp4 talk-tall.mp4 --from 60 --to 120 --words talk.conv     # by who said what when
+media reframe talk.mp4 talk-square.mp4 --aspect 1:1 --follow faces
+```
+
+A window of the tall shape is moved across the picture the way a camera operator
+would move it. The cuts in the stretch are found first (`video.cuts`): across a
+cut the window jumps, never pans. Faces are looked for a few times a second by
+whatever fills the `faces` slot; each face carries numbers alike for one person,
+so a face is the same person from frame to frame and from shot to shot. When no
+face is seen, people found by the `detection` slot stand in for them.
+
+| `--follow` | What the window follows |
+| --- | --- |
+| `speaker` (default) | whoever is talking. With `--words` (a placed `.conv`, which `media transcript` writes, or JSON of `{start, end, speaker}`), each voice is matched to the faces whose mouths move most while it speaks; one person seen from the front and in profile can be two faces of one voice. Without words, the face whose mouth moves most, held a moment before the window turns, so a nod is not a turn |
+| `faces` | everyone, when they fit in the window together, else the largest face |
+| `centre` | the middle of the picture, still |
+
+People close enough to fit in the window together are kept together whatever
+is followed. Within a shot the window holds still while its subject stays near
+the middle, then eases after them (`--smooth`, seconds to settle) no faster
+than a window's width a second; when the subject changes to someone far off,
+it cuts to them rather than sweeping across the room.
+
+| Flag | Default | What it does |
+| --- | --- | --- |
+| `--aspect` | 9:16 | the window's shape: 9:16, 1:1, 4:5 or 16:9 |
+| `--from`, `--to` | the whole video | the stretch to write |
+| `--smooth` | 0.6 | seconds the window takes to settle on someone who moved |
+| `--margin` | 0.12 | room kept around people who fit together, as a share of the window |
+| `--zoom` | 1 | closer than the whole height (1.3 is a third closer), the face a third of the way down |
+| `--size WxH` | the window's own | the size written; nothing is enlarged unless asked |
+
+The report says how many looks were taken, the people found and how often each
+was seen, which voice went with which faces, the shot changes, and each cut the
+window made and why. On a 60 s stretch of a 720p panel with three people and 21
+shot changes it took 12 s.
+
 ## Lip sync
 
 A model that syncs lips takes a piece of video with a face in it and a
