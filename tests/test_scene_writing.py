@@ -157,6 +157,23 @@ class Loop(unittest.TestCase):
         self.assertNotIn("curve round", written.replace("# curve round", ""))
         self.assertEqual(told["attempts"][1]["seen"], [1.0, 1.0, 1.0])
 
+    def test_a_slow_model_is_said_to_be_still_going(self):
+        from unittest import mock
+
+        from constructive_media.vim3d import writing
+
+        class Slow(Writer):
+            def reply(self, messages, *, limit=400):
+                import time as clock
+                clock.sleep(0.25)
+                yield from super().reply(messages, limit=limit)
+
+        said = []
+        with mock.patch.object(writing, "EVERY_S", 0.05):
+            writing.write("a ball goes round", self.root / "ball.vim3d", frames=40, writer=Slow([GOOD]),
+                          embedder=None, program=real_vim3d(), progress=said.append)
+        self.assertTrue(any("the model is thinking" in line for line in said), said)
+
     def test_the_model_is_told_the_language_as_it_is_and_shown_examples(self):
         self.write([GOOD])
         asked = self.writer.asked[0]

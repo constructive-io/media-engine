@@ -41,6 +41,7 @@ import math
 import re
 import subprocess
 import tempfile
+import threading
 import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
@@ -51,6 +52,8 @@ from ..settings import Settings
 
 LIBRARY = Path(__file__).with_name("library")
 STAGE = Path(__file__).with_name("stage.vim3d")
+#: How often a long answer is said to be still coming, in seconds.
+EVERY_S = 10.0
 #: How much of the scene the camera must see on its last frame (things may wait out of sight before then).
 SEEN = 0.5
 
@@ -319,8 +322,26 @@ def write(
         began = time.perf_counter()
         if progress:
             progress(f"attempt {attempt}: asking {writer.model}")
-        # As a conversation, which allows a long answer whatever a setting made for short ones says.
-        answer = "".join(text.reply(writer, [{"role": "user", "content": asked}], limit=16000))
+        # As a conversation, which allows a long answer whatever a setting made for short ones says. A model
+        # that thinks first can be quiet for a minute or more, so a clock beside it says it is still going.
+        pieces: list[str] = []
+        stop = threading.Event()
+
+        def going(attempt: int = attempt, began: float = began) -> None:
+            while not stop.wait(EVERY_S):
+                written = sum(len(p) for p in pieces)
+                progress(f"attempt {attempt}: {round(time.perf_counter() - began)} s, "
+                         + (f"{written} characters written" if written else "the model is thinking"))
+
+        clock = threading.Thread(target=going, daemon=True) if progress else None
+        if clock:
+            clock.start()
+        try:
+            for piece in text.reply(writer, [{"role": "user", "content": asked}], limit=16000):
+                pieces.append(piece)
+        finally:
+            stop.set()
+        answer = "".join(pieces)
         written = _scene_in(answer)
         problems: list[str] = []
         try:
