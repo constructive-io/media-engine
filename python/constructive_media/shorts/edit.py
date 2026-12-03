@@ -465,13 +465,24 @@ def people(source: Path, made: dict[str, Any], share: float, progress: Callable[
 # -------------------------------------------------------------------------------------------- making
 
 
+#: The largest side a short is made at.
+LARGEST = 4096
+
+
 def render(script: str | Path, target: str | Path, *, video: str | Path | None = None, finder: Any = None,
-           font: str | Path | None = None, settings: Settings | None = None,
+           font: str | Path | None = None, captions: bool = True, settings: Settings | None = None,
            progress: Callable[[str], None] | None = None) -> dict[str, Any]:
-    """Make the short a script describes into `target`, and say what was made."""
+    """Make the short a script describes into `target`, and say what was made. `font` and `captions=False`
+    win over the script's `[captions]`."""
     from . import _finder
 
     made = plan(script, video=video)
+    if not captions:
+        made["captions"] = {"style": "off"}
+    if font is not None:
+        made["captions"]["font"] = str(font)
+    if made["size"] and max(made["size"]) > LARGEST:
+        raise EditError(f"[output size:{made['size'][0]}x{made['size'][1]}]: at most {LARGEST} pixels a side")
     source, target = Path(made["video"]), Path(target).expanduser()
     if not source.is_file():
         raise EditError(f"{source}: no such video (the script's `[source]`, from {Path(made['script']).parent})")
@@ -537,13 +548,19 @@ def render(script: str | Path, target: str | Path, *, video: str | Path | None =
         # The graph goes in a file: a long one (a person followed look by look) is past a command line's limit.
         script = Path(work) / "graph.txt"
         script.write_text(";".join(graph), encoding="utf-8")
-        ffmpeg.run(ffmpeg.FFMPEG, "-hide_banner", "-loglevel", "error", "-y", *inputs,
-                   *_graph_file(script), "-map", "[out]", *audio,
-                   "-c:v", "libx264", "-preset", "fast", "-crf", "20", "-pix_fmt", "yuv420p",
-                   "-t", f"{span:.3f}", "-movflags", "+faststart", target)
-    written = ffmpeg.probe(target)
-    if written is None or written.medium != "video":
-        raise EditError(f"{target} was not written as a video")
+        # Made beside the target and moved into place when whole: a failed render leaves the last one be.
+        part = target.with_name(f".{target.stem}.part{target.suffix}")
+        try:
+            ffmpeg.run(ffmpeg.FFMPEG, "-hide_banner", "-loglevel", "error", "-y", *inputs,
+                       *_graph_file(script), "-map", "[out]", *audio,
+                       "-c:v", "libx264", "-preset", "fast", "-crf", "20", "-pix_fmt", "yuv420p",
+                       "-t", f"{span:.3f}", "-movflags", "+faststart", part)
+            written = ffmpeg.probe(part)
+            if written is None or written.medium != "video":
+                raise EditError(f"{target} was not written as a video")
+            part.replace(target)
+        finally:
+            part.unlink(missing_ok=True)
     return {"script": made["script"], "video": str(source), "output": str(target), "size": list(size),
             "seconds": span, "lines": len(clips),
             "joins": [c["join"] for c in clips[1:]], "keys": len(keys), "notes": notes}
@@ -727,5 +744,9 @@ def write(target: str | Path, *, video: str | Path, chosen: dict[str, Any], char
         who = f", follow:{line['who']}" if speaking else ""
         out.append(f"{line['who']}[start:{_clock(line['start'])}, end:{_clock(line['end'])}{trim}{who}]: {words}")
         reached = max(reached, line["end"])
-    target.write_text("\n".join(out) + "\n", encoding="utf-8")
+    text = "\n".join(out) + "\n"
+    # A script edited by hand is not written over: it is kept beside the new one.
+    if target.is_file() and target.read_text(encoding="utf-8") != text:
+        target.replace(target.with_name(target.stem + ".before.conv"))
+    target.write_text(text, encoding="utf-8")
     return target

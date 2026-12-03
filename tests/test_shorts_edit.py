@@ -176,6 +176,13 @@ class Writing(unittest.TestCase):
         self.assertEqual([(c["who"], c["a"], c["b"]) for c in made["clips"]], [("HOST", 6.2, 14.0), ("GUEST", 14.0, 20.0)])
         self.assertEqual(made["clips"][0]["words"], "Postgres (was) built (at) Berkeley.".split())
         self.assertTrue(made["video"].endswith("talk [1].mp4"))
+        with tempfile.TemporaryDirectory() as folder:
+            (Path(folder) / "talk.mp4").write_bytes(b"")
+            script = Path(folder) / "s.conv"
+            script.write_text("# edited by hand\n")
+            edit.write(script, video=Path(folder) / "talk.mp4", chosen=chosen, characters={}, aspect="9:16",
+                       size=(1080, 1920), loud=-14, captions=False, framing="face")
+            self.assertEqual((Path(folder) / "s.before.conv").read_text(), "# edited by hand\n")
 
 
 def make_room(path: Path, seconds: float = 10.0) -> Path:
@@ -295,6 +302,18 @@ class Made(unittest.TestCase):
         self.assertIsInstance(asked[0], Finder)                           # the caller's finder, passed on
         middle, _ = self.where(told["output"], 3.0)
         self.assertAlmostEqual(middle, 0.2, delta=0.05)                    # on B's face, told by their voice
+
+    def test_too_big_is_refused_and_a_failed_render_leaves_the_last_one(self):
+        from constructive_media.shorts import edit
+
+        with self.assertRaisesRegex(edit.EditError, "at most 4096"):
+            self.render("[output size:8000x8000]\nA[start:1, end:2]: one\n")
+        (self.root / "short.mp4").write_bytes(b"the last one")
+        with mock.patch.object(edit, "_graph_file", lambda script: ["-filter_complex", "nonsense["]), \
+                self.assertRaises(Exception):
+            self.render("[captions off]\nA[start:1, end:2]: one\n")
+        self.assertEqual((self.root / "short.mp4").read_bytes(), b"the last one")
+        self.assertEqual(list(self.root.glob(".*part*")), [])
 
     def test_captions_and_what_was_made_are_told(self):
         told = self.render("[output 1:1 size:360x360]\n[captions pop colour:#ffff00 size:40]\n"

@@ -70,6 +70,7 @@ def run_render(arguments: argparse.Namespace) -> None:
         raise ShortsError("media shorts render SHORT.conv OUT.mp4: say where the short goes")
     try:
         told = edit.render(arguments.folder, arguments.target, video=arguments.recording, font=arguments.font,
+                           captions=arguments.captions,
                            progress=lambda line: print(line, file=sys.stderr))
     except edit.EditError as error:
         raise ShortsError(str(error)) from None
