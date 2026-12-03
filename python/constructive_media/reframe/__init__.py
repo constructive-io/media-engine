@@ -404,8 +404,8 @@ def _wanted(looks: list[list[Seen]], follow: str, said: Sequence[Mapping[str, An
             if heard:
                 choice = max(heard, key=lambda t: by_track[t].w * by_track[t].h)
                 sure = True
-            elif said and current in by_track:
-                choice = current
+            elif said and voice is None and current in by_track:
+                choice = current          # nobody is talking: stay
             else:
                 choice = max(look, key=lambda s: (lively.get(s.track, 0.0), s.w * s.h)).track
         else:
@@ -489,6 +489,7 @@ def _ys(looks: list[list[Seen]], subjects: Sequence[int], rate: float, fps: floa
     cut_frames = {int(round(c * fps)) for c in cuts}
     tops, top, shot_from, placed = [], float(middle), 0.0, False
     for frame in range(frames):
+        fresh = frame == 0 or frame in cut_frames
         if frame in cut_frames:
             shot_from, placed = frame / fps, False
         look = min(len(looks) - 1, max(int(frame / fps * rate), math.ceil(shot_from * rate - 1e-9)))
@@ -497,6 +498,8 @@ def _ys(looks: list[list[Seen]], subjects: Sequence[int], rate: float, fps: floa
             eyes = (match[0].y + match[0].h * 0.4) * height
             goal = eyes - window_h / 3
             top = goal if not placed else top + (goal - top) * 0.1
+        # Where a shot starts is where it is placed: a face found later in it is eased to, not jumped to.
+        if fresh or match:
             placed = True
         top = min(max(top, 0.0), height - window_h)
         tops.append(int(round(top)))

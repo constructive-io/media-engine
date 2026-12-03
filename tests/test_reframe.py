@@ -216,6 +216,22 @@ class Decisions(unittest.TestCase):
         _, subjects = reframe._wanted(looks, "speaker", said, {"A": [0], "B": [1]}, 6.0, 0.3, 0.1, [])
         self.assertEqual(subjects[:6], [0, 0, 0, 1, 1, 0])
 
+    def test_a_voice_with_no_face_matched_falls_back_to_the_moving_mouth(self):
+        from constructive_media import reframe
+
+        looks = [[self.seen(0, 0.1, mouth=0.0), self.seen(1, 0.8, mouth=0.9)] for _ in range(12)]
+        said = [{"start": 0, "end": 2, "speaker": "B"}]
+        _, subjects = reframe._wanted(looks, "speaker", said, {"A": [0]}, 6.0, 0.3, 0.1, [])
+        self.assertEqual(subjects[-1], 1)
+
+    def test_a_face_found_later_in_a_shot_is_eased_to(self):
+        from constructive_media import reframe
+
+        looks = [[]] * 6 + [[self.seen(0, 0.4, y=0.1)]] * 6
+        tops = reframe._ys(looks, [-1] * 6 + [0] * 6, 6.0, 30.0, 2.0, 1000, 600, 1.5, [])
+        self.assertEqual(tops[29], 200)
+        self.assertGreater(tops[31], 150)          # eased from the middle, not jumped to 0
+
     def test_at_a_cut_the_window_goes_where_the_new_shot_puts_its_subject(self):
         from constructive_media import reframe
 
