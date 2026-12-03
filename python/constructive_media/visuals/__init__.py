@@ -237,7 +237,7 @@ def _scaled(energy: Any, floor: float) -> Any:
     bottom = max(top - floor, float(np.percentile(level, 5)))
     if top - bottom < 1e-3:
         # Never louder or quieter: a steady sound is all there, and silence is nothing.
-        return np.where(level > SILENT_DB, 1.0, 0.0)
+        return np.where((level > SILENT_DB) & (level >= top - floor), 1.0, 0.0)
     return np.clip((level - bottom) / (top - bottom), 0, 1)
 
 

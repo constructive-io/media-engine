@@ -86,6 +86,10 @@ class Channels(unittest.TestCase):
         heard = visuals.channels(steady, fps=30, attack=0.0)
         self.assertGreater(min(heard["loudness"][5:-5]), 0.9)
         self.assertGreater(heard["travel"][-1], 1.5)
+        from constructive_media.visuals import _scaled
+        import numpy as np
+
+        self.assertEqual(list(_scaled(np.array([1e-6] + [1.0] * 100), 50.0)[:2]), [0.0, 1.0])
         silent = write_sound(self.root / "silent.wav", [(1.0, 0, 0)])
         self.assertEqual(max(visuals.channels(silent)["loudness"]), 0.0)
 
