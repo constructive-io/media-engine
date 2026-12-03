@@ -193,6 +193,21 @@ class Loop(unittest.TestCase):
         self.assertEqual(told["status"], "done", told)
         self.assertIn("These channels exist", self.writer.asked[0])
 
+    def test_a_curve_that_cannot_be_written_out_is_still_kept(self):
+        told = self.write(["```vim3d\ncurve x line 0 0 0 1 1 1 1\n```"], attempts=1)
+        self.assertEqual(told["status"], "failed")
+        self.assertIn("curve x line", Path(told["kept"]).read_text())
+
+    def test_a_check_or_a_look_that_fails_is_not_a_pass(self):
+        from unittest import mock
+
+        from constructive_media.vim3d import writing
+
+        with mock.patch.object(writing, "_looked", lambda *a, **k: []):
+            told = self.write([GOOD], attempts=1)
+        self.assertEqual(told["status"], "failed")
+        self.assertIn("could not export", told["attempts"][0]["problems"][0])
+
     def test_out_of_attempts_the_last_try_is_kept(self):
         told = self.write(["```vim3d\nregistr nothing\n```"] * 2, attempts=2)
         self.assertEqual(told["status"], "failed")

@@ -354,7 +354,10 @@ def write(
         shares: list[float] = []
         if scene is not None and not problems and able["no_window"]:
             shares = _looked(vim3d, scene, target, frames, aspect, music)
-            if shares and (shares[-1] < SEEN or max(shares) == 0):
+            if not shares:
+                problems = ["Vim3D could not export the scene to see what the camera sees: check that it runs to "
+                            "the end (no quit, no endless curve) and that the camera is set up"]
+            elif shares[-1] < SEEN or max(shares) == 0:
                 frames_seen = ", ".join(f"{round(100 * s)}%" for s in shares)
                 problems = [f"the camera sees too little of the scene: at the start, middle and end it sees "
                             f"{frames_seen} of the objects. Move or turn the camera (s Cam0, position, camera lookat, "
@@ -371,10 +374,11 @@ def write(
         asked = (brief + "\n\nYour last scene was:\n```vim3d\n" + written.strip() + "\n```\n\nIt has these "
                  "problems; write the whole scene again with them fixed:\n- " + "\n- ".join(problems))
     told["status"] = "failed"
-    if scene is not None:
+    last = scene if scene is not None else written
+    if last.strip():
         kept = target.with_suffix(".unchecked.vim3d")
         kept.parent.mkdir(parents=True, exist_ok=True)
-        kept.write_text(scene, encoding="utf-8")
+        kept.write_text(last, encoding="utf-8")
         told["kept"] = str(kept)
     return told
 
@@ -430,6 +434,8 @@ def _checked(vim3d: Path, scene: str, folder: Path, added: int) -> list[str]:
     finally:
         Path(held.name).unlink(missing_ok=True)
     out = []
+    if ran.returncode not in (0, 2):
+        return [f"vim3d --check stopped (exit {ran.returncode}) without saying why"]
     for line in (ran.stderr + ran.stdout).splitlines():
         line = line.replace(held.name, "scene").replace(Path(held.name).name, "scene")
         if not line.strip() or re.match(r"^.*scene: (fine|\d+ problems?)$", line.strip()):
@@ -439,6 +445,8 @@ def _checked(vim3d: Path, scene: str, folder: Path, added: int) -> list[str]:
         if found and added:
             line = f"scene:{max(1, int(found.group(1)) - added)}:{found.group(2)}"
         out.append(line)
+    if ran.returncode == 2 and not out:
+        return ["vim3d --check found problems but did not name them"]
     return out
 
 
