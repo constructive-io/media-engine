@@ -1042,6 +1042,38 @@ Every error has one shape, whichever renderer made it: `{"code", "message",
 happened on, or null. A failed job's status is `failed` and `media draw`
 returns 1.
 
+**A scene from a prompt.** `media scene "PROMPT" OUT.vim3d` has the `text`
+model write a Vim3D scene: retrieval for 3D. Before it writes, the engine puts
+in front of it Vim3D's own command table (`vim3d --commands`, so never a stale
+copy), the rules that most often go wrong, and the library scenes most like
+the prompt (by the `embedding` slot, else by shared words) as worked examples.
+Then every answer is checked: `curve` lines are written out as points,
+`vim3d --check` names each mistake by its line, and Vim3D's export shows how
+much of the scene the camera sees. Each problem goes back to the model until
+the scene is clean or `--attempts` run out (the last try is kept beside it as
+`.unchecked.vim3d`).
+
+```sh
+media scene "eight glowing cubes orbit a white sphere, each turning to face it" ring.vim3d --frames 120
+media draw ring.vim3d out/ --frames 0-119 --video                     # see it in a second
+media draw ring.vim3d out/final --frames 0-119 --video --renderer blender
+media scene "the logo bounces to the beat" beat.vim3d --music          # for media visualize
+```
+
+| Flag | Default | What it does |
+| --- | --- | --- |
+| `--frames`, `--fps` | 150, 30 | how long the scene runs; curves are made a point a frame |
+| `--attempts` | 4 | how many times the model may try |
+| `--examples` | 3 | library scenes shown to it |
+| `--library FOLDER` | none | more scenes to learn from (each opening with a comment saying what it is) |
+| `--music` | off | the scene may use the recording's channels, for `media visualize` |
+
+The model may write `curve NAME line X1 Y1 Z1 X2 Y2 Z2 POINTS [ease in|out|inout]`,
+`curve NAME circle CX CY CZ R POINTS [from DEG to DEG]` or
+`curve NAME helix CX CY CZ R HEIGHT TURNS POINTS`; the engine writes the points
+out, so the saved scene is plain Vim3D. A small local model will do: with
+`gpt-oss:20b` a scene took two attempts and two minutes.
+
 **Splitting across machines.** Frames are named by their own number, so one
 machine renders `--frames 0-119` and another `--frames 120-239`, their
 `frames/` folders are poured into one, and `media draw FOLDER --encode --fps 30`

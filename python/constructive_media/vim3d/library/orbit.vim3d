@@ -1,0 +1,33 @@
+# A small moon circles a planet while a lamp hangs over them; the camera holds still and watches the planet. Shows: a
+# circle curve, path round and round (a closed curve loops), lookat on an object, lights that do not fade.
+
+view bgcolor 0.02 0.02 0.05
+
+add sphere 12
+name planet
+diffuse 0.3 0.5 0.9 1
+ambient 0.1 0.15 0.3 1
+specular 0.6 0.6 0.6 1
+shininess 40
+
+curve round circle 0 0 0 40 120
+
+add sphere 3
+name moon
+diffuse 0.9 0.9 0.85 1
+ambient 0.3 0.3 0.3 1
+path moon round
+lookat moon planet
+
+add light
+name lamp
+m -60 80 -60
+diffuse 1 0.95 0.9 1
+light atten 1 0 0
+
+s Cam0
+fovy 40
+zfar 3000
+position 0 50 -140
+camera lookat 0 0 0
+up 0 1 0
