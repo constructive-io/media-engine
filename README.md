@@ -39,6 +39,7 @@ record of what was made, from what, and why stays in one database.
 * 🎬 **[Takes and sync](#usage)** — `media group`, `media match` and `media sync` put the cameras and recorders that rolled together on one timeline; `media sync --check` checks the offsets and `media microphones` tells who spoke each line
 * 📏 **[Sound and picture measured](#usage)** — `media loudness`, `media audible`, `media laughter` and `media coordination` measure how loud a shot is against what surrounds it, how well a line can be heard, where people laugh and how what is lit moves
 * 🏅 **[Scores, recipes and rankings](#usage)** — `media passages`, `media flag` and `media score` turn what was measured into scores from 0 to 1; `media recipe` says which count and `media rank` lists the best
+* ⭐ **[Highlights](#the-moments-worth-cutting-out)** — `media highlights talk.mp4` finds the moments of a recording that would hold up cut out on their own, a hook, a claim, a story, a laugh, each with its times, a title, the hook, why and a score, read by a local text model with who said what, the laughs and the questions answered marked; `--brief` says what to look for
 * 🔎 **[Judged and found by meaning](#usage)** — `media judge` has a text model read the best passages, `media index` and `media search` find passages by what they mean, and `media search --cut NAME` stores the answer as a cut
 * ✅ **[Decisions that are kept](#usage)** — `media keep` and `media cut` rule a passage or a shot in or out of every ranking and cut; `media prefer` and `media fit` teach a ranker from your choices, and `media script --read` takes a marked-up script back
 * ✂️ **[Cuts and timelines](#usage)** — `media compile` picks shots that are good and unalike, `media assemble` cuts an interview from its best passages, `media cutaways` lays footage over it, and `--after` revises a cut by what `media note` said of each clip
@@ -384,6 +385,39 @@ that thinks before it answers needs it, either to be told not to
 (`{"reasoning_effort": "none"}`, on a server that takes that) or to be allowed
 enough for both (`{"max_tokens": 2000}`); `media judge` says so when a model
 spends everything it was allowed and answers nothing.
+
+### The moments worth cutting out
+
+`media highlights` works on one recording, with no footage library or
+database: give it a video and it says which stretches of it would hold up as
+clips on their own.
+
+```sh
+media highlights talk.mp4 --count 5 --save-words talk.words.json
+media highlights talk.mp4 --words talk.words.json --brief "the strongest claims about testing" --out picks.json
+```
+
+It writes the recording down word by word with who said each, as
+`media transcript` does, and cuts it into sentences. On each it measures what
+is cheap to measure: where people laugh, how loud it is against the rest, a
+question someone else answers, how many fillers. Then the text model reads the
+transcript a stretch at a time with those marked, and names the moments that
+grab in the first three seconds and stand alone: a claim, a story, tension, a
+joke that lands. A last pass weighs the best against each other and says who
+the speakers are and how they come across. Each moment is whole sentences,
+from `--shortest` to `--longest` seconds (20 and 60), with its times, a title,
+the hook, why, a score and the mood. A sentence with one of the phrases the
+flags scan hears as "do not use this" ("off the record", "don't use that", "do
+not use that", "cut that", "don't record", "not for the video", "delete that"),
+and the three sentences after it, are never sent to the model and never
+picked. Other ways of saying it are not caught: read a recording before sending
+it to a hosted model.
+A clip never opens on a "so", a "yeah" or a reply: it starts at the next
+sentence that stands up. `considered` in the JSON lists every moment that
+was weighed, for a person to see what else was in the running.
+`--save-words` keeps the words so a second look need not write the recording
+down again. A small local model will do; a larger one, or a hosted one, is a
+setting.
 
 Try a model on a few passages you know before trusting it. One that marks
 filler as highly as an explanation adds noise, and small ones are strict to a
