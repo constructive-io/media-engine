@@ -113,6 +113,19 @@ class Plans(unittest.TestCase):
 
 
 class Writing(unittest.TestCase):
+    def test_a_short_that_follows_whoever_talks_follows_each_lines_speaker(self):
+        from constructive_media.shorts import edit
+
+        chosen = {"title": "Talk", "lines": [{"who": "HOST", "start": 1.0, "end": 3.0, "text": "Why?"},
+                                             {"who": "GUEST", "start": 3.2, "end": 6.0, "text": "Because."}]}
+        with tempfile.TemporaryDirectory() as folder:
+            (Path(folder) / "talk.mp4").write_bytes(b"")
+            script = edit.write(Path(folder) / "s.conv", video=Path(folder) / "talk.mp4", chosen=chosen, characters={},
+                                aspect="9:16", size=(1080, 1920), loud=-14, captions=False, framing="speaker")
+            made = edit.plan(script)
+        follows = [(k["value"], k["at"]) for k in made["keys"] if k["property"] == "follow"]
+        self.assertEqual(follows[-2:], [("HOST", 0.0), ("GUEST", 2.2)])
+
     def test_the_script_of_a_short_reads_back_as_the_same_cut(self):
         from constructive_media.shorts import edit
 

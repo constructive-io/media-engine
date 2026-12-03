@@ -128,6 +128,8 @@ How it is made, in one pass of ffmpeg:
   the face whose mouth moves while it speaks, across all the lines of the short, so a listener can be
   followed too. That is `media reframe`'s matching; without it, a name is followed by the faces, and
   the render says so.
+  A short framed by following whoever is talking is written that way: each line `follow:` its own
+  speaker.
 - **Joins** are xfade's transitions; a transition overlaps the two pictures by its length. **The
   sound** is laid out apart from the picture: each line's sound runs to the middle of its join, moved
   by `lead:` or `trail:`, with a crossfade.

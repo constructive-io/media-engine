@@ -690,6 +690,8 @@ def write(target: str | Path, *, video: str | Path, chosen: dict[str, Any], char
     target = Path(target)
     # Relative to the script, as the recording was named (a link is kept as a link).
     where = os.path.relpath(os.path.abspath(Path(video).expanduser()), os.path.abspath(target.parent))
+    # Following whoever is talking is written as each line following its own speaker, by name.
+    speaking = framing == "speaker"
     follow = {"face": "faces", "group": "group", "middle": "centre", "fit": "fit"}.get(framing, "faces")
     said = {line["who"] for line in chosen["lines"]}
     out = [f"# {chosen['title']}: a short cut from {Path(video).name} by `media shorts`."]
@@ -712,7 +714,8 @@ def write(target: str | Path, *, video: str | Path, chosen: dict[str, Any], char
             out.append(f"# {line['who']}, said over the line before ({_clock(line['start'])}-{_clock(line['end'])}): {words}")
             continue
         trim = f", in:{_clock(reached)}" if line["start"] < reached else ""
-        out.append(f"{line['who']}[start:{_clock(line['start'])}, end:{_clock(line['end'])}{trim}]: {words}")
+        who = f", follow:{line['who']}" if speaking else ""
+        out.append(f"{line['who']}[start:{_clock(line['start'])}, end:{_clock(line['end'])}{trim}{who}]: {words}")
         reached = max(reached, line["end"])
     target.write_text("\n".join(out) + "\n", encoding="utf-8")
     return target
