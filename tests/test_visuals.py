@@ -90,6 +90,8 @@ class Channels(unittest.TestCase):
         import numpy as np
 
         self.assertEqual(list(_scaled(np.array([1e-6] + [1.0] * 100), 50.0)[:2]), [0.0, 1.0])
+        # A short stretch 40 dB under a steady peak sits a fifth of the way up, not at the top.
+        self.assertAlmostEqual(float(_scaled(np.array([1e-4] + [1.0] * 100), 50.0)[0]), 0.2, places=3)
         silent = write_sound(self.root / "silent.wav", [(1.0, 0, 0)])
         self.assertEqual(max(visuals.channels(silent)["loudness"]), 0.0)
 

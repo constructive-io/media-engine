@@ -236,9 +236,11 @@ def _scaled(energy: Any, floor: float) -> Any:
     top = float(level.max())
     bottom = max(top - floor, float(np.percentile(level, 5)))
     if top - bottom < 1e-3:
-        # Never louder or quieter: a steady sound is all there, and silence is nothing.
-        return np.where((level > SILENT_DB) & (level >= top - floor), 1.0, 0.0)
-    return np.clip((level - bottom) / (top - bottom), 0, 1)
+        # Nearly always at its loudest: the floor sets the scale, so a steady sound is 1 and what is
+        # quieter falls below it.
+        bottom = top - floor
+    scaled = np.clip((level - bottom) / (top - bottom), 0, 1)
+    return np.where(level > SILENT_DB, scaled, 0.0)
 
 
 def _followed(values: Any, fps: int, attack: float, release: float) -> Any:
