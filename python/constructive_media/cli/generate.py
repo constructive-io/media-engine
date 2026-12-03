@@ -130,8 +130,8 @@ def register(commands: Any) -> None:
         description="Listen to a recording and draw a picture that moves with it, with the recording under it, "
                     "as in `media visualize song.wav out/song.mp4 --scene stage.vim3d`. The engine hands the "
                     "adapter channels, one value a frame: loudness, bass, mid, treble, onset and travel. Whatever "
-                    "fills the visuals slot draws with them, and nothing built in does: an adapter for one is a "
-                    "plugin.",
+                    "fills the visuals slot draws with them: vim3d, built in, draws a Vim3D scene with the vim3d "
+                    "program, which is installed separately.",
     )
     command.add_argument("recording", help="a recording, or a video with sound")
     command.add_argument("output", help="where to write it: an .mp4 or a .mov")
@@ -154,6 +154,29 @@ def register(commands: Any) -> None:
     command.add_argument("--adapter", metavar="NAME", help="which visualizer draws, when there is more than one")
     command.add_argument("--json", action="store_true", help="print the whole report as JSON")
     command.set_defaults(run=run_visualize)
+
+    command = commands.add_parser(
+        "draw", help="render a scene into numbered frames, with the renderer the job names",
+        description="Render a scene file into numbered frames in a folder, with `result.json` beside them saying "
+                    "what was made, how long it took and what went wrong. `vim3d` (built in) draws Vim3D scenes "
+                    "in OpenGL for quick previews; `blender` (a plugin) renders glTF or USD with Cycles or EEVEE "
+                    "for final frames, and renders a Vim3D scene by exporting it to glTF first. As in "
+                    "`media draw stage.vim3d out/ --frames 0-89 --video`, or `media draw job.json`.",
+    )
+    command.add_argument("scene", help="the scene (.vim3d, .glb, .gltf, .usda, ...), or a job file (.json)")
+    command.add_argument("folder", nargs="?", help="where the frames and result.json go (a job file says its own)")
+    command.add_argument("--renderer", metavar="NAME", help="vim3d, blender, ...: which renders it (default: as "
+                         "configured, else the one installed renderer that reads the scene)")
+    command.add_argument("--engine", help="the renderer's engine: blender's cycles or eevee; vim3d's opengl")
+    command.add_argument("--size", type=_size, metavar="WxH", help="the frames' size in pixels (default: 1280x720)")
+    command.add_argument("--frames", type=_frames, metavar="N|FIRST-LAST",
+                         help="one frame, or a range with both ends rendered (default: the scene's own)")
+    command.add_argument("--samples", type=int, metavar="N", help="samples a pixel (default: the renderer's)")
+    command.add_argument("--format", choices=("png", "exr"), help="what each frame is written as (default: png)")
+    command.add_argument("--fps", type=int, help="frames a second, for animation and the video (default: 30)")
+    command.add_argument("--video", action="store_true", default=None, help="also encode video.mp4 from PNG frames")
+    command.add_argument("--json", action="store_true", help="print the whole result as JSON")
+    command.set_defaults(run=run_render)
 
 
 def _size(said: str) -> tuple[int, int]:
@@ -358,6 +381,58 @@ def run_visualize(arguments: argparse.Namespace) -> None:
     print(f"  drawn in {told['took']:.1f} s by {told['adapter']} {told['model']}".rstrip())
     if told["features"]:
         print(f"  channels in {told['features']}")
+
+
+def _frames(given: str) -> tuple[int, int]:
+    """N, or FIRST-LAST."""
+    first, _, last = given.partition("-")
+    try:
+        span = (int(first), int(last or first))
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"a frame or two, as 12 or 1-240, not {given!r}") from None
+    if span[0] < 0 or span[1] < span[0]:
+        raise argparse.ArgumentTypeError(f"the first frame is 0 or more and the last no earlier, not {given!r}")
+    return span
+
+
+def run_render(arguments: argparse.Namespace) -> int:
+    import json
+    from dataclasses import replace
+
+    from .. import render
+
+    given = Path(arguments.scene)
+    if given.suffix.lower() == ".json" and arguments.folder is None:
+        job = render.load(given)
+    elif arguments.folder is None:
+        raise render.RenderError("settings", "say where the frames go: media draw SCENE FOLDER, or a job file")
+    else:
+        job = render.RenderJob(scene=given, folder=Path(arguments.folder))
+    changes: dict[str, Any] = {k: getattr(arguments, k) for k in ("engine", "samples", "format", "fps", "video")
+                               if getattr(arguments, k) is not None}
+    if arguments.size:
+        changes["width"], changes["height"] = arguments.size
+    if arguments.frames:
+        changes["start"], changes["end"] = arguments.frames
+    job = replace(job, settings=replace(job.settings, **changes), renderer=arguments.renderer or job.renderer)
+    told = render.run(job, progress=lambda line: print(line, file=sys.stderr))
+    if arguments.json:
+        print(json.dumps(told, indent=2, ensure_ascii=False))
+    else:
+        frames = told["frames"]
+        if frames:
+            print(f"{told['folder']}: {len(frames)} frames ({frames[0]['frame']} to {frames[-1]['frame']}) by "
+                  f"{told['renderer']} ({told['engine']}) in {told['timings']['total']:.1f} s")
+        if told["bridge"]:
+            print(f"  exported from {told['bridge']['from']} to {told['bridge']['scene']} first")
+        if told["video"]:
+            print(f"  {told['video']}")
+        for note in told["notes"] + (told["bridge"] or {}).get("notes", []):
+            print(f"  {note}")
+        for error in told["errors"]:
+            where = f" (frame {error['frame']})" if error["frame"] is not None else ""
+            print(f"media: {error['code']}: {error['message']}{where}", file=sys.stderr)
+    return 0 if told["status"] == "done" else 1
 
 
 def run_lipsync(arguments: argparse.Namespace) -> None:

@@ -81,9 +81,9 @@ a package of its own:
 | [`ltx-video`](https://github.com/constructive-io/media-engine-plugins/tree/main/plugins/ltx-video) | `video` | `ltx` | A still made to move: `media generate video "…" --from PICTURE --adapter ltx` |
 | [`demucs-separation`](https://github.com/constructive-io/media-engine-plugins/tree/main/plugins/demucs-separation) | `separation` | `demucs` | `media separate`: a voice taken out from over music |
 | [`latentsync-lipsync`](https://github.com/constructive-io/media-engine-plugins/tree/main/plugins/latentsync-lipsync) | `lip_sync` | `latentsync` | `media lipsync`: the face in a video made to say a recording |
-| [`vim3d-visuals`](https://github.com/constructive-io/media-engine-plugins/tree/main/plugins/vim3d-visuals) | `visuals` | `vim3d` | `media visualize`: a Vim3D scene that moves with a recording |
+| [`blender-render`](https://github.com/constructive-io/media-engine-plugins/tree/main/plugins/blender-render) | `render` | `blender` | `media draw --renderer blender`: final frames of a glTF, USD or Vim3D scene, with Cycles or EEVEE |
 
-The `voice_conversion`, `separation`, `lip_sync` and `visuals` slots have nothing built in, so the
+The `voice_conversion`, `separation` and `lip_sync` slots have nothing built in, so the
 commands that use them run only when a plugin fills the slot. Each plugin's README says
 what its code and its model are under. Read it before you install one.
 
