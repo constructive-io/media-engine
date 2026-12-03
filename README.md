@@ -406,8 +406,12 @@ grab in the first three seconds and stand alone: a claim, a story, tension, a
 joke that lands. A last pass weighs the best against each other and says who
 the speakers are and how they come across. Each moment is whole sentences,
 from `--shortest` to `--longest` seconds (20 and 60), with its times, a title,
-the hook, why, a score and the mood. A sentence in which someone asks for it
-not to be used, and the few after it, are never sent and never picked.
+the hook, why, a score and the mood. A sentence with one of the phrases the
+flags scan hears as "do not use this" ("off the record", "don't use that", "do
+not use that", "cut that", "don't record", "not for the video", "delete that"),
+and the three sentences after it, are never sent to the model and never
+picked. Other ways of saying it are not caught: read a recording before sending
+it to a hosted model.
 A clip never opens on a "so", a "yeah" or a reply: it starts at the next
 sentence that stands up. `considered` in the JSON lists every moment that
 was weighed, for a person to see what else was in the running.
