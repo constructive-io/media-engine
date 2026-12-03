@@ -187,7 +187,8 @@ def make(
     picks = pick(lines, count, shortest=shortest, longest=longest)
     if not picks:
         raise ShortsError(f"no stretch of whole lines lasts {shortest:g} to {longest:g} s in {Path(script).name}")
-    size = ASPECTS[aspect] or (int(shown.width) // 2 * 2, int(shown.height or 0) // 2 * 2)
+    shown_w, shown_h = _shown_size(source, shown)
+    size = ASPECTS[aspect] or (shown_w // 2 * 2, shown_h // 2 * 2)
     finder = finder if finder is not None or aspect == "original" else _finder(settings)
     made = []
     for number, chosen in enumerate(picks, start=1):
@@ -200,7 +201,7 @@ def make(
             overlay = _captions(chosen, size, Path(work), font) if captions else None
             _cut(source, target, chosen, crop, size, overlay, loud)
         still = out / f"{name}.jpg"
-        ffmpeg.run(ffmpeg.FFMPEG, "-hide_banner", "-loglevel", "error", "-y", "-ss", "1.0", "-i", target,
+        ffmpeg.run(ffmpeg.FFMPEG, "-hide_banner", "-loglevel", "error", "-y", "-ss", f"{min(1.0, (chosen['end'] - chosen['start']) / 2):.3f}", "-i", target,
                    "-frames:v", "1", "-q:v", "3", still)
         made.append({"file": str(target), "still": str(still), "title": chosen["title"], "start": chosen["start"],
                      "end": chosen["end"], "seconds": round(chosen["end"] - chosen["start"], 2),
@@ -397,7 +398,7 @@ def _crop(source: Path, shown: Any, chosen: dict[str, Any], aspect: str, finder:
         best = graded[0] if graded else {"framing": "middle", "middles": [0.5], "fitted": [False], "grade": 0.0,
                                           "with_face": 0.0, "moves": 0}
         if sheet is not None and looked and graded:
-            _sheet(looked, graded[:4], share, sheet)
+            _sheet(looked, graded[:4], share, sheet, top, tall)
     segments, fit = [], []
     for k, (middle, fitted) in enumerate(zip(best["middles"], best["fitted"])):
         at = k * LOOK_EVERY
@@ -437,7 +438,7 @@ def _shown_size(source: Path, shown: Any) -> tuple[int, int]:
 
 
 def _sheet(looked: Sequence[tuple[float, list[Any], Path]], graded: Sequence[dict[str, Any]], share: float,
-           target: Path) -> None:
+           target: Path, top: float = 0.0, tall: float = 1.0) -> None:
     """A contact sheet: each framing, on the same few frames, with its grade."""
     from PIL import Image, ImageDraw
 
@@ -458,7 +459,9 @@ def _sheet(looked: Sequence[tuple[float, list[Any], Path]], graded: Sequence[dic
                 cell.paste(small, (0, (fh - small.height) // 2))
             else:
                 left = int(min(max(g["middles"][k] * fw - cw / 2, 0), fw - cw))
-                cell = frame.crop((left, 0, left + cw, fh)).resize((cell_w, fh))
+                upper = int(top * fh) if tall < 0.999 else 0
+                lower = upper + int(tall * fh) if tall < 0.999 else fh
+                cell = frame.crop((left, upper, left + cw, lower)).resize((cell_w, fh))
             row.paste(cell, (col * cell_w, 28))
         ImageDraw.Draw(row).text((6, 6), f"{g['framing']}: grade {g['grade']:.2f}, a face in "
                                         f"{round(100 * g['with_face'])}% of frames, {g['moves']} moves",

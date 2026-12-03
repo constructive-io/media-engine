@@ -217,6 +217,11 @@ class Made(unittest.TestCase):
                            aspect="1:1", finder=Finder())
         self.assertEqual((ffmpeg.probe(told["shorts"][0]["file"]).width,
                           ffmpeg.probe(told["shorts"][0]["file"]).height), (1080, 1080))
+        whole = shorts.make(stored, self.root / "w", script=self.script, count=1, shortest=10, longest=20,
+                            aspect="original")
+        self.assertEqual(whole["size"], [360, 640])
+        made = ffmpeg.probe(whole["shorts"][0]["file"])
+        self.assertEqual((made.width, made.height), (360, 640))
 
     def test_original_size_and_what_cannot_be_made(self):
         from constructive_media import ffmpeg, shorts
