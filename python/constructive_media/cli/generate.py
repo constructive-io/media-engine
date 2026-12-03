@@ -187,6 +187,27 @@ def register(commands: Any) -> None:
     command.add_argument("--json", action="store_true", help="print the whole result as JSON")
     command.set_defaults(run=run_render)
 
+    command = commands.add_parser(
+        "scene", help="write a Vim3D scene from a prompt, checked by Vim3D",
+        description="Have the engine's text model write a Vim3D scene for a prompt, grounded in Vim3D's own command "
+                    "table and the library's scenes most like it, and checked: vim3d --check names each mistake and "
+                    "the camera must see the scene, and the model fixes what is wrong until it is clean. As in "
+                    "`media scene \"an orb climbs a spiral staircase\" stairs.vim3d`, then `media draw stairs.vim3d out/ "
+                    "--frames 0-149 --video`.",
+    )
+    command.add_argument("prompt", help="what the scene is to be, in words")
+    command.add_argument("output", help="where to write the scene (.vim3d)")
+    command.add_argument("--frames", type=int, default=150, help="how many frames it runs (default: 150)")
+    command.add_argument("--fps", type=int, default=30, help="frames a second (default: 30)")
+    command.add_argument("--attempts", type=int, default=4, help="how many times the model may try (default: 4)")
+    command.add_argument("--examples", type=int, default=3, help="library scenes shown to it (default: 3)")
+    command.add_argument("--library", action="append", default=[], metavar="FOLDER",
+                         help="a folder of .vim3d scenes to add to the library (more than once for more)")
+    command.add_argument("--music", action="store_true", help="the scene is to be moved by a recording's channels, "
+                         "for media visualize")
+    command.add_argument("--json", action="store_true", help="print the whole report as JSON")
+    command.set_defaults(run=run_scene)
+
 
 def _size(said: str) -> tuple[int, int]:
     wide, _, tall = said.lower().partition("x")
@@ -451,6 +472,27 @@ def run_render(arguments: argparse.Namespace) -> int:
         for error in told["errors"]:
             where = f" (frame {error['frame']})" if error["frame"] is not None else ""
             print(f"media: {error['code']}: {error['message']}{where}", file=sys.stderr)
+    return 0 if told["status"] == "done" else 1
+
+
+def run_scene(arguments: argparse.Namespace) -> int:
+    import json
+
+    from ..vim3d import writing
+
+    told = writing.write(arguments.prompt, arguments.output, frames=arguments.frames, fps=arguments.fps,
+                         attempts=arguments.attempts, examples=arguments.examples,
+                         folders=[Path(f) for f in arguments.library], music=arguments.music,
+                         progress=lambda line: print(line, file=sys.stderr))
+    if arguments.json:
+        print(json.dumps(told, indent=2, ensure_ascii=False))
+    elif told["status"] == "done":
+        tries = len(told["attempts"])
+        print(f"{told['scene']}: written by {told['model']} in {tries} attempt{'s' if tries != 1 else ''}, "
+              f"from {', '.join(told['examples'])}")
+    else:
+        print(f"media: no clean scene in {len(told['attempts'])} attempts; the last is at {told.get('kept')}",
+              file=sys.stderr)
     return 0 if told["status"] == "done" else 1
 
 

@@ -1,0 +1,45 @@
+vim3d 2
+# The Constructive logo, its six cubes (the brand kit's MARK_GRID) falling into place one by one, each on a beat,
+# on brand blue. Shows: define with parameters, at FRAME to make things happen on a frame, a brand colour behind,
+# white lit cubes, a camera on the isometric diagonal.
+
+view bgcolor 0.004 0.631 1.0
+
+# dropcube NAME X Y LAND: a cube that waits out of sight and lands at (X, Y) on frame LAND
+define dropcube NAME X Y LAND
+add cube
+name $NAME
+compute
+m $X 400 0
+diffuse 1 1 1 1
+ambient 0.75 0.85 0.95 1
+at $LAND s $NAME
+at $LAND position $X $Y 0
+end
+
+# a cell at row r, column c of the grid is a cube at x = -10 c, y = 10 (3 - r)
+dropcube c1 -10 30 27
+dropcube c2 -20 30 36
+dropcube c3 0 20 63
+dropcube c4 0 10 68
+dropcube c5 -10 0 99
+dropcube c6 -20 0 108
+
+add light
+name key
+m 0 420 25
+diffuse 1 1 1 1
+light atten 1 0 0
+
+add light
+name side
+m 400 80 -40
+diffuse 0.5 0.55 0.6 1
+light atten 1 0 0
+
+s Cam0
+fovy 9
+zfar 3000
+position 255 280 -255
+camera lookat -5 20 5
+up 0 1 0
