@@ -112,6 +112,17 @@ class Pieces(unittest.TestCase):
                                  "up": [0, 1, 0], "fovy": 40}]}
         self.assertEqual(writing.seen(exported, aspect=16 / 9), [0.5, 1.0])
 
+    def test_no_vim3d_is_told_in_a_line(self):
+        from unittest import mock
+
+        from constructive_media.settings import Settings
+        from constructive_media.vim3d import writing
+
+        settings = Settings.from_env({"CONSTRUCTIVE_MEDIA_EXTRA_VISUALS": '{"binary": "/nowhere/vim3d"}'})
+        with mock.patch("shutil.which", lambda name: None), \
+                self.assertRaisesRegex(writing.SceneWriteError, "no vim3d program there"):
+            writing.write("a ball", Path(tempfile.gettempdir()) / "x.vim3d", settings=settings, writer=Writer([]))
+
     def test_the_scene_in_an_answer(self):
         from constructive_media.vim3d import writing
 

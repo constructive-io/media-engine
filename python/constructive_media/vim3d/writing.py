@@ -293,8 +293,13 @@ def write(
         raise SceneWriteError("frames and attempts are numbers above 0")
     settings = settings or Settings.from_env()
     target = Path(target).expanduser()
-    vim3d = Path(program).expanduser().resolve() if program else Vim3D(settings=settings).binary(
-        Vim3D(settings=settings).render_options()["binary"])
+    from . import _Failed
+
+    try:
+        vim3d = Path(program).expanduser().resolve() if program else Vim3D(settings=settings).binary(
+            Vim3D(settings=settings).render_options()["binary"])
+    except _Failed as failed:
+        raise SceneWriteError(str(failed)) from None
     able = abilities(vim3d)
     if not able["check"]:
         raise SceneWriteError(f"{vim3d} cannot check scenes (vim3d --check): build a newer Vim3D")
