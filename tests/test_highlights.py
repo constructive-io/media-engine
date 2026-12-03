@@ -182,6 +182,28 @@ class Found(unittest.TestCase):
         self.assertIsNone(highlights._hooked(said, 2, "Really, why do you say that?", last=2))
         self.assertIsNotNone(highlights._hooked(said, 2, "Really, why do you say that?", last=3))
 
+    def test_a_moment_is_never_widened_into_what_was_held_back(self):
+        from constructive_media import highlights
+
+        talk = words_of([("A", 0.0, "Here is the big claim about databases right now."),
+                         ("B", 5.0, "That part is off the record, okay."), ("B", 9.0, "The secret is March.")])
+        told = highlights.find(None, words=talk, shortest=8.0, longest=30.0, writer=Writer([
+            {"moments": [{"from": 1, "to": 1, "title": "Claim", "hook": "the big claim about databases",
+                          "why": "", "score": 9, "sentiment": ""}]}, {"scores": {}}]))
+        self.assertEqual(told["highlights"], [])
+        self.assertNotIn("March", json.dumps(told))
+
+    def test_a_moment_cut_at_a_word_shows_only_its_words(self):
+        from constructive_media import highlights
+
+        said = highlights.sentences(words_of([("A", 0.0, " ".join(f"w{k}" for k in range(100)) + ".")]))
+        last, ends = highlights._within(said, 0, 0, None, 5.0, 20.0)
+        moment = {"first": 0, "last": last, "begins": None, "ends": ends, "title": "", "hook": "", "why": "",
+                  "score": 1, "sentiment": ""}
+        shown = highlights._shown(said, moment)
+        self.assertNotIn("w99", shown["text"])
+        self.assertNotIn("w99", "\n".join(highlights._clipped(said, moment)))
+
     def test_overlapping_picks_keep_the_better(self):
         told = self.pick([
             {"moments": [{"from": 3, "to": 5, "title": "A", "hook": "", "why": "", "score": 8, "sentiment": ""},

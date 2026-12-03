@@ -315,7 +315,8 @@ def _within(said: Sequence[Sentence], first: int, last: int, begins: float | Non
     sentence alone runs too long. None when it cannot be made long enough.
     """
     start = begins if begins is not None else said[first].start
-    while said[last].end - start < shortest and last + 1 < len(said) and said[last + 1].end - start <= longest:
+    while (said[last].end - start < shortest and last + 1 < len(said) and said[last + 1].end - start <= longest
+           and not said[last + 1].signals.get("held")):
         last += 1
     while said[last].end - start > longest and last > first:
         last -= 1
@@ -402,6 +403,9 @@ def find(
             if kept is None:
                 continue
             last, ends = kept
+            # Whatever it was widened to, nothing held back may be in it.
+            if any(s.signals.get("held") for s in said[first:last + 1]):
+                continue
             found.append({"first": first, "last": last, "begins": begins, "ends": ends,
                           "title": str(moment.get("title") or "").strip(),
                           "hook": str(moment.get("hook") or "").strip(), "why": str(moment.get("why") or "").strip(),
@@ -414,7 +418,7 @@ def find(
         clips = "\n\n".join(
             f"Clip {k}: {m['title']} ({_clock(said[m['first']].start)}-{_clock(said[m['last']].end)})\n"
             f"Hook: {m['hook']}\nWhy: {m['why']}\nScore: {m['score']}\n"
-            + "\n".join(_line(s) for s in said[m["first"]:m["last"] + 1]) for k, m in enumerate(found, start=1))
+            + "\n".join(_clipped(said, m)) for k, m in enumerate(found, start=1))
         final = _ask(writer, FINAL.format(brief=asked, clips=clips,
                                           brief_rule=", and how well it fits what to look for" if brief else ""),
                      "weighing", progress) or {}
@@ -486,8 +490,9 @@ def _shown(said: Sequence[Sentence], moment: Mapping[str, Any]) -> dict[str, Any
         "title": moment["title"],
         "hook": moment["hook"], "why": moment["why"], "score": round(moment["score"], 2),
         "sentiment": moment["sentiment"], "speakers": speakers,
-        "text": " ".join(f"{s.speaker}: {_from(s, begins) if k == 0 else s.text}"
-                         if k == 0 or s.speaker != span[k - 1].speaker else s.text for k, s in enumerate(span)),
+        "text": " ".join(f"{s.speaker}: {_said(s, moment, k, len(span))}"
+                         if k == 0 or s.speaker != span[k - 1].speaker else _said(s, moment, k, len(span))
+                         for k, s in enumerate(span)),
         "signals": {"laughs": sum(s.signals.get("laughs", 0) for s in span),
                     "answered": any(s.signals.get("answered") for s in span),
                     "fillers": round(sum(s.signals.get("fillers", 0.0) for s in span) / len(span), 3)},
@@ -499,3 +504,28 @@ def _from(sentence: Sentence, begins: float | None) -> str:
     if begins is None or not sentence.words or begins <= sentence.start:
         return sentence.text
     return " ".join(str(w["text"]).strip() for w in sentence.words if float(w["start"]) >= begins - 1e-6).strip()
+
+
+def _said(sentence: Sentence, moment: Mapping[str, Any], k: int, of: int) -> str:
+    """A sentence of a moment as far as the moment has it: from its start in the first, to its end in the last."""
+    begins = moment.get("begins") if k == 0 else None
+    ends = moment.get("ends") if k == of - 1 else None
+    if (begins is None or begins <= sentence.start) and ends is None:
+        return sentence.text
+    if not sentence.words:
+        return sentence.text
+    return " ".join(str(w["text"]).strip() for w in sentence.words
+                    if (begins is None or float(w["start"]) >= begins - 1e-6)
+                    and (ends is None or float(w["end"]) <= ends + 1e-6)).strip()
+
+
+def _clipped(said: Sequence[Sentence], moment: Mapping[str, Any]) -> list[str]:
+    """The moment's lines as the model is shown them, cut where the moment starts and ends."""
+    span = said[moment["first"]:moment["last"] + 1]
+    lines = []
+    for k, s in enumerate(span):
+        line = _line(s)
+        if not s.signals.get("held") and (k == 0 or k == len(span) - 1):
+            line = line.replace(s.text, _said(s, moment, k, len(span)), 1)
+        lines.append(line)
+    return lines
