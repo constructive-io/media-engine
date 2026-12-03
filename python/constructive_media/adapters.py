@@ -57,6 +57,7 @@ SLOTS: dict[str, str] = {
     "text": "text generation and judgement",
     "embedding": "text and image embeddings",
     "browser": "a page opened and watched, for a film of it",
+    "visuals": "a moving picture drawn in time with a recording",
 }
 
 

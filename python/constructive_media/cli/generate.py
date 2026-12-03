@@ -8,6 +8,8 @@ import time
 from pathlib import Path
 from typing import Any
 
+from .. import visuals as visuals_defaults
+
 #: How often `media collect --wait` asks again.
 EVERY_S = 10.0
 
@@ -122,6 +124,36 @@ def register(commands: Any) -> None:
     command.add_argument("--adapter", metavar="NAME", help="which syncer moves the mouth, when there is more than one")
     command.add_argument("--json", action="store_true", help="print the whole report as JSON")
     command.set_defaults(run=run_lipsync)
+
+    command = commands.add_parser(
+        "visualize", help="draw a moving picture in time with a recording",
+        description="Listen to a recording and draw a picture that moves with it, with the recording under it, "
+                    "as in `media visualize song.wav out/song.mp4 --scene stage.vim3d`. The engine hands the "
+                    "adapter channels, one value a frame: loudness, bass, mid, treble, onset and travel. Whatever "
+                    "fills the visuals slot draws with them, and nothing built in does: an adapter for one is a "
+                    "plugin.",
+    )
+    command.add_argument("recording", help="a recording, or a video with sound")
+    command.add_argument("output", help="where to write it: an .mp4 or a .mov")
+    command.add_argument("--scene", metavar="FILE", help="what to draw, in the adapter's own words (default: its own)")
+    command.add_argument("--fps", type=int, default=visuals_defaults.FPS, help="frames, and channel values, a second (default: 30)")
+    command.add_argument("--size", type=_size, default=(visuals_defaults.WIDTH, visuals_defaults.HEIGHT), metavar="WxH",
+                         help="the picture's size in pixels, two even numbers (default: 1280x720)")
+    command.add_argument("--from", dest="start", type=float, default=0.0, metavar="SECONDS",
+                         help="where in the recording to start (default: its start)")
+    command.add_argument("--to", dest="end", type=float, metavar="SECONDS", help="where to stop (default: its end)")
+    command.add_argument("--floor", type=float, default=visuals_defaults.FLOOR_DB, metavar="DB",
+                         help="decibels under the loudest moment that count as silence (default: 50)")
+    command.add_argument("--attack", type=float, default=visuals_defaults.ATTACK_S, metavar="SECONDS",
+                         help="how quickly a channel rises to a louder sound (default: 0.03)")
+    command.add_argument("--release", type=float, default=visuals_defaults.RELEASE_S, metavar="SECONDS",
+                         help="how slowly it falls back (default: 0.25)")
+    command.add_argument("--bands", type=_bands, default=visuals_defaults.BANDS, metavar="LOW,HIGH",
+                         help="the frequencies in Hz between bass, mid and treble (default: 250,2000)")
+    command.add_argument("--features", metavar="FILE", help="also write the channels to this JSON file")
+    command.add_argument("--adapter", metavar="NAME", help="which visualizer draws, when there is more than one")
+    command.add_argument("--json", action="store_true", help="print the whole report as JSON")
+    command.set_defaults(run=run_visualize)
 
 
 def _size(said: str) -> tuple[int, int]:
@@ -281,6 +313,51 @@ def run_synthetic(arguments: argparse.Namespace) -> int:
     clips = len({(one.timeline, one.number) for one in found})
     print(f"{clips} {'clip' if clips == 1 else 'clips'} that nobody filmed")
     return 1
+
+
+def _size(given: str) -> tuple[int, int]:
+    """WIDTHxHEIGHT, two even numbers of pixels."""
+    try:
+        width, height = (int(n) for n in given.lower().split("x"))
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"WIDTHxHEIGHT, as 1280x720, not {given!r}") from None
+    if width <= 0 or height <= 0 or width % 2 or height % 2:
+        raise argparse.ArgumentTypeError(f"two even numbers of pixels, not {given!r}")
+    return width, height
+
+
+def _bands(given: str) -> tuple[float, float]:
+    """LOW,HIGH in Hz, the lower first."""
+    try:
+        low, high = (float(n) for n in given.split(","))
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"two frequencies in Hz, as 250,2000, not {given!r}") from None
+    if not 0 < low < high:
+        raise argparse.ArgumentTypeError(f"two frequencies in Hz, the lower first, not {given!r}")
+    return low, high
+
+
+def run_visualize(arguments: argparse.Namespace) -> None:
+    import json
+
+    from .. import visuals
+
+    width, height = arguments.size
+    bands = arguments.bands
+    told = visuals.visualize(
+        arguments.recording, arguments.output, scene=arguments.scene, fps=arguments.fps, width=width,
+        height=height, start=arguments.start, end=arguments.end, floor=arguments.floor, attack=arguments.attack,
+        release=arguments.release, bands=bands, features=arguments.features, adapter=arguments.adapter,
+    )
+    if arguments.json:
+        print(json.dumps(told, indent=2, ensure_ascii=False))
+        return
+    wide, tall = told["size"]
+    print(f"{told['output']}: {told['seconds']:.1f} s at {wide}x{tall}, {told['frames']} frames moved by "
+          f"{told['recording']}")
+    print(f"  drawn in {told['took']:.1f} s by {told['adapter']} {told['model']}".rstrip())
+    if told["features"]:
+        print(f"  channels in {told['features']}")
 
 
 def run_lipsync(arguments: argparse.Namespace) -> None:

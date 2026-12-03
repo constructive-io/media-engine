@@ -201,10 +201,11 @@ is reached through a plugin, never from this repository; see
 
 ## Slots with no model yet
 
-`voice_conversion`, `separation` and `lip_sync` have no built-in adapter, and
+`voice_conversion`, `separation`, `lip_sync` and `visuals` have no built-in adapter, and
 so no model is named for them here. `voice_conversion` is filled by a plugin
 ([voice conversion](./ADAPTERS.md#voice-conversion)), and so is `separation`
 ([separation](./ADAPTERS.md#separation)), by a model whose weights are for
 research, and `lip_sync` ([lip sync](./ADAPTERS.md#lip-sync)), by a model
 whose weights say what they may not be used for and whose face models are
-for non-commercial research.
+for non-commercial research. `visuals` ([visuals](./ADAPTERS.md#visuals)) runs
+no model: it is filled by a plugin that drives the Vim3D program.
