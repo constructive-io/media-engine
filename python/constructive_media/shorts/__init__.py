@@ -22,6 +22,8 @@ What is written in `folder`:
 
     short-01-postgres-was-built-for.mp4   ...   each short
     short-01-postgres-was-built-for.jpg   ...   a still from it
+    short-01-postgres-was-built-for.conv  ...   its script: edit it and make it again with
+                                                `media shorts render` (see shorts/edit.py)
     shorts.json                                 every short: where it came from, its title, why it was picked
     index.md                                    the same, to read
     script.conv                                 the recording's script, when it was made here
@@ -186,6 +188,7 @@ def make(
                 progress("writing the recording's script (once; it is kept as script.conv)")
             written.write(source, script, settings=settings)
     lines = lines_of(script)
+    characters = _characters(script)
     picks = pick(lines, count, shortest=shortest, longest=longest)
     if not picks:
         raise ShortsError(f"no stretch of whole lines lasts {shortest:g} to {longest:g} s in {Path(script).name}")
@@ -200,6 +203,11 @@ def make(
         crop = _crop(source, shown, chosen, aspect, finder, sheet=out / f"{name}.framings.png",
                      speaker=speaker, settings=settings)
         target = out / f"{name}.mp4"
+        from . import edit
+
+        written = edit.write(out / f"{name}.conv", video=source, chosen=chosen, characters=characters, aspect=aspect,
+                             size=size, loud=loud, captions=captions, framing=crop["framing"],
+                             note=f"picked for: {'; '.join(chosen['why'][:4])}", font=font)
         with tempfile.TemporaryDirectory(prefix="shorts-") as work:
             overlay = _captions(chosen, size, Path(work), font) if captions else None
             _cut(source, target, chosen, crop, size, overlay, loud)
@@ -209,12 +217,23 @@ def make(
         made.append({"file": str(target), "still": str(still), "title": chosen["title"], "start": chosen["start"],
                      "end": chosen["end"], "seconds": round(chosen["end"] - chosen["start"], 2),
                      "score": chosen["score"], "why": chosen["why"], "speakers": chosen["speakers"],
-                     "framed": crop["how"], "framings": crop["grades"], "text": " ".join(line["text"] for line in chosen["lines"])})
+                     "framed": crop["how"], "framings": crop["grades"], "script": str(written),
+                     "text": " ".join(line["text"] for line in chosen["lines"])})
     told = {"video": str(source), "script": str(script), "folder": str(out), "aspect": aspect, "size": list(size),
             "picked_by": "counting (no model)", "shorts": made}
     (out / "shorts.json").write_text(json.dumps(told, indent=2, ensure_ascii=False), encoding="utf-8")
     (out / "index.md").write_text(_index(told), encoding="utf-8")
     return told
+
+
+def _characters(script: str | Path) -> dict[str, Any]:
+    """The characters a recording's script declares, as written there."""
+    from ..conv import parse
+
+    try:
+        return parse(Path(script).expanduser().read_text(encoding="utf-8"), source=str(script), strict=False)["characters"]
+    except Exception:
+        return {}
 
 
 def _finder(settings: Settings | None) -> Any:
@@ -279,7 +298,7 @@ def _target(faces: Sequence[Any], how: str, share: float) -> float | None:
 
 
 def _path(looked: Sequence[tuple[float, list[Any], Path]], how: str, share: float,
-          cut_at: set[int] = frozenset()) -> list[float]:
+          cut_at: set[int] = frozenset(), settle: int = 2) -> list[float]:
     """A framing's middle at each frame looked at, as an operator holds a camera: it stays with whoever it is on,
     moves only when they have been out of the middle for two looks running, and changes who it is on only at a
     cut in the recording, or when they are gone, or when someone much bigger is there."""
@@ -301,7 +320,7 @@ def _path(looked: Sequence[tuple[float, list[Any], Path]], how: str, share: floa
                 want = middle(biggest)
             if abs(want - at) > DEAD_ZONE * share:
                 away += 1
-                if away >= 2 or k in cut_at:
+                if away >= settle or k in cut_at:
                     at, away = want, 0
             else:
                 away = 0
@@ -335,9 +354,10 @@ FITTED = 0.35
 
 
 def framings(looked: Sequence[tuple[float, list[Any], Path]], share: float, top: float = 0.0,
-             tall: float = 1.0) -> list[dict[str, Any]]:
+             tall: float = 1.0, settle: int = 2) -> list[dict[str, Any]]:
     """Each way of framing the stretch, graded on every frame looked at, best first. A move at a cut in the
-    recording is free; any other costs MOVE_COST."""
+    recording is free; any other costs MOVE_COST. A face out of the middle for `settle` looks running is
+    moved to."""
     graded = []
     empty = [not faces for _, faces, _ in looked]
     cut_at = cuts(looked)
@@ -347,7 +367,7 @@ def framings(looked: Sequence[tuple[float, list[Any], Path]], share: float, top:
             middles = [0.5] * len(looked)
             fitted = [True] * len(looked)
         else:
-            middles = _path(looked, how, share, cut_at)
+            middles = _path(looked, how, share, cut_at, settle)
             # Every framing shows the whole picture where no one has been for a second or more.
             fitted = [_empty_run(empty, k) for k in range(len(looked))]
             frames = [FITTED if fitted[k] and faces else (0.0 if fitted[k] else _grade_frame(faces, m - share / 2, share, top, tall))
@@ -380,7 +400,7 @@ def _crop(source: Path, shown: Any, chosen: dict[str, Any], aspect: str, finder:
     width, height = _shown_size(source, shown)
     if aspect == "original":
         return {"w": width // 2 * 2, "h": height // 2 * 2, "y": 0, "segments": [(0.0, None, 0)], "fit": [],
-                "how": "the whole picture", "grades": []}
+                "how": "the whole picture", "grades": [], "framing": "middle"}
     want_w, want_h = ASPECTS[aspect]
     crop_h = height // 2 * 2
     crop_w = min(width, int(round(crop_h * want_w / want_h))) // 2 * 2
@@ -423,6 +443,7 @@ def _crop(source: Path, shown: Any, chosen: dict[str, Any], aspect: str, finder:
            f"frames, {best['moves']} move{'s' if best['moves'] != 1 else ''})")
     told = {"w": crop_w, "h": crop_h, "y": int(round(top * height)) // 2 * 2 if tall < 0.999 else 0,
             "segments": [tuple(s) for s in segments], "fit": [tuple(f) for f in fit], "how": how,
+            "framing": best["framing"],
             "grades": [{k: g[k] for k in ("framing", "grade", "with_face", "moves")} for g in graded]}
     if best["framing"] == "speaker":
         told.update(lefts=best["lefts"], fps=best["fps"], how=how + "; " + best["note"])
@@ -574,17 +595,24 @@ def _font(font: str | Path | None, size: int) -> Any:
 
 def _captions(chosen: dict[str, Any], size: tuple[int, int], work: Path, font: str | Path | None) -> Path:
     """The captions of a stretch as a list of pictures and how long each shows, for ffmpeg's concat."""
+    return caption_track(pieces(chosen), chosen["end"] - chosen["start"], size, work, font)
+
+
+def caption_track(timed: Sequence[tuple[float, float, str]], span: float, size: tuple[int, int], work: Path,
+                  font: str | Path | None, *, px: int | None = None, colour: tuple[int, int, int] = (255, 255, 255),
+                  highlight: tuple[int, int, int] | None = None) -> Path:
+    """Captions (start, end, words; seconds from 0) as pictures and how long each shows, for ffmpeg's concat.
+    With `highlight`, the longest word of each is drawn in that colour."""
     from PIL import Image, ImageDraw
 
     width, height = size
-    face = _font(font, max(28, int(width * 0.078)))
+    face = _font(font, int(px) if px else max(28, int(width * 0.078)))
     blank = work / "blank.png"
     Image.new("RGBA", size, (0, 0, 0, 0)).save(blank)
     listed, at = [], 0.0
-    span = chosen["end"] - chosen["start"]
     # One track shows one caption at a time: each starts at its own time, and one that is still showing when
     # the next starts (lines spoken over each other) gives way to it there.
-    timed = sorted(pieces(chosen), key=lambda piece: piece[0])
+    timed = sorted(timed, key=lambda piece: piece[0])
     for number, (start, end, words) in enumerate(timed):
         following = timed[number + 1][0] if number + 1 < len(timed) else span
         start, end = max(start, 0.0, at), min(end, span, max(following, start))
@@ -596,10 +624,15 @@ def _captions(chosen: dict[str, Any], size: tuple[int, int], work: Path, font: s
         draw = ImageDraw.Draw(picture)
         text = _wrapped(draw, words, face, int(width * 0.86))
         box = draw.multiline_textbbox((0, 0), text, font=face, align="center", stroke_width=7)
-        x = (width - (box[2] - box[0])) / 2
-        y = height * (0.68 if height > width else 0.80) - (box[3] - box[1]) / 2
-        draw.multiline_text((x, y), text, font=face, fill=(255, 255, 255, 255), align="center", stroke_width=7,
-                            stroke_fill=(0, 0, 0, 255))
+        top = height * (0.68 if height > width else 0.80) - (box[3] - box[1]) / 2
+        bright = max(words.split(), key=len) if highlight else None
+        step = (box[3] - box[1]) / max(len(text.splitlines()), 1)
+        for row, line in enumerate(text.splitlines()):
+            x = (width - draw.textlength(line, font=face)) / 2
+            for word in line.split(" "):
+                draw.text((x, top + row * step), word, font=face, fill=(*(highlight if word == bright else colour), 255),
+                          stroke_width=7, stroke_fill=(0, 0, 0, 255))
+                x += draw.textlength(word + " ", font=face)
         made = work / f"c{number:04d}.png"
         picture.save(made)
         listed.append((made, end - start))

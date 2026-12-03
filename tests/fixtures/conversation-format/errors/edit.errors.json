@@ -1,0 +1,172 @@
+[
+  {
+    "line": 5,
+    "text": "[frame follow:NOBODY]",
+    "message": "`follow:NOBODY` — follow a character (HOST) or one of faces, group, centre, wide, fit"
+  },
+  {
+    "line": 6,
+    "text": "[frame zoom:20]",
+    "message": "`zoom:20` — 20 is out of range for zoom; use 1 to 8"
+  },
+  {
+    "line": 7,
+    "text": "[frame lens:35]",
+    "message": "`lens:` isn't a frame option — use `follow:`, `zoom:`, `x:`, `y:`, `offset:`, `ease:`, `hold:`"
+  },
+  {
+    "line": 8,
+    "text": "[frame sideways]",
+    "message": "`sideways` — a frame takes a size (9:16, 1:1, 4:5, 16:9, original), one of faces, group, centre, wide, fit, or `follow:WHO`, `zoom:N` (`zoom:1→1.3` to move), `offset:X/Y`, `x:N`, `y:N`, `ease:`, `hold:S`"
+  },
+  {
+    "line": 9,
+    "text": "[join swirl]",
+    "message": "`swirl` isn't a join — joins: cut, dissolve, fade, dip:black|white, whip:left|right, slide:left|right|up|down, wipe:left|right|up|down, zoom, circle:open|close, radial, blur, pixelize"
+  },
+  {
+    "line": 10,
+    "text": "[join dissolve for:0]",
+    "message": "`for:0` — seconds, above 0 and up to 10"
+  },
+  {
+    "line": 11,
+    "text": "[cut for:1]",
+    "message": "a cut takes no time: `[cut]`, or `[cut lead:0.4]` for the sound to come first"
+  },
+  {
+    "line": 12,
+    "text": "[cut lead:9]",
+    "message": "`lead:9` — seconds, above 0 and up to 5"
+  },
+  {
+    "line": 13,
+    "text": "[join dip:grey]",
+    "message": "`dip:grey` — a dip goes black, white"
+  },
+  {
+    "line": 14,
+    "text": "[join fade:left]",
+    "message": "`fade:left` — a fade has no way to go; write `fade`"
+  },
+  {
+    "line": 15,
+    "text": "[recipe]",
+    "message": "`[recipe]` needs a name or what to look for, e.g. `[recipe conversation]` or `[recipe talking:1 laughing:0.5]`"
+  },
+  {
+    "line": 16,
+    "text": "[recipe talking:12]",
+    "message": "`talking:12` — out of range; use 0 to 10"
+  },
+  {
+    "line": 17,
+    "text": "[captions sparkle]",
+    "message": "`sparkle` isn't a caption style — styles: pop, lines, off"
+  },
+  {
+    "line": 18,
+    "text": "[captions colour:blue]",
+    "message": "`colour:blue` — a colour is six hex digits, e.g. `#01a1ff`"
+  },
+  {
+    "line": 19,
+    "text": "[output 3:2]",
+    "message": "`3:2` isn't a size — sizes: 9:16, 1:1, 4:5, 16:9, original"
+  },
+  {
+    "line": 20,
+    "text": "[output size:1081x1920]",
+    "message": "`size:1081x1920` — two even numbers of pixels, e.g. `size:1080x1920`"
+  },
+  {
+    "line": 21,
+    "text": "[key zoom:1.2]",
+    "message": "a key belongs inside a line, before the word it falls at: `HOST: and then <key zoom:1.3> this`"
+  },
+  {
+    "line": 22,
+    "text": "HOST[start:10, end:20, in:9]: Trimmed before it starts.",
+    "message": "`in:` (9) is before the line's `start:` (10)"
+  },
+  {
+    "line": 23,
+    "text": "HOST[start:10, end:20, out:25]: Trimmed after it ends.",
+    "message": "`out:` (25) is after the line's `end:` (20)"
+  },
+  {
+    "line": 24,
+    "text": "HOST[in:3]: Trimmed with nothing to trim.",
+    "message": "`in:` and `out:` trim a line placed in a recording: give it `start:` and `end:` too"
+  },
+  {
+    "line": 25,
+    "text": "HOST[start:10, end:20, follow:NOBODY]: Followed by no one.",
+    "message": "`follow:NOBODY` — follow a character (HOST) or one of faces, group, centre, wide, fit"
+  },
+  {
+    "line": 26,
+    "text": "HOST[start:10, end:20, zoom:1->2->3]: Moved twice.",
+    "message": "`zoom:1->2->3` — a move has one start and one end, e.g. `zoom:1→1.3`"
+  },
+  {
+    "line": 27,
+    "text": "HOST[start:10, end:20, zoom:1@0 1.3]: A key with no time.",
+    "message": "`zoom:1@0 1.3` — each key is VALUE@SECONDS, e.g. `zoom:1@0 1.3@2.5`"
+  },
+  {
+    "line": 28,
+    "text": "HOST[start:10, end:20, zoom:1@2 1.3@1]: Keys out of order.",
+    "message": "`zoom:1@2 1.3@1` — keys go in time order: `@1` comes after an earlier key"
+  },
+  {
+    "line": 29,
+    "text": "HOST[start:10, end:20, zoom:1@0 1.3@15 1.4@16]: Keys after the end.",
+    "message": "a key at 15 s falls after the line ends (it plays 10 s)"
+  },
+  {
+    "line": 30,
+    "text": "HOST[start:10, end:20, offset:0.2]: Half an offset.",
+    "message": "`offset:0.2` — an offset is `X/Y`, a pan like `offset:-0.2/0→0.2/0`, or keys like `offset:0/0@0 0.2/0@3` (a slash, since a comma parts the keys)"
+  },
+  {
+    "line": 31,
+    "text": "HOST[start:10, end:20, ease:bouncy]: A strange ease.",
+    "message": "`ease:bouncy` — not one of: linear, in, out, in-out, hold"
+  },
+  {
+    "line": 32,
+    "text": "HOST[start:10, end:20]: A key <key zoom:0.5> too wide and <key tilt:3> unknown.",
+    "message": "`zoom:0.5` — 0.5 is out of range for zoom; use 1 to 8"
+  },
+  {
+    "line": 32,
+    "text": "HOST[start:10, end:20]: A key <key zoom:0.5> too wide and <key tilt:3> unknown.",
+    "message": "`tilt:3` — a key sets `follow:`, `zoom:`, `x:`, `y:`, `offset:` (and `ease:`), e.g. `<key zoom:1.25 offset:0.1/0>`"
+  },
+  {
+    "line": 33,
+    "text": "[join for:0.4]",
+    "message": "`[join]` needs how, e.g. `[join dissolve for:0.4]` — joins: cut, dissolve, fade, dip, whip, slide, wipe, zoom, circle, radial, blur, pixelize"
+  },
+  {
+    "line": 34,
+    "text": "HOST[start:10, end:20]: Framed <frame follow:NOBODY> on no one.",
+    "message": "`follow:NOBODY` — follow a character (HOST) or one of faces, group, centre, wide, fit"
+  },
+  {
+    "line": 35,
+    "text": "HOST[start:10, end:20, zoom:1@0@2]: A key with two times.",
+    "message": "`zoom:1@0@2` — each key is VALUE@SECONDS, e.g. `zoom:1@0 1.3@2.5`"
+  },
+  {
+    "line": 36,
+    "text": "[frame zoom:1.2 ease:linear ease:bouncy]",
+    "message": "`ease:bouncy` — one of linear, in, out, in-out, hold"
+  },
+  {
+    "line": 37,
+    "text": "[join constructor]",
+    "message": "`constructor` isn't a join — joins: cut, dissolve, fade, dip:black|white, whip:left|right, slide:left|right|up|down, wipe:left|right|up|down, zoom, circle:open|close, radial, blur, pixelize"
+  }
+]
