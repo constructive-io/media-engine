@@ -698,6 +698,10 @@ the picture.
   `--fps`. `--features FILE` keeps the channels as JSON to look at, or to draw
   with something else.
 - **Send ten seconds first** (`--from`, `--to`) before a whole song.
+- **Final frames to music:** add `--renderer blender` (and `--samples`,
+  `--engine`) once the Vim3D preview moves right. One command: the motion is
+  Vim3D's, the light Blender's, the song under it. `--keep FOLDER` keeps the
+  frames.
 
 ## A scene rendered into frames
 
@@ -740,7 +744,8 @@ media draw job.json
 - **Look at a frame first.** Render one (`--frames 20`) at a small size, open
   it, fix the camera and light, then the range.
 - **Long ranges split by frame numbers** (`--frames 0-119` here, `--frames
-  120-239` there): frames are named by their own number.
+  120-239` there): frames are named by their own number. Pour the `frames/`
+  folders into one and `media draw FOLDER --encode` makes the video.
 - **Settings, never code:** each renderer's binary, default engine, device and
   limits (seconds, frames, pixels, bytes) go in `CONSTRUCTIVE_MEDIA_EXTRA_RENDER`
   under its name. docs/ADAPTERS.md (Rendering) has them all.

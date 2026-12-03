@@ -28,7 +28,8 @@ What a job leaves in its folder:
 
 Frames are named by their number in the scene, not by their place in the
 job, so a long range can be split across machines (`--frames 1-120` here,
-`--frames 121-240` there) and the folders poured together.
+`--frames 121-240` there), the `frames/` folders poured together, and
+`media draw FOLDER --encode` makes the one video from them (`encode`).
 
 An error is always the same shape, whoever made it: a `code` (one of `CODES`),
 a `message` in words, and the `frame` it happened on, if it was one.
@@ -387,6 +388,46 @@ def _encoded(job: RenderJob, numbers: Sequence[int]) -> Path:
     except ffmpeg.FfmpegError as error:
         raise RenderError("encode", f"ffmpeg could not encode the frames: {error}") from None
     return target
+
+
+def encode(folder: str | Path, *, fps: int = 30) -> dict[str, Any]:
+    """`video.mp4` from the PNG frames in `folder/frames`, wherever they were rendered, and say what was made.
+
+    For a range split across machines: each renders its part into its own
+    folder, the `frames/` folders are poured into one, and this encodes them.
+    The frames must run on with no gaps; `result.json` there, if any, is
+    given the video.
+    """
+    held = Path(folder).expanduser()
+    frames_dir = held / "frames"
+    numbered = sorted(int(p.stem.split("_")[1]) for p in frames_dir.glob("frame_*.png")
+                      if p.stem.split("_")[1].isdigit()) if frames_dir.is_dir() else []
+    if not numbered:
+        raise RenderError("frames", f"{frames_dir}: no PNG frames to encode")
+    if fps <= 0:
+        raise RenderError("settings", f"fps is frames a second, above 0, not {fps}")
+    missing = sorted(set(range(numbered[0], numbered[-1] + 1)) - set(numbered))
+    if missing:
+        shown = ", ".join(str(n) for n in missing[:10]) + (" ..." if len(missing) > 10 else "")
+        raise RenderError("encode", f"frames {shown} are missing between {numbered[0]} and {numbered[-1]}")
+    sizes = {_size(frames_dir / (NAMED.format(n) + ".png")) for n in (numbered[0], numbered[-1])}
+    if len(sizes) != 1:
+        raise RenderError("encode", f"the frames are not all one size: {sorted(sizes)}")
+    width, height = sizes.pop()
+    job = RenderJob(scene=held, folder=held, settings=RenderSettings(width=width, height=height, fps=fps))
+    began = time.perf_counter()
+    video = _encoded(job, numbered)
+    told = {"folder": str(held), "video": str(video), "frames": len(numbered), "start": numbered[0],
+            "end": numbered[-1], "fps": fps, "size": [width, height], "seconds": round(time.perf_counter() - began, 3)}
+    result = held / "result.json"
+    if result.is_file():
+        try:
+            written = json.loads(result.read_text(encoding="utf-8"))
+            written["video"] = str(video)
+            result.write_text(json.dumps(written, indent=2, ensure_ascii=False), encoding="utf-8")
+        except json.JSONDecodeError:
+            pass
+    return told
 
 
 def _described(job: RenderJob) -> dict[str, Any]:

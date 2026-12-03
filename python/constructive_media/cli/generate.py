@@ -152,6 +152,12 @@ def register(commands: Any) -> None:
                          help="the frequencies in Hz between bass, mid and treble (default: 250,2000)")
     command.add_argument("--features", metavar="FILE", help="also write the channels to this JSON file")
     command.add_argument("--adapter", metavar="NAME", help="which visualizer draws, when there is more than one")
+    command.add_argument("--renderer", metavar="NAME", help="have a renderer draw it instead, as `blender`: the "
+                         "scene and the channels go to it as a render job, motion worked out by Vim3D")
+    command.add_argument("--engine", help="with --renderer: its engine, as blender's cycles or eevee")
+    command.add_argument("--samples", type=int, metavar="N", help="with --renderer: samples a pixel")
+    command.add_argument("--keep", metavar="FOLDER", help="with --renderer: keep the render job's frames and "
+                         "result.json here")
     command.add_argument("--json", action="store_true", help="print the whole report as JSON")
     command.set_defaults(run=run_visualize)
 
@@ -163,7 +169,8 @@ def register(commands: Any) -> None:
                     "for final frames, and renders a Vim3D scene by exporting it to glTF first. As in "
                     "`media draw stage.vim3d out/ --frames 0-89 --video`, or `media draw job.json`.",
     )
-    command.add_argument("scene", help="the scene (.vim3d, .glb, .gltf, .usda, ...), or a job file (.json)")
+    command.add_argument("scene", help="the scene (.vim3d, .glb, .gltf, .usda, ...), or a job file (.json); with "
+                         "--encode, a folder of frames")
     command.add_argument("folder", nargs="?", help="where the frames and result.json go (a job file says its own)")
     command.add_argument("--renderer", metavar="NAME", help="vim3d, blender, ...: which renders it (default: as "
                          "configured, else the one installed renderer that reads the scene)")
@@ -175,6 +182,8 @@ def register(commands: Any) -> None:
     command.add_argument("--format", choices=("png", "exr"), help="what each frame is written as (default: png)")
     command.add_argument("--fps", type=int, help="frames a second, for animation and the video (default: 30)")
     command.add_argument("--video", action="store_true", default=None, help="also encode video.mp4 from PNG frames")
+    command.add_argument("--encode", action="store_true", help="render nothing: encode FOLDER/frames, as poured "
+                         "together from machines that each rendered a part, into FOLDER/video.mp4")
     command.add_argument("--json", action="store_true", help="print the whole result as JSON")
     command.set_defaults(run=run_render)
 
@@ -371,6 +380,7 @@ def run_visualize(arguments: argparse.Namespace) -> None:
         arguments.recording, arguments.output, scene=arguments.scene, fps=arguments.fps, width=width,
         height=height, start=arguments.start, end=arguments.end, floor=arguments.floor, attack=arguments.attack,
         release=arguments.release, bands=bands, features=arguments.features, adapter=arguments.adapter,
+        renderer=arguments.renderer, engine=arguments.engine, samples=arguments.samples, keep=arguments.keep,
     )
     if arguments.json:
         print(json.dumps(told, indent=2, ensure_ascii=False))
@@ -381,6 +391,8 @@ def run_visualize(arguments: argparse.Namespace) -> None:
     print(f"  drawn in {told['took']:.1f} s by {told['adapter']} {told['model']}".rstrip())
     if told["features"]:
         print(f"  channels in {told['features']}")
+    if told.get("render"):
+        print(f"  frames and result.json in {told['render']}")
 
 
 def _frames(given: str) -> tuple[int, int]:
@@ -402,6 +414,13 @@ def run_render(arguments: argparse.Namespace) -> int:
     from .. import render
 
     given = Path(arguments.scene)
+    if arguments.encode:
+        made = render.encode(given, fps=arguments.fps or 30)
+        if arguments.json:
+            print(json.dumps(made, indent=2))
+        else:
+            print(f"{made['video']}: {made['frames']} frames ({made['start']} to {made['end']}) at {made['fps']} fps")
+        return 0
     if given.suffix.lower() == ".json" and arguments.folder is None:
         job = render.load(given)
     elif arguments.folder is None:

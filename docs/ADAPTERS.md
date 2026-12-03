@@ -912,6 +912,19 @@ The channels, each one value a frame and, but `travel`, from 0 to 1:
 | `--attack`, `--release` | 0.03, 0.25 | seconds a channel takes to rise to a louder sound and to fall back |
 | `--bands LOW,HIGH` | 250,2000 | where bass ends and treble starts, in Hz |
 | `--features FILE` | none | also write the channels as JSON, for anything else to draw with |
+| `--renderer NAME` | none | have a renderer of the `render` slot draw it instead, as `blender`: see below |
+| `--engine`, `--samples` | the renderer's | with `--renderer`: its engine (`cycles`, `eevee`) and samples a pixel |
+| `--keep FOLDER` | none | with `--renderer`: keep the render job's frames and `result.json` there |
+
+**Final frames to music in one command.** With `--renderer blender`, the scene
+and the channels go to Blender as a render job: Vim3D runs the scene with the
+channels loaded and exports every frame's motion, Blender renders it, and the
+recording goes under the picture.
+
+```sh
+media visualize song.wav out/song.mp4 --scene stage.vim3d                                      # Vim3D: seconds
+media visualize song.wav out/song.mp4 --scene stage.vim3d --renderer blender --samples 48      # Blender: final
+```
 
 `vim3d` fills the slot, built in: [Vim3D](https://github.com/pyramation/vim3d)
 is a vi-style 3D scene program (BSD-3-Clause) whose scenes are text, so a
@@ -1027,8 +1040,10 @@ happened on, or null. A failed job's status is `failed` and `media draw`
 returns 1.
 
 **Splitting across machines.** Frames are named by their own number, so one
-machine renders `--frames 0-119` and another `--frames 120-239`, and their
-`frames/` folders are poured together.
+machine renders `--frames 0-119` and another `--frames 120-239`, their
+`frames/` folders are poured into one, and `media draw FOLDER --encode --fps 30`
+makes the one `video.mp4` from them. It refuses frames with gaps between them,
+or of two sizes.
 
 **Settings and limits.** Each renderer's settings are one object, under its
 name, in `CONSTRUCTIVE_MEDIA_EXTRA_RENDER`. Each takes `limits`: `seconds`

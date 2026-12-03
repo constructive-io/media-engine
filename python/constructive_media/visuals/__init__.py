@@ -30,6 +30,13 @@ Nothing here is tuned for one recording; every number is a setting:
 - `attack` and `release`, seconds a channel takes to rise to a louder sound
   and to fall back from it, so the picture neither jitters nor lags;
 - `bands`, the two frequencies, in Hz, between bass, mid and treble.
+
+With `renderer`, a renderer of the `render` slot draws it in place of the
+visuals adapter: the scene and the channels go to it as a render job. Under
+`blender`, a Vim3D scene is exported to glTF with the channels' motion baked
+in, rendered with Cycles or EEVEE (`engine`, `samples`), and the recording
+laid under it, all in one command. `keep` keeps the render job's folder (its
+frames and `result.json`).
 """
 
 from __future__ import annotations
@@ -160,7 +167,8 @@ def visualize(
     width: int = WIDTH, height: int = HEIGHT, start: float = 0.0, end: float | None = None,
     floor: float = FLOOR_DB, attack: float = ATTACK_S, release: float = RELEASE_S, bands: Sequence[float] = BANDS,
     features: str | Path | None = None, adapter: str | None = None, visualizer: Any = None,
-    settings: Settings | None = None,
+    renderer: str | None = None, engine: str | None = None, samples: int | None = None,
+    keep: str | Path | None = None, settings: Settings | None = None,
 ) -> dict[str, Any]:
     """Write `output`, a picture moved by how `recording` sounds with the recording under it, and say what was written."""
     source, target = Path(recording).expanduser(), Path(output).expanduser()
@@ -196,10 +204,28 @@ def visualize(
         kept = Path(features).expanduser()
         kept.parent.mkdir(parents=True, exist_ok=True)
         kept.write_text(json.dumps({"fps": fps, "start": first, "channels": moved}), encoding="utf-8")
-    does = visualizer if visualizer is not None else globals()["visualizer"](adapter, settings=settings)
     with tempfile.TemporaryDirectory(prefix="visuals-") as work:
         began = time.perf_counter()
-        made = does.draw(moved, Path(work) / "drawn.mp4", fps=fps, width=width, height=height, scene=drawn_from)
+        if renderer is not None:
+            # A renderer of the render slot draws it instead: the scene and the channels go to it as a render job,
+            # and its frames, encoded, are the picture. Under Blender, Vim3D still works out the motion.
+            from .. import render
+            from ..vim3d import STAGE
+
+            folder = Path(keep).expanduser() if keep is not None else Path(work) / "render"
+            job = render.RenderJob(scene=drawn_from or STAGE, folder=folder, renderer=renderer, channels=moved,
+                                   settings=render.RenderSettings(engine=engine, width=width, height=height,
+                                                                  start=0, end=frames - 1, samples=samples,
+                                                                  fps=fps, video=True))
+            rendered = render.run(job, settings=settings)
+            if rendered["status"] != "done":
+                wrong = rendered["errors"][0] if rendered["errors"] else {"code": "renderer", "message": "it failed"}
+                raise VisualsError(f"{renderer}: {wrong['code']}: {wrong['message']}")
+            does = type("Rendered", (), {"name": rendered["renderer"], "model": rendered["model"]})()
+            made = rendered["video"]
+        else:
+            does = visualizer if visualizer is not None else globals()["visualizer"](adapter, settings=settings)
+            made = does.draw(moved, Path(work) / "drawn.mp4", fps=fps, width=width, height=height, scene=drawn_from)
         took = time.perf_counter() - began
         made = Path(made) if isinstance(made, (str, Path)) else None
         drawn = ffmpeg.probe(made) if made is not None and made.is_file() else None
@@ -220,6 +246,7 @@ def visualize(
         "floor": floor, "attack": attack, "release": release, "bands": [float(b) for b in bands],
         "features": str(Path(features).expanduser()) if features is not None else None,
         "adapter": does.name, "model": does.model, "took": round(took, 2),
+        "render": str(Path(keep).expanduser()) if renderer is not None and keep is not None else None,
     }
 
 
