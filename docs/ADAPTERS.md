@@ -912,6 +912,19 @@ The channels, each one value a frame and, but `travel`, from 0 to 1:
 | `--attack`, `--release` | 0.03, 0.25 | seconds a channel takes to rise to a louder sound and to fall back |
 | `--bands LOW,HIGH` | 250,2000 | where bass ends and treble starts, in Hz |
 | `--features FILE` | none | also write the channels as JSON, for anything else to draw with |
+| `--renderer NAME` | none | have a renderer of the `render` slot draw it instead, as `blender`: see below |
+| `--engine`, `--samples` | the renderer's | with `--renderer`: its engine (`cycles`, `eevee`) and samples a pixel |
+| `--keep FOLDER` | none | with `--renderer`: keep the render job's frames and `result.json` there |
+
+**Final frames to music in one command.** With `--renderer blender`, the scene
+and the channels go to Blender as a render job: Vim3D runs the scene with the
+channels loaded and exports every frame's motion, Blender renders it, and the
+recording goes under the picture.
+
+```sh
+media visualize song.wav out/song.mp4 --scene stage.vim3d                                      # Vim3D: seconds
+media visualize song.wav out/song.mp4 --scene stage.vim3d --renderer blender --samples 48      # Blender: final
+```
 
 `vim3d` fills the slot, built in: [Vim3D](https://github.com/pyramation/vim3d)
 is a vi-style 3D scene program (BSD-3-Clause) whose scenes are text, so a
@@ -938,9 +951,12 @@ object's `<param>` each frame to the channel's value times `<scalar>` plus
 | `diffr`, `diffg`, `diffb`, `specr`, `specg`, `specb`, `ambr`, `ambg`, `ambb` | its colour, 0 to 1; lights take these too |
 | `shine` | how shiny it is |
 
-Vim3D draws in a window while it records, so it needs a screen (Xvfb on a
-Linux machine with none), and the window has to fit on it at the size asked
-for. Paths in a scene are read from its own folder, and a `record` or
+A recent Vim3D records off screen at any size, with no window showing,
+though it still needs a desktop (or Xvfb on Linux); it exports with no window
+or screen at all, so the bridge to Blender needs neither. When the `vim3d`
+found can check scenes (`vim3d --check`), the engine checks each scene before
+drawing or exporting it, and a mistake fails as a `scene` error with its line
+in the scene (`stage.vim3d:12: 'registr' is not a command`). Paths in a scene are read from its own folder, and a `record` or
 `export` line in it is left out: the size and the frames are the command's.
 
 ## Rendering
@@ -963,7 +979,7 @@ Two renderers fill the slot, for two different jobs:
 | Engines | `opengl` | `cycles` (the default) or `eevee` |
 | Writes | PNG | PNG or EXR |
 | Speed | hundreds of frames a second | a second or more a frame, on a GPU |
-| Needs | the `vim3d` program and a screen | Blender; no window, no screen |
+| Needs | the `vim3d` program; a desktop or Xvfb to record (off screen, no window shows); nothing to export | Blender; no window, no screen |
 | License | MIT, and Vim3D is BSD-3-Clause | GPL-3.0, as Blender is: so a plugin |
 
 Which renders a job is the job's choice: `--renderer`, or `renderer` in a job
@@ -1027,8 +1043,10 @@ happened on, or null. A failed job's status is `failed` and `media draw`
 returns 1.
 
 **Splitting across machines.** Frames are named by their own number, so one
-machine renders `--frames 0-119` and another `--frames 120-239`, and their
-`frames/` folders are poured together.
+machine renders `--frames 0-119` and another `--frames 120-239`, their
+`frames/` folders are poured into one, and `media draw FOLDER --encode --fps 30`
+makes the one `video.mp4` from them. It refuses frames with gaps between them,
+or of two sizes.
 
 **Settings and limits.** Each renderer's settings are one object, under its
 name, in `CONSTRUCTIVE_MEDIA_EXTRA_RENDER`. Each takes `limits`: `seconds`

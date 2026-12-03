@@ -20,8 +20,11 @@ This fills three things, one program behind each:
   drawn, frame by frame, and writes that as a glTF binary (`render.gltf`),
   so Blender can make the final frames of a scene Vim3D previews.
 
-Vim3D draws in a window, so it needs a screen (on Linux with none, Xvfb),
-and the window has to fit on it at the size asked for. It is found as
+A recent vim3d records off screen at any size, though it still needs a
+desktop or, on Linux, Xvfb; it exports with no window or screen at all, so
+the bridge to Blender needs neither. When the vim3d found can check scenes
+(`vim3d --check`), each scene is checked before it is drawn or exported, and a
+mistake is told by its line in the scene, as a `scene` error. It is found as
 `vim3d` on the PATH, or where a setting says. For `media visualize`:
 
     CONSTRUCTIVE_MEDIA_EXTRA_VISUALS='{"binary": "~/vim3d/src/vim3d", "timeout": 60}'
@@ -66,9 +69,44 @@ OWN = ("record ", "export ")
 class _Failed(Exception):
     """Vim3D did not do what it was asked: what happened, and whether it was time that ran out."""
 
-    def __init__(self, message: str, *, timeout: bool = False) -> None:
+    def __init__(self, message: str, *, timeout: bool = False, scene: bool = False) -> None:
         super().__init__(message)
         self.timeout = timeout
+        #: The scene itself is wrong, as Vim3D's check said.
+        self.scene = scene
+
+
+#: What each vim3d program can do, by its path and when it was built.
+_ABLE: dict[tuple[str, float], dict[str, bool]] = {}
+
+
+def abilities(program: Path) -> dict[str, bool]:
+    """Whether a vim3d program checks scenes (`--check`) and exports with no window (`--no-window`).
+
+    An older vim3d reads an option it does not know as a scene and waits with its window open, so each is
+    asked in a way that answers at once, with a short timeout, and the answer kept for that build.
+    """
+    key = (str(program), program.stat().st_mtime)
+    if key in _ABLE:
+        return _ABLE[key]
+    able = {"check": False, "no_window": False}
+    try:
+        asked = subprocess.run([str(program), "--check"], capture_output=True, text=True, timeout=5)
+        # Its usage, from a vim3d that knows the option (whatever it exits with); an older one never answers.
+        able["check"] = "vim3d --check" in (asked.stderr + asked.stdout)
+    except subprocess.TimeoutExpired:
+        pass
+    if able["check"]:
+        with tempfile.TemporaryDirectory(prefix="vim3d-able-") as work:
+            probe, written = Path(work) / "probe.vim3d", Path(work) / "probe.json"
+            probe.write_text(f"add geo\nexport {written} 1 quit\n", encoding="utf-8")
+            try:
+                subprocess.run([str(program), "--no-window", str(probe)], capture_output=True, timeout=10)
+                able["no_window"] = written.is_file()
+            except subprocess.TimeoutExpired:
+                pass
+    _ABLE[key] = able
+    return able
 
 
 def visuals_options(settings: Settings, chosen: bool) -> dict[str, Any]:
@@ -172,7 +210,8 @@ class Vim3D:
                 shots = self._record(program, job.scene, job.channels, Path(work), last + 1, job.settings.width,
                                      job.settings.height, limit=self.limits.seconds)
             except _Failed as failed:
-                raise RenderError("timeout" if failed.timeout else "renderer", str(failed)) from None
+                raise RenderError("timeout" if failed.timeout else "scene" if failed.scene else "renderer",
+                                  str(failed)) from None
             took = time.perf_counter() - began
             job.frames_dir.mkdir(parents=True, exist_ok=True)
             try:
@@ -203,9 +242,10 @@ class Vim3D:
             try:
                 program = self.binary(self.render_options()["binary"])
                 self._run(program, scene, channels, folder, [f"export {written} {last + 1} quit"],
-                          limit=self.limits.seconds)
+                          limit=self.limits.seconds, window=False)
             except _Failed as failed:
-                raise RenderError("timeout" if failed.timeout else "bridge", str(failed)) from None
+                raise RenderError("timeout" if failed.timeout else "scene" if failed.scene else "bridge",
+                                  str(failed)) from None
             if not written.is_file():
                 raise RenderError("bridge", "vim3d exported nothing: is it built from a version with `export`?")
             exported = json.loads(written.read_text(encoding="utf-8"))
@@ -234,8 +274,12 @@ class Vim3D:
         return shots
 
     def _run(self, program: Path, drawn: Path, channels: Mapping[str, Sequence[float]] | None, folder: Path,
-             ending: Sequence[str], *, limit: float) -> None:
-        """Run `drawn` with the channels loaded before it and `ending` after it, from the scene's own folder."""
+             ending: Sequence[str], *, limit: float, window: bool = True) -> None:
+        """Run `drawn` with the channels loaded before it and `ending` after it, from the scene's own folder.
+
+        A vim3d that checks scenes checks it first, and a mistake is told by its line in `drawn`. One that
+        exports with no window does, when `window` is False.
+        """
         if not drawn.is_file():
             raise _Failed(f"{drawn}: no such scene")
         lines = []
@@ -248,9 +292,19 @@ class Vim3D:
                 if not line.lstrip().startswith(OWN)]
         run = folder / "run.vim3d"
         run.write_text("\n".join([*lines, "", *told, "", *ending, ""]), encoding="utf-8")
+        able = abilities(program)
+        if able["check"]:
+            try:
+                checked = subprocess.run([str(program), "--check", str(run)], cwd=drawn.parent, capture_output=True,
+                                         text=True, timeout=60)
+            except subprocess.TimeoutExpired:
+                raise _Failed("vim3d --check took longer than 60 s and was stopped", timeout=True) from None
+            if checked.returncode != 0:
+                raise _Failed(_placed((checked.stderr or checked.stdout), run, drawn, len(lines) + 1, told),
+                              scene=True)
+        command = [str(program), "--no-window", str(run)] if not window and able["no_window"] else [str(program), str(run)]
         try:
-            ran = subprocess.run([str(program), str(run)], cwd=drawn.parent, capture_output=True, text=True,
-                                 timeout=limit)
+            ran = subprocess.run(command, cwd=drawn.parent, capture_output=True, text=True, timeout=limit)
         except subprocess.TimeoutExpired:
             raise _Failed(f"vim3d took longer than {limit:.0f} s and was stopped", timeout=True) from None
         if ran.returncode != 0:
@@ -260,3 +314,23 @@ class Vim3D:
 
 def _counted(number: int, thing: str) -> str:
     return f"{number} {thing}" + ("" if number == 1 else "s")
+
+
+def _placed(said: str, run: Path, drawn: Path, before: int, told: Sequence[str]) -> str:
+    """Vim3D's check, its lines numbered as in the scene that was written, not the one the engine ran."""
+    import re
+
+    written = drawn.read_text(encoding="utf-8").splitlines()
+    kept = [n for n, line in enumerate(written, start=1) if not line.lstrip().startswith(OWN)]
+    out = []
+    for line in said.strip().splitlines():
+        found = re.match(rf"^{re.escape(str(run))}:(\d+):\s*(.*)$", line) or re.match(r"^run\.vim3d:(\d+):\s*(.*)$", line)
+        if found:
+            at = int(found.group(1)) - before
+            where = f"{drawn.name}:{kept[at - 1]}" if 1 <= at <= len(kept) else drawn.name
+            out.append(f"{where}: {found.group(2)}")
+        elif line.startswith(f"{run}:") or line.startswith("run.vim3d:"):
+            continue   # its count of problems, about the file the engine made
+        elif line.strip() and line.strip() != "fine":
+            out.append(line.strip())
+    return "; ".join(out[:5]) + (f"; and {len(out) - 5} more" if len(out) > 5 else "") or "the scene did not pass vim3d --check"

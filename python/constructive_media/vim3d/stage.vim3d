@@ -47,6 +47,8 @@ name key
 m -20 40 -40
 diffuse 1 1 1 1
 specular 1 1 1 1
+# Vim3D's lights fade with distance unless told not to
+light atten 1 0 0
 register key diffr loudness 1 0.5 0.5
 register key diffg loudness 1 0.5 0.5
 register key diffb loudness 1 0.5 0.5
@@ -55,6 +57,7 @@ add light
 name rim
 m 30 20 30
 diffuse 0.6 0.5 1 1
+light atten 1 0 0
 
 s Cam0
 fovy 40

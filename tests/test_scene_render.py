@@ -221,6 +221,45 @@ class Job(unittest.TestCase):
             Limits.given({"frames": 0})
 
 
+@unittest.skipUnless(HAVE_FFMPEG, "ffmpeg is needed")
+class Pooled(unittest.TestCase):
+    """A range split across two machines, its frames poured into one folder, and encoded."""
+
+    def test_two_parts_make_one_video(self):
+        from constructive_media import ffmpeg, render
+
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            scene = root / "shot.scene"
+            scene.write_text("a scene")
+            for part, (first, last) in (("here", (0, 5)), ("there", (6, 11))):
+                job = render.RenderJob(scene=scene, folder=root / part, settings=render.RenderSettings(
+                    width=64, height=36, start=first, end=last))
+                self.assertEqual(render.run(job, renderer=Painter())["status"], "done")
+            pooled = root / "all" / "frames"
+            pooled.mkdir(parents=True)
+            for part in ("here", "there"):
+                for frame in (root / part / "frames").iterdir():
+                    frame.rename(pooled / frame.name)
+            made = render.encode(root / "all", fps=12)
+            self.assertEqual((made["frames"], made["start"], made["end"], made["size"]), (12, 0, 11, [64, 36]))
+            self.assertAlmostEqual(ffmpeg.probe(made["video"]).duration_s, 1.0, delta=0.15)
+            (pooled / "frame_000007.png").unlink()
+            with self.assertRaisesRegex(render.RenderError, "7 are missing"):
+                render.encode(root / "all")
+            # Far apart, the gap is told at once, without a range in memory.
+            png(pooled / "frame_100000000.png", 64, 36, 9)
+            with self.assertRaisesRegex(render.RenderError, "frames 7, 12, .* and 99999979 more"):
+                render.encode(root / "all")
+            (pooled / "frame_100000000.png").unlink()
+            # A frame of another size in the middle is found.
+            png(pooled / "frame_000007.png", 32, 36, 9)
+            with self.assertRaisesRegex(render.RenderError, r"32x36 \(frame 7\)"):
+                render.encode(root / "all")
+            with self.assertRaises(render.RenderError):
+                render.encode(root / "nowhere")
+
+
 @unittest.skipUnless(HAVE_NUMPY, "numpy is needed")
 class Gltf(unittest.TestCase):
     def test_the_example_as_a_glb(self):

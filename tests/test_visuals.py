@@ -174,6 +174,49 @@ class Visualized(unittest.TestCase):
 
 
 @unittest.skipUnless(HAVE_FFMPEG and HAVE_NUMPY, "ffmpeg and numpy are needed")
+class ByRenderer(unittest.TestCase):
+    """`renderer=` hands the scene and the channels to a renderer of the render slot."""
+
+    def test_a_renderer_draws_it_and_the_recording_goes_under(self):
+        from unittest import mock
+
+        from constructive_media import ffmpeg, render, visuals
+
+        from .test_scene_render import Painter
+
+        painter = Painter(own=(0, 0))
+        painter.kinds = (".vim3d",)
+        painter.limits = render.Limits()
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            sound = write_sound(root / "song.wav", [(1.0, 80, 0.5)])
+            scene = root / "stage.vim3d"
+            scene.write_text("add sphere\n")
+            with mock.patch.object(render, "renderer", lambda *a, **k: painter):
+                told = visuals.visualize(sound, root / "song.mp4", scene=scene, renderer="painter", width=64,
+                                         height=36, fps=10, samples=4, keep=root / "job")
+            self.assertEqual((told["adapter"], told["frames"]), ("painter", 10))
+            self.assertEqual(painter.asked[0]["frames"], (0, 9))
+            self.assertTrue(ffmpeg.probe(root / "song.mp4").has_audio)
+            result = json.loads((root / "job" / "result.json").read_text())
+            self.assertEqual(result["settings"]["samples"], 4)
+            # A kept folder that would write over the video being made is refused before anything is drawn.
+            with mock.patch.object(render, "renderer", lambda *a, **k: painter), \
+                    self.assertRaisesRegex(visuals.VisualsError, "over the video being made"):
+                visuals.visualize(sound, root / "kept" / "video.mp4", scene=scene, renderer="painter", width=64,
+                                  height=36, fps=10, keep=root / "kept")
+            with mock.patch.object(render, "renderer", lambda *a, **k: painter), \
+                    self.assertRaisesRegex(visuals.VisualsError, "channels' file"):
+                visuals.visualize(sound, root / "other.mp4", scene=scene, renderer="painter", width=64, height=36,
+                                  fps=10, keep=root / "kept2", features=root / "kept2" / "result.json")
+            painter.fails = 3
+            with mock.patch.object(render, "renderer", lambda *a, **k: painter), \
+                    self.assertRaisesRegex(visuals.VisualsError, "painter: renderer: it fell over"):
+                visuals.visualize(sound, root / "again.mp4", scene=scene, renderer="painter", width=64, height=36,
+                                  fps=10)
+
+
+@unittest.skipUnless(HAVE_FFMPEG and HAVE_NUMPY, "ffmpeg and numpy are needed")
 class Command(unittest.TestCase):
     def run_cli(self, *args):
         from constructive_media.cli import main
