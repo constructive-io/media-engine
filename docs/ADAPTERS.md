@@ -970,6 +970,11 @@ Which renders a job is the job's choice: `--renderer`, or `renderer` in a job
 file; then `CONSTRUCTIVE_MEDIA_ADAPTER_RENDER`; then the one installed
 renderer that reads the scene. Nothing is chosen by name in the engine.
 
+**Animate in Vim3D, render once in Blender.** Vim3D works out the motion either way: under Blender it
+exports every frame's positions, baked into the glTF as keyframes, and Blender only lights and renders
+them. All the frames of an 8 s scene take about a second in Vim3D and about a second each in Blender, so
+tune what moves in Vim3D, check the look on one Blender frame, and render the range in Blender once.
+
 **The bridge.** A Vim3D scene can be rendered by Blender: the job has Vim3D
 `export` the scene as it is drawn, frame by frame (each object's triangles and
 colours, each light, each node's matrix, the camera), writes that as a glTF

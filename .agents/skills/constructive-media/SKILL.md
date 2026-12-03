@@ -721,6 +721,22 @@ media draw job.json
 - **Read `result.json`**, not the console: `status`, each frame with its
   seconds, `timings`, `notes`, and `errors` as `{code, message, frame}`.
   `media draw` returns 1 when the job failed.
+- **Animate in Vim3D, render once in Blender.** Vim3D works out the motion
+  both ways. Drawn by Vim3D, it computes each frame and draws it in OpenGL: all
+  the frames of an 8 s intro in about a second. Rendered by Blender, Vim3D still
+  computes every frame (its `export`), the bridge bakes that motion into the
+  glTF as keyframes, and Blender only lights and renders frames it is handed:
+  about a second *a frame* on a GPU. Blender's time buys the look, never the
+  motion. So:
+  
+  1. Tune everything that moves in Vim3D: timing, which beat a thing lands on,
+     heights, paths, the camera. Each try is a second; look at a few frames.
+  2. Check the look on **one** Blender frame (`--frames 200`), small: light
+     strength (`{"vim3d": {"lux": …}}`), colours, framing.
+  3. Render the whole range in Blender once, when the motion is settled.
+  
+  Do not re-render a range in Blender to fix motion: the motion it shows is
+  exactly what the Vim3D preview showed.
 - **Look at a frame first.** Render one (`--frames 20`) at a small size, open
   it, fix the camera and light, then the range.
 - **Long ranges split by frame numbers** (`--frames 0-119` here, `--frames
