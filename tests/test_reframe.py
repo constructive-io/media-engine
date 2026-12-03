@@ -200,6 +200,46 @@ class Reframed(unittest.TestCase):
             self.run_it(self.root / "none.mp4")
 
 
+class Decisions(unittest.TestCase):
+    """The window's choices, given what was seen, without a video."""
+
+    def seen(self, track, x, mouth=0.0, y=0.3):
+        from constructive_media.reframe import Seen
+
+        return Seen(x, y, 0.08, 0.15, track=track, mouth=mouth)
+
+    def test_a_voice_the_transcript_names_is_followed_at_once(self):
+        from constructive_media import reframe
+
+        looks = [[self.seen(0, 0.1), self.seen(1, 0.8)] for _ in range(12)]
+        said = [{"start": k * 0.4, "end": (k + 1) * 0.4, "speaker": "A" if k % 2 == 0 else "B"} for k in range(5)]
+        _, subjects = reframe._wanted(looks, "speaker", said, {"A": [0], "B": [1]}, 6.0, 0.3, 0.1, [])
+        self.assertEqual(subjects[:6], [0, 0, 0, 1, 1, 0])
+
+    def test_at_a_cut_the_window_goes_where_the_new_shot_puts_its_subject(self):
+        from constructive_media import reframe
+
+        wanted = [0.2] * 7 + [0.8] * 5          # the same person, moved across between shots at 1.1 s
+        subjects = [0] * 12
+        lefts, _ = reframe._path(wanted, subjects, [1.1], 6.0, 30.0, 2.0, 1000, 200, 0.6)
+        at_cut = int(round(1.1 * 30))
+        self.assertEqual(lefts[at_cut], 700)       # straight there
+        self.assertEqual(lefts[at_cut + 5], 700)   # and no pan after
+
+    def test_the_middle_is_the_middle_up_and_down_too(self):
+        from constructive_media import reframe
+
+        self.assertEqual(set(reframe._ys([], [], 6.0, 30.0, 1.0, 960, 720, 1.0)), {120})
+
+    def test_with_zoom_the_height_is_set_again_across_a_cut(self):
+        from constructive_media import reframe
+
+        looks = [[self.seen(0, 0.4, y=0.1)]] * 6 + [[self.seen(0, 0.4, y=0.6)]] * 6
+        tops = reframe._ys(looks, [0] * 12, 6.0, 30.0, 2.0, 1000, 600, 1.5, [1.0])
+        goal = round((0.6 + 0.15 * 0.4) * 1000 - 600 / 3)
+        self.assertEqual(tops[30], min(goal, 400))
+
+
 class Loading(unittest.TestCase):
     def test_the_onnx_finder_loads_its_models_for_one_picture_too(self):
         from unittest import mock

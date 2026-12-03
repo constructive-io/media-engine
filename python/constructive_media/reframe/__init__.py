@@ -138,7 +138,7 @@ def reframe(
     voices = _voices(looks, said, rate) if follow == "speaker" and said else {}
     wanted, subjects = _wanted(looks, follow, said, voices, rate, window_w / width, margin, cuts)
     path, moves = _path(wanted, subjects, cuts, rate, fps, seconds, width, window_w, smooth)
-    ys = _ys(looks, subjects, rate, fps, seconds, height, window_h, zoom)
+    ys = _ys(looks, subjects, rate, fps, seconds, height, window_h, zoom, cuts)
     out_w, out_h = size or (window_w, window_h)
     if out_w % 2 or out_h % 2:
         raise ReframeError(f"the size is two even numbers of pixels, not {out_w}x{out_h}")
@@ -397,11 +397,13 @@ def _wanted(looks: list[list[Seen]], follow: str, said: Sequence[Mapping[str, An
         for seen in look:
             lively[seen.track] = lively.get(seen.track, 0.0) * 0.7 + seen.mouth * 0.3
         by_track = {s.track: s for s in look}
+        sure = False   # the transcript says who it is: no waiting to be sure
         if follow == "speaker":
             voice = _speaking(said, at) if said else None
             heard = [t for t in voices.get(voice, []) if t in by_track] if voice is not None else []
             if heard:
                 choice = max(heard, key=lambda t: by_track[t].w * by_track[t].h)
+                sure = True
             elif said and current in by_track:
                 choice = current
             else:
@@ -409,7 +411,7 @@ def _wanted(looks: list[list[Seen]], follow: str, said: Sequence[Mapping[str, An
         else:
             choice = max(look, key=lambda s: s.w * s.h).track
         # A new subject has to lead a moment before the window goes to them, unless nobody is followed yet.
-        if current not in by_track:
+        if current not in by_track or (sure and choice != current):
             current, leader, since = choice, choice, at
         elif choice != current:
             if choice != leader:
@@ -450,8 +452,12 @@ def _path(wanted: Sequence[float | None], subjects: Sequence[int], cuts: Sequenc
     ease = 1.0 - math.exp(-step / smooth) if smooth > 0 else 1.0
     most = MOST_SPEED * window_w * step
     last_subject = None
+    shot_from = 0.0
     for frame in range(frames):
-        look = min(len(filled) - 1, int((frame * step) * rate))
+        if frame in cut_frames:
+            shot_from = frame * step
+        # A look from this shot: never one taken before the cut it follows.
+        look = min(len(filled) - 1, max(int((frame * step) * rate), math.ceil(shot_from * rate - 1e-9)))
         goal = filled[look] * width - window_w / 2
         subject = subjects[look] if look < len(subjects) else -1
         jump = position is None or frame in cut_frames
@@ -473,20 +479,25 @@ def _path(wanted: Sequence[float | None], subjects: Sequence[int], cuts: Sequenc
 
 
 def _ys(looks: list[list[Seen]], subjects: Sequence[int], rate: float, fps: float, seconds: float, height: int,
-        window_h: int, zoom: float) -> list[int]:
-    """The window's top at every frame: the whole height, or with zoom a third of the way down to the face."""
+        window_h: int, zoom: float, cuts: Sequence[float] = ()) -> list[int]:
+    """The window's top at every frame: the middle when not zooming, else a third of the way down to the face,
+    eased within a shot and set at once across a cut."""
     frames = max(1, int(round(seconds * fps)))
-    if zoom <= 1.0 or window_h >= height:
-        return [0] * frames
-    tops, top = [], (height - window_h) / 2
+    middle = (height - window_h) // 2
+    if zoom <= 1.0 or window_h >= height or not looks:
+        return [max(0, middle)] * frames
+    cut_frames = {int(round(c * fps)) for c in cuts}
+    tops, top, shot_from, placed = [], float(middle), 0.0, False
     for frame in range(frames):
-        look = min(len(looks) - 1, int(frame / fps * rate)) if looks else -1
-        if look >= 0:
-            match = [s for s in looks[look] if s.track == subjects[look]]
-            if match:
-                eyes = (match[0].y + match[0].h * 0.4) * height
-                goal = eyes - window_h / 3
-                top += (goal - top) * 0.1
+        if frame in cut_frames:
+            shot_from, placed = frame / fps, False
+        look = min(len(looks) - 1, max(int(frame / fps * rate), math.ceil(shot_from * rate - 1e-9)))
+        match = [s for s in looks[look] if s.track == subjects[look]]
+        if match:
+            eyes = (match[0].y + match[0].h * 0.4) * height
+            goal = eyes - window_h / 3
+            top = goal if not placed else top + (goal - top) * 0.1
+            placed = True
         top = min(max(top, 0.0), height - window_h)
         tops.append(int(round(top)))
     return tops
