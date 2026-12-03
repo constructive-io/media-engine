@@ -127,13 +127,24 @@ class Look(unittest.TestCase):
         top = min(y for y in range(360) if any(picture.getpixel((x, y))[3] for x in range(0, 640, 4)))
         self.assertGreater(top, 360 * 0.6)                  # lower third
 
+    def test_lines_stay_two_rows_on_a_narrow_picture(self):
+        from constructive_media import captions
+
+        looks = captions.look(160, 400, style="lines", size=40)
+        caption = captions.Caption(0, 1, (("seventh",) * 3, ("seventh",) * 3))
+        picture = captions.draw(caption, 160, 400, looks)
+        lit = [y for y in range(400) if any(picture.getpixel((x, y))[3] for x in range(0, 160, 2))]
+        rows = sum(1 for a, b in zip(lit, lit[1:]) if b - a > 3) + 1
+        self.assertLessEqual(rows, 2)
+
     def test_a_row_too_wide_for_the_picture_wraps(self):
         from constructive_media import captions
 
         looks = captions.look(200, 400, size=40)
         picture = captions.draw(captions.Caption(0, 1, (("WRAPPING", "WIDE", "WORDS"),), (0, 0)), 200, 400, looks)
-        rows = [y for y in range(400) if any(picture.getpixel((x, y))[3] for x in range(0, 200, 2))]
-        self.assertGreater(rows[-1] - rows[0], 60)          # more than one row tall
+        lit = [y for y in range(400) if any(picture.getpixel((x, y))[3] for x in range(0, 200, 2))]
+        rows = sum(1 for a, b in zip(lit, lit[1:]) if b - a > 3) + 1
+        self.assertEqual(rows, 2)                           # wrapped, and no more than two rows
 
 
 @unittest.skipUnless(HAVE_FFMPEG and HAVE_PILLOW, "ffmpeg and Pillow are needed")

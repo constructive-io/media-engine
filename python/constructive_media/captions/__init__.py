@@ -291,25 +291,31 @@ def draw(caption: Caption, width: int, height: int, looks: Look) -> Any:
     said = None
     if caption.said is not None:
         said = sum(len(line) for line in caption.lines[:caption.said[0]]) + caption.said[1]
+    def layout(size: int) -> tuple[list, Any, Any]:
+        plain, big = font(size), font(round(size * looks.grow))
+        space = pen.textlength(" ", font=plain)
+        rows, row, x = [], [], 0.0
+        for k, word in enumerate(words):
+            face = big if k == said else plain
+            wide = pen.textlength(word, font=face)
+            if row and x + wide > room:
+                rows.append((row, x - space))
+                row, x = [], 0.0
+            row.append((word, x, wide, face, k == said))
+            x += wide + space
+        if row:
+            rows.append((row, x - space))
+        return rows, plain, big
+
+    # Smaller until every word fits across, and the whole caption in two rows (or its own lines, if more).
+    most = max(2, len(caption.lines))
     size = looks.size
     while True:
-        plain, big = font(size), font(round(size * looks.grow))
-        widest = max((pen.textlength(w, font=big) for w in words), default=0)
-        if widest <= room or size <= 8:
+        rows, plain, big = layout(size)
+        widest = max((wide for placed, _ in rows for _, _, wide, _, _ in placed), default=0)
+        if (widest <= room and len(rows) <= most) or size <= 8:
             break
-        size = max(8, int(size * room / widest))
-    space = pen.textlength(" ", font=plain)
-    rows, row, x = [], [], 0.0
-    for k, word in enumerate(words):
-        face = big if k == said else plain
-        wide = pen.textlength(word, font=face)
-        if row and x + wide > room:
-            rows.append((row, x - space))
-            row, x = [], 0.0
-        row.append((word, x, wide, face, k == said))
-        x += wide + space
-    if row:
-        rows.append((row, x - space))
+        size = max(8, int(size * (room / widest if widest > room else 0.9)))
     looks = Look(**{**looks.__dict__, "size": size})
     tall = round(looks.size * 1.25)
     block = tall * len(rows)
