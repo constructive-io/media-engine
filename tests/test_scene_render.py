@@ -247,6 +247,15 @@ class Pooled(unittest.TestCase):
             (pooled / "frame_000007.png").unlink()
             with self.assertRaisesRegex(render.RenderError, "7 are missing"):
                 render.encode(root / "all")
+            # Far apart, the gap is told at once, without a range in memory.
+            png(pooled / "frame_100000000.png", 64, 36, 9)
+            with self.assertRaisesRegex(render.RenderError, "frames 7, 12, .* and 99999979 more"):
+                render.encode(root / "all")
+            (pooled / "frame_100000000.png").unlink()
+            # A frame of another size in the middle is found.
+            png(pooled / "frame_000007.png", 32, 36, 9)
+            with self.assertRaisesRegex(render.RenderError, r"32x36 \(frame 7\)"):
+                render.encode(root / "all")
             with self.assertRaises(render.RenderError):
                 render.encode(root / "nowhere")
 

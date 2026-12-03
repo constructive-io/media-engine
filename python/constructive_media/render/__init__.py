@@ -406,14 +406,23 @@ def encode(folder: str | Path, *, fps: int = 30) -> dict[str, Any]:
         raise RenderError("frames", f"{frames_dir}: no PNG frames to encode")
     if fps <= 0:
         raise RenderError("settings", f"fps is frames a second, above 0, not {fps}")
-    missing = sorted(set(range(numbered[0], numbered[-1] + 1)) - set(numbered))
-    if missing:
-        shown = ", ".join(str(n) for n in missing[:10]) + (" ..." if len(missing) > 10 else "")
+    # The gaps, found between neighbours: never the whole range at once, however far apart the numbers are.
+    missing, count = [], 0
+    for before, after in zip(numbered, numbered[1:]):
+        if after - before > 1:
+            count += after - before - 1
+            missing += list(range(before + 1, min(after, before + 1 + 10 - len(missing))))
+    if count:
+        shown = ", ".join(str(n) for n in missing[:10]) + (f" and {count - 10} more" if count > 10 else "")
         raise RenderError("encode", f"frames {shown} are missing between {numbered[0]} and {numbered[-1]}")
-    sizes = {_size(frames_dir / (NAMED.format(n) + ".png")) for n in (numbered[0], numbered[-1])}
+    sizes: dict[tuple[int, int], int] = {}
+    for n in numbered:
+        size = _size(frames_dir / (NAMED.format(n) + ".png"))
+        sizes.setdefault(size, n)
     if len(sizes) != 1:
-        raise RenderError("encode", f"the frames are not all one size: {sorted(sizes)}")
-    width, height = sizes.pop()
+        shown = ", ".join(f"{w}x{h} (frame {n})" for (w, h), n in sizes.items())
+        raise RenderError("encode", f"the frames are not all one size: {shown}")
+    width, height = next(iter(sizes))
     job = RenderJob(scene=held, folder=held, settings=RenderSettings(width=width, height=height, fps=fps))
     began = time.perf_counter()
     video = _encoded(job, numbered)

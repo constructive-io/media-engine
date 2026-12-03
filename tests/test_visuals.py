@@ -200,6 +200,11 @@ class ByRenderer(unittest.TestCase):
             self.assertTrue(ffmpeg.probe(root / "song.mp4").has_audio)
             result = json.loads((root / "job" / "result.json").read_text())
             self.assertEqual(result["settings"]["samples"], 4)
+            # A kept folder that would write over the video being made is refused before anything is drawn.
+            with mock.patch.object(render, "renderer", lambda *a, **k: painter), \
+                    self.assertRaisesRegex(visuals.VisualsError, "over the video being made"):
+                visuals.visualize(sound, root / "kept" / "video.mp4", scene=scene, renderer="painter", width=64,
+                                  height=36, fps=10, keep=root / "kept")
             painter.fails = 3
             with mock.patch.object(render, "renderer", lambda *a, **k: painter), \
                     self.assertRaisesRegex(visuals.VisualsError, "painter: renderer: it fell over"):

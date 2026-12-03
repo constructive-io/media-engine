@@ -213,6 +213,14 @@ def visualize(
             from ..vim3d import STAGE
 
             folder = Path(keep).expanduser() if keep is not None else Path(work) / "render"
+            # What a render job writes in its folder must not be the recording or the video being made.
+            for written in ("video.mp4", "job.json", "result.json", "frames", "bridge"):
+                held = folder / written
+                for other, what in ((source, "the recording"), (target, "the video being made")):
+                    if held.resolve() == other.resolve() or (held.exists() and other.exists()
+                                                             and os.path.samefile(held, other)):
+                        raise VisualsError(f"--keep {folder}: the render job would write {written} over {what}; "
+                                           "keep it somewhere else")
             job = render.RenderJob(scene=drawn_from or STAGE, folder=folder, renderer=renderer, channels=moved,
                                    settings=render.RenderSettings(engine=engine, width=width, height=height,
                                                                   start=0, end=frames - 1, samples=samples,

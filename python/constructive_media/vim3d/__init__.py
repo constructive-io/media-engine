@@ -294,8 +294,11 @@ class Vim3D:
         run.write_text("\n".join([*lines, "", *told, "", *ending, ""]), encoding="utf-8")
         able = abilities(program)
         if able["check"]:
-            checked = subprocess.run([str(program), "--check", str(run)], cwd=drawn.parent, capture_output=True,
-                                     text=True, timeout=60)
+            try:
+                checked = subprocess.run([str(program), "--check", str(run)], cwd=drawn.parent, capture_output=True,
+                                         text=True, timeout=60)
+            except subprocess.TimeoutExpired:
+                raise _Failed("vim3d --check took longer than 60 s and was stopped", timeout=True) from None
             if checked.returncode != 0:
                 raise _Failed(_placed((checked.stderr or checked.stdout), run, drawn, len(lines) + 1, told),
                               scene=True)
