@@ -121,7 +121,7 @@ class Vim3D:
         """The vim3d program this runs."""
         named = named or self.options["binary"]
         on_path = shutil.which("vim3d")
-        found = Path(named).expanduser() if named else (Path(on_path) if on_path else None)
+        found = Path(named).expanduser().resolve() if named else (Path(on_path).resolve() if on_path else None)
         if found is None or not found.is_file():
             raise _Failed(
                 (f"{found}: no vim3d program there" if found else "no vim3d program on the PATH")
@@ -193,6 +193,9 @@ class Vim3D:
         from ..render import gltf
 
         first, last = self._range(RenderJob(scene=scene, folder=target.parent, channels=channels), frames)
+        if last + 1 > self.limits.frames:
+            raise RenderError("limit", f"Vim3D steps every frame from 0, and {last + 1} is more than the "
+                                       f"{self.limits.frames} it may in a job")
         lux = self.render_options()["lux"] or gltf.LUX
         with tempfile.TemporaryDirectory(prefix="vim3d-") as work:
             folder = Path(work)

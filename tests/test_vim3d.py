@@ -182,6 +182,21 @@ class Render(Stand):
         told = render.run(self.job(self.scene(), start=0, end=2), renderer=self.adapter(self.program(code=1)))
         self.assertEqual(told["errors"][0]["code"], "renderer")
 
+    def test_the_export_keeps_to_the_frame_limit_and_a_relative_binary_is_found(self):
+        from constructive_media.render import RenderError
+
+        with self.assertRaises(RenderError) as caught:
+            self.adapter(self.program(), limits={"frames": 2}).export(self.scene(), self.root / "x.glb",
+                                                                       frames=(1, 2), fps=30, aspect=1.0)
+        self.assertEqual(caught.exception.code, "limit")
+        # Named relative to where the engine was started: found there, and run from the scene's folder by its
+        # whole path.
+        program = self.program()
+        self.addCleanup(os.chdir, os.getcwd())
+        os.chdir(program.parent)
+        found = self.adapter(program).binary(program.name)
+        self.assertEqual(found, program.resolve())
+
     def test_the_export_to_a_glb(self):
         from constructive_media.render import gltf
 

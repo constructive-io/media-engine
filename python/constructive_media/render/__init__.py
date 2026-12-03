@@ -267,6 +267,9 @@ def run(job: RenderJob, *, renderer: Any = None, bridge: Any = None, settings: S
     except adapters.AdapterError as error:
         told["status"] = "failed"
         told["errors"].append(RenderError("renderer", str(error)).as_dict())
+    except Exception as error:  # whatever else went wrong, the result says so rather than staying "running"
+        told["status"] = "failed"
+        told["errors"].append(RenderError("renderer", f"{type(error).__name__}: {error}").as_dict())
     told["timings"]["total"] = round(time.perf_counter() - began, 3)
     _write(folder, told)
     return told
@@ -404,13 +407,23 @@ def load(path: str | Path) -> RenderJob:
         raise RenderError("settings", f"{held}: {error}") from None
     if not isinstance(given, dict) or "scene" not in given or "folder" not in given:
         raise RenderError("settings", f"{held}: a job is an object with scene and folder")
-    unknown = sorted(set(given) - {"scene", "folder", "renderer", "settings"})
+    unknown = sorted(set(given) - {"scene", "folder", "renderer", "settings", "channels"})
     if unknown:
         raise RenderError("settings", f"{held}: a job has no {', '.join(unknown)}")
+    if given.get("channels"):
+        raise RenderError("settings", f"{held}: this job was moved by a recording's channels "
+                                      f"({', '.join(given['channels'])}), which a job file does not hold: make it "
+                                      "again with media visualize")
     told = given.get("settings") or {}
     known = set(RenderSettings.__dataclass_fields__)
     if not isinstance(told, dict) or set(told) - known:
         raise RenderError("settings", f"{held}: settings take {', '.join(sorted(known))}")
+    kinds = {"engine": (str, type(None)), "format": (str,), "video": (bool,), "samples": (int, type(None)),
+             "start": (int, type(None)), "end": (int, type(None)), "width": (int,), "height": (int,), "fps": (int,)}
+    for name, value in told.items():
+        if not isinstance(value, kinds[name]) or (isinstance(value, bool) and bool not in kinds[name]):
+            raise RenderError("settings", f"{held}: settings.{name} is {value!r}, which is not "
+                                          + " or ".join(k.__name__ for k in kinds[name] if k is not type(None)))
     base = held.parent
     return RenderJob(scene=base / given["scene"], folder=base / given["folder"], renderer=given.get("renderer"),
                      settings=RenderSettings(**told))

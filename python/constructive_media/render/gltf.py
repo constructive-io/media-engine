@@ -107,7 +107,7 @@ def glb(exported: Mapping[str, Any], target: str | Path, *, fps: int, aspect: fl
     camera_node = _camera(nodes, kept[0], exported.get("camera") or {}, aspect)
     roots.append(camera_node)
 
-    animation = _animation(builder, nodes, nodes_in, kept, camera_node, light_of, fps) if len(kept) > 1 else None
+    animation = _animation(builder, nodes, nodes_in, kept, camera_node, light_of, fps, start) if len(kept) > 1 else None
     if animation and animation.pop("colours", False):
         notes.append("light colours that change as the scene plays are carried by KHR_animation_pointer; a "
                      "renderer that does not read it holds them at the first frame")
@@ -386,12 +386,13 @@ def _aim(kind: str, light: Mapping[str, Any], world: Any) -> list[float] | None:
 
 def _animation(builder: _Builder, nodes: list[dict[str, Any]], nodes_in: Sequence[Mapping[str, Any]],
                kept: Sequence[Mapping[str, Any]], camera_node: int, light_of: Mapping[int, int],
-               fps: int) -> dict[str, Any] | None:
+               fps: int, start: int = 0) -> dict[str, Any] | None:
     """Every node, the camera and each light's colour, keyed at each frame where they change."""
     import numpy as np
 
     count = len(kept)
-    times = builder.accessor(np.arange(count, dtype=np.float32) / fps, "SCALAR")
+    # Frame N is at N / fps, whichever frame the stretch starts on, so a part of a range keys where the whole would.
+    times = builder.accessor((start + np.arange(count, dtype=np.float32)) / fps, "SCALAR")
     samplers: list[dict[str, Any]] = []
     channels: list[dict[str, Any]] = []
     colours = False

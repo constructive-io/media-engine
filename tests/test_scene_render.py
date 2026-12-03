@@ -145,6 +145,15 @@ class Job(unittest.TestCase):
         self.scene.unlink()
         self.assertEqual(render.run(self.job(), renderer=Painter())["errors"][0]["code"], "scene")
 
+    def test_anything_unexpected_still_ends_the_job_as_failed(self):
+        from constructive_media import render
+
+        broken = Painter()
+        broken.render = lambda *a, **k: 1 / 0
+        told = render.run(self.job(start=1, end=1), renderer=broken)
+        self.assertEqual((told["status"], told["errors"][0]["code"]), ("failed", "renderer"))
+        self.assertIn("ZeroDivisionError", json.loads((self.root / "out" / "result.json").read_text())["errors"][0]["message"])
+
     def test_a_scene_the_renderer_cannot_read_goes_by_the_bridge(self):
         from dataclasses import replace
 
@@ -174,9 +183,18 @@ class Job(unittest.TestCase):
                                     "settings": {"engine": "shaded", "width": 32, "height": 18, "start": 1, "end": 1}}))
         job = render.load(held)
         self.assertEqual((job.renderer, job.settings.engine, job.scene), ("painter", "shaded", self.scene))
-        held.write_text(json.dumps({"scene": "x", "folder": "y", "settings": {"colour": 1}}))
-        with self.assertRaises(RenderError):
-            render.load(held)
+        for wrong in ({"scene": "x", "folder": "y", "settings": {"colour": 1}},
+                      {"scene": "x", "folder": "y", "settings": {"width": "64"}},
+                      {"scene": "x", "folder": "y", "settings": {"video": 1}},
+                      {"scene": "x", "folder": "y", "channels": ["bass"]}):
+            held.write_text(json.dumps(wrong))
+            with self.subTest(wrong=wrong), self.assertRaises(RenderError):
+                render.load(held)
+        # A job.json that run wrote loads back.
+        render.run(render.RenderJob(scene=self.scene, folder=self.root / "again",
+                                    settings=render.RenderSettings(width=32, height=18, start=1, end=1)),
+                   renderer=Painter())
+        self.assertEqual(render.load(self.root / "again" / "job.json").settings.width, 32)
 
         settings = Settings.from_env({"CONSTRUCTIVE_MEDIA_EXTRA_RENDER": json.dumps(
             {"blender": {"engine": "eevee", "limits": {"frames": 9}}, "vim3d": {"binary": "/x"}})})
@@ -232,6 +250,8 @@ class Gltf(unittest.TestCase):
             made = gltf.glb(exported, Path(folder) / "part.glb", fps=24, aspect=1.0, start=2, end=4)
             document, _ = gltf.read(Path(folder) / "part.glb")
         self.assertEqual((made["start"], made["end"]), (2, 4))
+        times = document["accessors"][document["animations"][0]["samplers"][0]["input"]]
+        self.assertAlmostEqual(times["min"][0], 2 / 24, places=5)   # frame 2 keyed at 2/24 s, not at 0
         self.assertTrue(made["notes"])
         self.assertIn("KHR_animation_pointer", document["extensionsUsed"])
         light = document["extensions"]["KHR_lights_punctual"]["lights"][0]

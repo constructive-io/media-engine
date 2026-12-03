@@ -298,6 +298,16 @@ jobs:
           python -m pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
           python -m pip install ".[all,test]"
 
+      # Vim3D (BSD-3-Clause) is a program of its own that draws in a window: built from its repository and run
+      # under a virtual screen, so the real Vim3D tests run too.
+      - name: Build Vim3D
+        run: |
+          sudo apt-get install -y --no-install-recommends build-essential freeglut3-dev libglu1-mesa-dev \
+            libgl1-mesa-dev xvfb
+          git clone --depth 1 https://github.com/pyramation/vim3d "$RUNNER_TEMP/vim3d"
+          make -C "$RUNNER_TEMP/vim3d/src" CC="g++ -std=c++14"
+          echo "VIM3D=$RUNNER_TEMP/vim3d/src/vim3d" >> "$GITHUB_ENV"
+
       # PYTHONPATH is not set, so the installed package is what gets tested.
       # With everything present no test may skip itself.
       - name: Test with everything installed
@@ -305,7 +315,8 @@ jobs:
         env:
           CONSTRUCTIVE_MEDIA_TEST_DATABASE_URL: postgres://postgres:password@localhost:5432/constructive_media_test
         run: |
-          python -W error::DeprecationWarning -m unittest discover -s tests -t . 2>&1 | tee "$RUNNER_TEMP/tests.log"
+          xvfb-run -a -s "-screen 0 1920x1080x24" \
+            python -W error::DeprecationWarning -m unittest discover -s tests -t . 2>&1 | tee "$RUNNER_TEMP/tests.log"
           if grep -q "skipped" "$RUNNER_TEMP/tests.log"; then echo "a test skipped itself"; exit 1; fi
 
       - name: The installed command line answers
