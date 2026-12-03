@@ -27,6 +27,8 @@ def register(commands: argparse._SubParsersAction) -> None:
     command.add_argument("--shortest", type=float, default=25.0, help="the shortest a short may be, in seconds (25)")
     command.add_argument("--longest", type=float, default=60.0, help="the longest, in seconds (60)")
     command.add_argument("--no-captions", dest="captions", action="store_false", help="no captions")
+    command.add_argument("--no-speaker", dest="speaker", action="store_false",
+                         help="do not try following whoever is talking (media reframe) as a framing")
     command.add_argument("--font", metavar="FILE", help="a .ttf or .otf for the captions")
     command.add_argument("--loud", type=float, default=-14.0, metavar="LUFS", help="how loud, in LUFS (-14)")
     command.add_argument("--json", action="store_true", help="print the whole report as JSON")
@@ -38,7 +40,7 @@ def run_shorts(arguments: argparse.Namespace) -> None:
 
     told = shorts.make(arguments.video, arguments.folder, script=arguments.script, count=arguments.count,
                        aspect=arguments.aspect, shortest=arguments.shortest, longest=arguments.longest,
-                       captions=arguments.captions, font=arguments.font, loud=arguments.loud,
+                       captions=arguments.captions, speaker=arguments.speaker, font=arguments.font, loud=arguments.loud,
                        progress=lambda line: print(line, file=sys.stderr))
     if arguments.json:
         print(json.dumps(told, indent=2, ensure_ascii=False))

@@ -36,6 +36,7 @@ import json
 import re
 import statistics
 import subprocess
+import shutil
 import tempfile
 from collections.abc import Callable, Sequence
 from pathlib import Path
@@ -160,10 +161,11 @@ def _title(text: str) -> str:
 def make(
     video: str | Path, folder: str | Path, *, script: str | Path | None = None, count: int = 3, aspect: str = "9:16",
     shortest: float = 25.0, longest: float = 60.0, captions: bool = True, font: str | Path | None = None,
-    loud: float = LOUD, finder: Any = None, settings: Settings | None = None,
+    loud: float = LOUD, finder: Any = None, speaker: bool = True, settings: Settings | None = None,
     progress: Callable[[str], None] | None = None,
 ) -> dict[str, Any]:
-    """Make `count` shorts from `video` into `folder`, and say what was made."""
+    """Make `count` shorts from `video` into `folder`, and say what was made. With `speaker`, following
+    whoever is talking (`constructive_media.reframe`) is one of the framings tried."""
     source, out = Path(video).expanduser(), Path(folder).expanduser()
     if not source.is_file():
         raise ShortsError(f"{source}: no such video")
@@ -195,7 +197,8 @@ def make(
         name = f"short-{number:02d}-" + (re.sub(r"[^a-z0-9]+", "-", chosen["title"].lower()).strip("-")[:40] or "clip")
         if progress:
             progress(f"{name}: {chosen['start']:.1f}-{chosen['end']:.1f} s, {', '.join(chosen['why'][:3])}")
-        crop = _crop(source, shown, chosen, aspect, finder, sheet=out / f"{name}.framings.png")
+        crop = _crop(source, shown, chosen, aspect, finder, sheet=out / f"{name}.framings.png",
+                     speaker=speaker, settings=settings)
         target = out / f"{name}.mp4"
         with tempfile.TemporaryDirectory(prefix="shorts-") as work:
             overlay = _captions(chosen, size, Path(work), font) if captions else None
@@ -372,7 +375,7 @@ def _empty_run(empty: Sequence[bool], k: int, length: int = 2) -> bool:
 
 
 def _crop(source: Path, shown: Any, chosen: dict[str, Any], aspect: str, finder: Any,
-          sheet: Path | None = None) -> dict[str, Any]:
+          sheet: Path | None = None, speaker: bool = False, settings: Settings | None = None) -> dict[str, Any]:
     """How a stretch is framed: each framing tried on frames pulled from it, graded, and the best taken."""
     width, height = _shown_size(source, shown)
     if aspect == "original":
@@ -395,6 +398,10 @@ def _crop(source: Path, shown: Any, chosen: dict[str, Any], aspect: str, finder:
                 eyes = statistics.median(f.y + f.h * 0.4 for f in heights)
                 top = min(max(eyes - tall * 0.38, 0.0), 1 - tall)
         graded = framings(looked, share, top, tall) if looked else []
+        followed = (_speaker(source, chosen, aspect, finder, settings, looked, width, height, crop_w, top, tall)
+                    if speaker and looked and (width, height) == (int(shown.width), int(shown.height)) else None)
+        if followed is not None:
+            graded = _with_speaker(graded, followed)
         best = graded[0] if graded else {"framing": "middle", "middles": [0.5], "fitted": [False], "grade": 0.0,
                                           "with_face": 0.0, "moves": 0}
         if sheet is not None and looked and graded:
@@ -414,9 +421,56 @@ def _crop(source: Path, shown: Any, chosen: dict[str, Any], aspect: str, finder:
         a[1] = b[0]
     how = (f"{best['framing']} (graded {best['grade']:.2f}, a face in {round(100 * best['with_face'])}% of "
            f"frames, {best['moves']} move{'s' if best['moves'] != 1 else ''})")
-    return {"w": crop_w, "h": crop_h, "y": int(round(top * height)) // 2 * 2 if tall < 0.999 else 0,
+    told = {"w": crop_w, "h": crop_h, "y": int(round(top * height)) // 2 * 2 if tall < 0.999 else 0,
             "segments": [tuple(s) for s in segments], "fit": [tuple(f) for f in fit], "how": how,
             "grades": [{k: g[k] for k in ("framing", "grade", "with_face", "moves")} for g in graded]}
+    if best["framing"] == "speaker":
+        told.update(lefts=best["lefts"], fps=best["fps"], fit=[], how=how + "; " + best["note"])
+    return told
+
+
+#: How much lower than the best other framing following the speaker may grade and still be taken: it frames
+#: the person talking, which the face counts alone do not see.
+SPEAKER_SLACK = 0.15
+
+
+def _speaker(source: Path, chosen: dict[str, Any], aspect: str, finder: Any, settings: Settings | None,
+             looked: Sequence[tuple[float, list[Any], Path]], width: int, height: int, crop_w: int,
+             top: float, tall: float) -> dict[str, Any] | None:
+    """Following whoever is talking, planned by `reframe` from the stretch's lines, graded like the others on
+    the same frames; None when it cannot be planned here."""
+    from .. import reframe
+
+    if aspect not in reframe.ASPECTS:
+        return None
+    said = [{"start": line["start"], "end": line["end"], "speaker": line["who"]} for line in chosen["lines"]]
+    try:
+        planned = reframe.plan(source, aspect=aspect, start=chosen["start"], end=chosen["end"], follow="speaker",
+                               words=said, finder=finder, settings=settings)
+    except (reframe.ReframeError, OSError, ValueError):
+        return None
+    window_w, fps, lefts = planned["window"][0], planned["fps"], planned["lefts"]
+    if not lefts:
+        return None
+    share = crop_w / width
+    # The crop is centred where reframe's window is, kept inside the picture.
+    xs = [int(round(min(max(x + window_w / 2 - crop_w / 2, 0), width - crop_w))) // 2 * 2 for x in lefts]
+    middles = [(xs[min(len(xs) - 1, int(round(at * fps)))] + crop_w / 2) / width for at, _, _ in looked]
+    frames = [_grade_frame(faces, m - share / 2, share, top, tall) for (_, faces, _), m in zip(looked, middles)]
+    moved = planned["moves"]
+    return {"framing": "speaker", "grade": round(sum(frames) / len(frames), 3),
+            "moves": len(moved) if isinstance(moved, (list, tuple)) else int(moved or 0),
+            "middles": middles, "fitted": [False] * len(looked),
+            "with_face": round(sum(1 for f in frames if f > 0) / max(len(frames), 1), 2),
+            "lefts": xs, "fps": fps, "note": planned["note"]}
+
+
+def _with_speaker(graded: list[dict[str, Any]], followed: dict[str, Any]) -> list[dict[str, Any]]:
+    """The framings with following the speaker among them: first when it grades within SPEAKER_SLACK of the
+    best, otherwise in its place by grade."""
+    if not graded or followed["grade"] >= graded[0]["grade"] - SPEAKER_SLACK:
+        return [followed, *graded]
+    return sorted([*graded, followed], key=lambda g: -g["grade"])
 
 
 def _shown_size(source: Path, shown: Any) -> tuple[int, int]:
@@ -564,11 +618,25 @@ def _wrapped(draw: Any, words: str, face: Any, room: int) -> str:
 def _cut(source: Path, target: Path, chosen: dict[str, Any], crop: dict[str, Any], size: tuple[int, int],
          overlay: Path | None, loud: float) -> None:
     span = chosen["end"] - chosen["start"]
-    # Where the frame's left edge is, stretch by stretch, as one expression of the time.
-    x = str(crop["segments"][-1][2])
-    for start, _, left in reversed(crop["segments"][:-1]):
-        x = f"if(lt(t\\,{crop['segments'][crop['segments'].index((start, _, left)) + 1][0]:.3f})\\,{left}\\,{x})"
-    cropped = f"crop={crop['w']}:{crop['h']}:'{x}':{crop['y']},scale={size[0]}:{size[1]},setsar=1"
+    if crop.get("lefts"):
+        # Following the speaker: the left edge frame by frame, sent to the crop as the frames go by.
+        moves, before = [], None
+        for frame, left in enumerate(crop["lefts"]):
+            if left != before:
+                moves.append(f"{frame / crop['fps']:.4f} crop@follow x {left};")
+                before = left
+        held = Path(tempfile.mkdtemp(prefix="shorts-follow-")) / "moves.txt"
+        held.write_text("\n".join(moves) + "\n", encoding="utf-8")
+        from ..reframe import _escaped
+
+        cropped = (f"sendcmd=f='{_escaped(held)}',crop@follow=w={crop['w']}:h={crop['h']}:x={crop['lefts'][0]}:"
+                   f"y={crop['y']},scale={size[0]}:{size[1]},setsar=1")
+    else:
+        # Where the frame's left edge is, stretch by stretch, as one expression of the time.
+        x = str(crop["segments"][-1][2])
+        for start, _, left in reversed(crop["segments"][:-1]):
+            x = f"if(lt(t\\,{crop['segments'][crop['segments'].index((start, _, left)) + 1][0]:.3f})\\,{left}\\,{x})"
+        cropped = f"crop={crop['w']}:{crop['h']}:'{x}':{crop['y']},scale={size[0]}:{size[1]},setsar=1"
     graph = f"[0:v]split=2[a][b];[a]{cropped}[framed]"
     if crop["fit"]:
         # Where no one is there, the whole picture, fitted inside the frame over a blur of itself.
@@ -585,10 +653,15 @@ def _cut(source: Path, target: Path, chosen: dict[str, Any], crop: dict[str, Any
         graph += ";[1:v]format=rgba[c1];[pic][c1]overlay=0:0:shortest=1[out]"
     else:
         graph += ";[pic]null[out]"
-    ffmpeg.run(ffmpeg.FFMPEG, "-hide_banner", "-loglevel", "error", "-y", *inputs, "-filter_complex", graph,
-               "-map", "[out]", "-map", "0:a:0?", "-af", f"loudnorm=I={loud:g}:TP=-1.0:LRA=11",
-               "-c:v", "libx264", "-preset", "fast", "-crf", "20", "-pix_fmt", "yuv420p",
-               "-c:a", "aac", "-b:a", "160k", "-ar", "48000", "-t", f"{span:.3f}", "-movflags", "+faststart", target)
+    try:
+        ffmpeg.run(ffmpeg.FFMPEG, "-hide_banner", "-loglevel", "error", "-y", *inputs, "-filter_complex", graph,
+                   "-map", "[out]", "-map", "0:a:0?", "-af", f"loudnorm=I={loud:g}:TP=-1.0:LRA=11",
+                   "-c:v", "libx264", "-preset", "fast", "-crf", "20", "-pix_fmt", "yuv420p",
+                   "-c:a", "aac", "-b:a", "160k", "-ar", "48000", "-t", f"{span:.3f}", "-movflags", "+faststart",
+                   target)
+    finally:
+        if crop.get("lefts"):
+            shutil.rmtree(held.parent, ignore_errors=True)
 
 
 def _index(told: dict[str, Any]) -> str:
