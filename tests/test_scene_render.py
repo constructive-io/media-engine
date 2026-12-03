@@ -194,7 +194,18 @@ class Job(unittest.TestCase):
         render.run(render.RenderJob(scene=self.scene, folder=self.root / "again",
                                     settings=render.RenderSettings(width=32, height=18, start=1, end=1)),
                    renderer=Painter())
-        self.assertEqual(render.load(self.root / "again" / "job.json").settings.width, 32)
+        again = render.load(self.root / "again" / "job.json")
+        self.assertEqual(again.settings.width, 32)
+        # Run from relative paths, the job still loads back to the same scene and folder.
+        import os
+
+        self.addCleanup(os.chdir, os.getcwd())
+        os.chdir(self.root)
+        render.run(render.RenderJob(scene=Path("shot.scene"), folder=Path("rel"),
+                                    settings=render.RenderSettings(width=32, height=18, start=1, end=1)),
+                   renderer=Painter())
+        back = render.load(self.root / "rel" / "job.json")
+        self.assertEqual((back.scene, back.folder), (self.scene.resolve(), (self.root / "rel").resolve()))
 
         settings = Settings.from_env({"CONSTRUCTIVE_MEDIA_EXTRA_RENDER": json.dumps(
             {"blender": {"engine": "eevee", "limits": {"frames": 9}}, "vim3d": {"binary": "/x"}})})

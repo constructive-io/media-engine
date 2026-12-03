@@ -390,7 +390,8 @@ def _encoded(job: RenderJob, numbers: Sequence[int]) -> Path:
 
 
 def _described(job: RenderJob) -> dict[str, Any]:
-    return {"scene": str(job.scene), "folder": str(job.folder), "renderer": job.renderer,
+    # Whole paths, so the job loads back from its own folder to the same scene and folder.
+    return {"scene": str(job.scene.resolve()), "folder": str(job.folder.resolve()), "renderer": job.renderer,
             "settings": asdict(job.settings), "channels": sorted(job.channels) if job.channels else None}
 
 
