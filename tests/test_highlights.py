@@ -148,6 +148,14 @@ class Found(unittest.TestCase):
         self.assertIn("held back", writer.asked[0])
         self.assertEqual(told["highlights"], [])
 
+    def test_a_hook_in_the_next_sentence_starts_the_moment_there(self):
+        told = self.pick([{"moments": [{"from": 2, "to": 5, "title": "Tested wrong",
+                                        "hook": "most databases are tested wrong", "why": "", "score": 7,
+                                        "sentiment": ""}]}, {"scores": {}}])
+        first = told["highlights"][0]
+        self.assertEqual(first["start"], 7.6)
+        self.assertTrue(first["text"].startswith("VOICE2: most databases"), first["text"])
+
     def test_overlapping_picks_keep_the_better(self):
         told = self.pick([
             {"moments": [{"from": 3, "to": 5, "title": "A", "hook": "", "why": "", "score": 8, "sentiment": ""},

@@ -366,7 +366,11 @@ def find(
             if any(s.signals.get("held") for s in said[first:last + 1]):
                 continue
             hook = str(moment.get("hook") or "").strip()
-            found.append({"first": first, "last": last, "begins": _hooked(said, first, hook),
+            begins = _hooked(said, first, hook)
+            # A hook said in the next sentence starts the moment there.
+            while begins is not None and first < last and said[first].end < begins:
+                first += 1
+            found.append({"first": first, "last": last, "begins": begins,
                           "title": str(moment.get("title") or "").strip(),
                           "hook": str(moment.get("hook") or "").strip(), "why": str(moment.get("why") or "").strip(),
                           "score": _number(moment.get("score")), "sentiment": str(moment.get("sentiment") or "")})
@@ -461,4 +465,4 @@ def _from(sentence: Sentence, begins: float | None) -> str:
     """A sentence's words from `begins` on, when the clip starts inside it."""
     if begins is None or not sentence.words or begins <= sentence.start:
         return sentence.text
-    return " ".join(str(w["text"]).strip() for w in sentence.words if float(w["start"]) >= begins - 1e-6)
+    return " ".join(str(w["text"]).strip() for w in sentence.words if float(w["start"]) >= begins - 1e-6).strip()
