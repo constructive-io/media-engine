@@ -683,6 +683,11 @@ the picture.
   build it from https://github.com/pyramation/vim3d (`cd src && make`); say
   where it is with `CONSTRUCTIVE_MEDIA_EXTRA_VISUALS='{"binary": "…/vim3d"}'`
   unless it is on the PATH. `media adapters` shows the slot.
+- **Write scenes to the format.** Vim3D's
+  [SPEC.md](https://github.com/pyramation/vim3d/blob/master/docs/SPEC.md) defines it, and the
+  `vim3d-scenes` skill in that repository has the rules that most often go wrong
+  (the current object, `s Cam0`, sizes, set-vs-turned animation) and how to
+  check a scene, since a mistake there does nothing rather than failing.
 - **A scene is text.** Vim3D's commands, one a line; the channels are loaded
   first, so `register ball ty bass 1 16 2` lifts `ball` from 2 to 18 with the
   bass. With no `--scene` the engine's own stage is drawn. docs/ADAPTERS.md

@@ -235,6 +235,6 @@ class Gltf(unittest.TestCase):
         self.assertTrue(made["notes"])
         self.assertIn("KHR_animation_pointer", document["extensionsUsed"])
         light = document["extensions"]["KHR_lights_punctual"]["lights"][0]
-        self.assertEqual(light["color"], [0.5, 0.5, 0.5])
+        self.assertAlmostEqual(light["color"][0], 0.2140, places=3)   # 0.5 on the screen, as light
         with self.assertRaises(ValueError):
             gltf.glb(exported, Path("unused.glb"), fps=24, aspect=1.0, start=3, end=9)

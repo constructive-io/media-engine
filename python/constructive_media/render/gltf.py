@@ -17,6 +17,10 @@ The light colours a scene changes as it plays (Vim3D's `ref` and `register`
 on a light's colour) are carried by KHR_animation_pointer, which not every
 importer reads; the result's notes say when there were any.
 
+Vim3D's colours are the screen's (sRGB), and glTF's are linear, so each is
+converted on the way; the background is left as the screen's, in the scene's
+extras, for the renderer to show as it is.
+
 Nothing here needs more than NumPy.
 """
 
@@ -79,7 +83,7 @@ def glb(exported: Mapping[str, Any], target: str | Path, *, fps: int, aspect: fl
             colour = (kept[0]["colors"][index] or [1, 1, 1])[:3]
             kind = light.get("type", "point")
             made: dict[str, Any] = {"name": nodes[index]["name"], "type": kind,
-                                    "color": [_unit(c) for c in colour]}
+                                    "color": [_light(c) for c in colour]}
             where = world[index][:3, 3]
             if kind == "directional":
                 made["intensity"] = lux
@@ -214,8 +218,9 @@ class _Builder:
         return len(self.accessors) - 1
 
     def material(self, part: Mapping[str, Any]) -> int:
-        diffuse = [_unit(c) for c in (part.get("diffuse") or [0.8, 0.8, 0.8, 1])]
-        emission = [_unit(c) for c in (part.get("emission") or [0, 0, 0, 1])][:3]
+        given = [_unit(c) for c in (part.get("diffuse") or [0.8, 0.8, 0.8, 1])]
+        diffuse = [_light(c) for c in given[:3]] + [given[3] if len(given) > 3 else 1.0]
+        emission = [_light(c) for c in (part.get("emission") or [0, 0, 0, 1])][:3]
         shine = max(float(part.get("shininess") or 0.0), 0.0)
         made = {"pbrMetallicRoughness": {"baseColorFactor": diffuse, "metallicFactor": 0.0,
                                          # Phong's shininess as a roughness, as is usual between the two.
@@ -411,7 +416,7 @@ def _animation(builder: _Builder, nodes: list[dict[str, Any]], nodes_in: Sequenc
     for index in range(len(nodes_in)):
         track(index, [np.array(s["matrices"][index], float).reshape(4, 4).T for s in kept])
         if index in light_of:
-            seen = np.array([(s["colors"][index] or [1, 1, 1])[:3] for s in kept], np.float32).clip(0, 1)
+            seen = np.array([[_light(c) for c in (s["colors"][index] or [1, 1, 1])[:3]] for s in kept], np.float32)
             if np.ptp(seen, axis=0).max() > 1e-6:
                 colours = True
                 keyed({"path": "pointer", "extensions": {"KHR_animation_pointer": {
@@ -431,6 +436,12 @@ def _full_trs(matrix: Any) -> tuple[list[float], list[float], list[float]]:
 
 def _unit(value: Any) -> float:
     return float(min(max(float(value), 0.0), 1.0))
+
+
+def _light(value: Any) -> float:
+    """A screen (sRGB) colour value, as Vim3D's are, as the linear value glTF's colours are."""
+    c = _unit(value)
+    return c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
 
 
 def _write(target: Path, document: Mapping[str, Any], binary: bytes) -> None:

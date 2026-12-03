@@ -922,7 +922,12 @@ With no `--scene`, its own stage is drawn: three balls on a floor that jump
 with the bass, the mids and the treble, under a light that brightens with
 loudness.
 
-In a scene, `register <object> <param> <channel> 1 <scalar> <offset>` sets the
+Vim3D's scene format is defined in its
+[SPEC.md](https://github.com/pyramation/vim3d/blob/master/docs/SPEC.md), and its
+[`vim3d-scenes`](https://github.com/pyramation/vim3d/tree/master/.agents/skills/vim3d-scenes)
+skill teaches an agent to write and check scenes; `scenes/constructive.vim3d`
+there is the Constructive mark. In a scene,
+`register <object> <param> <channel> 1 <scalar> <offset>` sets the
 object's `<param>` each frame to the channel's value times `<scalar>` plus
 `<offset>`:
 
@@ -972,8 +977,11 @@ binary in `bridge/`, and Blender renders it. Frame N in Blender is frame N in
 Vim3D. Vim3D's lights do not fade with distance and Blender's do, so each is
 given the strength that lights the scene's middle as brightly as `lux` (400)
 says; Vim3D's `{"vim3d": {"lux": 3000}}` in the render setting makes it
-brighter. Textures are not carried over, and a light's colour that changes as
-the scene plays is carried by KHR_animation_pointer.
+brighter. Vim3D's colours are the screen's (sRGB) and glTF's are linear, so
+the bridge converts them, and Blender shows a scene with a background colour
+in its Standard view: a brand colour comes out as itself. Textures are not
+carried over, and a light's colour that changes as the scene plays is carried
+by KHR_animation_pointer.
 
 **A job** is a scene, a folder and settings. As a file:
 
