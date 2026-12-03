@@ -135,6 +135,29 @@ class Framings(unittest.TestCase):
         self.assertEqual([g["framing"] for g in shorts._with_speaker(others, close)], ["speaker", "face", "fit"])
         self.assertEqual([g["framing"] for g in shorts._with_speaker(others, far)], ["face", "speaker", "fit"])
 
+    def test_following_the_speaker_shows_the_whole_picture_where_no_one_is_and_pays_for_moves(self):
+        from unittest import mock
+
+        from constructive_media import reframe, shorts
+        from constructive_media.faces import Face
+
+        from PIL import Image
+
+        face = [Face(x=0.45, y=0.3, w=0.1, h=0.2, score=0.9)]
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        frame = Path(folder.name) / "f.png"
+        Image.new("RGB", (64, 36)).save(frame)
+        looked = [(k * 0.5, face if k < 4 else [], frame) for k in range(8)]
+        # A plan that pans once, slowly, over the first two seconds, then holds.
+        lefts = [min(30, k) for k in range(120)]
+        planned = {"window": [100, 360], "fps": 30.0, "lefts": lefts, "moves": [], "note": "n"}
+        with mock.patch.object(reframe, "plan", lambda *a, **k: planned):
+            told = shorts._speaker(Path("x.mp4"), {"start": 0, "end": 4, "lines": []}, "9:16", None, None, looked,
+                                   640, 360, 100, 0.0, 1.0)
+        self.assertEqual(told["moves"], 1)
+        self.assertEqual(told["fitted"], [False] * 4 + [True] * 4)
+
     def test_a_face_cut_off_at_the_top_counts_against(self):
         from constructive_media import shorts
         from constructive_media.faces import Face

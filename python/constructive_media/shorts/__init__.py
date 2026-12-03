@@ -425,7 +425,7 @@ def _crop(source: Path, shown: Any, chosen: dict[str, Any], aspect: str, finder:
             "segments": [tuple(s) for s in segments], "fit": [tuple(f) for f in fit], "how": how,
             "grades": [{k: g[k] for k in ("framing", "grade", "with_face", "moves")} for g in graded]}
     if best["framing"] == "speaker":
-        told.update(lefts=best["lefts"], fps=best["fps"], fit=[], how=how + "; " + best["note"])
+        told.update(lefts=best["lefts"], fps=best["fps"], how=how + "; " + best["note"])
     return told
 
 
@@ -456,11 +456,20 @@ def _speaker(source: Path, chosen: dict[str, Any], aspect: str, finder: Any, set
     # The crop is centred where reframe's window is, kept inside the picture.
     xs = [int(round(min(max(x + window_w / 2 - crop_w / 2, 0), width - crop_w))) // 2 * 2 for x in lefts]
     middles = [(xs[min(len(xs) - 1, int(round(at * fps)))] + crop_w / 2) / width for at, _, _ in looked]
-    frames = [_grade_frame(faces, m - share / 2, share, top, tall) for (_, faces, _), m in zip(looked, middles)]
-    moved = planned["moves"]
-    return {"framing": "speaker", "grade": round(sum(frames) / len(frames), 3),
-            "moves": len(moved) if isinstance(moved, (list, tuple)) else int(moved or 0),
-            "middles": middles, "fitted": [False] * len(looked),
+    # As with the other framings: the whole picture where no one has been for a second or more.
+    empty = [not faces for _, faces, _ in looked]
+    fitted = [_empty_run(empty, k) for k in range(len(looked))]
+    frames = [FITTED if fitted[k] and faces else (0.0 if fitted[k] else _grade_frame(faces, m - share / 2, share, top, tall))
+              for k, ((_, faces, _), m) in enumerate(zip(looked, middles))]
+    # A pan eased over several looks is one move, and a move at a cut in the recording is free, as for the others.
+    cut_at, moves, moving = cuts(looked), 0, False
+    for k, (a, b) in enumerate(zip(middles, middles[1:]), start=1):
+        changed = abs(a - b) > 1e-6
+        if changed and not moving and k not in cut_at:
+            moves += 1
+        moving = changed
+    grade = sum(frames) / len(frames) - MOVE_COST * moves
+    return {"framing": "speaker", "grade": round(grade, 3), "moves": moves, "middles": middles, "fitted": fitted,
             "with_face": round(sum(1 for f in frames if f > 0) / max(len(frames), 1), 2),
             "lefts": xs, "fps": fps, "note": planned["note"]}
 

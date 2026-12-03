@@ -49,7 +49,8 @@ media shorts talk.mp4 out/ --script talk.conv                # a script you have
    the same frames, to see why. On a three-person interview the framing found a face in 98–100% of
    seconds, where a still crop found one in 73–79%. `original` keeps the whole picture.
 
-   Following the speaker is graded the same way, and is taken when it grades within 0.15 of the best
+   Following the speaker is graded the same way (the whole picture where no one is, a cost for each
+   move, one eased pan being one move), and is taken when it grades within 0.15 of the best
    of the others: framing the person talking is worth a little in whole-face counts, which do not see
    who is talking. `--no-speaker` leaves it out, for speed: it looks at the stretch six times a
    second.
