@@ -79,6 +79,28 @@ class Channels(unittest.TestCase):
         # A new sound starts at one second.
         self.assertGreater(max(heard["onset"][29:34]), 0.5)
 
+    def test_a_steady_tone_is_all_there_and_silence_is_nothing(self):
+        from constructive_media import visuals
+
+        steady = write_sound(self.root / "steady.wav", [(2.0, 441, 0.5)])
+        heard = visuals.channels(steady, fps=30, attack=0.0)
+        self.assertGreater(min(heard["loudness"][5:-5]), 0.9)
+        self.assertGreater(heard["travel"][-1], 1.5)
+        silent = write_sound(self.root / "silent.wav", [(1.0, 0, 0)])
+        self.assertEqual(max(visuals.channels(silent)["loudness"]), 0.0)
+
+    def test_a_long_recording_is_heard_in_batches_alike(self):
+        from unittest import mock
+
+        from constructive_media import visuals
+
+        whole = visuals.channels(self.sound, fps=30)
+        with mock.patch.object(visuals, "BATCH", 7):
+            batched = visuals.channels(self.sound, fps=30)
+        for name in visuals.CHANNELS:
+            self.assertEqual(len(batched[name]), len(whole[name]))
+            self.assertTrue(all(abs(a - b) < 1e-3 for a, b in zip(batched[name], whole[name])), name)
+
     def test_a_stretch_and_the_settings(self):
         from constructive_media import visuals
 
@@ -137,6 +159,8 @@ class Visualized(unittest.TestCase):
             (self.sound, {"scene": self.root / "none.vim3d"}),
             (self.sound, {"width": 321}),
             (self.sound, {"start": 5.0}),
+            (self.sound, {"features": self.sound}),
+            (self.sound, {"features": self.root / "x.mp4"}),
         ):
             with self.subTest(how=how), self.assertRaises(visuals.VisualsError):
                 output = how.pop("output", self.root / "x.mp4")

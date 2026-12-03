@@ -58,6 +58,10 @@ FLOOR_DB = 50.0
 ATTACK_S = 0.03
 RELEASE_S = 0.25
 BANDS = (250.0, 2000.0)
+#: Frames heard at once: enough to be quick, few enough that an hour is never held whole.
+BATCH = 2048
+#: Decibels (of energy, against full scale) under which a frame is silence, however steady.
+SILENT_DB = -100.0
 #: The names of the channels, in the order they are written.
 CHANNELS = ("loudness", "bass", "mid", "treble", "onset", "travel")
 
@@ -119,20 +123,32 @@ def channels(
     size = 1 << int(np.ceil(np.log2(2 * hop)))
     window = np.hanning(size).astype(np.float32)
     padded = np.pad(sound, (size // 2, size))
-    heard = np.stack([padded[int(k * hop): int(k * hop) + size] for k in range(frames)]) * window
-    power = np.abs(np.fft.rfft(heard, axis=1)) ** 2
     pitch = np.fft.rfftfreq(size, 1 / RATE)
-    parts = {
-        "loudness": power[:, (pitch >= 20)].sum(axis=1),
-        "bass": power[:, (pitch >= 20) & (pitch < low)].sum(axis=1),
-        "mid": power[:, (pitch >= low) & (pitch < high)].sum(axis=1),
-        "treble": power[:, (pitch >= high)].sum(axis=1),
-    }
-    made: dict[str, np.ndarray] = {name: _scaled(energy, floor) for name, energy in parts.items()}
-    # A new sound: the spectrum grown since the frame before, on the same loudness scale.
-    level = np.log1p(power / (power.max() or 1.0) * 1e4)
-    grown = np.maximum(level[1:] - level[:-1], 0).sum(axis=1)
-    onset = np.concatenate([[0.0], grown])
+    reaches = {"loudness": pitch >= 20, "bass": (pitch >= 20) & (pitch < low),
+               "mid": (pitch >= low) & (pitch < high), "treble": pitch >= high}
+
+    def spectra():
+        """The power spectrum of each frame, a batch at a time, so a long recording is never held whole."""
+        for begin in range(0, frames, BATCH):
+            heard = np.stack([padded[int(k * hop): int(k * hop) + size]
+                              for k in range(begin, min(frames, begin + BATCH))]) * window
+            yield (np.abs(np.fft.rfft(heard, axis=1)) ** 2).astype(np.float32)
+
+    # Once for each band's energy and the loudest bin, then again for where new sounds start on that scale.
+    parts: dict[str, list] = {name: [] for name in reaches}
+    loudest = 0.0
+    for power in spectra():
+        for name, reach in reaches.items():
+            parts[name].append(power[:, reach].sum(axis=1))
+        loudest = max(loudest, float(power.max()))
+    made: dict[str, np.ndarray] = {name: _scaled(np.concatenate(each), floor) for name, each in parts.items()}
+    grown, before = [], None
+    for power in spectra():
+        level = np.log1p(power / (loudest or 1.0) * 1e4)
+        joined = level if before is None else np.vstack([before, level])
+        grown.append(np.maximum(joined[1:] - joined[:-1], 0).sum(axis=1))
+        before = level[-1:]
+    onset = np.concatenate([[0.0], *grown])
     made["onset"] = onset / (np.percentile(onset, 99) or onset.max() or 1.0)
     made = {name: _followed(np.clip(values, 0, 1), fps, attack, release) for name, values in made.items()}
     made["travel"] = np.cumsum(made["loudness"]) / fps
@@ -158,6 +174,12 @@ def visualize(
     drawn_from = Path(scene).expanduser() if scene is not None else None
     if drawn_from is not None and not drawn_from.is_file():
         raise VisualsError(f"{drawn_from}: no such scene")
+    if features is not None:
+        kept = Path(features).expanduser()
+        for other, what in ((source, "the recording"), (drawn_from, "the scene"), (target, "the video")):
+            if other is not None and (kept.resolve() == other.resolve()
+                                      or (kept.exists() and other.exists() and os.path.samefile(kept, other))):
+                raise VisualsError(f"{kept} is {what}: write the channels somewhere else")
     if width <= 0 or height <= 0 or width % 2 or height % 2:
         raise VisualsError(f"the size is two even numbers of pixels, not {width}x{height}")
     heard = ffmpeg.probe(source)
@@ -213,7 +235,10 @@ def _scaled(energy: Any, floor: float) -> Any:
     level = 10 * np.log10(np.maximum(energy, 1e-12))
     top = float(level.max())
     bottom = max(top - floor, float(np.percentile(level, 5)))
-    return np.clip((level - bottom) / max(top - bottom, 1e-6), 0, 1)
+    if top - bottom < 1e-3:
+        # Never louder or quieter: a steady sound is all there, and silence is nothing.
+        return np.where(level > SILENT_DB, 1.0, 0.0)
+    return np.clip((level - bottom) / (top - bottom), 0, 1)
 
 
 def _followed(values: Any, fps: int, attack: float, release: float) -> Any:
