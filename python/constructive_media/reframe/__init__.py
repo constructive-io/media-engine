@@ -101,7 +101,27 @@ def reframe(
     progress: Callable[[str], None] | None = None,
 ) -> dict[str, Any]:
     """Write `target`, the stretch of `video` from `start` to `end` in the `aspect` window, following people."""
-    source, target = Path(video).expanduser(), Path(target).expanduser()
+    target = Path(target).expanduser()
+    if target.suffix.lower() not in (".mp4", ".mov", ".m4v"):
+        raise ReframeError(f"{target.name}: the name says what kind of file is written: .mp4, .mov or .m4v")
+    planned = plan(video, aspect=aspect, start=start, end=end, follow=follow, smooth=smooth, margin=margin,
+                   zoom=zoom, words=words, rate=rate, finder=finder, detector=detector, settings=settings,
+                   progress=progress)
+    return draw(planned, target, size=size, progress=progress)
+
+
+def plan(
+    video: str | Path, *, aspect: str = "9:16", start: float = 0.0, end: float | None = None,
+    follow: str = "speaker", smooth: float = SMOOTH_S, margin: float = MARGIN, zoom: float = 1.0,
+    words: str | Path | Sequence[Mapping[str, Any]] | None = None, rate: float = RATE, finder: Any = None,
+    detector: Any = None, settings: Settings | None = None, progress: Callable[[str], None] | None = None,
+) -> dict[str, Any]:
+    """Where the window goes, frame by frame, without writing anything: what `reframe` then draws.
+
+    `lefts` and `tops` hold the window's top-left corner for every frame of the stretch, at `fps`, in the
+    picture's own pixels; `draw` writes them.
+    """
+    source = Path(video).expanduser()
     if not source.is_file():
         raise ReframeError(f"{source}: no such video")
     if aspect not in ASPECTS:
@@ -110,8 +130,6 @@ def reframe(
         raise ReframeError(f"follow is one of {', '.join(FOLLOW)}, not {follow!r}")
     if zoom < 1.0 or smooth < 0 or not 0 <= margin < 0.5 or rate <= 0:
         raise ReframeError("zoom is 1 or more, smooth 0 or more, margin from 0 to 0.5, rate above 0")
-    if target.suffix.lower() not in (".mp4", ".mov", ".m4v"):
-        raise ReframeError(f"{target.name}: the name says what kind of file is written: .mp4, .mov or .m4v")
     shown = ffmpeg.probe(source)
     if shown is None or shown.medium != "video" or not shown.width or not shown.height or not shown.duration_s:
         raise ReframeError(f"{source} holds no picture")
@@ -139,29 +157,43 @@ def reframe(
     wanted, subjects = _wanted(looks, follow, said, voices, rate, window_w / width, margin, cuts)
     path, moves = _path(wanted, subjects, cuts, rate, fps, seconds, width, window_w, smooth)
     ys = _ys(looks, subjects, rate, fps, seconds, height, window_h, zoom, cuts)
-    out_w, out_h = size or (window_w, window_h)
-    if out_w % 2 or out_h % 2:
-        raise ReframeError(f"the size is two even numbers of pixels, not {out_w}x{out_h}")
-    if progress:
-        progress(f"writing {target.name} at {out_w}x{out_h}")
-    _write(source, target, first, seconds, fps, path, ys, window_w, window_h, out_w, out_h)
-    written = ffmpeg.probe(target)
-    if written is None or written.medium != "video":
-        raise ReframeError(f"{target} was not written as a video")
     tracks = {}
     for look in looks:
         for seen in look:
             if seen.track >= 0:
                 tracks[seen.track] = tracks.get(seen.track, 0) + 1
     return {
-        "video": source.name, "output": str(target), "aspect": aspect, "follow": follow,
-        "start": round(first, 3), "end": round(last, 3), "size": [written.width, written.height],
-        "window": [window_w, window_h], "looks": len(looks), "rate": rate,
+        "source": source, "video": source.name, "aspect": aspect, "follow": follow,
+        "start": round(first, 3), "end": round(last, 3), "first": first, "seconds": seconds, "fps": fps,
+        "width": width, "height": height, "window": [window_w, window_h], "lefts": list(path), "tops": list(ys),
+        "looks": len(looks), "rate": rate,
         "people": [{"track": t, "seen": round(n / max(1, len(looks)), 2)} for t, n in sorted(tracks.items())],
         "voices": {voice: tracks for voice, tracks in voices.items()},
         "cuts": [round(c, 3) for c in cuts], "moves": moves,
         "note": _note(follow, said, voices, looks),
     }
+
+
+def draw(planned: Mapping[str, Any], target: str | Path, *, size: tuple[int, int] | None = None,
+         progress: Callable[[str], None] | None = None) -> dict[str, Any]:
+    """Write `target` from a `plan`: the stretch, cropped frame by frame to the window, with its sound."""
+    target = Path(target).expanduser()
+    if target.suffix.lower() not in (".mp4", ".mov", ".m4v"):
+        raise ReframeError(f"{target.name}: the name says what kind of file is written: .mp4, .mov or .m4v")
+    window_w, window_h = planned["window"]
+    out_w, out_h = size or (window_w, window_h)
+    if out_w % 2 or out_h % 2:
+        raise ReframeError(f"the size is two even numbers of pixels, not {out_w}x{out_h}")
+    if progress:
+        progress(f"writing {target.name} at {out_w}x{out_h}")
+    _write(planned["source"], target, planned["first"], planned["seconds"], planned["fps"], planned["lefts"],
+           planned["tops"], window_w, window_h, out_w, out_h)
+    written = ffmpeg.probe(target)
+    if written is None or written.medium != "video":
+        raise ReframeError(f"{target} was not written as a video")
+    told = {k: v for k, v in planned.items() if k not in ("source", "first", "seconds", "fps", "width", "height",
+                                                           "lefts", "tops")}
+    return {**told, "output": str(target), "size": [written.width, written.height]}
 
 
 def _window(width: int, height: int, ratio: tuple[int, int], zoom: float) -> tuple[int, int]:
@@ -541,6 +573,9 @@ def _note(follow: str, said: Sequence[Any], voices: Mapping[str, list[int]], loo
         return (f"each voice was matched to the face whose mouth moved most while it spoke "
                 f"({len(voices)} of {len({w['speaker'] for w in said})} voices); a face not matched is followed "
                 "when its mouth moves most")
+    if follow == "speaker" and said:
+        return ("no voice could be matched to a face, so the face whose mouth moved most was followed, held a "
+                "moment before turning")
     if follow == "speaker":
         return "no words were given, so the face whose mouth moved most was followed, held a moment before turning"
     return "everyone when they fit together, else the largest face"

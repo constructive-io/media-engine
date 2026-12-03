@@ -39,6 +39,7 @@ media shorts talk.mp4 out/ --script talk.conv                # a script you have
    | `group` | keeps everyone in frame when they fit, else as `face` |
    | `middle` | the middle, held still |
    | `fit` | the whole picture, fitted inside the frame over a blur of itself |
+   | `speaker` | follows whoever is talking: `media reframe` matches each voice in the script to the face whose mouth moves while it speaks, and eases the frame to them (see [Reframing](./ADAPTERS.md#reframing)) |
 
    A frame scores for every whole face in it and more when the biggest is whole; a face cut by the
    edge counts against it, and an empty frame is nothing. Every move costs a little, but a move at a
@@ -47,6 +48,12 @@ media shorts talk.mp4 out/ --script talk.conv                # a script you have
    is used; `shorts.json` keeps every framing's grade, and `short-01-….framings.png` shows the four on
    the same frames, to see why. On a three-person interview the framing found a face in 98–100% of
    seconds, where a still crop found one in 73–79%. `original` keeps the whole picture.
+
+   Following the speaker is graded the same way (the whole picture where no one is, a cost for each
+   move, one eased pan being one move), and is taken when it grades within 0.15 of the best
+   of the others: framing the person talking is worth a little in whole-face counts, which do not see
+   who is talking. `--no-speaker` leaves it out, for speed: it looks at the stretch six times a
+   second.
 4. **The captions.** Each line in pieces of a few words, timed by their share of the line, drawn as
    pictures by Pillow and laid over the picture, since an ffmpeg built without libass draws no
    text. `--font` takes a .ttf or .otf; `--no-captions` leaves them off.
@@ -68,6 +75,6 @@ Each short is one pass of ffmpeg.
 ## Better, and slower
 
 The fast way counts; it does not understand. A model reading the conversation for hooks, tension and
-humour (`media highlights`), a frame that follows whoever is talking (`media reframe`), and captions a
-word at a time (`media captions`) each make a short better at the cost of time, and take the place
-of their fast counterparts as they come.
+humour (`media highlights`) and captions a word at a time (`media captions`) each make a short better
+at the cost of time, and take the place of their fast counterparts as they come. Following whoever is
+talking (`media reframe`) already has: it is one of the framings graded.

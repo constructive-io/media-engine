@@ -1142,6 +1142,11 @@ was seen, which voice went with which faces, the shot changes, and each cut the
 window made and why. On a 60 s stretch of a 720p panel with three people and 21
 shot changes it took 12 s.
 
+In Python, `reframe.plan(video, …)` works out where the window goes, frame by
+frame, without writing anything, and `reframe.draw(plan, target)` writes it;
+`reframe.reframe` is the two together. `media shorts` uses the plan as one of
+the framings it grades.
+
 ## Lip sync
 
 A model that syncs lips takes a piece of video with a face in it and a

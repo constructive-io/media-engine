@@ -137,6 +137,22 @@ class Reframed(unittest.TestCase):
         self.assertEqual(self.colour_seen(frames[-3]), "red")
         self.assertTrue(any(m["why"] == "a new subject, far off" for m in told["moves"]))
 
+    def test_a_plan_writes_nothing_and_is_drawn_after(self):
+        from constructive_media import ffmpeg, reframe
+
+        video = made(self.root / "wide.mp4", red_x=lambda t: 40, talk=(lambda t: t >= 3, lambda t: t < 3))
+        words = [{"start": 0, "end": 3, "speaker": "BLUE"}, {"start": 3, "end": 6, "speaker": "RED"}]
+        planned = reframe.plan(video, follow="speaker", words=words, finder=Squares(), rate=6.0)
+        self.assertEqual(list(self.root.glob("*.mp4")), [video])
+        self.assertEqual(len(planned["lefts"]), len(planned["tops"]))
+        self.assertAlmostEqual(len(planned["lefts"]) / planned["fps"], 6.0, delta=0.1)
+        self.assertNotEqual(planned["lefts"][6], planned["lefts"][-3])        # blue, then red
+        told = reframe.draw(planned, self.root / "tall.mp4")
+        self.assertEqual(told["size"], [202, 360])
+        self.assertNotIn("lefts", told)
+        self.assertEqual(self.colour_seen(self.frames()[-3]), "red")
+        self.assertIsNotNone(ffmpeg.probe(self.root / "tall.mp4"))
+
     def test_without_words_the_mouth_that_moves_is_followed(self):
         video = made(self.root / "wide.mp4", red_x=lambda t: 40, talk=(lambda t: False, lambda t: True))
         self.run_it(video, follow="speaker")

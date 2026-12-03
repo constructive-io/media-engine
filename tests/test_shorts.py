@@ -126,6 +126,38 @@ class Framings(unittest.TestCase):
         self.assertEqual(best["fitted"][4:8], [True] * 4)
         self.assertFalse(any(best["fitted"][:4]))
 
+    def test_following_the_speaker_is_taken_unless_it_frames_much_worse(self):
+        from constructive_media import shorts
+
+        others = [{"framing": "face", "grade": 1.4}, {"framing": "fit", "grade": 0.3}]
+        close = {"framing": "speaker", "grade": 1.3}
+        far = {"framing": "speaker", "grade": 0.9}
+        self.assertEqual([g["framing"] for g in shorts._with_speaker(others, close)], ["speaker", "face", "fit"])
+        self.assertEqual([g["framing"] for g in shorts._with_speaker(others, far)], ["face", "speaker", "fit"])
+
+    def test_following_the_speaker_shows_the_whole_picture_where_no_one_is_and_pays_for_moves(self):
+        from unittest import mock
+
+        from constructive_media import reframe, shorts
+        from constructive_media.faces import Face
+
+        from PIL import Image
+
+        face = [Face(x=0.45, y=0.3, w=0.1, h=0.2, score=0.9)]
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        frame = Path(folder.name) / "f.png"
+        Image.new("RGB", (64, 36)).save(frame)
+        looked = [(k * 0.5, face if k < 4 else [], frame) for k in range(8)]
+        # A plan that pans once, slowly, over the first two seconds, then holds.
+        lefts = [min(30, k) for k in range(120)]
+        planned = {"window": [100, 360], "fps": 30.0, "lefts": lefts, "moves": [], "note": "n"}
+        with mock.patch.object(reframe, "plan", lambda *a, **k: planned):
+            told = shorts._speaker(Path("x.mp4"), {"start": 0, "end": 4, "lines": []}, "9:16", None, None, looked,
+                                   640, 360, 100, 0.0, 1.0)
+        self.assertEqual(told["moves"], 1)
+        self.assertEqual(told["fitted"], [False] * 4 + [True] * 4)
+
     def test_a_face_cut_off_at_the_top_counts_against(self):
         from constructive_media import shorts
         from constructive_media.faces import Face
@@ -171,7 +203,7 @@ class Made(unittest.TestCase):
                                    f"{l['who']}[start:{l['start']:.2f}, end:{l['end']:.2f}]: {l['text']}"
                                    for l in TALK) + "\n")
 
-    def test_vertical_shorts_framed_on_the_face_captioned_and_told(self):
+    def test_vertical_shorts_framed_on_the_speaker_captioned_and_told(self):
         from constructive_media import ffmpeg, shorts
 
         finder = Finder()
@@ -183,8 +215,10 @@ class Made(unittest.TestCase):
         self.assertEqual((found.width, found.height), (1080, 1920))
         self.assertTrue(found.has_audio)
         self.assertAlmostEqual(found.duration_s, first["seconds"], delta=0.3)
-        self.assertTrue(first["framed"].startswith("face"), first["framed"])
-        self.assertEqual({g["framing"] for g in first["framings"]}, {"middle", "face", "group", "fit"})
+        self.assertTrue(first["framed"].startswith("speaker"), first["framed"])
+        self.assertIn("no voice could be matched", first["framed"])       # the stand-in faces have no mouths
+        self.assertIn("speaker", [g["framing"] for g in first["framings"]])
+        self.assertEqual({g["framing"] for g in first["framings"]}, {"speaker", "middle", "face", "group", "fit"})
         self.assertGreater(finder.asked, 20)          # two looks a second
         self.assertTrue(Path(first["file"]).with_suffix(".framings.png").is_file())
         self.assertTrue(Path(first["still"]).is_file())
@@ -222,6 +256,15 @@ class Made(unittest.TestCase):
         self.assertEqual(whole["size"], [360, 640])
         made = ffmpeg.probe(whole["shorts"][0]["file"])
         self.assertEqual((made.width, made.height), (360, 640))
+
+    def test_without_following_the_speaker_the_face_is_framed(self):
+        from constructive_media import shorts
+
+        told = shorts.make(self.video, self.root / "n", script=self.script, count=1, shortest=10, longest=20,
+                           finder=Finder(), speaker=False)
+        short = told["shorts"][0]
+        self.assertTrue(short["framed"].startswith("face"), short["framed"])
+        self.assertNotIn("speaker", [g["framing"] for g in short["framings"]])
 
     def test_original_size_and_what_cannot_be_made(self):
         from constructive_media import ffmpeg, shorts
