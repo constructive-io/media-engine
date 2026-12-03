@@ -951,9 +951,12 @@ object's `<param>` each frame to the channel's value times `<scalar>` plus
 | `diffr`, `diffg`, `diffb`, `specr`, `specg`, `specb`, `ambr`, `ambg`, `ambb` | its colour, 0 to 1; lights take these too |
 | `shine` | how shiny it is |
 
-Vim3D draws in a window while it records, so it needs a screen (Xvfb on a
-Linux machine with none), and the window has to fit on it at the size asked
-for. Paths in a scene are read from its own folder, and a `record` or
+A recent Vim3D records off screen at any size, with no window showing,
+though it still needs a desktop (or Xvfb on Linux); it exports with no window
+or screen at all, so the bridge to Blender needs neither. When the `vim3d`
+found can check scenes (`vim3d --check`), the engine checks each scene before
+drawing or exporting it, and a mistake fails as a `scene` error with its line
+in the scene (`stage.vim3d:12: 'registr' is not a command`). Paths in a scene are read from its own folder, and a `record` or
 `export` line in it is left out: the size and the frames are the command's.
 
 ## Rendering
@@ -976,7 +979,7 @@ Two renderers fill the slot, for two different jobs:
 | Engines | `opengl` | `cycles` (the default) or `eevee` |
 | Writes | PNG | PNG or EXR |
 | Speed | hundreds of frames a second | a second or more a frame, on a GPU |
-| Needs | the `vim3d` program and a screen | Blender; no window, no screen |
+| Needs | the `vim3d` program; a desktop or Xvfb to record (off screen, no window shows); nothing to export | Blender; no window, no screen |
 | License | MIT, and Vim3D is BSD-3-Clause | GPL-3.0, as Blender is: so a plugin |
 
 Which renders a job is the job's choice: `--renderer`, or `renderer` in a job

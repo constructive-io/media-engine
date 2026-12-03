@@ -692,8 +692,10 @@ the picture.
   first, so `register ball ty bass 1 16 2` lifts `ball` from 2 to 18 with the
   bass. With no `--scene` the engine's own stage is drawn. docs/ADAPTERS.md
   (Visuals) lists what can be moved.
-- **Vim3D opens a window while it records**, so it needs a screen, and the
-  size asked for has to fit on it.
+- **Vim3D records off screen** (a recent build; it still needs a desktop or
+  Xvfb) and exports with no window at all. Mistakes in a scene fail as `scene`
+  errors with their line, since the engine runs `vim3d --check` first: fix the
+  line it names.
 - **Tune with flags, not code:** `--floor`, `--attack`, `--release`, `--bands`,
   `--fps`. `--features FILE` keeps the channels as JSON to look at, or to draw
   with something else.

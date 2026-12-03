@@ -229,6 +229,21 @@ class Real(Stand):
         self.assertNotEqual(pictures[0], pictures[1])
         self.assertNotEqual(pictures[1], pictures[2])
 
+    def test_a_mistake_is_told_by_its_line_in_the_scene(self):
+        from constructive_media import render, vim3d
+        from constructive_media.render import RenderJob, RenderSettings
+
+        if not vim3d.abilities(Path(real_vim3d()).resolve())["check"]:
+            self.skipTest("this vim3d is older than vim3d --check")
+        scene = self.scene(CUBE.replace("register box ry spin 1 1 0", "registr box ry spin 1 1 0"), "bad.vim3d")
+        wrong = CUBE.splitlines().index("register box ry spin 1 1 0") + 1
+        told = render.run(RenderJob(scene=scene, folder=self.root / "out", channels={"bass": [0, 1]},
+                                    settings=RenderSettings(width=64, height=36, start=0, end=1)),
+                          renderer=self.adapter(real_vim3d()))
+        self.assertEqual(told["errors"][0]["code"], "scene")
+        self.assertIn(f"bad.vim3d:{wrong}:", told["errors"][0]["message"])
+        self.assertNotIn("run.vim3d", told["errors"][0]["message"])
+
     def test_the_real_export_carries_the_cube_turning(self):
         from constructive_media.render import gltf
 
