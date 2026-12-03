@@ -306,24 +306,32 @@ def _path(looked: Sequence[tuple[float, list[Any], Path]], how: str, share: floa
     return middles
 
 
-def _grade_frame(faces: Sequence[Any], left: float, share: float) -> float:
-    """How well a frame from `left` to `left + share` holds the faces: whole faces count, cut ones count against."""
+def _inside(face: Any, left: float, share: float, top: float = 0.0, tall: float = 1.0) -> float:
+    """How much of a face is inside a frame, from 0 to 1, across and down."""
+    across = max(0.0, min(face.x + face.w, left + share) - max(face.x, left)) / face.w if face.w else 0.0
+    down = max(0.0, min(face.y + face.h, top + tall) - max(face.y, top)) / face.h if face.h else 0.0
+    return across * down
+
+
+def _grade_frame(faces: Sequence[Any], left: float, share: float, top: float = 0.0, tall: float = 1.0) -> float:
+    """How well a frame from `left` to `left + share` (and `top` to `top + tall`) holds the faces: whole faces
+    count, cut ones count against."""
     if not faces:
         return 0.0
     grade = 0.0
     for face in faces:
-        inside = max(0.0, min(face.x + face.w, left + share) - max(face.x, left)) / face.w if face.w else 0.0
+        inside = _inside(face, left, share, top, tall)
         grade += 1.0 if inside >= 0.95 else (-0.7 if inside > 0.2 else 0.0)
     biggest = max(faces, key=lambda f: f.area)
-    held = max(0.0, min(biggest.x + biggest.w, left + share) - max(biggest.x, left)) / biggest.w if biggest.w else 0
-    return grade / len(faces) + (0.5 if held >= 0.95 else 0.0)
+    return grade / len(faces) + (0.5 if _inside(biggest, left, share, top, tall) >= 0.95 else 0.0)
 
 
 #: What a frame fitted whole inside the frame, over a blur, is worth beside a well-framed face: a fallback.
 FITTED = 0.35
 
 
-def framings(looked: Sequence[tuple[float, list[Any], Path]], share: float) -> list[dict[str, Any]]:
+def framings(looked: Sequence[tuple[float, list[Any], Path]], share: float, top: float = 0.0,
+             tall: float = 1.0) -> list[dict[str, Any]]:
     """Each way of framing the stretch, graded on every frame looked at, best first. A move at a cut in the
     recording is free; any other costs MOVE_COST."""
     graded = []
@@ -338,7 +346,7 @@ def framings(looked: Sequence[tuple[float, list[Any], Path]], share: float) -> l
             middles = _path(looked, how, share, cut_at)
             # Every framing shows the whole picture where no one has been for a second or more.
             fitted = [_empty_run(empty, k) for k in range(len(looked))]
-            frames = [FITTED if fitted[k] and faces else (0.0 if fitted[k] else _grade_frame(faces, m - share / 2, share))
+            frames = [FITTED if fitted[k] and faces else (0.0 if fitted[k] else _grade_frame(faces, m - share / 2, share, top, tall))
                       for k, ((_, faces, _), m) in enumerate(zip(looked, middles))]
         moves = sum(1 for k, (a, b) in enumerate(zip(middles, middles[1:]), start=1)
                     if abs(a - b) > 1e-6 and k not in cut_at)
@@ -365,7 +373,7 @@ def _empty_run(empty: Sequence[bool], k: int, length: int = 2) -> bool:
 def _crop(source: Path, shown: Any, chosen: dict[str, Any], aspect: str, finder: Any,
           sheet: Path | None = None) -> dict[str, Any]:
     """How a stretch is framed: each framing tried on frames pulled from it, graded, and the best taken."""
-    width, height = int(shown.width), int(shown.height)
+    width, height = _shown_size(source, shown)
     if aspect == "original":
         return {"w": width // 2 * 2, "h": height // 2 * 2, "y": 0, "segments": [(0.0, None, 0)], "fit": [],
                 "how": "the whole picture", "grades": []}
@@ -374,10 +382,18 @@ def _crop(source: Path, shown: Any, chosen: dict[str, Any], aspect: str, finder:
     crop_w = min(width, int(round(crop_h * want_w / want_h))) // 2 * 2
     if crop_w == width:
         crop_h = min(height, int(round(width * want_h / want_w))) // 2 * 2
-    share = crop_w / width
+    share, tall = crop_w / width, crop_h / height
     with tempfile.TemporaryDirectory(prefix="shorts-look-") as work:
         looked = _looked(source, chosen, finder, Path(work))
-        graded = framings(looked, share) if looked else []
+        # When the frame is shorter than the picture (a tall picture made square, say), it sits on the faces'
+        # height, with room above them, rather than in the middle.
+        top = (1 - tall) / 2
+        if tall < 0.999:
+            heights = [max(faces, key=lambda f: f.area) for _, faces, _ in looked if faces]
+            if heights:
+                eyes = statistics.median(f.y + f.h * 0.4 for f in heights)
+                top = min(max(eyes - tall * 0.38, 0.0), 1 - tall)
+        graded = framings(looked, share, top, tall) if looked else []
         best = graded[0] if graded else {"framing": "middle", "middles": [0.5], "fitted": [False], "grade": 0.0,
                                           "with_face": 0.0, "moves": 0}
         if sheet is not None and looked and graded:
@@ -397,9 +413,27 @@ def _crop(source: Path, shown: Any, chosen: dict[str, Any], aspect: str, finder:
         a[1] = b[0]
     how = (f"{best['framing']} (graded {best['grade']:.2f}, a face in {round(100 * best['with_face'])}% of "
            f"frames, {best['moves']} move{'s' if best['moves'] != 1 else ''})")
-    return {"w": crop_w, "h": crop_h, "y": (height - crop_h) // 2 // 2 * 2,
+    return {"w": crop_w, "h": crop_h, "y": int(round(top * height)) // 2 * 2 if tall < 0.999 else 0,
             "segments": [tuple(s) for s in segments], "fit": [tuple(f) for f in fit], "how": how,
             "grades": [{k: g[k] for k in ("framing", "grade", "with_face", "moves")} for g in graded]}
+
+
+def _shown_size(source: Path, shown: Any) -> tuple[int, int]:
+    """The picture's size as it is shown: a phone's video stored sideways with a turn of 90 degrees is tall."""
+    width, height = int(shown.width), int(shown.height)
+    try:
+        told = json.loads(ffmpeg.run(ffmpeg.FFPROBE, "-v", "quiet", "-print_format", "json", "-select_streams", "v:0",
+                                     "-show_streams", source).stdout)
+        stream = (told.get("streams") or [{}])[0]
+        turn = stream.get("tags", {}).get("rotate")
+        for side in stream.get("side_data_list") or []:
+            if "rotation" in side:
+                turn = side["rotation"]
+        if turn is not None and int(float(turn)) % 180 != 0:
+            return height, width
+    except Exception:
+        pass
+    return width, height
 
 
 def _sheet(looked: Sequence[tuple[float, list[Any], Path]], graded: Sequence[dict[str, Any]], share: float,

@@ -61,6 +61,19 @@ class Picks(unittest.TestCase):
         self.assertTrue(all(not (p["start"] == 0.0 and p["end"] < 20.0) for p in picked))
         self.assertEqual(shorts.pick(talk, 1, shortest=15, longest=25)[0]["end"], 20.0)
 
+    def test_captions_in_pieces_timed_from_the_start_of_the_short(self):
+        from constructive_media import shorts
+
+        chosen = shorts.pick(TALK, 1, shortest=10, longest=35)[0]
+        pieces = shorts.pieces(chosen, most=4)
+        self.assertEqual(pieces[0][0], 0.0)
+        self.assertTrue(all(len(p[2].split()) <= 4 for p in pieces))
+        self.assertTrue(all(a[1] <= b[0] + 1e-6 for a, b in zip(pieces, pieces[1:])))
+        self.assertAlmostEqual(pieces[-1][1], chosen["end"] - chosen["start"], delta=0.5)
+
+
+@unittest.skipUnless(HAVE_PIL, "Pillow is needed")
+class Captions(unittest.TestCase):
     def test_an_overlapped_caption_gives_way_and_the_next_keeps_its_time(self):
         from constructive_media import shorts
 
@@ -72,16 +85,6 @@ class Picks(unittest.TestCase):
         self.assertAlmostEqual(sum(durations), 15.0, places=2)
         self.assertAlmostEqual(durations[0], 5.0, places=2)      # A shows until B starts at 5 s
         self.assertAlmostEqual(durations[1], 10.0, places=2)     # B from its own start to its end
-
-    def test_captions_in_pieces_timed_from_the_start_of_the_short(self):
-        from constructive_media import shorts
-
-        chosen = shorts.pick(TALK, 1, shortest=10, longest=35)[0]
-        pieces = shorts.pieces(chosen, most=4)
-        self.assertEqual(pieces[0][0], 0.0)
-        self.assertTrue(all(len(p[2].split()) <= 4 for p in pieces))
-        self.assertTrue(all(a[1] <= b[0] + 1e-6 for a, b in zip(pieces, pieces[1:])))
-        self.assertAlmostEqual(pieces[-1][1], chosen["end"] - chosen["start"], delta=0.5)
 
 
 @unittest.skipUnless(HAVE_PIL, "Pillow is needed")
@@ -122,6 +125,14 @@ class Framings(unittest.TestCase):
             best = shorts.framings(self.looks(plan, Path(folder)), 0.3)[0]
         self.assertEqual(best["fitted"][4:8], [True] * 4)
         self.assertFalse(any(best["fitted"][:4]))
+
+    def test_a_face_cut_off_at_the_top_counts_against(self):
+        from constructive_media import shorts
+        from constructive_media.faces import Face
+
+        face = [Face(x=0.45, y=0.05, w=0.1, h=0.1, score=0.9)]
+        self.assertGreater(shorts._grade_frame(face, 0.0, 1.0, 0.0, 0.56), 1.0)     # frame at the top: whole
+        self.assertLess(shorts._grade_frame(face, 0.0, 1.0, 0.1, 0.56), 0.0)        # frame lower: cut in half
 
     def test_a_face_cut_by_the_edge_counts_against(self):
         from constructive_media import shorts
@@ -193,6 +204,19 @@ class Made(unittest.TestCase):
         a, b = grab(with_text), grab(without)
         self.assertEqual(len(a), len(b))
         self.assertGreater(sum(1 for x, y in zip(a, b) if abs(x - y) > 60), 2000)
+
+    def test_a_video_stored_sideways_is_framed_as_it_is_shown(self):
+        from constructive_media import ffmpeg, shorts
+
+        stored = self.root / "stored.mp4"
+        ffmpeg.run(ffmpeg.FFMPEG, "-v", "error", "-y", "-display_rotation", "90", "-i", self.video, "-c", "copy",
+                   stored)
+        shown = ffmpeg.probe(stored)
+        self.assertEqual(shorts._shown_size(stored, shown), (360, 640))
+        told = shorts.make(stored, self.root / "r", script=self.script, count=1, shortest=10, longest=20,
+                           aspect="1:1", finder=Finder())
+        self.assertEqual((ffmpeg.probe(told["shorts"][0]["file"]).width,
+                          ffmpeg.probe(told["shorts"][0]["file"]).height), (1080, 1080))
 
     def test_original_size_and_what_cannot_be_made(self):
         from constructive_media import ffmpeg, shorts
