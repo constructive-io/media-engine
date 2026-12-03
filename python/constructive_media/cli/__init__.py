@@ -25,6 +25,7 @@ from ..edit import EditError
 from ..faces import FaceError
 from ..ffmpeg import FfmpegError
 from ..generate import GenerateError
+from ..highlights import HighlightError
 from ..libraries import LibraryError
 from ..lipsync import LipSyncError
 from ..visuals import VisualsError
@@ -45,10 +46,10 @@ from ..talk import TalkError
 from ..text import TextError
 from ..transcription import TranscriptionError
 from . import analyze, cut, edit, init, libraries, library, listen, measure, scripts, speech, stage, system, takes
-from . import captions, evals, fillers, generate, microphones, photos, record, reframe, talk
+from . import captions, evals, fillers, generate, highlights, microphones, photos, record, reframe, talk
 
 GROUPS = (library, photos, analyze, listen, measure, takes, microphones, edit, cut, scripts, speech, talk, stage, generate,
-          libraries, record, evals, fillers, captions, reframe, init, system)
+          libraries, record, evals, fillers, captions, reframe, highlights, init, system)
 
 
 def parser() -> argparse.ArgumentParser:
@@ -76,7 +77,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     except (AdapterError, BrowserError, CaptionError, CleanError, ConvError, DatabaseError, DenoiseError, EditError, FaceError, FfmpegError,
             GenerateError, LaughterError, LibraryError, LipSyncError, ModelError, OrganizeError, PhotoError, ReframeError, ScaffoldError, SeparationError,
             SettingsError, SpeakerError, SpeechError, StageError, TakeError, TalkError, TextError,
-            TranscriptionError, UpkeepError, VisualsError, RenderError, SceneWriteError) as error:
+            HighlightError, TranscriptionError, UpkeepError, VisualsError, RenderError, SceneWriteError) as error:
         print(f"media: {error}", file=sys.stderr)
         return 1
     except ModuleNotFoundError as error:
