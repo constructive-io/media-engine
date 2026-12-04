@@ -30,29 +30,38 @@ from 0 to 1:
 | --- | --- | --- |
 | look | a sharp picture (the variance of its Laplacian), exposed so that most of it is neither black nor white | blur, a dark room, blown highlights |
 | light | colour (colourfulness, after Hasler and Süsstrunk), warm low light (golden hour, lamps) and neon or stage light | a grey, washed-out picture |
-| motion | a held camera, or a smooth, steady move: a pan, a push, a walk on a gimbal | shaking, a whip pan, the picture lost |
-| people | faces, more of them, and one big enough to read | no one there |
+| motion | a held camera; a smooth, steady move (a pan, a push, a walk on a gimbal); a sustained move one way (a ride, a turn, a pan with someone); a face held in the frame while the world moves behind it (a selfie) | shaking, a whip pan, the picture lost |
+| subject | faces, more of them, and one big enough to read; or, with no one in it, a scene worth looking at: its light and colour, texture and detail (decks, a ceiling of lights, water) | a blank wall |
 | energy | what moves in the picture once the camera's own move is taken out: dancing, a crowd | a still room |
 
 How the camera moved comes from lining each frame up with the one before (phase correlation): how far the
 whole picture slid, and how plainly. Shaking is how far that slide strays from its own smooth path; a whip
-pan is a fast slide, or one that could not be found at all. Sharpness, colour and energy are counted
-against the rest of the folder (the share of its stretches each beats), so one camera's footage is not
-marked down for being another's; light, exposure and steadiness are counted as they are.
+pan is a fast slide, or one that could not be found at all while the camera moves. Motion that is meant is
+told from motion that is not: a face big enough, seen in most of the looks and staying put in the frame, is
+being held there (a selfie, a camera moving with someone), and a move that keeps one direction three
+quarters of the time is sustained (a ride, a turn); neither is shaking or a whip pan. A held camera on
+something that moves so much the frames cannot be lined up (riders flung off a spinning wheel) is the
+subject's motion, not the camera's. Sharpness, colour, detail and energy are counted against the rest of
+the folder (the share of its stretches each beats), so one camera's footage is not marked down for being
+another's; light, exposure and steadiness are counted as they are.
+
+A scene counts as a subject at 0.8 of its own grade (half light, a quarter detail, a quarter sharpness),
+so a good-looking room with no one in it ranks beside a shot of people rather than below them all. A scene
+with no face close and plenty of detail is marked `wide`.
 
 | Grade | Weight |
 | --- | --- |
 | look | 0.22 |
-| light | 0.20 |
-| motion | 0.20 |
-| people | 0.24 |
-| energy | 0.14 |
+| light | 0.22 |
+| motion | 0.18 |
+| subject | 0.22 |
+| energy | 0.16 |
 
 Some stretches are left out whatever else they have, each with why: **blurred**, **too dark** (dark with
 no lit colour in it: a neon-lit room is not), **blown out**, **shaking**, **whip pan or lost picture**,
 and **nothing in it** (so little detail, and no face, that it is a floor, a wall or a pocket).
 
-The best stretch of each shot is kept, and one more for each 12 seconds of it, never two that overlap. They
+The best stretch of each shot is kept, and one more for each 8 seconds of it, never two that overlap. They
 are ranked by grade with variety weighed in: a moment that looks like one ranked above it (a tiny grey copy
 of the frame and its colours, compared), or that comes from a clip already used, waits its turn.
 
@@ -84,7 +93,8 @@ findings kept beside the reel in `REEL-scout/`), or a folder `media reel scout` 
    the music fades out under it.
 4. **Which, in what order.** Only moments graded at least 0.7 of the best are used (at least six): a
    folder short of good moments makes a reel whose shots hold longer, not one padded with weak ones. The
-   best moment opens and the second best closes. Between them the rest in rank
+   best moment opens, the best `wide` scene comes second to set the place, and the second best closes.
+   Between them the rest in rank
    order, except that no shot follows one from the same clip, or one it looks like, while another will do,
    and a clip used less so far goes first.
 5. **Where in each moment.** The stretch the hold needs, around the moment's sharpest frame, inside its
@@ -93,13 +103,17 @@ findings kept beside the reel in `REEL-scout/`), or a folder `media reel scout` 
    times a second for faces; when one is seen in most of the looks, the frame is set on it as `media shorts`
    frames a face (a third of the way down; zoomed in on a small face, though no closer than 1.6x, since a
    reel wants the room as well as the person), and when the camera moves, the frame moves with the face,
-   from where it was at the shot's start to where it is at its end. With no face, the frame goes across to
-   the part of the picture with the most in it (edges and colour).
+   from where it was at the shot's start to where it is at its end. The face is followed from look to look
+   by where it was and, when the faces slot gives each face's numbers, by whose it is, so someone walking in
+   beside it is not taken for it. With no face, the frame goes across to the part of the picture with the
+   most in it (edges and colour).
 7. **The film.** Each shot is cut, framed and scaled in a pass of ffmpeg and ends on the frame nearest its
    beat, so the cuts stay on the beat; the shots are joined and the music laid under them with a fade in
    and a fade out, made as loud as a phone expects (-14 LUFS). No sound of the footage is kept.
 
-`--aspect` is `9:16` (the default), `1:1`, `4:5` or `16:9`. `--script-only` writes the script and stops;
+`--aspect` is `9:16` (the default), `1:1`, `4:5` or `16:9`. When most of a 9:16 reel's shots are wide
+footage of a scene with people small in it, `make` says so and suggests `--aspect 4:5` (a 9:16 window keeps
+a third of each such frame); it never changes the shape unasked. `--script-only` writes the script and stops;
 `--preview` also makes a small copy, 540 wide, to send to a phone.
 
 ## The script
@@ -147,11 +161,14 @@ cuts on the beat, keep each shot as long as it was (move `IN` and `OUT` together
 
 ## Known limits
 
-- **Pixels and motion are not taste.** A floor seen in the dark with sparkly shoes on it can grade as well
-  as a dance floor; crew fixing a light can grade as well as guests, since gear and hands are sharp, lit
-  and in motion. Look at `contact.jpg`, and take out a shot by deleting its line.
-- **One face is followed.** A shot of several people is set on the biggest and stays with it; someone who
-  walks in front of the camera is not seen coming.
+- **Pixels and motion are not taste.** Sparkly shoes on a dance floor can be the shot of the night or the
+  floor; nothing here can tell. Look at `contact.jpg`, and take out a shot by deleting its line.
+- **Crew with their gear is not told from guests.** Someone close to the lens handling a camera or a light
+  is sharp, lit and moving, and grades well. Telling them apart needs a model that knows a camera or a
+  light stand when it sees one; the engine's detector knows the COCO classes, which have neither, so there
+  is no cheap measure for it yet.
+- **One face is followed.** A shot of several people is set on one and stays with it; someone who walks in
+  front of the camera is not seen coming.
 - **No speed ramps.** A shot plays at one speed; slow motion only where the footage was made for it.
 - **HDR footage** is shown as recorded, not tone-mapped, since the ffmpeg this runs may not have the
   filters for it: a phone's HDR clip can look flatter than on the phone.

@@ -945,8 +945,11 @@ media reel render reel.reel                                       # made again a
 - **Scout first, and look at the sheet.** `contact.jpg` shows the best moments
   with their grades and what they show; `rejects.jpg` what was left out and why
   (blurred, too dark, blown out, shaking, whip pan, nothing in it). The grades
-  are pixels and motion, not taste: a floor with sparkly shoes, or crew fixing a
-  light, can pass. Several reels from one scout cost no second look.
+  are pixels and motion, not taste: crew fixing a light can pass, and a selfie
+  or a ride is kept as meant motion. A good-looking room with no one in it
+  counts as a subject too. Several reels from one scout cost no second look.
+- **Mind the shape.** When `make` says most shots are wide scenes with people
+  small in them, try `--aspect 4:5`: a 9:16 window keeps a third of a wide frame.
 - **The music decides the cuts.** Holds are whole beats, half a second to two;
   the reel starts on a bar's first beat where the music is near its loudest
   (`--music-from` to choose) and ends on one near `--length`, the music fading.

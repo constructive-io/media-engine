@@ -84,6 +84,7 @@ class Reel:
     loud: float = -14.0
     footage: str | None = None
     header: list[str] = field(default_factory=list)
+    advice: str = ""        # a word on the reel's shape from `cut.advice`; not part of the script
 
     @property
     def seconds(self) -> float:

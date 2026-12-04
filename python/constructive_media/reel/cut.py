@@ -66,8 +66,9 @@ def holds(period: float) -> dict[str, int]:
 
 
 def order(moments: Sequence[dict[str, Any]], count: int) -> list[dict[str, Any]]:
-    """`count` moments in the order to play them: the best first, the second best last, and between them the
-    rest by rank, none after one from the same clip or one it looks like while another will do."""
+    """`count` moments in the order to play them: the best first, the best wide shot (`wide`: a scene with no
+    face close) second to set the place, the second best last, and between them the rest by rank, none after
+    one from the same clip or one it looks like while another will do."""
     from .scouting import alike
 
     pool = list(moments)
@@ -76,8 +77,14 @@ def order(moments: Sequence[dict[str, Any]], count: int) -> list[dict[str, Any]]
     first, last = pool[0], pool[1]
     rest = pool[2:]
     middle: list[dict[str, Any]] = []
-    before = first
     uses = {first["file"]: 1, last["file"]: 1}
+    wide = next((m for m in rest[: max(2 * count, 8)] if "wide" in m.get("shows", ()) and m["file"] != first["file"]),
+                None)
+    if wide is not None and count > 3 and "wide" not in first.get("shows", ()):
+        middle.append(wide)
+        rest.remove(wide)
+        uses[wide["file"]] = uses.get(wide["file"], 0) + 1
+    before = middle[-1] if middle else first
     while len(middle) < count - 2 and rest:
         def clash(m: dict[str, Any], after: dict[str, Any]) -> int:
             return (m["file"] == after["file"]) + (alike(m.get("signature"), after.get("signature")) >= ALIKE)
@@ -132,6 +139,7 @@ def plan(found: dict[str, Any], music: str | Path, *, length: float = 30.0, aspe
     sparse = len(lined) * beat["plain"] * beats.period < length
     size = SIZES[aspect]
     reel = Reel(size=size, fps=fps, music=str(Path(music).expanduser().resolve()), music_from=round(start, 3))
+    placed_moments: list[dict[str, Any]] = []
     at = 0          # the beat the next shot starts on
     used = 0
     for k, m in enumerate(lined):
@@ -150,17 +158,38 @@ def plan(found: dict[str, Any], music: str | Path, *, length: float = 30.0, aspe
         shot.note = (f"{clock(times[at])} for {seconds:.2f} s ({n} beat{'s' if n != 1 else ''}): score {m['score']:.2f}"
                      f"{'; ' + ', '.join(m['shows']) if m.get('shows') else ''}{shot.note}")
         reel.shots.append(shot)
+        placed_moments.append(m)
         say(f"  {len(reel.shots)}. {Path(m['file']).name} {clock(shot.start)} for {seconds:.2f} s")
         at += n
         used += 1
         if last:
             break
+    reel.advice = advice(placed_moments, aspect)
     _shorten(reel)
     reel.header = [f"# A reel of {used} shots, {reel.seconds:.1f} s, cut on the beats of {Path(music).name} "
-                   f"({beats.tempo:g} beats a minute).",
+                   f"({beats.tempo:g} beats a minute).", *([f"# {reel.advice}"] if reel.advice else []),
                    "# Change a line, then make it again: media reel render THIS.reel",
                    "# A shot: FILE IN-OUT follow:centre zoom:Z x:-1..1 y:-1..1 (or follow:fit) speed:S"]
     return reel
+
+
+#: When this share of a tall reel's shots are wide scenes from wide footage, a less narrow shape is suggested.
+WIDE_SHARE = 0.5
+
+
+def advice(used: Sequence[dict[str, Any]], aspect: str) -> str:
+    """A word on the reel's shape: when most of a 9:16 reel's shots are wide footage of a scene with no face
+    close (people small in it), a 9:16 window keeps a third of each and loses the place, and 4:5 keeps more.
+    The shape is never changed unasked."""
+    from .scouting import BIG_FACE
+
+    if aspect != "9:16" or not used:
+        return ""
+    wide = [m for m in used if m["size"][0] > m["size"][1] and m.get("face", 0.0) < BIG_FACE]
+    if len(wide) < WIDE_SHARE * len(used):
+        return ""
+    return (f"{len(wide)} of {len(used)} shots are wide scenes with people small in them: a 9:16 frame keeps a "
+            f"third of each. --aspect 4:5 keeps more of the place.")
 
 
 def _shorten(reel: Reel) -> None:
@@ -259,7 +288,7 @@ LOOKS = 4.0
 def faces_in(file: str | Path, start: float, seconds: float, picture: tuple[int, int],
              finder: Any) -> list[tuple[float, list[tuple[float, float, float]]]]:
     """The faces in a stretch, LOOKS times a second: for each look, its time from `start` and each face's
-    middle and height, as shares of the picture."""
+    middle and height, as shares of the picture, and its numbers (the finder's embedding) when it gives them."""
     from PIL import Image
 
     from ..video import pixels
@@ -271,8 +300,8 @@ def faces_in(file: str | Path, start: float, seconds: float, picture: tuple[int,
     for k, raw in enumerate(ffmpeg.frames(file, fps=LOOKS, size=size, start_s=start, seconds=seconds,
                                           hardware=True)):
         found = faces_of(finder, Image.fromarray(pixels.image(raw, *size)))
-        out.append((k / LOOKS, [(float(f.x + f.w / 2), float(f.y + f.h / 2), float(f.h)) for f in found
-                                if f.score >= SURE_FACE and f.h >= SMALLEST_FACE]))
+        out.append((k / LOOKS, [(float(f.x + f.w / 2), float(f.y + f.h / 2), float(f.h), getattr(f, "embedding", None))
+                                for f in found if f.score >= SURE_FACE and f.h >= SMALLEST_FACE]))
     return out
 
 
@@ -283,12 +312,14 @@ PRESENT = 0.4
 JUMP = 0.15
 
 
-def follow(looks: Sequence[tuple[float, Sequence[tuple[float, float, float]]]],
+def follow(looks: Sequence[tuple[float, Sequence[tuple[Any, ...]]]],
            seconds: float) -> dict[str, float] | None:
     """The face a shot follows, from its looks: where its middle is across at the shot's start and end (the
     straight line nearest where it was seen, so the frame moves with a camera that moves), how high its
     middle is, and how tall it is, all shares of the picture. The face followed is the biggest at first, and
-    from look to look the one nearest where it was. None when no face is seen in PRESENT of the looks."""
+    from look to look the one nearest where it was. A face is `(x, y, height)`, or with its numbers after them;
+    two faces whose numbers both are known and differ (`same`) are two people however near. None when no face
+    is seen in PRESENT of the looks."""
     seen = [(t, faces) for t, faces in looks if faces]
     if not looks or len(seen) < PRESENT * len(looks):
         return None
@@ -302,7 +333,7 @@ def follow(looks: Sequence[tuple[float, Sequence[tuple[float, float, float]]]],
             where = start
             for t, faces in run:
                 near = min(faces, key=lambda f: abs(f[0] - where[0]) + abs(f[1] - where[1]))
-                if abs(near[0] - where[0]) + abs(near[1] - where[1]) <= JUMP:
+                if abs(near[0] - where[0]) + abs(near[1] - where[1]) <= JUMP and same(near, start):
                     where = near
                     path.append((t, *where))
         return path
@@ -317,6 +348,18 @@ def follow(looks: Sequence[tuple[float, Sequence[tuple[float, float, float]]]],
     y, y_to = _line(times, [p[2] for p in path], seconds)
     heights = sorted(p[3] for p in path)
     return {"x": x, "x_to": x_to, "y": y, "y_to": y_to, "h": heights[len(heights) // 2]}
+
+
+#: Two faces' numbers (unit vectors) closer than this are not one person's.
+SAME_FACE = 0.25
+
+
+def same(a: Sequence[Any], b: Sequence[Any]) -> bool:
+    """Whether two faces can be one person's: yes unless both carry numbers and those differ."""
+    va, vb = (a[3] if len(a) > 3 else None), (b[3] if len(b) > 3 else None)
+    if va is None or vb is None:
+        return True
+    return sum(float(x) * float(y) for x, y in zip(va, vb)) >= SAME_FACE
 
 
 def _line(times: Sequence[float], values: Sequence[float], seconds: float) -> tuple[float, float]:

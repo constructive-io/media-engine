@@ -108,6 +108,8 @@ def run_make(arguments: argparse.Namespace) -> int | None:
     if "output" in told:
         print(f"{told['output']}: {told['seconds']:.1f} s, {told['shots']} shots")
     print(f"{told['script']}: the cut; edit it, then `media reel render {Path(told['script']).name}`")
+    if told.get("advice"):
+        print(f"note: {told['advice']}")
     return None
 
 

@@ -25,6 +25,8 @@ RATE, HOP, SIZE = 22050, 512, 2048
 LEAN, SLOWEST, FASTEST = 120.0, 60.0, 190.0
 #: How firmly each beat keeps to the beat length: higher keeps steadier time.
 TIGHT = 100.0
+#: How many looks are worked out at once.
+BATCH = 2048
 
 
 @dataclass
@@ -95,10 +97,18 @@ def envelope(samples: Any) -> tuple[Any, Any]:
     shape = (count, SIZE)
     strides = (samples.strides[0] * HOP, samples.strides[0])
     looks = np.lib.stride_tricks.as_strided(samples, shape=shape, strides=strides)
-    spectrum = np.abs(np.fft.rfft(looks * np.hanning(SIZE).astype(np.float32), axis=1))
-    loud = np.sqrt((looks ** 2).mean(axis=1))
-    heard = np.log1p(100.0 * spectrum)
-    rise = np.maximum(np.diff(heard, axis=0, prepend=heard[:1]), 0.0).mean(axis=1)
+    window = np.hanning(SIZE).astype(np.float32)
+    rise = np.zeros(count, dtype=np.float32)
+    loud = np.zeros(count, dtype=np.float32)
+    before = None
+    # A batch of looks at a time, so an hour of music takes no more memory than a few seconds of it.
+    for first in range(0, count, BATCH):
+        part = looks[first: first + BATCH]
+        heard = np.log1p(100.0 * np.abs(np.fft.rfft(part * window, axis=1))).astype(np.float32)
+        loud[first: first + len(part)] = np.sqrt((part ** 2).mean(axis=1))
+        rise[first: first + len(part)] = np.maximum(
+            np.diff(heard, axis=0, prepend=heard[:1] if before is None else before), 0.0).mean(axis=1)
+        before = heard[-1:]
     # What rises above its own neighbourhood, so a crescendo does not read as a beat.
     reach = max(1, int(0.4 * RATE / HOP))
     kernel = np.ones(2 * reach + 1) / (2 * reach + 1)
@@ -111,10 +121,13 @@ def tempo_of(rise: Any, step: float) -> float:
     """The beat length, in HOPs, at which the rise most repeats, leaning towards LEAN."""
     import numpy as np
 
-    centred = rise - rise.mean()
-    full = np.correlate(centred, centred, mode="full")[len(centred) - 1:]
+    centred = (rise - rise.mean()).astype(np.float64)
     shortest = max(1, int(60.0 / FASTEST / step))
-    longest = min(len(full) - 1, int(60.0 / SLOWEST / step) + 1)
+    longest = min(len(centred) - 2, int(60.0 / SLOWEST / step) + 1)
+    # Only the lags a tempo can have, each one dot product: not the whole autocorrelation.
+    full = np.zeros(max(longest + 2, 1))
+    for lag in range(max(0, shortest - 1), longest + 2):
+        full[lag] = float(np.dot(centred[: len(centred) - lag], centred[lag:]))
     if longest <= shortest:
         return 60.0 / LEAN / step
     lags = np.arange(shortest, longest + 1)

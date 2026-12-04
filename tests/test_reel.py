@@ -139,6 +139,36 @@ class Grading(unittest.TestCase):
         neon = [sample(k / 8, bright=20.0, neon=0.2) for k in range(24)]
         self.assertNotIn("too dark", self.grade(neon)[1]["why_not"])
 
+    def test_meant_motion_is_not_left_out(self):
+        # A selfie: the background flies about, but one big face stays put in the frame.
+        selfie = [sample(k / 8, dx=0.06 * (-1) ** k, sure=0.03 if k % 3 == 0 else 0.5) for k in range(24)]
+        for k in range(0, 24, 4):
+            selfie[k]["faces"] = [[0.5 + 0.02 * (-1) ** k, 0.4, 0.4]]
+        measured, graded = self.grade(selfie)
+        self.assertEqual(graded["why_not"], [])
+        self.assertIn("moving with a face", graded["shows"])
+        # A sustained turn one way, fast, followed throughout: a ride or a pan with someone.
+        turn = [sample(k / 8, dx=0.12 + 0.03 * (-1) ** k) for k in range(24)]
+        self.assertEqual(self.grade(turn)[1]["why_not"], [])
+        # A held camera on something that moves so much it cannot be lined up: the picture's, not a whip pan.
+        ride = [sample(k / 8, sure=0.02 if k % 2 else 0.4, change=0.1) for k in range(24)]
+        self.assertNotIn("whip pan or lost picture", self.grade(ride)[1]["why_not"])
+        # The same faceless jerking back and forth is still shaking.
+        jerk = [sample(k / 8, dx=0.06 * (-1) ** k, sure=0.03 if k % 3 == 0 else 0.5) for k in range(24)]
+        self.assertIn("shaking", self.grade(jerk)[1]["why_not"])
+
+    def test_a_scene_with_no_one_in_it_can_still_be_a_subject(self):
+        from constructive_media.reel import scouting
+
+        lit = [sample(k / 8, neon=0.2, bright=60.0, colour=70.0, detail=7.6, sharp=3.2) for k in range(24)]
+        for k in range(0, 24, 4):
+            lit[k]["faces"] = []
+        against = {"sharp": [2.0, 2.5, 3.0], "colour": [20.0, 30.0, 40.0], "change": [0.01, 0.02, 0.03],
+                   "detail": [6.0, 7.0, 7.5]}
+        graded = scouting.grade(scouting.measure(lit), against)
+        self.assertGreater(graded["grades"]["subject"], 0.6)
+        self.assertIn("wide", graded["shows"])
+
     def test_a_shot_gives_its_best_moments_without_overlap(self):
         from constructive_media.reel import scouting
 
@@ -149,7 +179,7 @@ class Grading(unittest.TestCase):
             samples[k].update(sharp=1.0)
         clip = {"file": "a.mp4", "size": [1920, 1080], "fps": 30.0, "cuts": [], "samples": samples}
         found = scouting.scored([clip])
-        self.assertEqual(len(found), 3)   # one, and one more for each 12 s of a 30 s shot
+        self.assertEqual(len(found), 4)   # one, and one more for each 8 s of a 30 s shot
         self.assertTrue(all(a["end"] <= b["start"] or b["end"] <= a["start"] for a in found for b in found if a is not b))
         best = max(found, key=lambda m: m["score"])
         self.assertTrue(3.0 <= best["start"] <= 5.5)
@@ -236,6 +266,9 @@ class Cutting(unittest.TestCase):
                   moment("fourth", "3.mp4", a), moment("fifth", "4.mp4", b)]
         played = cut.order(ranked, 5)
         self.assertEqual(played[0]["name"], "best")
+        wide = dict(moment("wide room", "5.mp4", b), shows=["wide"])
+        opened = cut.order([*ranked, wide], 5)
+        self.assertEqual([m["name"] for m in opened[:2]], ["best", "wide room"])
         self.assertEqual(played[-1]["name"], "second")
         for before, after in zip(played, played[1:]):
             self.assertNotEqual(before["file"], after["file"])
@@ -261,6 +294,22 @@ class Cutting(unittest.TestCase):
         alone = [(k / 4, [(0.2 if k % 2 else 0.8, 0.4, 0.15)]) for k in range(8)]
         followed = cut.follow(alone, 2.0)
         self.assertAlmostEqual(followed["x"], followed["x_to"])
+
+    def test_two_people_near_each_other_are_not_joined(self):
+        a, b = (1.0, 0.0), (0.0, 1.0)
+        # One person leaves on the left as another, near, comes in: their numbers differ.
+        looks = [(k / 4, [(0.36, 0.4, 0.2, a)] if k < 4 else [(0.44, 0.4, 0.2, b)]) for k in range(8)]
+        face = cut.follow(looks, 2.0)
+        self.assertEqual(face["x"], face["x_to"])
+        # Without numbers, position is all there is to go by, and the two are taken for one who moved.
+        joined = cut.follow([(t, [f[:3] for f in faces]) for t, faces in looks], 2.0)
+        self.assertGreater(joined["x_to"] - joined["x"], 0.05)
+
+    def test_a_reel_of_wide_scenes_suggests_a_wider_shape(self):
+        wide = [{"size": [3840, 2160], "face": 0.03}] * 6 + [{"size": [3840, 2160], "face": 0.3}] * 2
+        self.assertIn("4:5", cut.advice(wide, "9:16"))
+        self.assertEqual(cut.advice(wide, "4:5"), "")
+        self.assertEqual(cut.advice([{"size": [1080, 1920], "face": 0.0}] * 6, "9:16"), "")
 
     def test_a_small_face_is_zoomed_in_to_but_not_too_far(self):
         framed = cut.placed({"x": 0.5, "y": 0.4, "h": 0.04}, (1920, 1080), cut.window((1920, 1080), (1080, 1920)))

@@ -10,14 +10,15 @@ at three seconds at a time, half a second apart, and each stretch is graded on f
 | --- | --- | --- |
 | look | a sharp picture, exposed so that most of it is neither black nor white | blur, a dark room, blown highlights |
 | light | colour, warm low light (golden hour, lamps), neon and stage light | a grey, washed-out picture |
-| motion | a held camera, or a smooth, steady move (a pan, a push, a gimbal walk) | shaking, a whip pan, a lens covered or lost |
-| people | faces, more of them, and one big enough to read | no one there |
+| motion | a held camera, a smooth, steady move (a pan, a push, a gimbal walk), a sustained move one way (a ride, a turn), a face held in the frame while the world moves behind it (a selfie) | shaking, a whip pan, a lens covered or lost |
+| subject | faces, more of them, and one big enough to read; or, with no one in it, a scene worth looking at (light and colour, texture, detail) | a blank wall |
 | energy | movement in the picture once the camera's own is taken out: dancing, a crowd | a still room |
 
 Sharpness, colour and energy are counted against the rest of the folder (a share of the stretches it beats),
 so one camera's footage is not marked down for being another's. Light, exposure and steadiness are counted
 as they are. Some stretches are left out whatever else they have, each with why: blurred, dark, blown out,
 shaking, a whip pan, or nothing in the picture to look at (a floor, a wall, the inside of a pocket).
+Shaking and a whip pan are not held against a face held in the frame or a sustained move: those are meant.
 
 The best stretch of each shot is kept, and more of a long one, never two that overlap. They are ranked by
 grade with variety weighed in: a moment that looks like one already ranked above it (`alike`), or comes
@@ -58,9 +59,11 @@ MOMENT, STRIDE = 3.0, 0.5
 #: The shortest shot worth a moment.
 SHORTEST = 1.0
 #: How many moments a shot may give: one, and one more for each this many seconds of it.
-MORE_EVERY = 12.0
+MORE_EVERY = 8.0
 #: How much each grade counts.
-WEIGHTS = {"look": 0.22, "light": 0.2, "motion": 0.2, "people": 0.24, "energy": 0.14}
+WEIGHTS = {"look": 0.22, "light": 0.22, "motion": 0.18, "subject": 0.22, "energy": 0.16}
+#: How much a scene with no one in it counts as a subject, against faces (`grade`).
+SCENE = 0.8
 #: Below this sharpness (log10 of the Laplacian's variance, at ANALYSIS_WIDTH) a picture is blurred.
 BLURRED = 1.25
 #: A picture this dark (mean, 0-255) with no lit colour in it is too dark to use.
@@ -272,6 +275,13 @@ def measure(samples: Sequence[dict[str, Any]], rate: float = RATE, *, tall: floa
     counts = [len([f for f in faces if f[2] >= SMALLEST_FACE]) for faces in looked]
     biggest = [max((f[2] for f in faces), default=0.0) for faces in looked]
     middles = [f[0] for faces in looked for f in faces if f[2] >= SMALLEST_FACE]
+    # A face held in the frame: the biggest, big enough, in most looks, and how far it wanders.
+    held = [max(faces, key=lambda f: f[2]) for faces in looked if faces and max(f[2] for f in faces) >= HELD_FACE]
+    wander = (math.hypot(statistics.pstdev([f[0] for f in held]), statistics.pstdev([f[1] for f in held]))
+              if len(held) > 1 else 1.0)
+    # How much of the camera's move keeps one direction (1: a pan, a push, a turn; near 0: back and forth).
+    pace = statistics.fmean(math.hypot(a, b) for a, b in zip(vx, vy)) if vx else 0.0
+    aim = math.hypot(statistics.fmean(vx), statistics.fmean(vy)) / pace if vx and pace > 1e-9 else 0.0
     columns = [statistics.fmean(c) for c in zip(*(s["columns"] for s in samples))] if samples[0].get("columns") else []
     best = max(range(len(samples)), key=lambda k: samples[k]["sharp"] - (2.0 if samples[k]["sure"] < LOST_SURE else 0.0)
                - abs(k - len(samples) / 2) / (len(samples) * 4))
@@ -280,7 +290,8 @@ def measure(samples: Sequence[dict[str, Any]], rate: float = RATE, *, tall: floa
         "sharp": round(middle("sharp"), 4), "colour": round(middle("colour"), 3), "warm": round(middle("warm"), 4),
         "neon": round(middle("neon"), 4), "detail": round(middle("detail"), 3),
         "change": round(middle("change"), 4), "shake": round(shake, 4), "speed": round(speed, 4),
-        "lost": round(lost, 3), "looked": bool(looked),
+        "lost": round(lost, 3), "looked": bool(looked), "pace": round(pace, 4), "aim": round(aim, 3),
+        "held": round(len(held) / len(looked), 3) if looked else 0.0, "wander": round(wander, 4),
         "faces": float(statistics.median(counts)) if counts else 0.0,
         "face": round(float(statistics.median(biggest)), 4) if biggest else 0.0,
         "face_x": round(statistics.fmean(middles), 4) if middles else None,
@@ -293,6 +304,13 @@ def measure(samples: Sequence[dict[str, Any]], rate: float = RATE, *, tall: floa
 LOST_SURE = 0.06
 #: A face shorter than this share of the frame's height is a speck in a crowd: not counted as someone there.
 SMALLEST_FACE = 0.035
+#: A face this tall, seen in HELD_SHARE of the looks and wandering no more than HELD_WANDER (shares of the
+#: frame), is held in the frame: a selfie, or a camera moving with someone. Its background may fly by.
+HELD_FACE, HELD_SHARE, HELD_WANDER = 0.15, 0.8, 0.18
+#: A move this fast (frame widths a second) that keeps one direction this much is sustained and meant: a pan
+#: with someone, a ride, a turn: not a whip pan unless faster than WHIP twice over, or the picture is lost
+#: half the time.
+SUSTAINED, SUSTAINED_AIM = 0.1, 0.75
 
 
 def _smooth(values: Sequence[float], reach: int = 3) -> list[float]:
@@ -331,15 +349,31 @@ def grade(stretch: dict[str, Any], against: dict[str, Sequence[float]]) -> dict[
         shows.append("colourful")
     steady = min(max(1.0 - stretch["shake"] / SHAKY, 0.0), 1.0)
     moving = MOVE[0] <= stretch["speed"] <= MOVE[1] and stretch["shake"] < SHAKY * 0.5
+    # Meant motion: a face held in the frame while the world moves behind it, or a sustained move one way.
+    held = stretch.get("held", 0.0) >= HELD_SHARE and stretch.get("wander", 1.0) <= HELD_WANDER
+    sustained = (stretch.get("pace", 0.0) >= SUSTAINED and stretch.get("aim", 0.0) >= SUSTAINED_AIM
+                 and stretch["speed"] < 2 * WHIP and stretch["lost"] < 0.5)
+    # The camera itself moving, as against the picture changing because what is in it moves.
+    camera = stretch["speed"] >= 0.3 or stretch["shake"] >= SHAKY * 0.5
     motion = steady * (1.0 - stretch["lost"]) * 0.8 + (0.2 if moving else 0.1 * steady)
     if moving:
         shows.append("smooth move")
+    elif held and not steady >= 0.75:
+        shows.append("moving with a face")
+    elif sustained and not steady >= 0.75:
+        shows.append("sustained move")
     elif steady >= 0.75 and stretch["speed"] < MOVE[0]:
         shows.append("steady")
+    if held or sustained:
+        motion = max(motion, 0.7)
+    elif not camera:
+        # A held camera on something that moves: the lost frames are the subject's, not the camera's.
+        motion = max(motion, 0.8 * steady)
     faces = stretch["faces"]
+    # Something to look at with no one in it: light and colour, texture, detail (decks, ceilings, water).
+    scene = 0.5 * light + 0.25 * share("detail") + 0.25 * share("sharp")
     if stretch["looked"]:
-        people = min(1.0, 0.25 * faces) + (0.35 if stretch["face"] >= BIG_FACE else 0.0) + (0.15 if faces >= 1 else 0.0)
-        people = min(people, 1.0)
+        people = min(1.0, (0.15 if faces >= 1 else 0.0) + 0.15 * faces + (0.3 if stretch["face"] >= BIG_FACE else 0.0))
         if faces >= 1:
             many = max(1, round(faces))
             shows.append(f"{many} face{'s' if many != 1 else ''}" if many < 4 else "a crowd")
@@ -347,6 +381,9 @@ def grade(stretch: dict[str, Any], against: dict[str, Sequence[float]]) -> dict[
             shows.append("a face close")
     else:
         people = 0.5
+    subject = max(people, SCENE * scene)
+    if stretch["face"] < BIG_FACE and (faces < 1 or faces >= 4) and share("detail") >= 0.4:
+        shows.append("wide")
     energy = share("change")
     if energy >= 0.8 and faces >= 1:
         shows.append("lively")
@@ -357,13 +394,14 @@ def grade(stretch: dict[str, Any], against: dict[str, Sequence[float]]) -> dict[
         why.append("too dark")
     if stretch["clipped"] >= BLOWN:
         why.append("blown out")
-    if stretch["shake"] >= SHAKY:
+    if stretch["shake"] >= SHAKY and not (held or sustained):
         why.append("shaking")
-    if stretch["speed"] >= WHIP or stretch["lost"] >= LOST_SHARE:
+    if (stretch["speed"] >= 2 * WHIP or (stretch["speed"] >= WHIP and not (held or sustained))
+            or (stretch["lost"] >= LOST_SHARE and camera and not (held or sustained))):
         why.append("whip pan or lost picture")
     if stretch["detail"] < EMPTY and faces < 1:
         why.append("nothing in it (a floor, a wall, a pocket)")
-    grades = {"look": look_grade, "light": light, "motion": motion, "people": people, "energy": energy}
+    grades = {"look": look_grade, "light": light, "motion": motion, "subject": subject, "energy": energy}
     total = sum(WEIGHTS[k] * v for k, v in grades.items())
     if why:
         total *= 0.3
@@ -472,7 +510,7 @@ def scored(clips: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
     for clip in clips:
         for s in stretches(clip):
             every.append((clip, s))
-    against = {key: sorted(s[key] for _, s in every) for key in ("sharp", "colour", "change")}
+    against = {key: sorted(s[key] for _, s in every) for key in ("sharp", "colour", "change", "detail")}
     found = []
     for clip, s in every:
         s.update(grade(s, against))
@@ -516,13 +554,14 @@ def written(told: dict[str, Any], count: int) -> str:
     bad = [m for m in told["moments"] if m["why_not"]]
     lines = [f"# Scouted: {len(told['clips'])} clips, {len(good)} moments worth using, {len(bad)} left out", "",
              "The best first, with variety weighed in. Grades are 0 to 1: look (sharp, exposed), light (colour, "
-             "warm or neon), motion (steady or a smooth move), people (faces), energy (movement in the picture).",
-             "", "| # | Clip | Time | Score | Shows | look / light / motion / people / energy |", "| --- | --- | --- | --- | --- | --- |"]
+             "warm or neon), motion (steady, a smooth move, or moving with a face), subject (faces, or a scene "
+             "worth looking at with no one in it), energy (movement in the picture).",
+             "", "| # | Clip | Time | Score | Shows | look / light / motion / subject / energy |", "| --- | --- | --- | --- | --- | --- |"]
     for number, m in enumerate(good[:max(count, 40)], start=1):
         g = m["grades"]
         lines.append(f"| {number} | {Path(m['file']).name} | {clock(m['start'])}-{clock(m['end'])} | {m['score']:.2f} | "
                      f"{', '.join(m['shows']) or '-'} | {g['look']:.2f} / {g['light']:.2f} / {g['motion']:.2f} / "
-                     f"{g['people']:.2f} / {g['energy']:.2f} |")
+                     f"{g['subject']:.2f} / {g['energy']:.2f} |")
     if len(good) > max(count, 40):
         lines.append(f"\n…and {len(good) - max(count, 40)} more in scout.json.")
     if bad:

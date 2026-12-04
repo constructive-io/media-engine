@@ -63,7 +63,10 @@ def make(sources: Sequence[str | Path], target: str | Path, *, music: str | Path
     script = target.with_suffix(".reel")
     script.parent.mkdir(parents=True, exist_ok=True)
     script.write_text(write(reel), encoding="utf-8")
-    told: dict[str, Any] = {"script": str(script), "seconds": round(reel.seconds, 3), "shots": len(reel.shots)}
+    told: dict[str, Any] = {"script": str(script), "seconds": round(reel.seconds, 3), "shots": len(reel.shots),
+                            "advice": reel.advice}
+    if reel.advice:
+        say(reel.advice)
     if made:
         told.update(render(reel, target, beside=script.parent, preview=preview, progress=say))
     return told
