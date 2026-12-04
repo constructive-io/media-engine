@@ -58,5 +58,45 @@
     "line": 14,
     "text": "[sound best]",
     "message": "`[sound best]` — cameras and microphones are recordings of a take: cut from one first, `[source take:NAME]`"
+  },
+  {
+    "line": 15,
+    "text": "[grade]",
+    "message": "`[grade]` needs how, e.g. `[grade log]`, `[grade lut:looks/warm.cube]`, `[grade saturation:1.2]` or `[grade off]`"
+  },
+  {
+    "line": 16,
+    "text": "[grade sepia]",
+    "message": "`sepia` — a grade is `log`, `off`, `lut:FILE.cube`, or `contrast:`, `saturation:`, `brightness:`, `warmth:`, `camera:`"
+  },
+  {
+    "line": 17,
+    "text": "[grade contrast:9 lens:2]",
+    "message": "`contrast:9` — out of range; use 0 to 3"
+  },
+  {
+    "line": 17,
+    "text": "[grade contrast:9 lens:2]",
+    "message": "`lens:` isn't a grade option — use `lut:`, `contrast:`, `saturation:`, `brightness:`, `warmth:`, `camera:`, `log` or `off`"
+  },
+  {
+    "line": 18,
+    "text": "[grade off saturation:1.2]",
+    "message": "`[grade off]` ends the grade; it takes no other options than `camera:`"
+  },
+  {
+    "line": 19,
+    "text": "[grade log camera:WIDE]",
+    "message": "`camera:WIDE` — cameras and microphones are recordings of a take: cut from one first, `[source take:NAME]`"
+  },
+  {
+    "line": 20,
+    "text": "HOST[start:5, end:6, grade:warm]: Not a grade.",
+    "message": "`grade:warm` — a line's grade is `off`, `log` or a LUT file, e.g. `grade:looks/warm.cube`"
+  },
+  {
+    "line": 22,
+    "text": "HOST[start:6, end:7]: A <grade log> word.",
+    "message": "a grade is set between lines (`[grade …]`) or on a line (`grade:`), not at a word"
   }
 ]

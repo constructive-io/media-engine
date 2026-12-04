@@ -16,3 +16,10 @@ GUEST[start:12:09.2, end:12:21, camera:TIGHT, sound:BOARD]: We stopped shipping 
 HOST[start:12:21, end:12:30, camera:Auto, sound:LAV%5B1%5D]: And it stuck.
 [source panel.mp4]
 HOST[start:1, end:2]: Back to one recording.
+[grade log saturation:1.2 warmth:0.1]
+[source take:panel-01]
+[grade lut:"looks/show 1.cube" contrast:1.1 brightness:-0.05 camera:WIDE]
+[grade off camera:TIGHT]
+HOST[start:13:00, end:13:02, grade:off]: Graded by hand.
+HOST[start:13:02, end:13:04, grade:looks/warm.cube]: Through a LUT.
+[grade off]

@@ -928,7 +928,7 @@ media shorts talk.mp4 out/ --aspect original --longest 90
   them covers the picture and is hard to read. Leave `[name …]` out of a
   captioned short; use a name card where the captions are off.
 - **A show's look goes in one file**, not repeated in every short: a `.look`
-  file of `[captions …]`, `[names …]` (every name card's options, no name) and
+  file of `[captions …]`, `[names …]` (every name card's options, no name), `[grade …]` and
   `[overlay logo.png at:top-right size:0.12]` marks, its fonts and pictures named
   from its own folder; each short then has `[look ../looks/show.look]` and its
   own lines (and a `[name Jo Example | Host]` only if it has no captions). Marks after the look win (`[overlay off]`
@@ -962,6 +962,13 @@ media shorts talk.mp4 out/ --aspect original --longest 90
   HOST[start:12:04.5, end:12:09]: So what changed?
   GUEST[start:12:09.2, end:12:21, camera:TIGHT]: We stopped losing data on Fridays.
   ```
+- **Colour**: footage that looks grey and washed out was shot in a log
+  profile: `[grade log]` (the engine's own curve) fixes it; `[grade
+  lut:looks/show.cube]` for a show's LUT; `contrast:`, `saturation:` (1 is as
+  shot), `brightness:`, `warmth:` (0 is as shot) by hand. `camera:WIDE` makes
+  it one camera's (in a take), `grade:off` on a line leaves that line, `[grade
+  off]` ends it. It can go in the show's `.look`. Compare a frame before and
+  after before calling it done.
 - **Overlays**: `[overlay FILE at:… size:… for:… opacity:…]` lays a PNG over
   the short from there (`<overlay …>` in a line: from that word); `at:` is a
   corner or side (`top-right`, `bottom`, `middle`, …) or `X/Y` shares. Look at a

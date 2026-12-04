@@ -46,7 +46,12 @@ How it is made, in one pass of ffmpeg:
 - **Overlays.** `[overlay logo.png at:top-right size:0.12]` lays a picture (a PNG keeps its clear parts clear)
   over the short from where it is written (`<overlay …>` in a line: from that word), for `for:` seconds or to
   the end; `[overlay off]` ends those showing. Drawn by Pillow over the captions, under the name cards.
-- **Looks.** `[look ../looks/show.look]` reads a file of `[captions]`, `[names]` and `[overlay]` marks as if
+- **Grades.** `[grade log saturation:1.1]` sets the colour of the lines after it: `log` the engine's own curve
+  for footage shot flat in a log profile (`LOG`), `lut:FILE.cube` a LUT (ffmpeg's `lut3d`), then `contrast:`,
+  `brightness:` and `saturation:` (`eq`) and `warmth:` (`colorbalance`), on each line's picture at the output's
+  size. A later `[grade]` changes what it names; `[grade off]` ends it. `camera:LABEL` makes it one camera's of a
+  take, over the rest; a line's `grade:` (`off`, `log`, a LUT) is its own.
+- **Looks.** `[look ../looks/show.look]` reads a file of `[captions]`, `[names]`, `[overlay]` and `[grade]` marks as if
   they were written there (`looks`), so the marks after it win. `[names …]` is how the name cards after it
   look. A file a mark names is found from the folder of the file it is written in.
 - **Words.** A line's words are timed by when each was said when the recording's words are known: a words
@@ -145,6 +150,8 @@ def plan(script: str | Path, *, video: str | Path | None = None,
         raise EditError(str(error)) from None
     source, output, captions = None, {}, {"style": "pop"}
     take, camera, heard_as = None, None, "best"            # a take's name, and what its lines are seen and heard through
+    graded: dict[str, Any] = {}                             # the grade from here, and each camera's own
+    by_camera: dict[str, dict[str, Any]] = {}
     clips: list[dict[str, Any]] = []
     frames: list[tuple[int, dict[str, Any]]] = []          # each [frame], with the clip it comes before
     names: list[tuple[int, dict[str, Any]]] = []           # each [name], with the clip it comes before
@@ -162,6 +169,14 @@ def plan(script: str | Path, *, video: str | Path | None = None,
                 camera = data["camera"]
             elif kind == "sound":
                 heard_as = data["sound"]
+            elif kind == "grade":
+                mine = {k: v for k, v in data.items() if k != "camera"}
+                if "camera" in data:
+                    before = by_camera.get(data["camera"], {})
+                    by_camera = {**by_camera, data["camera"]: mine if mine.get("off") else
+                                 {**{k: v for k, v in before.items() if k != "off"}, **mine}}
+                else:
+                    graded = {} if mine.get("off") else {**graded, **mine}
             elif kind == "output":
                 output.update(data)
             elif kind == "captions":
@@ -195,7 +210,8 @@ def plan(script: str | Path, *, video: str | Path | None = None,
                       "names": [(word, {**named, **data}) for word, data in _inline_frames(item, "name")],
                       "join": join or {"kind": "cut", "written": False},
                       "hold": float(o.get("hold", hold)),
-                      "camera": o.get("camera", camera), "heard_as": o.get("sound", heard_as)})
+                      "camera": o.get("camera", camera), "heard_as": o.get("sound", heard_as),
+                      "graded": (graded, by_camera, _line_grade(o.get("grade"), path, item["line"]))})
         join = None
         written += len(clips[-1]["overlays"])
     if not clips:
@@ -251,6 +267,66 @@ def plan(script: str | Path, *, video: str | Path | None = None,
             "loud": float(output.get("loud", -14.0)), "captions": captions, "clips": clips, "keys": keys,
             "names": sorted(shown, key=lambda n: n["from"]), "overlays": laid, "looks": looked,
             "timed_by": timed_by, "seconds": round(clips[-1]["at"] + clips[-1]["seconds"], 3)}
+
+
+def _line_grade(said: str | None, script: Path, line: int) -> str | None:
+    """A line's `grade:`: `off`, `log`, or a LUT file found from the script's folder."""
+    if said is None or said in ("off", "log"):
+        return said
+    from .looks import _beside
+
+    lut = _beside(script, said)
+    if not lut.is_file():
+        raise EditError(f"{script.name}, line {line}: grade:{said}: no such LUT file (looked for {lut})")
+    return str(lut)
+
+
+def grade_of(clip: dict[str, Any], camera: Any = None, shot: Any = None) -> dict[str, Any]:
+    """The grade a line's picture is made with: the grade written before it, its camera's own over that (`camera` a
+    recording of the take, `shot` the take, to read the labels the grades name), and its own `grade:` over both."""
+    general, cameras, own = clip.get("graded", ({}, {}, None))
+    out = dict(general)
+    for label, theirs in cameras.items():
+        try:
+            if camera is None or shot is None or shot.find(label) is not camera:
+                continue
+        except Exception:   # noqa: BLE001 - a label the take lacks is said by the render's notes, not here
+            continue
+        out = {} if theirs.get("off") else {**out, **theirs}
+    if own == "off":
+        return {}
+    if own == "log":
+        return {**out, "log": True}
+    if own is not None:
+        return {**out, "lut": own}
+    return out
+
+
+#: The built-in log curve: the black and white of footage shot flat taken in to where a log profile puts them, an
+#: S-curve for contrast, and its colour brought back. The engine's own numbers, the same for every camera.
+LOG = ("colorlevels=rimin=0.05:gimin=0.05:bimin=0.05:rimax=0.9:gimax=0.9:bimax=0.9,"
+       "curves=all='0/0 0.25/0.2 0.5/0.52 0.75/0.82 1/1',eq=saturation=1.4")
+#: How far `warmth:1` moves the reds up and the blues down, in colorbalance's units.
+WARMTH = 0.25
+
+
+def grading(grade: dict[str, Any]) -> str:
+    """A grade as ffmpeg filters: the log curve, then the LUT, then contrast, brightness and saturation, then
+    warmth. Empty for none."""
+    out = []
+    if grade.get("log"):
+        out.append(LOG)
+    if grade.get("lut"):
+        # A path as a filter takes it: its backslashes, colons and quotes escaped.
+        escaped = str(grade["lut"]).replace("\\", "\\\\").replace(":", "\\:").replace("'", "\\'")
+        out.append(f"lut3d=file='{escaped}'")
+    knobs = {k: grade[k] for k in ("contrast", "brightness", "saturation") if k in grade}
+    if knobs:
+        out.append("eq=" + ":".join(f"{k}={v:g}" for k, v in knobs.items()))
+    if grade.get("warmth"):
+        w = round(float(grade["warmth"]) * WARMTH, 3)
+        out.append(f"colorbalance=rs={w:g}:rm={w:g}:rh={w:g}:bs={-w:g}:bm={-w:g}:bh={-w:g}")
+    return ",".join(out)
 
 
 def _shoot(take: str, shoot: Any) -> Any:
@@ -918,6 +994,7 @@ def render(script: str | Path, target: str | Path, *, video: str | Path | None =
     graph, inputs, count = [], [], 0
     framed: list[dict[str, Any]] = []
     heard_told: list[dict[str, Any]] = []
+    graded_told: list[dict[str, Any]] = []
     known: dict[Path, Any] = {}
     span = made["seconds"]
 
@@ -955,8 +1032,12 @@ def render(script: str | Path, target: str | Path, *, video: str | Path | None =
                             who_is_who(file, offset), notes, settings) if wanted else {})
             framed += [{"line": clip["line"], "follow": who, "shots": held["shots"], "told": held["told"]}
                        for who, held in sorted(paths.items()) if "shots" in held]
+            grade = grade_of(clip, clip["seen"]["recording"], shot)
+            if grade:
+                graded_told.append({"line": clip["line"], **{k: v for k, v in grade.items() if k != "lut"},
+                                    **({"lut": Path(grade["lut"]).name} if "lut" in grade else {})})
             graph.append(_picture(k, clip, keys, spans, paths, mine["a"] - first, (width, height), window, size, fps,
-                                  source=picture))
+                                  source=picture, grade=grading(grade)))
             if shot is not None:
                 heard_told.append({"line": clip["line"], "who": clip["who"],
                                    "camera": clip["seen"]["recording"].shown, "camera_why": clip["seen"]["why"],
@@ -1009,7 +1090,8 @@ def render(script: str | Path, target: str | Path, *, video: str | Path | None =
             "seconds": span, "lines": len(clips), "captions": made["captions"].get("style", "pop"),
             "timed_by": made["timed_by"], "names": len(made["names"]), "overlays": len(made["overlays"]),
             "looks": made["looks"],
-            "joins": [c["join"] for c in clips[1:]], "keys": len(keys), "framed": framed, "notes": notes}
+            "joins": [c["join"] for c in clips[1:]], "keys": len(keys), "framed": framed, "notes": notes,
+            "graded": graded_told}
     if shot is not None:
         told.update(take=made["take"], heard=heard_told)
     return told
@@ -1092,9 +1174,9 @@ def _sounds(made: dict[str, Any], work: Path, notes: list[str],
 
 def _picture(k: int, clip: dict[str, Any], keys: Sequence[dict[str, Any]], spans: Sequence[tuple[float, float, str]],
              paths: dict[str, Any], skip: float, picture: tuple[int, int], window: tuple[int, int],
-             size: tuple[int, int], fps: Fraction, source: int | None = None) -> str:
+             size: tuple[int, int], fps: Fraction, source: int | None = None, grade: str = "") -> str:
     """One clip's picture, from input `source` (`k` unless given): trimmed, its window moved over it frame by
-    frame, the whole picture where it is fitted, at the output's size."""
+    frame, the whole picture where it is fitted, at the output's size, then graded (`grade`, ffmpeg filters)."""
     width, height = picture
     t = f"(in*{fps.denominator}/{fps.numerator})"
     zoom = expression(keys, "zoom", clip["at"], clip["seconds"], t)
@@ -1135,14 +1217,15 @@ def _picture(k: int, clip: dict[str, Any], keys: Sequence[dict[str, Any]], spans
     head = (f"[{k if source is None else source}:v]trim=start={skip:.3f}:duration={clip['seconds']:.3f},setpts=PTS-STARTPTS,"
             f"fps={fps.numerator}/{fps.denominator},scale={width}:{height},format=yuv420p")
     w, h = size
+    tail = f"{grade},settb=AVTB[v{k}]" if grade else f"settb=AVTB[v{k}]"
     if not fitted:
-        return f"{head},{warp},scale={w}:{h},setsar=1,settb=AVTB[v{k}]"
+        return f"{head},{warp},scale={w}:{h},setsar=1,{tail}"
     when = "+".join(f"between(t\\,{a:.3f}\\,{b:.3f})" for a, b in fitted)
     return (f"{head},split=3[p{k}][q{k}][r{k}];[p{k}]{warp},scale={w}:{h},setsar=1[f{k}];"
             f"[q{k}]scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h},boxblur=24:2[b{k}];"
             f"[r{k}]scale={w}:{h}:force_original_aspect_ratio=decrease[w{k}];"
             f"[b{k}][w{k}]overlay=(W-w)/2:(H-h)/2,setsar=1[fit{k}];"
-            f"[f{k}][fit{k}]overlay=0:0:enable='{when}',setsar=1,settb=AVTB[v{k}]")
+            f"[f{k}][fit{k}]overlay=0:0:enable='{when}',setsar=1,{tail}")
 
 
 def _graph_file(script: Path) -> list[str | Path]:
