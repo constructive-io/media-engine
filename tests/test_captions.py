@@ -147,6 +147,159 @@ class Look(unittest.TestCase):
         self.assertEqual(rows, 2)                           # wrapped, and no more than two rows
 
 
+def colours(picture, opaque=True):
+    """How many pixels of each colour a picture has: only the solid ones, unless asked."""
+    raw = picture.tobytes()
+    counted = {}
+    for i in range(0, len(raw), 4):
+        if opaque and raw[i + 3] != 255:
+            continue
+        key = tuple(raw[i:i + 3]) if opaque else tuple(raw[i:i + 4])
+        counted[key] = counted.get(key, 0) + 1
+    return counted
+
+
+def lit_box(picture, rgb):
+    """The smallest box holding every solid pixel of one colour: (left, top, right, bottom)."""
+    xs, ys = [], []
+    width = picture.width
+    raw = picture.tobytes()
+    for i in range(0, len(raw), 4):
+        if raw[i + 3] == 255 and tuple(raw[i:i + 3]) == rgb:
+            xs.append(i // 4 % width)
+            ys.append(i // 4 // width)
+    return (min(xs), min(ys), max(xs), max(ys)) if xs else None
+
+
+ACCENT, ACCENT_HEX = (40, 90, 200), "#285AC8"     # a made-up blue, dark enough for white on it
+BOX, BOX_HEX = (250, 245, 230), "#FAF5E6"
+
+
+@unittest.skipUnless(HAVE_PILLOW, "Pillow is needed")
+class Looks(unittest.TestCase):
+    """The `card` and `chip` styles, the shade under them and the name card: where each is and in what colours."""
+
+    def test_the_styles_defaults_and_their_mistakes(self):
+        from constructive_media import captions
+
+        card, chip = captions.look(1080, 1920, style="card"), captions.look(1080, 1920, style="chip")
+        self.assertEqual((card.at, chip.at), (0.70, 0.70))                 # the lower third, above an app's buttons
+        self.assertEqual((card.colour, chip.colour), (captions.INK, captions.WHITE))
+        self.assertEqual((card.highlight, chip.highlight), (captions.YELLOW, captions.YELLOW))
+        self.assertEqual((card.shade, chip.shade), (0.0, captions.SHADE))   # shaded under chip only
+        self.assertEqual(captions.look(1080, 1920, style="chip", shade=False).shade, 0.0)
+        self.assertEqual(captions.look(1080, 1920, style="card", shade=True).shade, captions.SHADE)
+        self.assertEqual(captions.look(1080, 1920, style="card", at="upper").at, 0.16)
+        self.assertEqual(captions.look(1080, 1920, at=0.4).at, 0.4)         # pop goes where it is put too
+        self.assertIsNone(captions.look(1080, 1920).at)
+        # A position asked for is kept by card and chip too; `at` wins over it.
+        self.assertEqual(captions.look(1080, 1920, style="card", position="upper").at, 0.16)
+        self.assertEqual(captions.look(1080, 1920, style="chip", position="middle").at, 0.50)
+        self.assertEqual(captions.look(1080, 1920, style="chip", position="middle", at=0.3).at, 0.3)
+        self.assertEqual(captions.look(1080, 1920, style="card", position="upper").position, "upper")
+        for wrong in ({"style": "fancy"}, {"at": 1.5}, {"at": "side"}, {"shade": 2}, {"box": "white"}):
+            with self.subTest(wrong=wrong), self.assertRaises(captions.CaptionError):
+                captions.look(1080, 1920, **wrong)
+
+    def test_card_and_chip_show_a_few_words_with_the_one_being_said(self):
+        from constructive_media import captions
+
+        said = [{"start": k * 0.4, "end": k * 0.4 + 0.35, "text": t}
+                for k, t in enumerate("a remarkably lengthy sentence goes here".split())]
+        shown = captions.captions(said, style="card", max_words=3, max_chars=18)
+        self.assertEqual(shown[0].lines, (("a", "remarkably"),))           # a third word would pass 18 letters
+        self.assertEqual([c.said for c in shown[:2]], [(0, 0), (0, 1)])
+        self.assertTrue(all(len(" ".join(c.lines[0])) <= 18 for c in shown))
+
+    def test_a_card_is_a_box_with_an_accent_block_set_off_behind_it_and_the_said_word_in_the_accent(self):
+        from constructive_media import captions
+
+        looks = captions.look(1080, 1920, style="card", highlight=ACCENT_HEX, box=BOX_HEX)
+        picture = captions.draw(captions.Caption(0, 1, (("THE", "LONGEST", "WORD"),), (0, 1)), 1080, 1920, looks)
+        counted = colours(picture)
+        box, block = lit_box(picture, BOX), lit_box(picture, ACCENT)
+        self.assertGreater(counted.get((0x11, 0x11, 0x11), 0), 500)                  # the other words, dark
+        self.assertAlmostEqual((box[1] + box[3]) / 2, 1920 * 0.70, delta=12)        # its middle at 0.70
+        self.assertLessEqual(box[2] - box[0], 1080 * 0.80 + 2 * looks.size * 0.41 + 2)
+        self.assertAlmostEqual((box[0] + box[2]) / 2, 540, delta=2)                  # across the middle
+        # The block shows to the left of the box and below it, by 20 px at 1080 wide.
+        self.assertEqual(block[0], box[0] - 20)
+        self.assertEqual(block[3], box[3] + 20)
+        # The said word is in the accent, inside the box: more accent than the block's showing edges alone.
+        edges = 20 * (box[3] - box[1] + 1) + 20 * (box[2] - box[0] + 1)
+        self.assertGreater(counted[ACCENT], edges + 500)
+        inside = picture.crop((box[0] + 2, box[1] + 2, box[2] - 2, box[3] - 2))
+        self.assertGreater(colours(inside).get(ACCENT, 0), 500)
+
+    def test_a_card_is_in_capitals_unless_told_and_its_box_does_not_jump(self):
+        from constructive_media import captions
+
+        looks = captions.look(1080, 1920, style="card", box=BOX_HEX)
+        tall = [lit_box(captions.draw(captions.Caption(0, 1, (words,), (0, 0)), 1080, 1920, looks), BOX)
+                for words in (("ONE", "TWO"), ("HAT", "MIX"))]
+        self.assertEqual(tall[0][3] - tall[0][1], tall[1][3] - tall[1][1])
+        made = captions.captions([{"start": 0, "end": 0.3, "text": "quiet"}], style="card", uppercase=True)
+        self.assertEqual(made[0].lines, (("QUIET",),))
+
+    def test_a_chip_is_under_the_said_word_and_the_words_have_a_soft_shadow(self):
+        from constructive_media import captions
+
+        looks = captions.look(1080, 1920, style="chip", highlight=ACCENT_HEX)
+        first = captions.draw(captions.Caption(0, 1, (("first", "second", "third"),), (0, 0)), 1080, 1920, looks)
+        last = captions.draw(captions.Caption(0, 1, (("first", "second", "third"),), (0, 2)), 1080, 1920, looks)
+        chip_first, chip_last = lit_box(first, ACCENT), lit_box(last, ACCENT)
+        self.assertLess(chip_first[2], 540)                    # under the first word, on the left
+        self.assertGreater(chip_last[0], 540)                  # under the last, on the right
+        self.assertAlmostEqual((chip_first[1] + chip_first[3]) / 2, 1920 * 0.70, delta=looks.size * 0.1)
+        self.assertGreater(colours(first).get((255, 255, 255), 0), 1000)                       # white words
+        soft = [c for c, n in colours(first, opaque=False).items() if c[:3] == (0, 0, 0) and 0 < c[3] < 170]
+        self.assertTrue(soft)                                                                   # a blurred shadow
+
+    def test_a_light_accent_gets_dark_words_on_it(self):
+        from constructive_media import captions
+
+        self.assertEqual(captions.readable(captions.WHITE, captions.YELLOW), captions.INK)
+        self.assertEqual(captions.readable(captions.WHITE, ACCENT_HEX), captions.WHITE)
+        self.assertGreater(captions.contrast("#000000", "#FFFFFF"), 20)
+        looks = captions.look(1080, 1920, style="chip")
+        picture = captions.draw(captions.Caption(0, 1, (("on", "yellow"),), (0, 1)), 1080, 1920, looks)
+        chip = lit_box(picture, (0xFF, 0xD6, 0x0A))
+        self.assertGreater(colours(picture.crop(chip)).get((0x11, 0x11, 0x11), 0), 300)
+
+    def test_the_shade_darkens_the_bottom_half_only(self):
+        from constructive_media import captions
+
+        dark = captions.shading(100, 400, 0.5)
+        self.assertEqual(dark.getpixel((50, 100))[3], 0)
+        self.assertEqual(dark.getpixel((50, 199))[3], 0)
+        self.assertAlmostEqual(dark.getpixel((50, 399))[3], 128, delta=1)
+        self.assertLess(dark.getpixel((50, 230))[3], dark.getpixel((50, 260))[3])
+        self.assertEqual(dark.getpixel((50, 399))[:3], (0, 0, 0))
+
+    def test_a_name_card_is_a_slanted_bar_with_a_white_copy_set_off_behind(self):
+        from constructive_media import captions
+
+        card = captions.name_card(1080, 1920, "Jo Example", "Host, Example Studio", accent=ACCENT_HEX)
+        bar, behind = lit_box(card, ACCENT), lit_box(card, (255, 255, 255))
+        self.assertAlmostEqual((bar[1] + bar[3]) / 2, 1920 * 0.16, delta=4)          # upper, by default
+        self.assertAlmostEqual(bar[3] - bar[1], 180, delta=1)                                  # tall enough for two lines
+        self.assertLess(behind[0], bar[0])                                            # the copy, to the left
+        self.assertGreater(behind[3], bar[3])                                         # and below
+        # Slanted: the bar's top row starts to the right of its bottom row.
+        rows = [[x for x in range(1080) if card.getpixel((x, y))[:3] == ACCENT and card.getpixel((x, y))[3] == 255]
+                for y in (bar[1] + 1, bar[3] - 1)]
+        self.assertGreater(min(rows[0]), min(rows[1]) + 10)
+        # The title in white capitals on it, bigger than the subtitle.
+        inside = colours(card.crop((bar[0] + 30, bar[1], bar[2] - 30, bar[3])))
+        self.assertGreater(inside.get((255, 255, 255), 0), 2000)
+        lower = captions.name_card(1080, 1920, "Jo", None, accent=captions.YELLOW, at=0.9)
+        bar = lit_box(lower, (0xFF, 0xD6, 0x0A))
+        self.assertAlmostEqual((bar[1] + bar[3]) / 2, 1920 * 0.9, delta=4)
+        self.assertGreater(colours(lower.crop(bar)).get((0x11, 0x11, 0x11), 0), 200)  # dark words on yellow
+        with self.assertRaises(captions.CaptionError):
+            captions.name_card(1080, 1920, "Jo", accent="blue")
+
+
 @unittest.skipUnless(HAVE_FFMPEG and HAVE_PILLOW, "ffmpeg and Pillow are needed")
 class Burned(unittest.TestCase):
     def setUp(self):
@@ -199,6 +352,32 @@ class Burned(unittest.TestCase):
         self.assertEqual(told["size"], [240, 320])
         found = ffmpeg.probe(self.root / "upright.mp4")
         self.assertEqual((found.width, found.height), (240, 320))
+
+    def test_card_and_chip_burned_in_and_chip_shaded(self):
+        from constructive_media import captions
+
+        bright = self.root / "bright.mp4"
+        from constructive_media import ffmpeg
+
+        ffmpeg.run(ffmpeg.FFMPEG, "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i",
+                   "color=c=0xE0E0E0:s=240x320:r=10:d=4", "-c:v", "libx264", "-pix_fmt", "yuv420p", bright)
+        told = captions.burn(bright, words(), self.root / "chip.mp4", style="chip", highlight=ACCENT_HEX)
+        self.assertEqual(told["style"], "chip")
+        frame = self.frame(self.root / "chip.mp4", 3.9)      # no words then: the shade alone
+        top, bottom = frame[(40 * 240 + 120) * 3], frame[(310 * 240 + 120) * 3]
+        self.assertGreater(top, 200)
+        self.assertLess(bottom, 120)
+        from constructive_media.cli import main
+
+        captions.save_words(words(), self.root / "w.json")
+        out = io.StringIO()
+        with redirect_stdout(out), redirect_stderr(io.StringIO()):
+            code = main(["captions", str(bright), str(self.root / "card.mp4"), "--words", str(self.root / "w.json"),
+                         "--style", "card", "--accent", ACCENT_HEX, "--box", BOX_HEX, "--at", "0.5", "--no-shade",
+                         "--json"])
+        self.assertEqual((code, json.loads(out.getvalue())["style"]), (0, "card"))
+        plain = self.frame(self.root / "card.mp4", 3.9)
+        self.assertGreater(plain[(310 * 240 + 120) * 3], 200)
 
     def test_the_command(self):
         from constructive_media import captions

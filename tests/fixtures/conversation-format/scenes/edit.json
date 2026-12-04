@@ -489,6 +489,114 @@
         "way": "close",
         "for": 0.5
       }
+    },
+    {
+      "type": "mark",
+      "line": 25,
+      "kind": "captions",
+      "data": {
+        "style": "card",
+        "highlight": "#e4572e",
+        "box": "#fafafa",
+        "upper": false,
+        "at": 0.72,
+        "shade": 0.4,
+        "font": "Inter Black"
+      }
+    },
+    {
+      "type": "mark",
+      "line": 26,
+      "kind": "name",
+      "data": {
+        "title": "Jo Example",
+        "subtitle": "Host, Example Studio",
+        "for": 3.2,
+        "accent": "#e4572e",
+        "at": "upper"
+      }
+    },
+    {
+      "type": "line",
+      "line": 27,
+      "speaker": "HOST",
+      "text": "One more <name \"Sam Sample\" for:2 at:0.3 upper:no> thing.",
+      "overrides": {
+        "start": 120,
+        "end": 124
+      },
+      "segments": [
+        {
+          "type": "text",
+          "text": "One more",
+          "overrides": {}
+        },
+        {
+          "type": "mark",
+          "kind": "name",
+          "data": {
+            "title": "Sam Sample",
+            "for": 2,
+            "at": 0.3,
+            "upper": false
+          }
+        },
+        {
+          "type": "text",
+          "text": "thing.",
+          "overrides": {}
+        }
+      ]
+    },
+    {
+      "type": "mark",
+      "line": 28,
+      "kind": "captions",
+      "data": {
+        "style": "chip",
+        "upper": true,
+        "shade": false,
+        "at": "lower",
+        "colour": "#fafafa"
+      }
+    },
+    {
+      "type": "mark",
+      "line": 29,
+      "kind": "name",
+      "data": {
+        "title": "Jo O'Connor",
+        "subtitle": "Host",
+        "for": 3
+      }
+    },
+    {
+      "type": "mark",
+      "line": 30,
+      "kind": "name",
+      "data": {
+        "title": "Ready | Set",
+        "subtitle": "Go",
+        "font": "Inter Black"
+      }
+    },
+    {
+      "type": "mark",
+      "line": 31,
+      "kind": "name",
+      "data": {
+        "title": "Ready | Set",
+        "subtitle": "Go"
+      }
+    },
+    {
+      "type": "mark",
+      "line": 32,
+      "kind": "name",
+      "data": {
+        "title": "Jo",
+        "subtitle": "Ready | Set"
+      }
     }
   ],
   "problems": [],

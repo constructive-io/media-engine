@@ -81,6 +81,7 @@ Change the text and make it again:
 
 ```sh
 media shorts render out/short-01-postgres.conv out/short-01-postgres.mp4
+media shorts render out/short-01-postgres.conv out/short-01-postgres.mp4 --transcribe   # words timed as said
 ```
 
 ```
@@ -99,6 +100,22 @@ That is a pan across the room on the first line, the host heard 0.4 s
 before he is seen (a J-cut), the whole group on his line, a dissolve, then a push-in to "things" that
 holds and punches in at "totally".
 
+The captions and a name card are written the same way:
+
+```
+[source ../talk.mp4]
+[output 9:16 size:1080x1920 loud:-14]
+[captions card accent:#e4572e font:"Inter Black"]
+[name Jo Example | Guest, Example Labs for:3.2 accent:#2a6fdb at:upper]
+[frame follow:faces]
+GUEST[start:1:26.81, end:1:34.21]: So I turned it on ...
+```
+
+Three words at a time in capitals on a white box with an orange block behind it, the word being said in
+orange; the guest's name on a blue slanted bar at the top for the first 3.2 s. Change the colours, the
+font or the words and make it again: nothing is burned in until `render`. The engine's own colours are
+plain (white, black and a yellow accent); a show's colours come from its script.
+
 | To | Write |
 | --- | --- |
 | cut a line shorter | `in:` / `out:` on it (inside its `start:` and `end:`) |
@@ -110,7 +127,13 @@ holds and punches in at "totally".
 | follow someone else | `follow:GUEST`, `follow:group`, `centre`, `wide`, `fit`; `<key follow:HOST>` at a word cuts to them |
 | join two lines | `[join dissolve for:0.4]`, `dip:white`, `whip:left`, `slide:up`, `wipe:right`, `zoom`, `circle:open`, `radial`, `blur`, `pixelize` |
 | hear the next line first, or this one over the next | `[cut lead:0.4]` (a J-cut), `[cut trail:0.4]` (an L-cut); on any join |
-| captions | `[captions pop]`, `lines`, `off`; `font:`, `size:`, `colour:`, `highlight:` |
+| captions | `[captions pop]`, `lines`, `card`, `chip`, `off`; `font:`, `size:`, `colour:`, `accent:` (or `highlight:`) |
+| words on a box | `[captions card accent:#e4572e]`: capitals on a white box (`box:#f4f1ea` for another), a block of the accent set off behind it, the word being said in the accent |
+| the said word on a chip | `[captions chip accent:#2a6fdb]`: white words with a soft shadow, the word being said on a rounded chip; the bottom of the picture is shaded behind them (`shade:no` for none, `shade:0.4` for less) |
+| capitals, or not | `upper`, `upper:no` (a card is in capitals unless `upper:no`) |
+| move the captions up or down | `at:0.6`, a share of the height from the top (`card` and `chip` sit at `0.7`), or `at:upper`, `middle`, `lower` |
+| say who is talking | `[name Jo Example \| Host, Example Studio for:3]`: a name card from here for 3 s; `at:` (`upper` unless said), `accent:` (the captions' unless said), `colour:`, `font:`, `upper:no`. Inside a line, `<name …>` shows it from that word |
+| time the captions by the words | a words file beside the recording (`talk.words.json` for `talk.mp4`), or `--transcribe` once to make it |
 | the size and loudness | `[output 1:1 loud:-16]` |
 
 How it is made, in one pass of ffmpeg:
@@ -118,10 +141,18 @@ How it is made, in one pass of ffmpeg:
 - **The cut list** is the lines in the order written. Two lines that follow each other in the recording,
   with nothing written between them, play through the pause between them (up to 5 s), so a short plays
   as it was said; write `[cut]` between them to cut the pause out.
+- **Words** are timed by when each was said when the recording's words are known: a words file
+  beside it (`talk.words.json` for `talk.mp4`, as `media captions talk.mp4 out.mp4 --save-words
+  talk.words.json` keeps them), one named with `--words FILE`, or, with `--transcribe`, the recording
+  heard once and its words kept there. The words heard are matched to the script's, so a word mended
+  in the script is still timed; one that doesn't match is placed between its neighbours. Without them,
+  a line's time is spread over its letters, which drifts on a long line, and a line whose text is cut
+  short in the script times its words wrongly: keep the whole line's words. The render says which.
+- **Captions** are drawn as pictures by Pillow and laid over in the same pass, with the shade under
+  them and the name cards over them. `card` and `chip` show up to three words (18 letters) at a time
+  and change picture as each word is said; `pop` and `lines` show pieces of three and eight words.
 - **Framing** is one timeline of keys across the short: a value holds until the next key and is
-  reached with its ease (`in-out` unless said). A key at a word is timed by spreading the line's time
-  over its letters, so a line whose text is cut short in the script times its words wrongly: keep the
-  whole line's words. The window is moved over the picture every frame (a `perspective` warp), so moves
+  reached with its ease (`in-out` unless said). A key at a word falls when the word is said (above). The window is moved over the picture every frame (a `perspective` warp), so moves
   are smooth. `x` and `y` move the window by half its size per unit from whoever it follows, or across
   the room it has when it follows `centre`.
 - **Following someone by name** needs the engine to tell whose face is whose: each voice matched to

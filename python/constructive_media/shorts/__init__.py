@@ -600,45 +600,87 @@ def _captions(chosen: dict[str, Any], size: tuple[int, int], work: Path, font: s
 
 def caption_track(timed: Sequence[tuple[float, float, str]], span: float, size: tuple[int, int], work: Path,
                   font: str | Path | None, *, px: int | None = None, colour: tuple[int, int, int] = (255, 255, 255),
-                  highlight: tuple[int, int, int] | None = None) -> Path:
+                  highlight: tuple[int, int, int] | None = None, at: float | None = None, upper: bool = False,
+                  under: Any = None, over: Sequence[tuple[float, float, Any]] = ()) -> Path:
     """Captions (start, end, words; seconds from 0) as pictures and how long each shows, for ffmpeg's concat.
-    With `highlight`, the longest word of each is drawn in that colour."""
+    With `highlight`, the longest word of each is drawn in that colour; `at` is where their middle is, as a share
+    of the height. `under` and `over` are as `overlay_track` takes them."""
     from PIL import Image, ImageDraw
 
     width, height = size
     face = _font(font, int(px) if px else max(28, int(width * 0.078)))
-    blank = work / "blank.png"
-    Image.new("RGBA", size, (0, 0, 0, 0)).save(blank)
-    listed, at = [], 0.0
-    # One track shows one caption at a time: each starts at its own time, and one that is still showing when
-    # the next starts (lines spoken over each other) gives way to it there.
-    timed = sorted(timed, key=lambda piece: piece[0])
-    for number, (start, end, words) in enumerate(timed):
-        following = timed[number + 1][0] if number + 1 < len(timed) else span
-        start, end = max(start, 0.0, at), min(end, span, max(following, start))
+    middle = at if at is not None else (0.68 if height > width else 0.80)
+
+    def drawer(words: str) -> Callable[[], Any]:
+        def drawn() -> Any:
+            picture = Image.new("RGBA", size, (0, 0, 0, 0))
+            draw = ImageDraw.Draw(picture)
+            text = _wrapped(draw, words, face, int(width * 0.86))
+            box = draw.multiline_textbbox((0, 0), text, font=face, align="center", stroke_width=7)
+            top = height * middle - (box[3] - box[1]) / 2
+            bright = max(words.split(), key=len) if highlight else None
+            step = (box[3] - box[1]) / max(len(text.splitlines()), 1)
+            for row, line in enumerate(text.splitlines()):
+                x = (width - draw.textlength(line, font=face)) / 2
+                for word in line.split(" "):
+                    draw.text((x, top + row * step), word, font=face,
+                              fill=(*(highlight if word == bright else colour), 255),
+                              stroke_width=7, stroke_fill=(0, 0, 0, 255))
+                    x += draw.textlength(word + " ", font=face)
+            return picture
+        return drawn
+
+    shown = [(start, end, drawer(words.upper() if upper else words)) for start, end, words in timed]
+    return overlay_track(shown, span, size, work, under=under, over=over)
+
+
+def overlay_track(shown: Sequence[tuple[float, float, Callable[[], Any]]], span: float, size: tuple[int, int],
+                  work: Path, *, under: Any = None, over: Sequence[tuple[float, float, Any]] = ()) -> Path:
+    """Pictures to lay over a video, as a list for ffmpeg's concat of each picture and how long it shows.
+
+    `shown` (start, end, draw; seconds from 0) are shown one at a time: each from its own start, and one that is
+    still showing when the next starts (lines spoken over each other) gives way to it there. `draw()` makes its
+    picture, the size of the video, when it is first needed. `under` (a picture) is beneath them from 0 to `span`;
+    `over` (start, end, picture) are on top of them while they last."""
+    from PIL import Image
+
+    placed, reached = [], 0.0
+    shown = sorted(shown, key=lambda piece: piece[0])
+    for number, (start, end, drawn) in enumerate(shown):
+        following = shown[number + 1][0] if number + 1 < len(shown) else span
+        start, end = max(start, 0.0, reached), min(end, span, max(following, start))
         if end <= start:
             continue
-        if start > at:
-            listed.append((blank, start - at))
-        picture = Image.new("RGBA", size, (0, 0, 0, 0))
-        draw = ImageDraw.Draw(picture)
-        text = _wrapped(draw, words, face, int(width * 0.86))
-        box = draw.multiline_textbbox((0, 0), text, font=face, align="center", stroke_width=7)
-        top = height * (0.68 if height > width else 0.80) - (box[3] - box[1]) / 2
-        bright = max(words.split(), key=len) if highlight else None
-        step = (box[3] - box[1]) / max(len(text.splitlines()), 1)
-        for row, line in enumerate(text.splitlines()):
-            x = (width - draw.textlength(line, font=face)) / 2
-            for word in line.split(" "):
-                draw.text((x, top + row * step), word, font=face, fill=(*(highlight if word == bright else colour), 255),
-                          stroke_width=7, stroke_fill=(0, 0, 0, 255))
-                x += draw.textlength(word + " ", font=face)
-        made = work / f"c{number:04d}.png"
-        picture.save(made)
-        listed.append((made, end - start))
-        at = end
-    if span > at:
-        listed.append((blank, span - at))
+        placed.append((start, end, drawn))
+        reached = end
+    on_top = [(max(a, 0.0), min(b, span), p) for a, b, p in over if min(b, span) > max(a, 0.0)]
+    times = sorted({0.0, span, *(t for a, b, _ in placed for t in (a, b)), *(t for a, b, _ in on_top for t in (a, b))})
+    made: dict[tuple[int | None, tuple[int, ...]], Path] = {}
+    listed: list[list[Any]] = []
+    for a, b in zip(times, times[1:]):
+        if b - a <= 1e-6 or a >= span:
+            continue
+        middle = (a + b) / 2
+        showing = next((n for n, (s, e, _) in enumerate(placed) if s <= middle < e), None)
+        above = tuple(n for n, (s, e, _) in enumerate(on_top) if s <= middle < e)
+        key = (showing, above)
+        if key not in made:
+            picture = under.copy() if under is not None else Image.new("RGBA", size, (0, 0, 0, 0))
+            drawn = placed[showing][2]() if showing is not None else None
+            if drawn is not None:
+                picture = Image.alpha_composite(picture, drawn)
+            for n in above:
+                picture = Image.alpha_composite(picture, on_top[n][2])
+            made[key] = work / ("blank.png" if key == (None, ()) else f"c{len(made):04d}.png")
+            picture.save(made[key])
+        if listed and listed[-1][0] == made[key]:
+            listed[-1][1] += b - a
+        else:
+            listed.append([made[key], b - a])
+    if not listed:
+        blank = work / "blank.png"
+        (under.copy() if under is not None else Image.new("RGBA", size, (0, 0, 0, 0))).save(blank)
+        listed.append([blank, max(span, 0.001)])
     plan = work / "captions.txt"
     text = "".join(f"file '{p}'\nduration {d:.3f}\n" for p, d in listed)
     plan.write_text(text + f"file '{listed[-1][0]}'\n", encoding="utf-8")   # concat holds the last only when listed twice

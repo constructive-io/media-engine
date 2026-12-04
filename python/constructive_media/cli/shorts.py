@@ -35,6 +35,11 @@ def register(commands: argparse._SubParsersAction) -> None:
     command.add_argument("--no-speaker", dest="speaker", action="store_false",
                          help="do not try following whoever is talking (media reframe) as a framing")
     command.add_argument("--font", metavar="FILE", help="a .ttf or .otf for the captions")
+    command.add_argument("--words", metavar="FILE", help="with `render`: the recording's words, with when each was "
+                         "said (as `media captions --save-words` keeps them), to time the captions by; by default "
+                         "RECORDING.words.json beside the recording, when there is one")
+    command.add_argument("--transcribe", action="store_true", help="with `render`: with no words file, hear the "
+                         "recording once for its words and keep them beside it as RECORDING.words.json")
     command.add_argument("--loud", type=float, default=-14.0, metavar="LUFS", help="how loud, in LUFS (-14)")
     command.add_argument("--json", action="store_true", help="print the whole report as JSON")
     command.set_defaults(run=run_shorts)
@@ -70,7 +75,7 @@ def run_render(arguments: argparse.Namespace) -> None:
         raise ShortsError("media shorts render SHORT.conv OUT.mp4: say where the short goes")
     try:
         told = edit.render(arguments.folder, arguments.target, video=arguments.recording, font=arguments.font,
-                           captions=arguments.captions,
+                           captions=arguments.captions, words=arguments.words, transcribe=arguments.transcribe,
                            progress=lambda line: print(line, file=sys.stderr))
     except edit.EditError as error:
         raise ShortsError(str(error)) from None
@@ -81,5 +86,8 @@ def run_render(arguments: argparse.Namespace) -> None:
                       for j in told["joins"]) or "none"
     print(f"{told['output']} ({told['seconds']:.1f} s, {told['size'][0]}x{told['size'][1]}): {told['lines']} lines, "
           f"{told['keys']} keys; joins: {joins}")
+    if told["captions"] != "off":
+        print(f"  captions {told['captions']}, timed by " + ("when each word was said" if told["timed_by"] == "words"
+                                                             else "the letters of each line"))
     for note in told["notes"]:
         print(f"  {note}")

@@ -35,3 +35,9 @@ HOST[start:10, end:20]: Framed <frame follow:NOBODY> on no one.
 HOST[start:10, end:20, zoom:1@0@2]: A key with two times.
 [frame zoom:1.2 ease:linear ease:bouncy]
 [join constructor]
+[captions sparkle shade:2 at:low upper:maybe acent:#000000]
+[name for:2]
+[name A | B | C]
+[name A for:0 colr:#000000 accent:blue]
+[name Note: draft]
+[name Jo for:]

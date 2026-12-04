@@ -137,6 +137,116 @@ class Plans(unittest.TestCase):
                 edit.render(write(folder, "A[start:0, end:1]: x\n"), Path(folder) / "out.mp4")
 
 
+class Looks(unittest.TestCase):
+    """Name cards, caption options and words timed by when they were said, worked out from a script."""
+
+    def plan(self, body, **how):
+        from constructive_media.shorts import edit
+
+        with tempfile.TemporaryDirectory() as folder:
+            return edit.plan(write(folder, body), **how)
+
+    def test_name_cards_show_from_where_they_are_written(self):
+        made = self.plan("[name Jo Example | Host, Example Studio for:3.2 accent:#285ac8 at:upper]\n"
+                         "A[start:1, end:3]: one two three\n[cut]\n"
+                         "[name Sam Sample]\n"
+                         "B[start:6, end:8]: four <name Late Arrival for:1> five six\n")
+        names = made["names"]
+        self.assertEqual([n["title"] for n in names], ["Jo Example", "Sam Sample", "Late Arrival"])
+        self.assertEqual(names[0], {"title": "Jo Example", "subtitle": "Host, Example Studio", "for": 3.2,
+                                    "accent": "#285ac8", "at": "upper", "from": 0.0})
+        self.assertEqual(names[1]["from"], 2.0)                  # the start of the line it comes before
+        self.assertAlmostEqual(names[2]["from"], 2.0 + 2 * 5 / 14, places=3)   # at "five", by the letters
+
+    def test_caption_options_reach_the_plan(self):
+        made = self.plan("[captions card accent:#285ac8 box:#faf5e6 upper:no at:0.72 shade:0.4]\n"
+                         "A[start:1, end:3]: one two\n")
+        self.assertEqual(made["captions"], {"style": "card", "highlight": "#285ac8", "box": "#faf5e6",
+                                            "upper": False, "at": 0.72, "shade": 0.4})
+        self.assertEqual(made["timed_by"], "letters")
+
+    def test_words_are_timed_by_when_they_were_said_and_the_rest_by_their_letters(self):
+        from constructive_media.shorts import edit
+
+        heard = [{"start": 10.0, "end": 10.2, "text": "So"}, {"start": 11.0, "end": 11.5, "text": "the"},
+                 {"start": 11.6, "end": 12.4, "text": "databse"},              # misheard; mended in the script
+                 {"start": 12.5, "end": 13.0, "text": "grows."}, {"start": 30.0, "end": 31.0, "text": "elsewhere"}]
+        said = edit.timed(["So", "the", "database", "grows."], 10.0, 13.0, heard)
+        self.assertEqual(said[0], (10.0, 10.2))
+        self.assertEqual(said[1], (11.0, 11.5))
+        self.assertEqual(said[3], (12.5, 13.0))
+        self.assertEqual(said[2], (11.5, 12.5))                  # between its neighbours
+        # With nothing heard: the line's time over its letters, as before.
+        spread = edit.timed(["one", "three"], 0.0, 10.0)
+        self.assertEqual(spread, [(0.0, 4.0), (4.0, 10.0)])
+        made = self.plan("A[start:10, end:13]: So the database grows.\n"
+                         "A[start:12.5, end:13]: <key zoom:2> grows.\n", words=heard)
+        self.assertEqual(made["timed_by"], "words")
+        self.assertEqual(made["clips"][0]["timed"][1], (11.0, 11.5))
+        # A piece of a caption starts when its first word is said, and covers a short pause.
+        made = self.plan("[captions pop]\nA[start:10, end:13]: So the database grows.\n", words=heard)
+        from constructive_media.shorts.edit import caption_pieces
+
+        pieces = caption_pieces(made)
+        self.assertEqual(pieces[0], (0.0, 2.5, "So the database"))
+        self.assertEqual(pieces[1], (2.5, 3.0, "grows."))
+
+    def test_a_word_between_words_heard_over_each_other_is_still_shown(self):
+        from constructive_media.shorts import edit
+
+        heard = [{"start": 1.0, "end": 1.5, "text": "alpha"}, {"start": 1.4, "end": 1.8, "text": "gamma"}]
+        said = edit.timed(["alpha", "beta", "gamma"], 0.5, 2.0, heard)
+        self.assertGreaterEqual(said[1][1] - said[1][0], edit.MIN_WORD - 1e-9)
+        self.assertTrue(said[0][0] <= said[1][0] <= said[2][0])
+        made = self.plan("[captions card]\nA[start:0.5, end:2]: alpha beta gamma\n", words=heard)
+        from constructive_media.shorts.edit import caption_words
+
+        self.assertIn("BETA", [c.lines[0][c.said[1]] for c in caption_words(made)])
+        # Two words heard at one time: each word still starts after the one before, and is shown.
+        same = [{"start": 1.0, "end": 1.5, "text": "alpha"}, {"start": 1.0, "end": 1.8, "text": "omega"}]
+        said = edit.timed(["alpha", "correctedword", "omega"], 0.5, 2.0, same)
+        self.assertTrue(all(b[0] >= a[0] + edit.NEXT_WORD - 1e-9 for a, b in zip(said, said[1:])), said)
+        made = self.plan("[captions card]\nA[start:0.5, end:2]: alpha correctedword omega\n", words=same)
+        shown = [c.lines[0][c.said[1]] for c in caption_words(made)]
+        self.assertEqual(shown, ["ALPHA", "CORRECTEDWORD", "OMEGA"])
+        # ... and all at the very end of the line: each still has time before it ends.
+        late = [{"start": 1.98, "end": 2.02, "text": "alpha"}, {"start": 1.98, "end": 2.02, "text": "omega"}]
+        said = edit.timed(["alpha", "correctedword", "omega"], 0.5, 2.0, late)
+        self.assertTrue(all(a < b <= 2.0 for a, b in said), said)
+        self.assertTrue(all(b[0] >= a[0] + edit.NEXT_WORD - 1e-9 for a, b in zip(said, said[1:])), said)
+        made = self.plan("[captions card]\nA[start:0.5, end:2]: alpha correctedword omega\n", words=late)
+        self.assertEqual([c.lines[0][c.said[1]] for c in caption_words(made)], ["ALPHA", "CORRECTEDWORD", "OMEGA"])
+
+    def test_the_words_are_asked_for_the_recording_the_script_names(self):
+        asked = []
+        made = self.plan("A[start:1, end:2]: one\n", words=lambda recording: asked.append(recording) or None)
+        self.assertEqual([p.name for p in asked], ["talk.mp4"])
+        self.assertEqual(made["timed_by"], "letters")
+
+    def test_a_key_at_a_word_falls_when_the_word_was_said(self):
+        heard = [{"start": 0.0, "end": 0.1, "text": "a"}, {"start": 1.6, "end": 1.9, "text": "b"}]
+        by_letters = self.plan("A[start:0, end:2]: a <key zoom:2> b\n")
+        by_words = self.plan("A[start:0, end:2]: a <key zoom:2> b\n", words=heard)
+        zoom = [k["at"] for k in by_letters["keys"] if k["property"] == "zoom"]
+        self.assertEqual(zoom, [1.0])
+        zoom = [k["at"] for k in by_words["keys"] if k["property"] == "zoom"]
+        self.assertEqual(zoom, [1.6])
+
+    def test_card_captions_a_few_words_at_a_time_in_capitals_with_the_said_word(self):
+        from constructive_media.shorts.edit import caption_words
+
+        made = self.plan("[captions card]\nA[start:1, end:5, in:2]: we built a remarkably small engine today\n")
+        shown = caption_words(made)
+        self.assertTrue(shown)
+        self.assertTrue(all(len(c.lines[0]) <= 3 and len(" ".join(c.lines[0])) <= 18 for c in shown))
+        self.assertTrue(all(w.isupper() for c in shown for w in c.lines[0]))
+        self.assertNotIn("WE", [w for c in shown for w in c.lines[0]])   # trimmed off by in:
+        self.assertTrue(all(0 <= c.start < c.end <= made["seconds"] for c in shown))
+        self.assertEqual([c.said for c in shown[:2]], [(0, 0), (0, 1)])
+        chip = caption_words(self.plan("[captions chip]\nA[start:1, end:5]: we built it\n"))
+        self.assertEqual(chip[0].lines, (("we", "built", "it"),))
+
+
 class Writing(unittest.TestCase):
     def test_a_short_that_follows_whoever_talks_follows_each_lines_speaker(self):
         from constructive_media.shorts import edit
@@ -324,6 +434,105 @@ class Made(unittest.TestCase):
         json.dumps(told)
 
 
+class Hears:
+    """A stand-in transcriber: says when each word was said, and counts how often it was asked."""
+
+    name, model = "stand-in", "stand-in-1"
+
+    def __init__(self, fails=False):
+        self.asked, self.fails = 0, fails
+
+    def transcribe(self, audio, *, language="en", prompt=None):
+        from constructive_media.transcription import Segment, Word
+
+        self.asked += 1
+        if self.fails:
+            raise RuntimeError("no transcription here")
+        said = (("hello", 1.0, 1.2), ("there", 2.4, 2.6), ("friend", 2.7, 2.9))
+        return [Segment(1.0, 2.9, "hello there friend", tuple(Word(s, e, " " + t, 0.9) for t, s, e in said))]
+
+
+@unittest.skipUnless(HAVE_FFMPEG and HAVE_PIL and HAVE_NUMPY, "ffmpeg, Pillow and numpy are needed")
+class MadeWithLooks(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name)
+        make_room(self.root / "talk.mp4")
+
+    def rgb(self, video, at):
+        import numpy as np
+
+        from constructive_media import ffmpeg
+
+        raw = ffmpeg.run(ffmpeg.FFMPEG, "-v", "error", "-ss", f"{at}", "-i", video, "-frames:v", "1",
+                         "-f", "rawvideo", "-pix_fmt", "rgb24", "-", binary=True).stdout
+        found = ffmpeg.probe(video)
+        return np.frombuffer(raw, dtype=np.uint8).reshape(found.height, found.width, 3).astype(int)
+
+    @staticmethod
+    def near(picture, rgb, rows=None, within=40):
+        """How many pixels are close to a colour, in some rows of the picture."""
+        import numpy as np
+
+        part = picture if rows is None else picture[rows[0]:rows[1]]
+        return int((np.abs(part - np.array(rgb)).max(axis=2) < within).sum())
+
+    def render(self, body, **how):
+        from constructive_media.shorts import edit
+
+        return edit.render(write(self.root, body), self.root / "short.mp4", **how)
+
+    def test_a_card_and_a_name_card_are_laid_over_in_one_pass(self):
+        told = self.render("[output 9:16 size:360x640]\n[captions card accent:#c83228 box:#faf5e6]\n"
+                           "[name Jo Example | Host for:1 accent:#285ac8]\n[frame centre]\n"
+                           "A[start:1, end:3]: hello there friend\n")
+        self.assertEqual((told["captions"], told["names"], told["timed_by"]), ("card", 1, "letters"))
+        early, late = self.rgb(told["output"], 0.5), self.rgb(told["output"], 1.5)
+        upper, lower = (60, 145), (400, 500)                 # the name card's rows, and the captions'
+        self.assertGreater(self.near(early, (40, 90, 200), upper), 500)       # the name card's bar
+        self.assertLess(self.near(late, (40, 90, 200), upper), 50)            # gone after for:1
+        self.assertGreater(self.near(early, (250, 245, 230), lower), 2000)    # the card's box
+        self.assertGreater(self.near(early, (200, 50, 40), lower), 300)       # its accent block and said word
+
+    def test_chip_shades_the_bottom_and_off_leaves_only_the_name(self):
+        shaded = self.render("[output 9:16 size:360x640]\n[captions chip]\n[frame centre]\n"
+                             "A[start:1, end:3]: hello there friend\n")
+        dark = self.rgb(shaded["output"], 1.0)
+        plain = self.render("[output 9:16 size:360x640]\n[captions off]\n[name Jo]\n[frame centre]\n"
+                            "A[start:1, end:3]: hello there friend\n")
+        light = self.rgb(plain["output"], 1.0)
+        self.assertLess(dark[600:630].mean(), light[600:630].mean() - 40)     # the bottom, shaded
+        self.assertAlmostEqual(dark[20:60].mean(), light[20:60].mean(), delta=6)   # the top, not
+        self.assertEqual(plain["names"], 1)
+        self.assertGreater(self.near(light, (0xFF, 0xD6, 0x0A), (60, 145)), 300)  # the plain accent
+
+    def test_a_words_file_beside_the_recording_times_the_captions(self):
+        from constructive_media import captions
+        from constructive_media.shorts import edit
+
+        body = "[output 1:1 size:360x360]\n[captions pop]\n[frame centre]\nA[start:1, end:3]: hello there friend\n"
+        self.assertEqual(edit.words_file(self.root / "talk.mp4"), self.root / "talk.words.json")
+        self.assertEqual(self.render(body)["timed_by"], "letters")
+        hears = Hears()
+        with mock.patch.object(edit, "plan", wraps=edit.plan) as planned:
+            told = self.render(body, transcribe=True, transcriber=hears)
+        self.assertEqual(planned.call_count, 1)        # the script is read once: its words are its recording's
+        self.assertEqual((told["timed_by"], hears.asked), ("words", 1))
+        self.assertEqual([w["text"] for w in captions.load_words(self.root / "talk.words.json")],
+                         ["hello", "there", "friend"])
+        told = self.render(body, transcribe=True, transcriber=hears)      # kept: not heard again
+        self.assertEqual((told["timed_by"], hears.asked), ("words", 1))
+        self.assertEqual(self.render(body, words=False)["timed_by"], "letters")
+        (self.root / "talk.words.json").unlink()
+        failing = Hears(fails=True)
+        told = self.render(body, transcribe=True, transcriber=failing)
+        self.assertEqual(told["timed_by"], "letters")
+        self.assertTrue(any("could not be heard" in note for note in told["notes"]))
+        with self.assertRaises(edit.EditError):
+            self.render(body, words=self.root / "no-such.words.json")
+
+
 @unittest.skipUnless(HAVE_FFMPEG and HAVE_PIL, "ffmpeg and Pillow are needed")
 class FromShorts(unittest.TestCase):
     def test_each_short_has_its_script_and_it_makes_the_short_again(self):
@@ -375,6 +584,13 @@ class FromShorts(unittest.TestCase):
             status, out, err = run("shorts", "render", str(script), str(Path(folder) / "out.mp4"))
             self.assertEqual(status, 0, err)
             self.assertIn("joins: whip", out)
+            from constructive_media import captions
+
+            heard = captions.save_words([{"start": 1.1, "end": 1.5, "text": "one"}], Path(folder) / "heard.json")
+            script = write(folder, "[output 1:1 size:360x360]\n[captions chip]\n[frame centre]\nA[start:1, end:3]: one\n")
+            status, out, err = run("shorts", "render", str(script), str(Path(folder) / "out.mp4"), "--words", str(heard))
+            self.assertEqual(status, 0, err)
+            self.assertIn("captions chip, timed by when each word was said", out)
             status, _, err = run("shorts", "render", str(script))
             self.assertNotEqual(status, 0)
             self.assertIn("say where the short goes", err)

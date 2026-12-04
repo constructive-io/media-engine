@@ -12,7 +12,10 @@ written. The rest says how each is cut and shown:
     [cut] [join …]      how the next line follows: dissolve, dip:white, whip:left, slide:up, …;
                         lead:S (a J-cut) and trail:S (an L-cut)
     [recipe …]          what to look for, by name or by weighted signals
-    [captions …]        pop, lines or off, with font:, size:, colour:, highlight:
+    [captions …]        pop, lines, card, chip or off, with font:, size:, colour:, accent: (or highlight:),
+                        box:, upper, at:, shade:
+    [name T | S …]      a name card: a title and a subtitle, from here for for: seconds, with at:, accent:,
+                        colour:, font:, upper:
     [output …]          a size, size:WxH, loud:LUFS
 
 A placed line's keys are gathered on it as `keys`: `{property, value, at, ease}`, `at` being
@@ -37,12 +40,16 @@ JOINS: dict[str, tuple[str, ...]] = {
     "slide": ("left", "right", "up", "down"), "wipe": ("left", "right", "up", "down"), "zoom": (),
     "circle": ("open", "close"), "radial": (), "blur": (), "pixelize": (),
 }
-CAPTIONS = ("pop", "lines", "off")
+CAPTIONS = ("pop", "lines", "card", "chip", "off")
+#: Where on the picture captions and name cards go, top to bottom, as well as a share of its height.
+PLACES = ("upper", "middle", "lower")
 EASES = ("linear", "in", "out", "in-out", "hold")
 
 _RANGES = {"zoom": (1, 8), "x": (-1, 1), "y": (-1, 1)}
 _FRAME_KEYS = ("follow", "zoom", "x", "y", "offset", "ease", "hold")
 _KEY_KEYS = ("follow", "zoom", "x", "y", "offset", "ease")
+_CAPTION_KEYS = ("font", "size", "colour", "accent", "box", "upper", "at", "shade")
+_NAME_KEYS = ("for", "at", "accent", "colour", "font", "upper")
 _ARROW = re.compile(r"→|->")
 _NUMBER = re.compile(r"\s*[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?\s*\Z")
 _RATIO = re.compile(r"\d+:\d+\Z")
@@ -392,6 +399,31 @@ def _recipe(said: str, wrong: Wrong) -> dict[str, Any] | None:
     return {"name": name} if name is not None else {"weights": weights}
 
 
+def _colour_of(key: str, value: str, wrong: Wrong) -> str | None:
+    if not re.match(r"#?[0-9a-fA-F]{6}\Z", value):
+        wrong(f"`{key}:{value}` — a colour is six hex digits, e.g. `#01a1ff`")
+        return None
+    return "#" + value.replace("#", "", 1).lower()
+
+
+def _yes_no(key: str, value: str, wrong: Wrong) -> bool | None:
+    if value.lower() in ("yes", "no"):
+        return value.lower() == "yes"
+    wrong(f"`{key}:{value}` — `{key}:yes` or `{key}:no`")
+    return None
+
+
+def _at(value: str, wrong: Wrong) -> str | float | None:
+    """Where on the picture, top to bottom: `upper`, `middle`, `lower`, or a share of the height, 0…1."""
+    if value.lower() in PLACES:
+        return value.lower()
+    n = _float(value)
+    if math.isfinite(n) and 0 <= n <= 1:
+        return _whole(n)
+    wrong(f"`at:{value}` — {', '.join(PLACES)}, or a share of the height from the top, 0 to 1")
+    return None
+
+
 def _captions(said: str, wrong: Wrong) -> dict[str, Any]:
     out: dict[str, Any] = {}
     for word in _words(said):
@@ -399,6 +431,8 @@ def _captions(said: str, wrong: Wrong) -> dict[str, Any]:
         if not found:
             if word.lower() in CAPTIONS and "style" not in out:
                 out["style"] = word.lower()
+            elif word.lower() == "upper" and "upper" not in out:
+                out["upper"] = True
             else:
                 wrong(f"`{word}` isn't a caption style" + did_you_mean(word.lower(), CAPTIONS)
                       + f" — styles: {', '.join(CAPTIONS)}")
@@ -410,17 +444,122 @@ def _captions(said: str, wrong: Wrong) -> dict[str, Any]:
             n = _number(value, 8, 400, "size", wrong)
             if n is not None:
                 out["size"] = n
-        elif key in ("colour", "color", "highlight"):
-            if not re.match(r"#?[0-9a-fA-F]{6}\Z", value):
-                wrong(f"`{key}:{value}` — a colour is six hex digits, e.g. `#01a1ff`")
+        elif key in ("colour", "color", "highlight", "accent", "box"):
+            colour = _colour_of(key, value, wrong)
+            if colour is not None:
+                out[{"color": "colour", "accent": "highlight"}.get(key, key)] = colour
+        elif key == "upper":
+            yes = _yes_no(key, value, wrong)
+            if yes is not None:
+                out["upper"] = yes
+        elif key == "at":
+            at = _at(value, wrong)
+            if at is not None:
+                out["at"] = at
+        elif key == "shade":
+            if value.lower() in ("yes", "no"):
+                out["shade"] = value.lower() == "yes"
             else:
-                out["highlight" if key == "highlight" else "colour"] = "#" + value.replace("#", "", 1).lower()
+                n = _float(value)
+                if not math.isfinite(n) or n < 0 or n > 1:
+                    wrong(f"`shade:{value}` — `shade:yes`, `shade:no`, or how dark at the bottom, 0 to 1")
+                else:
+                    out["shade"] = _whole(n)
         else:
-            wrong(f"`{key}:` isn't a caption option" + did_you_mean(key, ("font", "size", "colour", "highlight"))
-                  + " — use `font:`, `size:`, `colour:`, `highlight:`")
+            wrong(f"`{key}:` isn't a caption option" + did_you_mean(key, _CAPTION_KEYS)
+                  + " — use " + ", ".join(f"`{k}:`" for k in _CAPTION_KEYS))
     if not _words(said):
         wrong(f"`[captions]` needs a style or options — styles: {', '.join(CAPTIONS)}")
     return out
+
+
+def _name_words(said: str) -> list[tuple[str, bool]]:
+    """A name card's words, split on spaces outside quotes, each with whether it was quoted (then it is text). A
+    quote opens only at the start of a word or after an option's colon (`font:"Inter Black"`), so an apostrophe
+    inside a name (`O'Connor`) is kept as it is. A quoted word ends at its closing quote."""
+    out: list[tuple[str, bool]] = []
+    buf, quote, quoted, started = "", None, False, False
+    for ch in said:
+        if quote:
+            if ch != quote:
+                buf += ch
+                continue
+            quote = None
+            # A quoted word ends at its closing quote: what follows (`"A | B"|C`) is a word of its own.
+            if quoted:
+                out.append((buf, True))
+                buf, quoted, started = "", False, False
+        elif ch in "\"'" and (not buf or buf.endswith(":")):
+            quote = ch
+            quoted = quoted or not buf
+            started = True
+        elif ch.isspace() or ch == "|":
+            # A bar outside quotes is a word of its own, so a quote may open right after it.
+            if started:
+                out.append((buf, quoted))
+            if ch == "|":
+                out.append(("|", False))
+            buf, quoted, started = "", False, False
+        else:
+            buf += ch
+            started = True
+    if started:
+        out.append((buf, quoted))
+    return out
+
+
+def _name(said: str, wrong: Wrong) -> dict[str, Any] | None:
+    out: dict[str, Any] = {}
+    # The title and the subtitle: a bar outside quotes parts them; a quoted word is kept whole.
+    parts: list[list[str]] = [[]]
+    for word, quoted in _name_words(said):
+        found = None if quoted else re.match(r"([a-z]+):(.+)\Z", word)
+        if not found and not quoted and ":" in word:
+            wrong(f"`{word}` — a word with a colon is a name card option; quote text that has one, "
+                  "e.g. `[name \"Note: draft\"]`")
+            continue
+        if not found:
+            if quoted:
+                parts[-1].append(word)
+            else:
+                for i, piece in enumerate(word.split("|")):
+                    if i:
+                        parts.append([])
+                    if piece:
+                        parts[-1].append(piece)
+            continue
+        key, value = found[1], found[2]
+        if key == "for":
+            s = _seconds(value)
+            if not math.isfinite(s) or s <= 0 or s > 60:
+                wrong(f"`for:{value}` — seconds, above 0 and up to 60")
+            else:
+                out["for"] = _whole(s)
+        elif key in ("accent", "colour", "color"):
+            colour = _colour_of(key, value, wrong)
+            if colour is not None:
+                out["colour" if key == "color" else key] = colour
+        elif key == "at":
+            at = _at(value, wrong)
+            if at is not None:
+                out["at"] = at
+        elif key == "font":
+            out["font"] = value
+        elif key == "upper":
+            yes = _yes_no(key, value, wrong)
+            if yes is not None:
+                out["upper"] = yes
+        else:
+            wrong(f"`{key}:` isn't a name card option" + did_you_mean(key, _NAME_KEYS)
+                  + " — use " + ", ".join(f"`{k}:`" for k in _NAME_KEYS))
+    title, subtitle, *more = [" ".join(p).strip() for p in parts] + [""]
+    if more[:-1]:
+        wrong("a name card is a title and one subtitle: `[name TITLE | SUBTITLE]`")
+        return None
+    if not title:
+        wrong("`[name]` needs a title, e.g. `[name Jo Example | Host for:3]`")
+        return None
+    return {"title": title, **({"subtitle": subtitle} if subtitle else {}), **out}
 
 
 def _output(said: str, wrong: Wrong) -> dict[str, Any]:
@@ -541,12 +680,12 @@ def _gather(scene: dict[str, Any], problem: Callable[[dict[str, Any], str], None
 
 
 def edit() -> Plugin:
-    """Cutting a recording: trims, framing keys, joins, what to look for, captions and what is made."""
+    """Cutting a recording: trims, framing keys, joins, what to look for, captions, name cards and what is made."""
     return Plugin(
         name="edit",
         keys={"line": {"in": time(), "out": time(), "follow": text(), "zoom": text(), "x": text(), "y": text(),
                        "offset": text(), "ease": one_of(*EASES), "hold": number(0, 60)}},
         directives={"frame": _frame, "key": _key, "cut": lambda said, wrong: _joined(said, wrong, "cut"),
-                    "join": _joined, "recipe": _recipe, "captions": _captions, "output": _output},
+                    "join": _joined, "recipe": _recipe, "captions": _captions, "name": _name, "output": _output},
         finalize=_gather,
     )
