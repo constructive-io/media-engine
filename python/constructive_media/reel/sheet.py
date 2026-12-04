@@ -62,7 +62,14 @@ def still(m: dict[str, Any], cell: tuple[int, int] = WIDE) -> Any:
     size = (max(2, round(width * scale / 2) * 2), max(2, round(height * scale / 2) * 2))
     framed = Image.new("RGB", cell, (0, 0, 0))
     try:
-        raw = ffmpeg.frame(m["file"], m.get("best", m["start"]), size=size)
+        if m.get("hdr"):
+            # An HDR clip's frame brought down to ordinary video, as the reel shows it.
+            from . import hdr
+
+            raw = next(ffmpeg.frames(m["file"], fps=8.0, size=size, start_s=m.get("best", m["start"]), seconds=0.5,
+                                     filters=hdr.filters(m["hdr"])), b"")
+        else:
+            raw = ffmpeg.frame(m["file"], m.get("best", m["start"]), size=size)
         picture = Image.frombytes("RGB", size, raw) if len(raw) == size[0] * size[1] * 3 else None
     except (ffmpeg.FfmpegError, ValueError):
         picture = None

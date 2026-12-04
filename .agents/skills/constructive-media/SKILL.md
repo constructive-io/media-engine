@@ -948,16 +948,32 @@ media reel render reel.reel                                       # made again a
 
 - **Scout first, and look at the sheet.** `contact.jpg` shows the best moments
   with their grades and what they show; `rejects.jpg` what was left out and why
-  (blurred, too dark, blown out, shaking, whip pan, nothing in it). The grades
-  are pixels and motion, not taste: crew fixing a light can pass, and a selfie
-  or a ride is kept as meant motion. A good-looking room with no one in it
-  counts as a subject too. Several reels from one scout cost no second look.
+  (blurred, too dark for the event, blown out, shaking, whip pan, nothing in it,
+  pointed at the floor or ceiling, something over the lens, a talk). The grades
+  are pixels, motion and sound, not taste: crew fixing a light can pass, and a
+  selfie or a ride is kept as meant motion. A good-looking room with no one in
+  it counts as a subject too. Several reels from one scout cost no second look.
+- **One folder, one event.** Each folder given to `scout` is graded against
+  itself (a good rave shot is darker than a poor beach shot), so scout events
+  as separate folders, not one folder of everything.
+- **What it rewards.** A face toward the lens, the light changing colour while
+  the camera holds, a light itself in the frame, someone moving through a still
+  frame. Camera jolts count against a shot; people moving in it never do.
+- **Talks go to shorts.** Speech kept up through a long held shot is left out of
+  a reel ("someone talking"); cut it with `media shorts` instead.
 - **Mind the shape.** When `make` says most shots are wide scenes with people
   small in them, try `--aspect 4:5`: a 9:16 window keeps a third of a wide frame.
-- **The music decides the cuts.** Holds are whole beats, half a second to two;
-  the reel starts on a bar's first beat where the music is near its loudest
-  (`--music-from` to choose) and ends on one near `--length`, the music fading.
-  A bed with a clear beat cuts best.
+  When it says shots are blown up (a 1080p landscape clip in a 9:16 reel), change
+  those lines to `follow:fit` or use a wider `--aspect`. Selfies and groups that
+  any crop would cut someone out of are shown whole over a blur on their own.
+- **The music decides the cuts.** The reel opens two bars before a drop in the
+  music, lands its best shot on the drop, cuts every two beats with four-beat
+  holds on the best, and ends on an eight-beat shot under a two-second fade.
+  `--music-from` chooses the start yourself. A bed with a clear beat and a drop
+  cuts best.
+- **Phone footage.** Clips made at 120 fps play at half speed (smooth slow
+  motion); HDR (HLG/PQ) clips are brought down to ordinary video as they are
+  scouted and made, with nothing extra installed.
 - **Edit the `.reel`, not the film.** A shot a line: `FILE IN-OUT follow:centre
   zoom:Z x:X y:Y` (`x:-0.4->0.2` slides the window; `follow:fit` shows the
   whole picture; `speed:0.5` is slow motion). Keep a shot's length to keep the

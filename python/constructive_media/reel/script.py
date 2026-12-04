@@ -66,6 +66,7 @@ class Shot:
     note: str = ""
     x_to: float | None = None
     y_to: float | None = None
+    upscale: float = 1.0    # how many times its crop is blown up, as planned; not part of the script
 
     @property
     def seconds(self) -> float:

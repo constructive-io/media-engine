@@ -7,12 +7,16 @@
 Footage from an evening (a party, a launch, a trip) is mostly unusable: blurred, dark, shaking, the floor,
 the inside of a pocket. A reel is the few seconds of it that look good, one after another on the beat.
 
-- `scout`  every clip graded, a few seconds at a time, on how it looks, its light and colour, how the camera
-           moves, who is in it and how lively it is, with cheap measures of pixels and motion, and faces;
-           the best moments ranked with variety weighed in, and a contact sheet of them.
-- `beats`  where the music's beats fall, its tempo and its bars.
-- `cut`    the moments laid on the beats, the best first and a strong one last, each framed for the reel's
-           shape the way `media shorts` frames a shot, and made into the film under the music.
+- `scout`  every clip graded half a second at a time, against the rest of its event, on how it looks, its
+           light and colour, how the camera moves (shaking and jolts, not what moves in the picture), who is
+           in it and how lively it is, with cheap measures of pixels, motion and sound, and faces; moments
+           of 1.5 to 5 s ranked with variety weighed in, and a contact sheet of them.
+- `sound`  whether someone is talking, from a clip's sound: a talk is for a short, not a reel.
+- `hdr`    a phone's HDR clip brought down to ordinary video, with a look-up table every ffmpeg can apply.
+- `beats`  where the music's beats fall (set on where its sound rises), its tempo, its bars and its drops.
+- `cut`    the moments laid on the beats: two bars before a drop, the best on the drop, two-beat cuts and a
+           long last shot under the fade, each framed for the reel's shape the way `media shorts` frames a
+           shot (or whole over a blur when a crop would cut someone off), made into the film under the music.
 - `script` the reel as plain text: each shot's file, in and out, framing and speed. Edit it and make it again.
 
 No model is needed but the faces slot's, and that only to grade people and to frame on faces: without it

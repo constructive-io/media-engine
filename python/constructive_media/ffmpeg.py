@@ -171,7 +171,7 @@ def frame(
 
 def frames(
     path: str | Path, *, fps: float, size: tuple[int, int], pix_fmt: str = "rgb24",
-    start_s: float = 0.0, seconds: float | None = None, hardware: bool = False,
+    start_s: float = 0.0, seconds: float | None = None, hardware: bool = False, filters: str = "",
 ) -> Iterator[bytes]:
     """Every frame of a video in order, resampled to a steady `fps`.
 
@@ -181,6 +181,8 @@ def frames(
     `hardware`, the machine's video decoder is used when it has one (`-hwaccel
     auto`), which reads a 4K clip several times faster for a fraction of the
     processor; ffmpeg falls back to its own decoder when there is none.
+    `filters` (ending in a comma) go between the resampling and the
+    scaling, as a conversion of the picture's colours does.
     """
     if shutil.which(FFMPEG) is None:
         raise FfmpegError(f"the {FFMPEG!r} program was not found; install ffmpeg")
@@ -190,7 +192,7 @@ def frames(
         [FFMPEG, "-hide_banner", "-loglevel", "error", *(["-hwaccel", "auto"] if hardware else []),
          *(["-ss", f"{start_s:.3f}"] if start_s > 0 else []), "-i", str(path),
          *(["-t", f"{seconds:.3f}"] if seconds is not None else []), "-an",
-         "-vf", f"fps={fps:.6f},scale={width}:{height}",
+         "-vf", f"fps={fps:.6f},{filters}scale={width}:{height}",
          "-f", "rawvideo", "-pix_fmt", pix_fmt, "-"],
         stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
     )
