@@ -972,7 +972,11 @@ media shorts talk.mp4 out/ --aspect original --longest 90
   the captions in the band under it; `fit:top` (on a line, or `[frame fit:top]`)
   puts it high to leave one big band, `fit:content` cuts a minimal slide down to
   its words and makes them as big as fits. Captions with no `at:` of their own
-  go in the larger band. Read the notes: "who is talking could not be
+  go in the larger band. Lines you picked by hand get the same with `media
+  shorts frame short.conv` (in place, the old script kept as
+  `short.before.conv`; `--all` reframes lines framed by hand too): split at the
+  recording's cuts, numbers written, and a line starting or ending a frame or two
+  from a cut moved onto it when no word is lost. Read the notes: "who is talking could not be
   told" means it took the bigger face, which may be the wrong person (move
   `offset:` x to the other side). `follow:faces` and `follow:GUEST` do the
   same shot by shot at render time, held within a shot; the render prints each

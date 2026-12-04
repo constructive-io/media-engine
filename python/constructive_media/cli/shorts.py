@@ -20,9 +20,10 @@ def register(commands: argparse._SubParsersAction) -> None:
                     "loud as a phone expects, in one pass of ffmpeg. As in `media shorts talk.mp4 out/ --count 3`.",
     )
     command.add_argument("video", help="the recording to cut from; `take:NAME`, a take's cameras and microphones "
-                         "(as `media takes` lists them); or `render`, to make a short from its script")
+                         "(as `media takes` lists them); `render`, to make a short from its script; or `frame`, to "
+                         "write a short's framing into its script, shot by shot")
     command.add_argument("folder", help="where the shorts, shorts.json and index.md go; with `render`, a short's "
-                         ".conv, or a folder of them")
+                         ".conv, or a folder of them; with `frame`, a short's .conv")
     command.add_argument("more", nargs="*", metavar="target", help="with `render`: the video to write, as in "
                          "`media shorts render short-01.conv short-01.mp4`; or more scripts and folders, each made "
                          "beside its script (short-01.conv makes short-01.mp4)")
@@ -50,6 +51,8 @@ def register(commands: argparse._SubParsersAction) -> None:
     command.add_argument("--loud", type=float, default=-14.0, metavar="LUFS", help="how loud, in LUFS (-14)")
     command.add_argument("--preview", action="store_true", help="with `render`: also a small copy of each short, "
                          "540 wide, beside it as SHORT.small.mp4, to send to a phone")
+    command.add_argument("--all", dest="every", action="store_true", help="with `frame`: frame the lines framed by "
+                         "hand too (their zoom:, offset:, follow:)")
     command.add_argument("--json", action="store_true", help="print the whole report as JSON")
     command.set_defaults(run=run_shorts)
 
@@ -59,6 +62,8 @@ def run_shorts(arguments: argparse.Namespace) -> int | None:
 
     if arguments.video == "render":
         return run_render(arguments)
+    if arguments.video == "frame":
+        return run_frame(arguments)
     if arguments.more:
         raise shorts.ShortsError("media shorts takes a recording and a folder; to make a short from its script, "
                                  "`media shorts render SHORT.conv OUT.mp4`")
@@ -133,6 +138,35 @@ def run_render(arguments: argparse.Namespace) -> int:
     if failed:
         print(f"{failed} of {len(jobs)} shorts failed", file=sys.stderr)
     return 1 if failed else 0
+
+
+def run_frame(arguments: argparse.Namespace) -> int:
+    """`media shorts frame SHORT.conv [OUT.conv]`: a short's lines framed shot by shot, written into its script (or
+    into OUT.conv), as `media shorts` writes its own."""
+    from ..shorts import ShortsError, framing
+
+    if len(arguments.more) > 1:
+        raise ShortsError("media shorts frame takes a short's script, and where to write it: "
+                          "`media shorts frame short.conv framed.conv`")
+    target = arguments.more[0] if arguments.more else None
+    if target is not None and not target.lower().endswith(".conv"):
+        raise ShortsError(f"{target}: the framed script is a .conv")
+    try:
+        told = framing.frame(arguments.folder, target, every=arguments.every, words=arguments.words,
+                             progress=lambda line: print(line, file=sys.stderr))
+    except framing.FrameError as error:
+        raise ShortsError(str(error)) from None
+    if arguments.json:
+        print(json.dumps(told, indent=2, ensure_ascii=False))
+        return 0
+    print(f"{told['output']}: framed shot by shot")
+    for line in told["lines"]:
+        print(f"  line {line['line']}: {line['what']}")
+    for note in told["notes"]:
+        print(f"  {note}")
+    if told["before"]:
+        print(f"  the script as it was: {Path(told['before']).name}")
+    return 0
 
 
 def _clock(seconds: float) -> str:
