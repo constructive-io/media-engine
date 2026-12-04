@@ -254,6 +254,12 @@ class Made(unittest.TestCase):
         self.assertAlmostEqual(self.pitch(told["output"], 0.3), 880, delta=80)     # LAV1's own 3.8 s
         self.assertAlmostEqual(self.pitch(told["output"], 1.6), 1760, delta=120)   # its own 5.1 s
 
+    def test_shots_are_told_in_take_time(self):
+        from .test_shorts import Finder
+
+        told = self.render("[frame follow:faces]\nHOST[start:6, end:7.6, camera:CAM2]: one two\n", finder=Finder())
+        self.assertTrue(told["framed"][0]["told"].startswith("face 0:06.00-"), told["framed"])    # not 0:02, its own
+
     def test_a_camera_that_was_not_rolling_falls_back_and_says_so(self):
         told = self.render("GUEST[start:1, end:2, camera:CAM2]: one\n")
         self.assertGreater(self.frame(told["output"], 0.5)[2].mean(), 150)  # the primary's picture
