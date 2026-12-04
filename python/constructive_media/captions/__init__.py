@@ -37,6 +37,10 @@ other colours come from whoever asks for the captions.
 with a white copy of the bar set off behind it: who is speaking, for the first
 seconds of a short.
 
+`still` lays a picture (a logo, a mark) on a clear picture the size of the
+video, in a corner or at a side, or with its middle where asked, at a share of
+the width and an opacity: an overlay.
+
 The captions are drawn as pictures (with Pillow) and laid over the video by
 ffmpeg's `overlay`, which every ffmpeg has: they look the same on every
 machine, whatever fonts or libraries its ffmpeg was built with. `ass` also
@@ -498,6 +502,53 @@ def name_card(width: int, height: int, title: str, subtitle: str | None = None, 
     else:
         pen.text((width / 2, (y0 + y1) / 2), title, font=face, anchor="mm", fill=_rgba(ink))
     return picture
+
+
+#: Where an overlay goes, by name: the share of the room left over, across and down (0 the left or top edge, 1 the
+#: right or bottom).
+CORNERS = {"top-left": (0, 0), "top": (0.5, 0), "top-right": (1, 0), "left": (0, 0.5), "middle": (0.5, 0.5),
+           "right": (1, 0.5), "bottom-left": (0, 1), "bottom": (0.5, 1), "bottom-right": (1, 1)}
+#: How far an overlay in a corner or at a side sits from the edge, as a share of the picture's shorter side.
+MARGIN = 0.04
+
+
+def still(width: int, height: int, file: str | Path, *, at: str | dict[str, float] | Sequence[float] = "top-right",
+          size: float = 0.15, opacity: float = 1.0) -> Any:
+    """A picture (a logo, a mark; a PNG keeps its clear parts clear) on a clear picture the size of the video:
+    `size` of its width wide, at a corner or side (`top-right`, `bottom`, `middle`, …) a margin in from the edge,
+    or with its middle at `at` (x, y; shares of the width and height), kept inside the picture; `opacity` 0 to 1."""
+    from PIL import Image, UnidentifiedImageError
+
+    if not 0 < size <= 1:
+        raise CaptionError(f"an overlay's size is a share of the picture's width, above 0 and up to 1, not {size}")
+    if not 0 <= opacity <= 1:
+        raise CaptionError(f"an overlay's opacity is 0 to 1, not {opacity}")
+    try:
+        with Image.open(file) as opened:
+            picture = opened.convert("RGBA")
+    except (OSError, UnidentifiedImageError) as error:
+        raise CaptionError(f"{file}: not a picture that can be read ({getattr(error, 'strerror', None) or error})") from None
+    wide = max(1, round(width * size))
+    tall = max(1, round(picture.height * wide / picture.width))
+    if tall > height:
+        wide, tall = max(1, round(wide * height / tall)), height
+    picture = picture.resize((wide, tall), Image.Resampling.LANCZOS)
+    if opacity < 1:
+        picture.putalpha(picture.getchannel("A").point(lambda a: round(a * opacity)))
+    margin = round(min(width, height) * MARGIN)
+    if isinstance(at, str):
+        if at not in CORNERS:
+            raise CaptionError(f"an overlay goes at {', '.join(CORNERS)}, or x/y; not {at!r}")
+        across, down = CORNERS[at]
+        x = margin + across * (width - wide - 2 * margin)
+        y = margin + down * (height - tall - 2 * margin)
+    else:
+        mx, my = (at["x"], at["y"]) if isinstance(at, dict) else at
+        x, y = mx * width - wide / 2, my * height - tall / 2
+    x, y = min(max(x, 0), width - wide), min(max(y, 0), height - tall)
+    out = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+    out.alpha_composite(picture, (round(x), round(y)))
+    return out
 
 
 def draw(caption: Caption, width: int, height: int, looks: Look) -> Any:

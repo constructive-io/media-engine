@@ -597,6 +597,109 @@
         "title": "Jo",
         "subtitle": "Ready | Set"
       }
+    },
+    {
+      "type": "mark",
+      "line": 33,
+      "kind": "look",
+      "data": {
+        "file": "../looks/show.look"
+      }
+    },
+    {
+      "type": "mark",
+      "line": 34,
+      "kind": "names",
+      "data": {
+        "accent": "#e4572e",
+        "at": 0.07,
+        "for": 3,
+        "font": "fonts/Example-Bold.ttf"
+      }
+    },
+    {
+      "type": "mark",
+      "line": 35,
+      "kind": "overlay",
+      "data": {
+        "file": "logo.png",
+        "at": "top-right",
+        "size": 0.12,
+        "opacity": 0.9
+      }
+    },
+    {
+      "type": "mark",
+      "line": 36,
+      "kind": "overlay",
+      "data": {
+        "file": "corner mark.png",
+        "at": {
+          "x": 0.1,
+          "y": 0.9
+        },
+        "for": 2.5
+      }
+    },
+    {
+      "type": "line",
+      "line": 37,
+      "speaker": "HOST",
+      "text": "And here <overlay stamp.png at:middle size:0.3 for:1> it is, <overlay off> gone.",
+      "overrides": {
+        "start": 130,
+        "end": 134
+      },
+      "segments": [
+        {
+          "type": "text",
+          "text": "And here",
+          "overrides": {}
+        },
+        {
+          "type": "mark",
+          "kind": "overlay",
+          "data": {
+            "file": "stamp.png",
+            "at": "middle",
+            "size": 0.3,
+            "for": 1
+          }
+        },
+        {
+          "type": "text",
+          "text": "it is,",
+          "overrides": {}
+        },
+        {
+          "type": "mark",
+          "kind": "overlay",
+          "data": {
+            "off": true
+          }
+        },
+        {
+          "type": "text",
+          "text": "gone.",
+          "overrides": {}
+        }
+      ]
+    },
+    {
+      "type": "mark",
+      "line": 38,
+      "kind": "overlay",
+      "data": {
+        "off": true
+      }
+    },
+    {
+      "type": "mark",
+      "line": 39,
+      "kind": "look",
+      "data": {
+        "file": "shows/take [2].look"
+      }
     }
   ],
   "problems": [],
