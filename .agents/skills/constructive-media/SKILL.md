@@ -483,7 +483,17 @@ media transcript talk.conv mended.conv --glossary names.txt   # a script already
 media captions talk.mp4 out.mp4 --save-words talk.words.json   # the words drawn on it as they are said
 media captions short.mp4 short-cap.mp4 --words talk.words.json --from 61 --to 105 --upper   # a stretch, in capitals
 media captions short.mp4 short-card.mp4 --words talk.words.json --style card --accent "#e4572e"   # words on a box
+media ab talk.mp4 talk-cleaned.wav --at 1:01.2 --name "the s in the name"   # old, beep, new: ten seconds at most, to judge by ear
 ```
+
+**Two ways of one sound, by ear.** When a recording is cleaned, its voices
+converted or a line said again, hand the person a slice to listen to, not the
+whole render: `media ab OLD NEW --at TIME` writes a few seconds of the old
+(4.5 by default, `--for`), a beep, the same moment of the new, both brought to
+one loudness so the louder is not heard as the better, ten seconds in all at
+most. Name it for what to listen for (`--name`), so a folder of slices reads as
+a list of questions. Two recordings not on one clock take a time each:
+`--at 12 14.35`.
 
 **Fillers.** `media fillers` writes the cut, `edl.json`, `report.md` and
 `script.txt`. Edges are taken from the sound, a word running into a cut rings

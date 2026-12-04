@@ -146,6 +146,72 @@ def register(commands: Any) -> None:
     command.add_argument("--clear", action="store_true", help="take the name off the voice")
     command.set_defaults(run=run_name)
 
+    command = commands.add_parser(
+        "ab", help="one moment of two recordings, old, beep, new, to judge by ear",
+        description="Write a slice of ten seconds at most: a few seconds of the first recording, a short beep, "
+                    "then the same moment of the second, both brought to one loudness so the louder is not "
+                    "heard as the better. Name it for what to listen for, and a folder of slices reads as a "
+                    "list of questions. Video files are read for their sound.",
+    )
+    command.add_argument("first", help="the old way: a recording, or a video with sound")
+    command.add_argument("second", help="the new way, the same moment of it")
+    command.add_argument("--at", required=True, nargs="+", metavar="TIME",
+                         help="where the moment starts, in seconds or m:ss; give two when the recordings are "
+                              "not on one clock, the first's then the second's: --at 1:01.2 1:03")
+    command.add_argument("--for", dest="seconds", type=positive, default=None, metavar="SECONDS",
+                         help="how long each side is (default: 4.5, and 4.7 at most, for ten seconds in all)")
+    command.add_argument("--name", metavar="TEXT",
+                         help="what to listen for, which names the file: \"the s in the name\" is "
+                              "the-s-in-the-name.mp3")
+    command.add_argument("--out", metavar="PATH",
+                         help="the folder to write it in (default: here), or the file itself: .mp3, .wav, .flac "
+                              "or .m4a")
+    command.add_argument("--loudness", type=float, metavar="LUFS", help="the loudness both sides are brought to "
+                         "(default: -18, or less when a side's peaks need the room)")
+    command.add_argument("--json", action="store_true", help="print what was done as JSON")
+    command.set_defaults(run=run_ab)
+
+
+def run_ab(arguments: argparse.Namespace) -> int | None:
+    from pathlib import Path
+
+    from ..audio import ab
+    from ..conv.values import seconds as read_time
+
+    if len(arguments.at) > 2:
+        print("media: --at is one time for both recordings, or two: the first's, then the second's", file=sys.stderr)
+        return 2
+    starts = [read_time(given) for given in arguments.at]
+    if any(start is None for start in starts):
+        wrong = next(given for given, start in zip(arguments.at, starts) if start is None)
+        print(f"media: --at {wrong}: a time is seconds (61.2) or m:ss (1:01.2)", file=sys.stderr)
+        return 2
+    first, second = Path(arguments.first), Path(arguments.second)
+    out = Path(arguments.out) if arguments.out else Path(".")
+    if out.suffix.lower() in ab.KINDS:
+        target = out
+    else:
+        name = ab.named(arguments.name) if arguments.name else \
+            ab.named(f"{first.stem} {second.stem} {starts[0]:g}s")
+        target = out / f"{name}.mp3"
+    try:
+        done = ab.make(first, second, target, at=starts if len(starts) == 2 else starts[0],
+                       seconds=arguments.seconds or ab.SECONDS,
+                       loudness=ab.LOUDNESS if arguments.loudness is None else arguments.loudness)
+    except ab.SliceError as error:
+        print(f"media: {error}", file=sys.stderr)
+        return 2
+    if arguments.json:
+        import json
+
+        print(json.dumps(done, indent=2))
+        return None
+    for label, side in zip(("old", "new"), done["sides"]):
+        heard = f"{side['loudness']:.1f} LUFS, {side['gain']:+.1f} dB" if side["loudness"] is not None else "quiet"
+        print(f"  {label}  {Path(side['file']).name} from {side['at']:.2f} s ({heard})")
+    print(f"old, beep, new: {done['seconds']:.1f} seconds, both at {done['loudness']:.1f} LUFS: {done['output']}")
+    return None
+
 
 def run_transcribe(arguments: argparse.Namespace) -> None:
     from ..audio import transcripts

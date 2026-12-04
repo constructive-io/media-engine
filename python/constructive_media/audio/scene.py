@@ -444,9 +444,13 @@ def finish(mixed: str | Path, target: str | Path, *, loudness: float | None = LO
             "peak": after.get("peak"), "how": how}
 
 
-def metered(sound: str | Path) -> dict[str, float] | None:
-    """How loud a file is: its `loudness` in LUFS, its true `peak`, its `range`. None when it is all quiet."""
-    return _metered(ffmpeg.run(ffmpeg.FFMPEG, "-hide_banner", "-nostats", "-i", sound, "-af", _METER,
+def metered(sound: str | Path, *, start: float | None = None, seconds: float | None = None) -> dict[str, float] | None:
+    """How loud a file is: its `loudness` in LUFS, its true `peak`, its `range`. None when it is all quiet.
+
+    `start` and `seconds` measure only that much of it, from there.
+    """
+    part = [*(["-ss", f"{start:.3f}"] if start else []), *(["-t", f"{seconds:.3f}"] if seconds else [])]
+    return _metered(ffmpeg.run(ffmpeg.FFMPEG, "-hide_banner", "-nostats", *part, "-i", sound, "-vn", "-af", _METER,
                                "-f", "null", "-").stderr)
 
 

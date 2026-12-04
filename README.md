@@ -692,7 +692,13 @@ media audition ada
 media eval speech --voice ada             # the speech adapter scored on lines whose words are known
 media fillers talk.mp4 out/fillers         # ums, stutters and restarts cut out; edit out/fillers/script.txt and run again with --script
 media captions talk.mp4 talk-captioned.mp4 --save-words talk.words.json   # the words drawn on it as they are said
+media ab talk.mp4 talk-cleaned.wav --at 1:01.2 --name "the s in the name"  # old, beep, new, matched in loudness: the-s-in-the-name.mp3
 ```
+
+Two ways of one sound are judged best a few seconds at a time, one straight
+after the other: `media ab` writes the old way, a beep and the new way, at most
+ten seconds in all, both at one loudness so the louder is not heard as the
+better, and names the file for what to listen for.
 
 On a Mac the speech can come from a model run in the engine's own process, with
 no server: `pip install mlx-audio` and `CONSTRUCTIVE_MEDIA_ADAPTER_SPEECH=mlx`
