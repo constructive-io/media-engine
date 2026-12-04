@@ -928,7 +928,7 @@ media shorts talk.mp4 out/ --aspect original --longest 90
   file of `[captions …]`, `[names …]` (every name card's options, no name) and
   `[overlay logo.png at:top-right size:0.12]` marks, its fonts and pictures named
   from its own folder; each short then has `[look ../looks/show.look]` and its
-  own `[name Jo Example | Host]`. Marks after the look win (`[overlay off]`
+  own lines (and a `[name Jo Example | Host]` only if it has no captions). Marks after the look win (`[overlay off]`
   takes its logo off). An error in a look names its file and line.
 - **Overlays**: `[overlay FILE at:… size:… for:… opacity:…]` lays a PNG over
   the short from there (`<overlay …>` in a line: from that word); `at:` is a
