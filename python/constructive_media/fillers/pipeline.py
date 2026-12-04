@@ -136,13 +136,18 @@ def run(clip: str | Path, out: str | Path, *, level: str = "standard", gap: floa
     shots_before = plan.shot_lengths(cuts, info.duration)
     steadied: list[dict] = []
     asked = lambda c: any(edits[n].kind in ASKED for n in c.edits)  # noqa: E731
+    # The room (laughter, applause) and anything heard in a gap are never cut to make a shot longer.
+    room = [(k["start"] - ROOM_MARGIN_S, k["end"] + ROOM_MARGIN_S) for k in kept_for_room]
+    loud = _loud(source, info.rate)
+    stuck: set = set()      # a shot left short is told once, though it is looked at again after listening
 
     def steady(join: bool) -> bool:
         """No shot shorter than `shortest_shot` (a picture only: a sound file has no shots)."""
         nonlocal chosen, removed
         if not info.has_video or shortest_shot <= 0 or not cuts:
             return False
-        done = plan.steady(cuts, tokens, info.duration, shortest_shot, keep=asked, join=join)
+        done = plan.steady(cuts, tokens, info.duration, shortest_shot, keep=asked, join=join, room=room, loud=loud,
+                           stuck=stuck)
         steadied.extend(done)
         back = {n for d in done for n in d.get("edits", [])}
         if back:
@@ -280,6 +285,25 @@ def run(clip: str | Path, out: str | Path, *, level: str = "standard", gap: floa
             for p in put_back)
     (out / "report.md").write_text(report)
     return edl
+
+
+#: Something is heard in a gap when this much of it, and at least LOUD_LEAST seconds, is as loud as a voice.
+LOUD_SHARE, LOUD_LEAST = 0.3, 0.1
+
+
+def _loud(sound: np.ndarray, rate: int):
+    """Whether something can be heard between two times of a recording: a tenth of a second or more of it as
+    loud above the room as a voice is (`plan.VOICE_DB`), not one click."""
+    mono = sound.mean(1) if sound.ndim > 1 else sound
+    db = 10 * np.log10(plan._level(mono, rate) + 1e-12)
+    floor = float(np.percentile(db, 10)) if len(db) else 0.0
+    above = db - floor > plan.VOICE_DB
+
+    def heard(a: float, b: float) -> bool:
+        part = above[max(0, int(a * 1000)): max(0, int(b * 1000))]
+        return bool(len(part)) and int(part.sum()) >= max(LOUD_LEAST * 1000, LOUD_SHARE * len(part))
+
+    return heard
 
 
 def _off_record(tokens: Sequence[Token], removed: set[int]) -> list:

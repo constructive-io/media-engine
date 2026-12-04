@@ -28,6 +28,11 @@ class GlossaryError(ValueError):
     """A glossary could not be read."""
 
 
+def _key(heard: str) -> str:
+    """Words heard as one key, however they were spaced or hyphenated: "Quill-store" and "quill  store" alike."""
+    return " ".join(re.split(r"[\s-]+", heard.strip().lower()))
+
+
 def _bare(word: str) -> str:
     """A word as it is compared: lower case, without punctuation or a possessive "'s"."""
     plain = re.sub(r"[^\w']", "", word.lower().replace("\u2019", "'"))
@@ -50,7 +55,8 @@ class Glossary:
         if not self.mends:
             return None
         heard = sorted((h for h, _ in self.mends), key=lambda h: -len(h))
-        return re.compile(r"(?<!\w)(" + "|".join(r"[\s-]+".join(map(re.escape, h.split())) for h in heard)
+        return re.compile(r"(?<!\w)(" + "|".join(r"[\s-]+".join(map(re.escape, re.split(r"[\s-]+", h.strip())))
+                                                for h in heard)
                           + r")(?P<tail>['\u2019]s|s)?(?!\w)", re.IGNORECASE)
 
     def mend(self, text: str) -> str:
@@ -58,15 +64,15 @@ class Glossary:
         pattern = self._pattern()
         if pattern is None:
             return text
-        written = {" ".join(h.lower().split()): w for h, w in self.mends}
-        return pattern.sub(lambda m: written[" ".join(re.split(r"[\s-]+", m.group(1).lower()))]
+        written = {_key(h): w for h, w in self.mends}
+        return pattern.sub(lambda m: written[_key(m.group(1))]
                            + (m.group("tail") or ""), text)
 
     def mend_words(self, words: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
         """Timed words (`{"start", "end", "text"}`) with each name heard written as it is spelled. A name heard as
         several words and written as one is one word, from the first's start to the last's end; one written as
         several is spread over the time it was heard in."""
-        mends = sorted(((h.split(), w.split()) for h, w in self.mends), key=lambda m: -len(m[0]))
+        mends = sorted(((re.split(r"[\s-]+", h.strip()), w.split()) for h, w in self.mends), key=lambda m: -len(m[0]))
         out: list[dict[str, Any]] = []
         k = 0
         while k < len(words):
@@ -101,8 +107,9 @@ class Glossary:
         return out
 
     def mend_script(self, text: str) -> str:
-        """A `.conv` script with what each line says mended; its characters, marks and notes left as they are."""
-        out, body = [], False
+        """A `.conv` script with what each line says mended; its characters, marks and notes left as they are. A
+        script with no `---` (only lines) is all body."""
+        out, body = [], not any(line.strip() == "---" for line in text.splitlines())
         for line in text.splitlines(keepends=True):
             if not body:
                 body = line.strip() == "---"

@@ -51,3 +51,16 @@ class Phrases(unittest.TestCase):
         tokens = [Token("word", k * 0.5, k * 0.5 + 0.4, w) for k, w in enumerate("We don't share this widely.".split())]
         self.assertEqual(len(_off_record(tokens, set())), 1)
         self.assertEqual(_off_record(tokens, {1}), [])          # the words taken out are not said
+
+
+class InWordsAsInText(unittest.TestCase):
+    def test_do_not_and_is_not_said_as_two_words_are_found_in_timed_words(self):
+        from constructive_media import offrecord
+
+        for text in ("Please do not share this with anyone.", "The engine is not public yet.",
+                     "We cannot talk about it in public."):
+            with self.subTest(text=text):
+                words = [{"start": k * 0.5, "end": k * 0.5 + 0.4, "text": w} for k, w in enumerate(text.split())]
+                self.assertEqual([f.phrase for f in offrecord.found_in_words(words)],
+                                 [f.phrase for f in offrecord.found(text)])
+                self.assertTrue(offrecord.found_in_words(words))

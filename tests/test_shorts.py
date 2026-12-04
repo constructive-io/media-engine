@@ -411,8 +411,11 @@ class Made(unittest.TestCase):
                           + "\n".join(f"{l['who']}[start:{l['start']:.2f}, end:{l['end']:.2f}]: {l['text']}"
                                       for l in OFF) + "\n")
         captions.save_words(heard(OFF), edit.words_file(self.video))
+        said = []
         told = shorts.make(self.video, self.root / "off", script=script, count=2, shortest=10, longest=30,
-                           finder=Finder(), captions=False)
+                           finder=Finder(), captions=False, progress=said.append)
+        # What was left out is told once, by the command line from what is returned, not again on the way.
+        self.assertFalse([line for line in said if line.startswith("left out")])
         self.assertTrue(told["edges"].startswith("sentences, by the words heard"), told["edges"])
         self.assertEqual(len(told["off_record"]), 1)
         self.assertTrue(told["left_out"])

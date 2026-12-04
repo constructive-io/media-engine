@@ -55,10 +55,32 @@ class Said:
 
 def _plain(text: str) -> str:
     """Lower case, curly apostrophes straight, "do not" as "don't", punctuation and spaces as one space."""
-    text = text.lower().replace("’", "'").replace("‘", "'")
-    text = re.sub(r"\b(do|does|did|can|should|is|are|was|has|have) not\b", lambda m: m.group(1) + "n't", text)
-    text = text.replace("cann't", "can't").replace("cannot", "can't")
-    return re.sub(r"[^\w']+", " ", text)
+    return _plain_owned(text, [0] * len(text))[0]
+
+
+def _plain_owned(text: str, owner: Sequence[int]) -> tuple[str, list[int]]:
+    """`_plain`, keeping for each letter what `owner` says of the letter it came from (the word it is in)."""
+    text = text.lower().replace("\u2019", "'").replace("\u2018", "'")
+    owned = list(owner)
+    for pattern, made in ((r"\b(do|does|did|can|should|is|are|was|has|have) not\b", lambda m: m.group(1) + "n't"),
+                          (r"\bcann't\b|\bcannot\b", lambda m: "can't"), (r"[^\w']+", lambda m: " ")):
+        text, owned = _sub(pattern, made, text, owned)
+    return text, owned
+
+
+def _sub(pattern: str, made: Any, text: str, owner: list[int]) -> tuple[str, list[int]]:
+    """`re.sub`, each letter put in keeping the owner of the first letter it replaces."""
+    out, owned, at = [], [], 0
+    for match in re.finditer(pattern, text):
+        out.append(text[at:match.start()])
+        owned.extend(owner[at:match.start()])
+        put = made(match)
+        out.append(put)
+        owned.extend([owner[match.start()]] * len(put))
+        at = match.end()
+    out.append(text[at:])
+    owned.extend(owner[at:])
+    return "".join(out), owned
 
 
 def found(text: str) -> list[Said]:
@@ -68,21 +90,22 @@ def found(text: str) -> list[Said]:
 
 
 def found_in_words(words: Sequence[dict[str, Any]]) -> list[Said]:
-    """Each phrase said in timed words (`{"start", "end", "text"}`), with when it was said."""
-    plain, owner = [], []
+    """Each phrase said in timed words (`{"start", "end", "text"}`), with when it was said. The words are joined
+    and then made plain together, as `found` makes text plain, so "do not" said as two words is "don't" here too."""
+    joined, owner = "", []
     for k, word in enumerate(words):
-        piece = _plain(str(word["text"])).strip()
+        piece = str(word["text"]).strip()
         if not piece:
             continue
-        if plain:
-            plain.append(" ")
+        if joined:
+            joined += " "
             owner.append(k)
-        plain.append(piece)
+        joined += piece
         owner.extend([k] * len(piece))
-    joined = "".join(plain)
+    plain, kept = _plain_owned(joined, owner)
     out = []
-    for match in _PATTERN.finditer(joined):
-        first, last = owner[match.start()], owner[max(match.end() - 1, match.start())]
+    for match in _PATTERN.finditer(plain):
+        first, last = kept[match.start()], kept[max(match.end() - 1, match.start())]
         out.append(Said(_name(match), match.group(0), float(words[first]["start"]), float(words[last]["end"])))
     return out
 

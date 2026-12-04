@@ -113,3 +113,57 @@ class Heard(unittest.TestCase):
             status, _, err = run("transcript", str(root / "talk.conv"), str(root / "x.conv"))
             self.assertEqual(status, 2)
             self.assertIn("--glossary", err)
+
+
+class ReviewFixes(unittest.TestCase):
+    def test_a_heard_side_with_a_hyphen_is_mended(self):
+        from constructive_media.transcription import glossary
+
+        read = glossary.parse("quill-store => Quillstore\n")
+        self.assertEqual(read.mend("the quill-store is up, the Quill store too"), "the Quillstore is up, the Quillstore too")
+
+    def test_a_script_with_no_header_is_mended_whole(self):
+        from constructive_media.conv import parse
+        from constructive_media.transcription import glossary
+
+        script = "A[start:0.00, end:2.00]: We use velle daily.\n# Velle in a note\n"
+        mended = glossary.parse("Velle => Vell\n").mend_script(script)
+        self.assertIn("A[start:0.00, end:2.00]: We use Vell daily.", mended)
+        self.assertIn("# Velle in a note", mended)
+        parse(mended)
+
+    def test_media_transcript_save_words_never_writes_over_the_recording_or_the_script(self):
+        from .test_cli import run
+
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            recording = root / "talk.wav"
+            recording.write_bytes(b"footage")
+            for kept in (recording, root / "talk.conv"):
+                with self.subTest(kept=kept.name):
+                    status, _, err = run("transcript", str(recording), str(root / "talk.conv"), "--save-words", str(kept))
+                    self.assertEqual(status, 2)
+                    self.assertIn("--save-words", err)
+            self.assertEqual(recording.read_bytes(), b"footage")
+
+    def test_mending_a_words_file_writes_json_and_says_plainly_what_cannot_be_read(self):
+        from .test_cli import run
+
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / "names.txt").write_text("Velle => Vell\n")
+            (root / "talk.words.json").write_text(json.dumps({"words": [{"start": 0, "end": 1, "text": "velle"}]}))
+            status, _, err = run("transcript", str(root / "talk.words.json"), str(root / "talk.conv"),
+                                 "--glossary", str(root / "names.txt"))
+            self.assertEqual(status, 2)
+            self.assertIn(".json", err)
+            self.assertFalse((root / "talk.conv").exists())
+            status, _, err = run("transcript", str(root / "talk.words.json"), str(root / "out.words.json"),
+                                 "--glossary", str(root / "names.txt"), "--save-words", str(root / "x.json"))
+            self.assertEqual(status, 2)
+            self.assertIn("--save-words", err)
+            (root / "bad.conv").write_bytes(b"\xff\xfe\x00 not text")
+            status, _, err = run("transcript", str(root / "bad.conv"), str(root / "out.conv"),
+                                 "--glossary", str(root / "names.txt"))
+            self.assertEqual(status, 2)
+            self.assertNotIn("Traceback", err)

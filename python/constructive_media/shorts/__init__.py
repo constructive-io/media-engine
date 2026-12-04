@@ -410,9 +410,6 @@ def make(
     heard, kept = _words(source, words)
     left_out: list[dict[str, Any]] = []
     picks = pick(lines, count, shortest=shortest, longest=longest, heard=heard, left_out=left_out)
-    for dropped in left_out:
-        if progress:
-            progress(f"left out {dropped['start']:.1f}-{dropped['end']:.1f} s ({dropped['title']}): {dropped['why']}")
     if not picks:
         raise ShortsError(f"no stretch of whole sentences lasts {shortest:g} to {longest:g} s in {Path(script).name}"
                           + (" and holds nothing said off the record" if left_out else ""))

@@ -313,15 +313,20 @@ def shot_lengths(cuts: Sequence[Cut], total: float) -> dict:
 
 
 def steady(cuts: list[Cut], tokens: Sequence[Token], total: float, shortest: float = SHORTEST_SHOT, *,
-           keep=lambda cut: False, join: bool = True) -> list[dict]:
+           keep=lambda cut: False, join: bool = True, room: Sequence[tuple[float, float]] = (),
+           loud=lambda a, b: False, stuck: set | None = None) -> list[dict]:
     """Every shot at least `shortest` seconds long, the cuts changed in place; what was changed, in order.
 
     A stretch kept between two cuts with nothing said in it (a breath between two ums) is cut out with them, as
-    one cut (`join`). One with something said in it is joined to the shot beside it by putting back the shorter
-    of the cuts either side: a short filler left in is better than a flash in the picture. A cut `keep` says
-    must stay (asked for by name or in the script) is never put back; a shot it leaves short is told."""
+    one cut (`join`), and so is the clip's first or last moment beside a cut. Not when it is the room (`room`:
+    laughter or applause kept, as (start, end)) or something can be heard in it (`loud(start, end)`): what
+    nobody said may still be worth hearing. Otherwise a short shot is joined to the one beside it by putting
+    back the shorter of the cuts either side: a short filler left in is better than a flash in the picture. A
+    cut `keep` says must stay (asked for by name or in the script) is never put back; a shot it leaves short is
+    told once, however often this is run with the same `stuck`."""
     changed: list[dict] = []
-    stuck: set[tuple[float, float]] = set()
+    stuck = set() if stuck is None else stuck
+    eps = 1e-6
     while True:
         order = sorted(cuts, key=lambda c: c.start)
         short = [(b - a, a, b) for a, b in kept(order, total)
@@ -329,11 +334,15 @@ def steady(cuts: list[Cut], tokens: Sequence[Token], total: float, shortest: flo
         if not order or not short:
             return changed
         _, a, b = min(short)
-        before = next((c for c in order if abs(c.end - a) < 1e-6), None)
-        after = next((c for c in order if abs(c.start - b) < 1e-6), None)
+        # The cuts either side: the last to end where the shot starts, the first to start where it ends; none at
+        # the clip's own start or end.
+        before = max((c for c in order if c.end <= a + eps), key=lambda c: c.end, default=None) if a > eps else None
+        after = min((c for c in order if c.start >= b - eps), key=lambda c: c.start, default=None) \
+            if b < total - eps else None
         said = [t for t in tokens if a < (t.start + t.end) / 2 < b]
+        heard = any(x < b and a < y for x, y in room) or loud(a, b)
         what = {"at": round(a, 3), "shot": round(b - a, 3)}
-        if not said and join and (before is not None or after is not None):
+        if not said and not heard and join and (before is not None or after is not None):
             if before is not None and after is not None:
                 before.end, before.edits = after.end, before.edits + after.edits
                 before.word_after, before.voiced = after.word_after, after.voiced

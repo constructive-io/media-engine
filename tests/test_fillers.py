@@ -543,3 +543,73 @@ class Shots(unittest.TestCase):
         at = [sum(lengths[:n]) for n in changes]
         self.assertTrue(all(b - a >= MIN_FRAMING_S - 1e-9 for a, b in zip(at, at[1:])), at)
         self.assertEqual(closer_shots([5.0, 5.0, 5.0], [5.0, 1.0]), {1, 2})   # a join that does not jump keeps it
+
+
+@unittest.skipIf(np is None, "numpy is not installed")
+class ShotsReviewFixes(unittest.TestCase):
+    def words(self, *spans):
+        from constructive_media.fillers.transcript import Token
+
+        return [Token("word", a, b, f"w{n}") for n, (a, b) in enumerate(spans)]
+
+    def test_a_gap_kept_for_the_room_is_never_cut_with_the_cuts_beside_it(self):
+        from constructive_media.fillers.plan import Cut, steady
+
+        tokens = self.words((0.0, 1.8), (3.5, 6.0))
+        cuts = [Cut(2.0, 2.6, [0]), Cut(2.8, 3.3, [1])]     # the 0.2 s between them is the room laughing
+        changed = steady(cuts, tokens, 6.0, 1.0, room=[(2.65, 2.75)])
+        self.assertTrue(all(not (c.start < 2.75 and 2.65 < c.end) for c in cuts), [(c.start, c.end) for c in cuts])
+        self.assertTrue(any("put back" in d["how"] for d in changed))
+
+    def test_a_loud_gap_is_never_cut_with_the_cuts_beside_it(self):
+        from constructive_media.fillers.plan import Cut, steady
+
+        tokens = self.words((0.0, 1.8), (3.5, 6.0))
+        cuts = [Cut(2.0, 2.6, [0]), Cut(2.8, 3.3, [1])]
+        steady(cuts, tokens, 6.0, 1.0, loud=lambda a, b: True)
+        self.assertTrue(all(not (c.start < 2.75 and 2.65 < c.end) for c in cuts))
+
+    def test_a_quiet_moment_at_the_end_kept_for_the_room_is_not_cut_off(self):
+        from constructive_media.fillers.plan import Cut, steady
+
+        tokens = self.words((0.0, 9.0))
+        cuts = [Cut(9.2, 9.6, [0])]                          # 0.4 s after it: the room clapping
+        steady(cuts, tokens, 10.0, 1.0, room=[(9.7, 10.0)])
+        self.assertTrue(all(c.end < 9.7 for c in cuts))
+
+    def test_the_end_of_the_clip_is_cut_only_from_a_shot_that_reaches_it(self):
+        from unittest import mock
+
+        from constructive_media.fillers import plan
+
+        tokens = self.words((0.0, 0.9), (2.1, 9.0))
+        cuts = [plan.Cut(1.0, 1.5, [0]), plan.Cut(1.8, 2.0, [1])]
+        # Edges that differ from the cuts' by a rounding: no cut starts within a millionth of the short shot's end.
+        spans = [(0.0, 1.0), (1.5, 1.8 - 2e-6), (2.0, 10.0)]
+        with mock.patch.object(plan, "kept", side_effect=[spans] + [plan.kept(cuts, 10.0)] * 5):
+            plan.steady(cuts, tokens, 10.0, 1.0)
+        self.assertTrue(all(c.end <= 2.0 + 1e-9 for c in cuts), [(c.start, c.end) for c in cuts])
+
+    def test_a_shot_left_short_is_told_once_however_often_it_is_run(self):
+        from constructive_media.fillers.plan import Cut, steady
+
+        tokens = self.words((0.0, 1.8), (2.6, 2.9), (3.9, 6.0))
+        cuts = [Cut(2.0, 2.5, [0]), Cut(3.0, 3.8, [1])]
+        stuck = set()
+        first = steady(cuts, tokens, 6.0, 1.0, keep=lambda c: True, stuck=stuck)
+        again = steady(cuts, tokens, 6.0, 1.0, keep=lambda c: True, join=False, stuck=stuck)
+        self.assertEqual([d["how"] for d in first], ["left short: the cuts either side were asked for"])
+        self.assertEqual(again, [])
+
+    def test_loud_is_a_tenth_of_a_second_of_sound_not_a_click(self):
+        from constructive_media.fillers.pipeline import _loud
+
+        rate = 16000
+        quiet = (0.001 * np.random.default_rng(2).standard_normal(rate * 4)).astype(np.float32)
+        clapping = quiet.copy()
+        clapping[2 * rate: int(2.4 * rate)] += 0.3 * np.random.default_rng(3).standard_normal(int(0.4 * rate)).astype(np.float32)
+        clicked = quiet.copy()
+        clicked[2 * rate] = 0.9
+        self.assertTrue(_loud(clapping, rate)(1.9, 2.5))
+        self.assertFalse(_loud(clapping, rate)(0.5, 1.0))
+        self.assertFalse(_loud(clicked, rate)(1.9, 2.1))

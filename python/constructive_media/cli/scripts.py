@@ -277,7 +277,19 @@ def run_transcript(arguments: argparse.Namespace) -> int:
         print(f"media: --glossary {error}", file=sys.stderr)
         return 2
     if arguments.recording.lower().endswith((".conv", ".json")):
+        if arguments.save_words:
+            print("media: --save-words keeps the words heard; a script or words file being mended is not heard",
+                  file=sys.stderr)
+            return 2
         return _mend(arguments.recording, arguments.output, glossary)
+    if arguments.save_words:
+        from pathlib import Path
+
+        kept = Path(arguments.save_words).expanduser().resolve()
+        if kept in (Path(arguments.recording).expanduser().resolve(), Path(arguments.output).expanduser().resolve()):
+            print(f"media: --save-words {arguments.save_words} is the recording or the script: keep the words "
+                  "somewhere else", file=sys.stderr)
+            return 2
     from .. import ffmpeg
 
     found = ffmpeg.probe(arguments.recording)
@@ -314,28 +326,44 @@ def _mend(given: str, output: str, glossary: Any) -> int:
               file=sys.stderr)
         return 2
     source, target = Path(given).expanduser(), Path(output).expanduser()
+    if target.suffix.lower() != source.suffix.lower():
+        print(f"media: {given} is mended into a {source.suffix.lower()} file like itself, not {target.name}",
+              file=sys.stderr)
+        return 2
     if source.suffix.lower() == ".json":
         try:
             words = captions.load_words(source)
-        except captions.CaptionError as error:
-            print(f"media: {error}", file=sys.stderr)
+        except (captions.CaptionError, UnicodeDecodeError) as error:
+            print(f"media: {given}: not a words file that can be read ({error})", file=sys.stderr)
             return 2
         mended = glossary.mend_words(words)
-        captions.save_words(mended, target)
+        try:
+            captions.save_words(mended, target)
+        except OSError as error:
+            print(f"media: {output}: {error.strerror or error}", file=sys.stderr)
+            return 1
         heard = {(w["start"], w["end"], w["text"]) for w in words}
         changed = sum(1 for w in mended if (w["start"], w["end"], w["text"]) not in heard)
     else:
         from ..conv import ConvError, parse
 
-        text = source.read_text(encoding="utf-8")
+        try:
+            text = source.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError) as error:
+            print(f"media: {given}: not a script that can be read ({error})", file=sys.stderr)
+            return 2
         mended_text = glossary.mend_script(text)
         try:
             parse(mended_text, source=str(target), strict=False)
         except ConvError as error:
             print(f"media: the mended script does not read: {error}", file=sys.stderr)
             return 1
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(mended_text, encoding="utf-8")
+        try:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(mended_text, encoding="utf-8")
+        except OSError as error:
+            print(f"media: {output}: {error.strerror or error}", file=sys.stderr)
+            return 1
         changed = sum(1 for a, b in zip(text.splitlines(), mended_text.splitlines()) if a != b)
     print(f"{target}: {changed} {'word' if source.suffix.lower() == '.json' else 'line'}{'' if changed == 1 else 's'} "
           f"mended by the glossary")

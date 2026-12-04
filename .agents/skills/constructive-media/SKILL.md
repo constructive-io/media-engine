@@ -489,8 +489,8 @@ is put back, and laughter or a long pause is never cut. Named words ("like",
 "I think") come out only when asked. A person edits `script.txt` (`[cut]` marks
 what goes) and runs it again with `--script`. Listen to the joins the report
 lists before calling it done. No shot is shorter than `--shortest-shot`
-(1 s): a stretch kept between two cuts with nothing said in it is cut with
-them, else the shorter cut beside it is put back, so a short filler stays
+(1 s): a stretch kept between two cuts with nothing said or heard in it (not
+the room laughing) is cut with them, else the shorter cut beside it is put back, so a short filler stays
 rather than a flash in the picture; the report gives the joins and the
 shortest shot before and after. A punch-in framing is held at least 3 s
 before it changes. The report also notes anything said "off the record". It
