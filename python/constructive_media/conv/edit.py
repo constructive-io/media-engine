@@ -8,7 +8,8 @@ written. The rest says how each is cut and shown:
                         framing keys on a line: held (`zoom:1.3`), moved over it (`zoom:1→1.3`,
                         `offset:-0.2/0→0.2/0`), or at seconds into it (`zoom:1@0 1.3@2.5`)
     <key zoom:1.25>     a key at a word, inside a line
-    [frame …]           framing from here on: a size, follow:, zoom:, x:, y:, offset:, ease:, hold:
+    [frame …]           framing from here on: a size, follow:, zoom:, x:, y:, offset:, ease:, hold:, fit:
+    fit:                where the whole picture sits, on a line or a [frame]: middle, top, bottom, content
     [cut] [join …]      how the next line follows: dissolve, dip:white, whip:left, slide:up, …;
                         lead:S (a J-cut) and trail:S (an L-cut)
                         settle (and settle:S): the next line's first settled frame held while a slide
@@ -66,6 +67,9 @@ CAPTIONS = ("pop", "lines", "card", "chip", "off")
 #: Where on the picture captions and name cards go, top to bottom, as well as a share of its height.
 PLACES = ("upper", "middle", "lower")
 EASES = ("linear", "in", "out", "in-out", "hold")
+#: Where the whole picture sits when it is shown whole: in the middle, high or low to leave one big band below or
+#: above it, or its content (what differs from its background) made as big as fits.
+FITS = ("middle", "top", "bottom", "content")
 #: Where an overlay sits on the picture, as well as `X/Y`, shares of its width and height.
 CORNERS = ("top-left", "top", "top-right", "left", "middle", "right", "bottom-left", "bottom", "bottom-right")
 #: The marks a look file holds.
@@ -81,7 +85,7 @@ _STILL = re.compile(r".*\.(jpe?g|png|webp)\Z", re.IGNORECASE)
 AUTO = "auto"
 
 _RANGES = {"zoom": (1, 8), "x": (-1, 1), "y": (-1, 1)}
-_FRAME_KEYS = ("follow", "zoom", "x", "y", "offset", "ease", "hold")
+_FRAME_KEYS = ("follow", "zoom", "x", "y", "offset", "ease", "hold", "fit")
 _KEY_KEYS = ("follow", "zoom", "x", "y", "offset", "ease")
 _CAPTION_KEYS = ("font", "size", "colour", "accent", "box", "upper", "at", "shade")
 _NAME_KEYS = ("for", "at", "accent", "colour", "box", "font", "upper")
@@ -296,6 +300,12 @@ def _frame(said: str, wrong: Wrong) -> dict[str, Any]:
                 n = _number(value, 0, 60, "hold", wrong)
                 if n is not None:
                     out["hold"] = n
+            elif key == "fit":
+                if value.lower() in FITS:
+                    out["fit"] = value.lower()
+                else:
+                    wrong(f"`fit:{value}` — where the whole picture sits: `middle`, `top`, `bottom` or `content`"
+                          + did_you_mean(value.lower(), FITS))
             elif key == "offset":
                 parts = [p.split("/") for p in _ARROW.split(value)]
                 if len(parts) > 2 or any(len(p) != 2 for p in parts):
@@ -994,6 +1004,9 @@ def _gather(scene: dict[str, Any], problem: Callable[[dict[str, Any], str], None
                 follow = segment["data"].get("follow")
                 if follow is not None and not who_ok(follow):
                     problem(item, who_hint(follow))
+                if segment["data"].get("fit") is not None:
+                    problem(item, "where the whole picture sits is set between lines (`[frame fit:top]`) or on a line "
+                                  "(`fit:top`), not at a word")
             if segment["type"] != "mark" or segment["kind"] != "key":
                 continue
             at = {"word": said}
@@ -1030,7 +1043,7 @@ def edit() -> Plugin:
     return Plugin(
         name="edit",
         keys={"line": {"in": time(), "out": time(), "follow": text(), "zoom": text(), "x": text(), "y": text(),
-                       "offset": text(), "ease": one_of(*EASES), "hold": number(0, 60), "camera": text(),
+                       "offset": text(), "ease": one_of(*EASES), "hold": number(0, 60), "fit": one_of(*FITS), "camera": text(),
                        "sound": text(), "grade": text(), "settle": text()},
               "character": {"mic": text(), "face": text()}},
         directives={"frame": _frame, "key": _key, "cut": lambda said, wrong: _joined(said, wrong, "cut"),

@@ -1,0 +1,140 @@
+{
+  "characters": {
+    "HOST": {
+      "persona": "host"
+    }
+  },
+  "sounds": {},
+  "tracks": {},
+  "items": [
+    {
+      "type": "mark",
+      "line": 5,
+      "kind": "source",
+      "data": {
+        "file": "talk.mp4"
+      }
+    },
+    {
+      "type": "mark",
+      "line": 6,
+      "kind": "output",
+      "data": {
+        "aspect": "4:5"
+      }
+    },
+    {
+      "type": "mark",
+      "line": 7,
+      "kind": "frame",
+      "data": {
+        "follow": "fit",
+        "fit": "top"
+      }
+    },
+    {
+      "type": "line",
+      "line": 8,
+      "speaker": "HOST",
+      "text": "A slide high in the frame, the captions in the band below it.",
+      "overrides": {
+        "start": 1,
+        "end": 4
+      },
+      "segments": [
+        {
+          "type": "text",
+          "text": "A slide high in the frame, the captions in the band below it.",
+          "overrides": {}
+        }
+      ]
+    },
+    {
+      "type": "line",
+      "line": 9,
+      "speaker": "HOST",
+      "text": "This one low, the captions above it.",
+      "overrides": {
+        "start": 4,
+        "end": 7,
+        "fit": "bottom"
+      },
+      "segments": [
+        {
+          "type": "text",
+          "text": "This one low, the captions above it.",
+          "overrides": {}
+        }
+      ]
+    },
+    {
+      "type": "mark",
+      "line": 10,
+      "kind": "frame",
+      "data": {
+        "fit": "content"
+      }
+    },
+    {
+      "type": "line",
+      "line": 11,
+      "speaker": "HOST",
+      "text": "A few words on a dark slide, made as big as fits.",
+      "overrides": {
+        "start": 7,
+        "end": 9
+      },
+      "segments": [
+        {
+          "type": "text",
+          "text": "A few words on a dark slide, made as big as fits.",
+          "overrides": {}
+        }
+      ]
+    },
+    {
+      "type": "line",
+      "line": 12,
+      "speaker": "HOST",
+      "text": "Back to the faces; a shot with none sits in the middle.",
+      "overrides": {
+        "start": 9,
+        "end": 12,
+        "fit": "middle"
+      },
+      "segments": [
+        {
+          "type": "text",
+          "text": "Back to the faces; a shot with none sits in the middle.",
+          "overrides": {}
+        }
+      ],
+      "keys": [
+        {
+          "property": "follow",
+          "value": "faces",
+          "at": {
+            "seconds": 0
+          },
+          "ease": "hold"
+        }
+      ]
+    }
+  ],
+  "problems": [],
+  "index": {
+    "character": {
+      "HOST": {
+        "line": 3
+      }
+    },
+    "sound": {},
+    "track": {},
+    "speaker": {
+      "HOST": {
+        "line": 8
+      }
+    },
+    "file": {}
+  }
+}

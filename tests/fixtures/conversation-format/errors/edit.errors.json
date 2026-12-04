@@ -12,7 +12,7 @@
   {
     "line": 7,
     "text": "[frame lens:35]",
-    "message": "`lens:` isn't a frame option — use `follow:`, `zoom:`, `x:`, `y:`, `offset:`, `ease:`, `hold:`"
+    "message": "`lens:` isn't a frame option — use `follow:`, `zoom:`, `x:`, `y:`, `offset:`, `ease:`, `hold:`, `fit:`"
   },
   {
     "line": 8,

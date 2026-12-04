@@ -174,6 +174,31 @@ Framed shot by shot, a face beside the one the frame is on is never left cut at 
 by the least that takes it out of the frame, or else into it, while the face it is on stays whole. Where neither
 can be done, as when the recording itself cuts the face at its side, it stays.
 
+### A slide shown whole
+
+A 16:9 slide in a 4:5 or 9:16 short is a band of picture with room above and below it. Captions there go in
+the larger of the two bands, near the picture: their middle half way down the band, but no further from the
+picture than 1.6 times the captions' height (at 4:5, just under the slide; at 9:16, a little below it), so
+they read as the slide's and stay off it. That is so wherever the whole picture is shown: `follow:fit`,
+`wide`, and the shots with no face when the short is framed shot by shot. Captions with an `at:` of their own,
+in the script or in its look, stay where it says.
+
+`fit:` says where the picture sits, on a line or from `[frame fit:…]` on:
+
+| `fit:` | The picture |
+| --- | --- |
+| `middle` | in the middle, two equal bands (unless said) |
+| `top` | high, 6% of the height from the top, one band below as big as both |
+| `bottom` | low, the band above it |
+| `content` | what is on it (what differs from its background, looked for once a second through the line) cut out with a margin and made as big as fits: at most 2.5 times as big as the whole picture, at most 60% of the frame's height, and never any of it cut off. Around it is the slide's own background, not a blur of it. On a slide of a few words on black, the words fill the width. A picture whose content fills it, or that has none, is shown whole, and the render says so |
+
+```
+[frame fit fit:top]
+HOST[start:9:15.66, end:9:24.68]: Six years ago ...
+[frame fit:content]
+HOST[start:2:10, end:2:16]: A policy can't be a suggestion.
+```
+
 ## What is written
 
 | File | What it is |
@@ -365,6 +390,8 @@ captions, over them and under the name cards.
 | follow someone else | `follow:GUEST`, `follow:faces`, `group`, `centre`, `wide`, `fit`; `<key follow:HOST>` at a word cuts to them |
 | say which face is theirs | `GUEST: { persona: guest, face: middle }` in `@characters`: a seat, a moment (`52`, `4:22 left`), or a still (`faces/guest.jpg`) |
 | frame a shot yourself | `follow:centre, zoom:2, offset:0.2/0.6`: x and y say where in the room the frame sits, from -1 to 1 |
+| place the whole picture | `fit:top` or `fit:bottom` on a line (`[frame fit:top]` for the lines after it): a slide shown whole sits high or low, leaving one big band for the captions; `fit:middle` is the default |
+| make a slide's words bigger | `fit:content`: what is on the slide, cut out from its background and made as big as fits, none of it cut off |
 | join two lines | `[join dissolve for:0.4]`, `dip:white`, `whip:left`, `slide:up`, `wipe:right`, `zoom`, `circle:open`, `radial`, `blur`, `pixelize` |
 | hear the next line first, or this one over the next | `[cut lead:0.4]` (a J-cut), `[cut trail:0.4]` (an L-cut); on any join |
 | open on a slide, not on its fade-in | `[cut settle]` (any join): the next line holds its first settled frame until its picture stops changing; `settle:0.6` for a set time; `settle:auto`, `no` or seconds on a line, which wins (the first line has no join before it) |

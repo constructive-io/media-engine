@@ -1,0 +1,12 @@
+# The whole picture placed to leave room for captions, or its content made as big as fits.
+@characters
+HOST: { persona: host }
+---
+[source talk.mp4]
+[output 4:5]
+[frame follow:fit fit:top]
+HOST[start:1, end:4]: A slide high in the frame, the captions in the band below it.
+HOST[start:4, end:7, fit:bottom]: This one low, the captions above it.
+[frame fit:content]
+HOST[start:7, end:9]: A few words on a dark slide, made as big as fits.
+HOST[start:9, end:12, fit:MIDDLE, follow:faces]: Back to the faces; a shot with none sits in the middle.
