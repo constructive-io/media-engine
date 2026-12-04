@@ -118,6 +118,44 @@ class Plans(unittest.TestCase):
         self.assertAlmostEqual(edit.value_at(made["keys"], "zoom", 1.0), 1.5)
         self.assertAlmostEqual(edit.value_at(made["keys"], "zoom", 5.0), 2.0)       # held into the next line
 
+    def test_a_zoom_carried_into_a_new_framing_is_warned_of_once(self):
+        from constructive_media.shorts import edit
+
+        made = self.plan("A[start:90, end:101, follow:centre, zoom:2, offset:0.2/0.6]: one two\n[cut]\n"
+                         "B[start:514, end:518, follow:fit]: three four\n[cut]\n"
+                         "B[start:871, end:881, follow:centre, zoom:2, offset:0.2/0.6]: five six\n[cut]\n"
+                         "B[start:1508, end:1519, follow:faces]: seven eight\nB[start:1519, end:1525]: nine\n")
+        warned = edit.carried(made)
+        self.assertEqual(len(warned), 1, warned)                   # a line shown whole is not warned of; nor twice
+        self.assertIn("line 12 (B) keeps zoom 2 and offset 0.2/0.6 from line 10", warned[0])
+        self.assertIn("it follows faces, where the key was written it followed centre", warned[0])
+        self.assertIn("write zoom:1 and offset:0/0 on it", warned[0])
+
+    def test_a_zoom_held_through_one_shot_or_written_anew_is_not_warned_of(self):
+        from constructive_media.shorts import edit
+
+        # Played through from one line to the next, following the same: one camera move, as meant.
+        self.assertEqual(edit.carried(self.plan("A[start:0, end:4, follow:centre, zoom:2]: one\n"
+                                                "B[start:4, end:8]: two\n")), [])
+        # Written again on the line, or by a [frame] mark just before it.
+        self.assertEqual(edit.carried(self.plan("A[start:0, end:4, follow:centre, zoom:2]: one\n[cut]\n"
+                                                "B[start:30, end:34, follow:faces, zoom:1.1]: two\n")), [])
+        self.assertEqual(edit.carried(self.plan("A[start:0, end:4, follow:centre, zoom:2]: one\n"
+                                                "[frame follow:faces zoom:1]\nB[start:30, end:34]: two\n")), [])
+        # A small zoom is not worth a warning.
+        self.assertEqual(edit.carried(self.plan("A[start:0, end:4, follow:centre, zoom:1.1]: one\n[cut]\n"
+                                                "B[start:30, end:34, follow:faces]: two\n")), [])
+
+    def test_a_cut_to_another_moment_under_a_held_offset_is_warned_of(self):
+        from constructive_media.shorts import edit
+
+        warned = edit.carried(self.plan("[frame follow:centre]\nA[start:0, end:4, offset:-0.7/0]: one\n[cut]\n"
+                                        "B[start:40, end:44]: two\n"))
+        self.assertEqual(len(warned), 1, warned)
+        self.assertIn("offset -0.7/0 from line 7", warned[0])
+        self.assertIn("another moment of the recording", warned[0])
+        self.assertIn("write offset:0/0", warned[0])
+
     def test_eases(self):
         from constructive_media.shorts import edit
 

@@ -183,7 +183,7 @@ def _apart(jobs: list[tuple[Path, Path]], preview: bool, edit: Any) -> None:
 
 
 def _render(script: Path, target: Path, arguments: argparse.Namespace, edit: Any) -> dict[str, Any]:
-    from ..shorts import ShortsError, off_record_notes
+    from ..shorts import ShortsError, money_notes, off_record_notes
 
     try:
         told = edit.render(script, target, video=arguments.recording, font=arguments.font,
@@ -193,8 +193,23 @@ def _render(script: Path, target: Path, arguments: argparse.Namespace, edit: Any
             told["preview"] = str(edit.preview(told["output"]))
     except edit.EditError as error:
         raise ShortsError(str(error)) from None
-    told["notes"] = off_record_notes(script) + told["notes"]
+    told["notes"] = off_record_notes(script) + money_notes(script) + told["notes"]
     return told
+
+
+def grade_said(told: dict[str, Any]) -> str:
+    """The grade a short was made with, in a few words, so a grade left out is seen: `grade log`, `grade lut
+    show.cube, saturation 1.1`, `grade log on 2 of 5 lines`, or `no grade`."""
+    lines = told.get("graded") or []
+    if not lines:
+        return "no grade"
+    said = [", ".join(k if v is True else f"{k} {v}" for k, v in line.items() if k != "line") for line in lines]
+    kinds = list(dict.fromkeys(said))
+    if len(kinds) == 1:
+        every = len(lines) >= told.get("lines", len(lines))
+        return f"grade {kinds[0]}" + ("" if every else f" on {len(lines)} of {told['lines']} lines")
+    return "grades " + "; ".join(f"{kind} on {said.count(kind)} of {told.get('lines', len(lines))} lines"
+                                 for kind in kinds)
 
 
 def _say(told: dict[str, Any], *, notes: bool) -> None:
@@ -205,6 +220,7 @@ def _say(told: dict[str, Any], *, notes: bool) -> None:
                      f"; {told['overlays']} overlay" + ("s" if told["overlays"] != 1 else "") if told.get("overlays") else "",
                      f"; look {', '.join(Path(look).name for look in told['looks'])}" if told.get("looks") else "",
                      f"; from {len(told['videos'])} recordings" if len(told.get("videos") or []) > 1 else "",
+                     f"; {grade_said(told)}",
                      f"; small copy {Path(told['preview']).name}" if told.get("preview") else ""])
     print(f"{told['output']} ({told['seconds']:.1f} s, {told['size'][0]}x{told['size'][1]}): {told['lines']} lines, "
           f"{told['keys']} keys; joins: {joins}{extra}")

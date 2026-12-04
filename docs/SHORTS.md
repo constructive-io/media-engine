@@ -399,6 +399,24 @@ How it is made, in one pass of ffmpeg:
   short in the script times its words wrongly: keep the whole line's words. The render says which.
 - **Off the record.** A line that says "off the record", "we don't talk about this publicly" and the
   like (the list above) is warned of when the short is made; it is made all the same.
+- **Money.** A line that talks of a company's money is warned of too, for a short cut from a pitch or an
+  investor update that may be shared wider than its film: a raise ("fundraising", "raised $2M", "raising a
+  seed round"; not "raise your hand"), a round ("seed round", "funding round", "Series A", "pre-seed"), burn
+  ("burn rate", "our burn"), runway, a valuation ("valued at", "post-money", "cap table"), investors, and a sum
+  ("$40,000", "$2M", "two million dollars"). The list is `constructive_media/money.py`. Only the words are
+  read: the engine has no text recognition, so a figure in a slide's small print is not found. Look at the
+  slides of a short cut from a deck before it is shared.
+- **A zoom carried into a new framing.** A key holds across lines, so a `zoom:2` written on one line holds
+  into the lines after it. That is often meant (one push-in over two lines), and sometimes a surprise: the
+  next line is a close-up, and the zoom cuts off a forehead. The render warns when a zoom of 1.3 or more, or
+  an offset of 0.3 or more from the middle, written on an earlier line (or a `[frame]` mark before it) is
+  carried into a line that follows someone or something else than when it was written (`faces` after
+  `centre`, another person) or that is another moment of the recording, cut to. It names the line the key
+  came from; write `zoom:1` and `offset:0/0`, or the line's own framing, on it. A line shown whole (`fit`,
+  `wide`) is not warned of, since a zoom does nothing there, and each key is warned of once.
+- **The grade.** The render's line for each short says the grade it was made with (`grade log`, `grade lut
+  show.cube, saturation 1.1`, `grade log on 2 of 5 lines`) or `no grade`, so a short of log footage made
+  without its `[grade]` or its look is seen at once.
 - **Captions** are drawn as pictures by Pillow and laid over in the same pass, with the shade under
   them, and the overlays and the name cards over them. `card` and `chip` show up to three words (18 letters) at a time
   and change picture as each word is said; `pop` and `lines` show pieces of three and eight words.

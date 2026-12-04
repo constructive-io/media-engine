@@ -908,6 +908,18 @@ media shorts talk.mp4 out/ --aspect original --longest 90
   `shorts.json` (`left_out`, `off_record`), and the command prints them.
   `media shorts render` and `media fillers` warn of the same words. The list
   cannot know every secret: watch the shorts before anyone else does.
+- **Money talk:** `media shorts render` also warns of a company's money in a
+  line's words: a raise, a round ("seed round", "Series A"), burn, runway, a
+  valuation, investors, a sum ("$2M", "two million dollars")
+  (`constructive_media/money.py`). Only the words: a slide's small print is not
+  read, so look at the slides of a short cut from a deck or an investor update.
+- **A zoom carried into a new shot:** a `zoom:`/`offset:` holds across lines,
+  so a `zoom:2` on one line holds into the next. The render warns when such a
+  key is carried into a line that follows something else (faces after centre)
+  or is another moment of the recording, cut to, and names the line it came
+  from: write `zoom:1`/`offset:0/0` (or the line's own framing) on it.
+- **The render's line names the grade** (`grade log`, `no grade`): a short of
+  log footage that says `no grade` is missing its `[grade]` or its look.
 - **Read `index.md`** in the folder: each short's title, times and why it was
   picked. Watch a short before calling it good: counting finds lively stretches,
   not always the best ones.
