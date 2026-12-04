@@ -472,3 +472,74 @@ class AskedButNotSaid(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+@unittest.skipIf(np is None, "numpy is not installed")
+class Shots(unittest.TestCase):
+    """No flash in the picture: every shot between two joins at least the shortest allowed."""
+
+    def words(self, *spans):
+        from constructive_media.fillers.transcript import Token
+
+        return [Token("word", a, b, f"w{n}") for n, (a, b) in enumerate(spans)]
+
+    def test_a_short_shot_with_nothing_said_in_it_is_cut_with_its_neighbours(self):
+        from constructive_media.fillers.plan import Cut, kept, steady
+
+        tokens = self.words((0.0, 1.8), (3.5, 6.0))
+        # um (2.0-2.6), a breath kept (2.6-2.8), uh (2.8-3.3): the breath is a 0.2 s shot.
+        cuts = [Cut(2.0, 2.6, [0]), Cut(2.8, 3.3, [1])]
+        changed = steady(cuts, tokens, 6.0, 1.0)
+        self.assertEqual(len(cuts), 1)
+        self.assertEqual((cuts[0].start, cuts[0].end, cuts[0].edits), (2.0, 3.3, [0, 1]))
+        self.assertEqual(kept(cuts, 6.0), [(0.0, 2.0), (3.3, 6.0)])
+        self.assertIn("nothing is said", changed[0]["how"])
+
+    def test_a_short_shot_with_a_word_in_it_keeps_the_shorter_filler(self):
+        from constructive_media.fillers.plan import Cut, steady
+
+        tokens = self.words((0.0, 1.8), (2.6, 2.9), (3.9, 6.0))
+        cuts = [Cut(2.0, 2.5, [0]), Cut(3.0, 3.8, [1])]       # a 0.5 s shot holding one word
+        changed = steady(cuts, tokens, 6.0, 1.0)
+        self.assertEqual([(c.start, c.end) for c in cuts], [(3.0, 3.8)])   # the shorter cut is put back
+        self.assertEqual(changed[0]["edits"], [0])
+        self.assertIn("put back", changed[0]["how"])
+
+    def test_a_cut_asked_for_is_never_put_back(self):
+        from constructive_media.fillers.plan import Cut, steady
+
+        tokens = self.words((0.0, 1.8), (2.6, 2.9), (3.9, 6.0))
+        cuts = [Cut(2.0, 2.5, [0]), Cut(3.0, 3.8, [1])]
+        steady(cuts, tokens, 6.0, 1.0, keep=lambda c: c.edits == [0])
+        self.assertEqual([(c.start, c.end) for c in cuts], [(2.0, 2.5)])
+        both = [Cut(2.0, 2.5, [0]), Cut(3.0, 3.8, [1])]
+        told = steady(both, tokens, 6.0, 1.0, keep=lambda c: True)
+        self.assertEqual(len(both), 2)
+        self.assertIn("left short", told[0]["how"])
+
+    def test_joins_and_the_shortest_shot_are_counted(self):
+        from constructive_media.fillers.plan import Cut, shot_lengths, steady
+
+        tokens = self.words(*[(k * 2.0, k * 2.0 + 1.0) for k in range(10)])
+        # A cut every two seconds, and between some of them only 0.1 s kept.
+        cuts = [Cut(1.1, 1.9, [0]), Cut(2.0, 2.9, [1]), Cut(5.1, 5.6, [2]), Cut(5.7, 5.95, [3])]
+        before = shot_lengths(cuts, 20.0)
+        self.assertEqual(before["joins"], 4)
+        self.assertAlmostEqual(before["shortest"], 0.1, places=3)
+        steady(cuts, tokens, 20.0, 1.0)
+        after = shot_lengths(cuts, 20.0)
+        self.assertLess(after["joins"], 4)
+        self.assertGreaterEqual(after["shortest"], 1.0)
+        self.assertEqual(after["under_a_second"], 0)
+
+    def test_the_framing_is_held_before_it_changes_again(self):
+        from constructive_media.fillers.pipeline import MIN_FRAMING_S, closer_shots
+
+        # A join that jumps every 1.2 s: the framing may change only every MIN_FRAMING_S.
+        lengths, jumps = [1.2] * 12, [5.0] * 11
+        closer = closer_shots(lengths, jumps)
+        changes = [n for n in range(1, 12) if (n in closer) != (n - 1 in closer)]
+        self.assertTrue(changes)
+        at = [sum(lengths[:n]) for n in changes]
+        self.assertTrue(all(b - a >= MIN_FRAMING_S - 1e-9 for a, b in zip(at, at[1:])), at)
+        self.assertEqual(closer_shots([5.0, 5.0, 5.0], [5.0, 1.0]), {1, 2})   # a join that does not jump keeps it

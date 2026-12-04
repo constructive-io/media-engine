@@ -36,8 +36,11 @@ ROOM_MARGIN_S = 0.5
 JUMP = 2.0
 #: Above this the camera itself moved: a dissolve would ghost two framings, so it is a hard cut.
 CAMERA_MOVED = 8.0
-#: The shortest a framing is held before it may change again.
-MIN_FRAMING_S = 1.5
+#: The shortest a framing is held before it may change again, in seconds. At 1.5 s, a talk with a join every two
+#: or three seconds still changed framing at nearly every join, and looked jittery.
+MIN_FRAMING_S = 3.0
+#: Edits a person asked for, by name (`--remove`) or in the script: never put back to make a shot longer.
+ASKED = ("asked", "script")
 
 
 def analyse(clip: Path, out: Path, *, model: str, say=print) -> list[Token]:
@@ -99,7 +102,7 @@ def _spare_the_room(clip, tokens, edits, chosen, say) -> tuple[list[int], list[d
 def run(clip: str | Path, out: str | Path, *, level: str = "standard", gap: float | None = None,
         crossfade: float = 0.020, picture: str = "auto", punch_zoom: float = 1.15, model: str = "large-v3-turbo", dry_run: bool = False,
         script_file: str | Path | None = None, apply: str | Path | None = None, remove: Sequence[str] = (),
-        say=print) -> dict:
+        shortest_shot: float = plan.SHORTEST_SHOT, say=print) -> dict:
     clip, out = Path(clip).expanduser().resolve(), Path(out).expanduser().resolve()
     out.mkdir(parents=True, exist_ok=True)
     info = probe(clip)
@@ -130,6 +133,30 @@ def run(clip: str | Path, out: str | Path, *, level: str = "standard", gap: floa
     say(f"deciding ({level}): {len(chosen)} to cut, "
         f"{sum(e.ruling == decide.REVIEW and n not in chosen for n, e in enumerate(edits))} to review; "
         f"{len(cuts)} cuts, {sum(c.length for c in cuts):.1f}s")
+    shots_before = plan.shot_lengths(cuts, info.duration)
+    steadied: list[dict] = []
+    asked = lambda c: any(edits[n].kind in ASKED for n in c.edits)  # noqa: E731
+
+    def steady(join: bool) -> bool:
+        """No shot shorter than `shortest_shot` (a picture only: a sound file has no shots)."""
+        nonlocal chosen, removed
+        if not info.has_video or shortest_shot <= 0 or not cuts:
+            return False
+        done = plan.steady(cuts, tokens, info.duration, shortest_shot, keep=asked, join=join)
+        steadied.extend(done)
+        back = {n for d in done for n in d.get("edits", [])}
+        if back:
+            chosen = [n for n in chosen if n not in back]
+            removed = {i for n in chosen for i in edits[n].tokens}
+        return any("put_back" in d or "cut with" in d["how"] for d in done)
+
+    if steady(join=True):
+        after_ = plan.shot_lengths(cuts, info.duration)
+        seconds = lambda s: "-" if s is None else f"{s:.2f}s"  # noqa: E731
+        say(f"shots: {shots_before['joins']} joins, the shortest {seconds(shots_before['shortest'])}; at least "
+            f"{shortest_shot:g}s: {after_['joins']} joins, the shortest {seconds(after_['shortest'])}")
+    for found in _off_record(tokens, removed):
+        say(f"note: at {_clock(found.start)} someone says \"{found.text}\": what follows may be off the record")
 
     fillers = {i for e in edits if e.kind == "filler" for i in e.tokens}
     (out / "transcript_before.txt").write_text(_lines(tokens, set(), fillers))
@@ -167,6 +194,10 @@ def run(clip: str | Path, out: str | Path, *, level: str = "standard", gap: floa
             if not qa.mend(cuts, verdict, tokens):
                 break
             check_inside()
+            cut_sound = render.sound(source, info.rate, cuts)
+        # A cut moved or put back while listening can leave a shot short again: only put back now, as what is
+        # put back is the recording as it was, and needs no listening to.
+        if steady(join=False):
             cut_sound = render.sound(source, info.rate, cuts)
 
     # Written once listening back is over, so a cut put back is shown as kept.
@@ -212,6 +243,9 @@ def run(clip: str | Path, out: str | Path, *, level: str = "standard", gap: floa
         "chosen": chosen,
         "put_back": put_back,
         "kept_for_room": kept_for_room,
+        "shots": {"shortest_allowed": shortest_shot if info.has_video else None, "before": shots_before,
+                  "after": plan.shot_lengths(order, info.duration), "changed": steadied},
+        "off_record": [found.__dict__ for found in _off_record(tokens, removed)],
         "cuts": [{**c.json(), "at_in_cut": round(plan.to_output(c.start, order), 3),
                   "jump": round(jumps[n], 2) if jumps else None,
                   "picture": ("morph" if n in morphs else "punch in" if n + 1 in punches and n not in punches
@@ -223,6 +257,20 @@ def run(clip: str | Path, out: str | Path, *, level: str = "standard", gap: floa
     (out / "edl.json").write_text(json.dumps(edl, indent=2))
     report = _report(clip, info, tokens, edits, chosen, order, verdict, rounds, jumps, dissolve_at, level, remove,
                      morphs, judged, punches)
+    if info.has_video:
+        now = edl["shots"]["after"]
+        report += (f"\n## Shots\n\nNo shot shorter than {shortest_shot:g}s (`--shortest-shot`): a flash in the picture "
+                   f"looks jittery.\n\n| | Joins | Shortest shot | Shots under a second |\n| --- | --- | --- | --- |\n"
+                   + "".join(f"| {name} | {s['joins']} | " + (f"{s['shortest']:.2f}s" if s["shortest"] is not None else "-")
+                             + f" | {s['under_a_second']} |\n"
+                             for name, s in (("Before", shots_before), ("After", now))))
+        if steadied:
+            report += "\n" + "".join(f"- {_clock(d['at'])} in the recording, a {d['shot']:.2f}s shot: {d['how']}\n"
+                                     for d in steadied)
+    if edl["off_record"]:
+        report += ("\n## Off the record?\n\nSaid as not for everyone; the cut keeps it, so listen before it is "
+                   "shared:\n\n" + "".join(f"- {_clock(f['start'])} in the recording: \"{f['text']}\"\n"
+                                           for f in edl["off_record"]))
     if kept_for_room:
         report += "\n## Kept: the room\n\nNot cut, because it may be laughter or applause:\n\n" + "".join(
             f"- {k['start']:.2f}s in the recording ({k['why']}): {k['text']}\n" for k in kept_for_room)
@@ -234,21 +282,36 @@ def run(clip: str | Path, out: str | Path, *, level: str = "standard", gap: floa
     return edl
 
 
+def _off_record(tokens: Sequence[Token], removed: set[int]) -> list:
+    """Where the words kept say what follows is not for everyone (`constructive_media.offrecord`)."""
+    from .. import offrecord
+
+    return offrecord.found_in_words([{"start": t.start, "end": t.end, "text": t.text}
+                                     for i, t in enumerate(tokens) if t.kind == "word" and i not in removed])
+
+
+def closer_shots(lengths: Sequence[float], jumps: Sequence[float], hold: float = MIN_FRAMING_S) -> set[int]:
+    """Which shots are shown closer, given each shot's length in seconds and how much the picture jumps at each
+    join: in at a join that jumps, out at the next one that jumps, each framing held at least `hold` seconds. A
+    change of framing that comes back sooner reads as a flicker, not as a second camera."""
+    closer, inside = set(), False
+    since = float("inf")  # seconds shown since the framing last changed
+    for n in range(1, len(lengths)):
+        since += lengths[n - 1]
+        if jumps[n - 1] > JUMP and since >= hold:
+            inside, since = not inside, 0.0
+        if inside:
+            closer.add(n)
+    return closer
+
+
 def _punches(clip: Path, info, cuts, jumps: Sequence[float], zoom: float, say) -> dict:
     """The shots to show closer: in at a join that jumps, out at the next one that jumps."""
     from . import framing
 
     plan_ = render.shots(cuts, info.duration, info.fps)
-    closer, inside = set(), False
     fps = float(info.fps)
-    since = 1e9  # seconds shown since the framing last changed
-    for n in range(1, len(plan_)):
-        since += (plan_[n - 1].last - plan_[n - 1].first) / fps
-        # A change of framing that comes back within MIN_FRAMING_S reads as a flicker, not a camera.
-        if jumps[n - 1] > JUMP and since >= MIN_FRAMING_S:
-            inside, since = not inside, 0.0
-        if inside:
-            closer.add(n)
+    closer = closer_shots([(shot.last - shot.first) / fps for shot in plan_], jumps)
     out = {}
     finder = None
     with tempfile.TemporaryDirectory(prefix="fillers-faces-") as tmp:
