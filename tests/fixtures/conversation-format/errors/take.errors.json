@@ -55,11 +55,6 @@
     "message": "a camera is set between lines (`[camera …]`) or on a line (`camera:…`), not at a word"
   },
   {
-    "line": 14,
-    "text": "[sound best]",
-    "message": "`[sound best]` — cameras and microphones are recordings of a take: cut from one first, `[source take:NAME]`"
-  },
-  {
     "line": 15,
     "text": "[grade]",
     "message": "`[grade]` needs how, e.g. `[grade log]`, `[grade lut:looks/warm.cube]`, `[grade saturation:1.2]` or `[grade off]`"

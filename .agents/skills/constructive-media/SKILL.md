@@ -1005,6 +1005,13 @@ media shorts talk.mp4 out/ --aspect original --longest 90
   HOST[start:12:04.5, end:12:09]: So what changed?
   GUEST[start:12:09.2, end:12:21, camera:TIGHT]: We stopped losing data on Fridays.
   ```
+- **Sound made again apart from the picture** (voices cleaned or converted, a
+  mix from the sound desk, a stem), on the recording's timeline: `[sound
+  cleaned/mix.wav under:-14]` hears the lines after it through that file, the
+  recording's own sound 14 dB under it (the room), found from the script's
+  folder; `[sound best]` or a new `[source]` is the recording's own again. No
+  need to mux the mix into a copy of the video first. The render prints what
+  each line was heard through. (In a take, `[sound LABEL]` instead.)
 - **Colour**: footage that looks grey and washed out was shot in a log
   profile: `[grade log]` (the engine's own curve) fixes it; `[grade
   lut:looks/show.cube]` for a show's LUT; `contrast:`, `saturation:` (1 is as

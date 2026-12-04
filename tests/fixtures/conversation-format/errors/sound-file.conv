@@ -1,0 +1,14 @@
+@characters
+HOST: { persona: host }
+---
+[source talk.mp4]
+[sound]
+[sound mix]
+[sound best under:-14]
+[sound mix.wav under:-80]
+[sound mix.wav under:loud]
+[sound mix.wav over:-3]
+[sound a.wav b.wav]
+[source take:panel-01]
+[sound LAV1 under:-12]
+HOST[start:1, end:2]: Done.

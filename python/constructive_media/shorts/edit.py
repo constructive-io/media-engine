@@ -37,6 +37,9 @@ How it is made, in one pass of ffmpeg:
 - **Sound.** Laid out on its own: each line's sound runs to the middle of its join, moved by `lead:`
   (the next line is heard first, a J-cut) or `trail:` (this one runs on, an L-cut), with a crossfade the
   length of the join (or a few hundredths of a second at a cut). Then made as loud as `[output loud:]`.
+  `[sound FILE]` hears the lines after it through another file laid on the recording's timeline (cleaned voices, a
+  stem), with `under:DB` the recording's own sound that far below it; `[sound best]` (or a new `[source]`) is the
+  recording's own again.
 - **Captions.** Each line's words, drawn by Pillow, in the script's words (so a word mended in the script is
   mended on screen). `pop` and `lines`: pieces of three and of eight words, the longest word of each in
   `highlight:`. `card` and `chip` (constructive_media.captions): up to three words at a time, the word being
@@ -150,6 +153,7 @@ def plan(script: str | Path, *, video: str | Path | None = None,
         raise EditError(str(error)) from None
     source, output, captions = None, {}, {"style": "pop"}
     take, camera, heard_as = None, None, "best"            # a take's name, and what its lines are seen and heard through
+    dubbed: dict[str, Any] | None = None                   # a file of sound the lines are heard through, not a take
     graded: dict[str, Any] = {}                             # the grade from here, and each camera's own
     by_camera: dict[str, dict[str, Any]] = {}
     clips: list[dict[str, Any]] = []
@@ -165,10 +169,13 @@ def plan(script: str | Path, *, video: str | Path | None = None,
             kind, data = item["kind"], item["data"]
             if kind == "source":
                 source, take = data.get("file"), data.get("take")
+                dubbed, heard_as = None, "best"             # a new recording is heard as itself until said
             elif kind == "camera":
                 camera = data["camera"]
             elif kind == "sound":
                 heard_as = data["sound"]
+                if take is None:
+                    dubbed = None if data["sound"] == "best" else _dub(data, path, item["line"])
             elif kind == "grade":
                 mine = {k: v for k, v in data.items() if k != "camera"}
                 if "camera" in data:
@@ -210,7 +217,7 @@ def plan(script: str | Path, *, video: str | Path | None = None,
                       "names": [(word, {**named, **data}) for word, data in _inline_frames(item, "name")],
                       "join": join or {"kind": "cut", "written": False},
                       "hold": float(o.get("hold", hold)),
-                      "camera": o.get("camera", camera), "heard_as": o.get("sound", heard_as),
+                      "camera": o.get("camera", camera), "heard_as": o.get("sound", heard_as), "dubbed": dubbed,
                       "graded": (graded, by_camera, _line_grade(o.get("grade"), path, item["line"]))})
         join = None
         written += len(clips[-1]["overlays"])
@@ -267,6 +274,17 @@ def plan(script: str | Path, *, video: str | Path | None = None,
             "loud": float(output.get("loud", -14.0)), "captions": captions, "clips": clips, "keys": keys,
             "names": sorted(shown, key=lambda n: n["from"]), "overlays": laid, "looks": looked,
             "timed_by": timed_by, "seconds": round(clips[-1]["at"] + clips[-1]["seconds"], 3)}
+
+
+def _dub(data: dict[str, Any], script: Path, line: int) -> dict[str, Any]:
+    """`[sound FILE under:DB]` outside a take: the file of sound, found from the script's folder, and how far under it
+    the recording's own sound plays (None for not at all)."""
+    from .looks import _beside
+
+    heard = _beside(script, data["sound"])
+    if not heard.is_file():
+        raise EditError(f"{script.name}, line {line}: [sound {data['sound']}]: no such file of sound (looked for {heard})")
+    return {"file": heard, "under": data.get("under"), "where": f"{script.name}, line {line}"}
 
 
 def _line_grade(said: str | None, script: Path, line: int) -> str | None:
@@ -995,6 +1013,8 @@ def render(script: str | Path, target: str | Path, *, video: str | Path | None =
     framed: list[dict[str, Any]] = []
     heard_told: list[dict[str, Any]] = []
     graded_told: list[dict[str, Any]] = []
+    dubbed_told: list[dict[str, Any]] = []
+    under_lines: list[int] = []
     known: dict[Path, Any] = {}
     span = made["seconds"]
 
@@ -1022,8 +1042,10 @@ def render(script: str | Path, target: str | Path, *, video: str | Path | None =
             mine = own(clip, offset)
             sound, heard = clip["sound"], sounds[k]
             together = heard is not None and heard["file"] == file and heard["offset"] == offset
-            first = max(min(mine["a"], sound["from"] - offset) if together else mine["a"], 0.0)
-            last = max(mine["b"], sound["from"] - offset + sound["seconds"]) if together else mine["b"]
+            # The recording's own sound under a file of sound is read from the picture's input, so it covers both.
+            beneath = heard is not None and heard.get("under") is not None and heard.get("own") == file
+            first = max(min(mine["a"], sound["from"] - offset) if together or beneath else mine["a"], 0.0)
+            last = max(mine["b"], sound["from"] - offset + sound["seconds"]) if together or beneath else mine["b"]
             inputs += ["-ss", f"{first:.3f}", "-t", f"{last - first:.3f}", "-i", file]
             picture, count = count, count + 1
             spans = follows(keys, clip)
@@ -1054,6 +1076,13 @@ def render(script: str | Path, target: str | Path, *, video: str | Path | None =
                 count += 1
             else:
                 sounds[k] = None
+            if sounds[k] is not None and beneath:
+                graph.append(_sound(k, placed, placed["from"] - first, source=picture, gain=heard["under"],
+                                    name=f"u{k}"))
+                under_lines.append(k)
+            if sounds[k] is not None and clip.get("dubbed"):
+                dubbed_told.append({"line": clip["line"], "who": clip["who"], "sound": heard["told"],
+                                    "under": heard.get("under") if beneath else None})
         joined = _joins(clips, graph)
         overlay = None
         if made["captions"].get("style", "pop") != "off" or made["names"] or made["overlays"]:
@@ -1065,8 +1094,8 @@ def render(script: str | Path, target: str | Path, *, video: str | Path | None =
         audio = []
         heard_lines = [k for k in range(len(clips)) if sounds[k] is not None]
         if heard_lines:
-            mixed = "".join(f"[a{k}]" for k in heard_lines)
-            graph.append(f"{mixed}amix=inputs={len(heard_lines)}:normalize=0:duration=longest,"
+            mixed = "".join(f"[a{k}]" for k in heard_lines) + "".join(f"[u{k}]" for k in under_lines)
+            graph.append(f"{mixed}amix=inputs={len(heard_lines) + len(under_lines)}:normalize=0:duration=longest,"
                          f"loudnorm=I={made['loud']:g}:TP=-1.0:LRA=11,apad[aout]")
             audio = ["-map", "[aout]", "-c:a", "aac", "-b:a", "160k", "-ar", "48000"]
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -1092,6 +1121,8 @@ def render(script: str | Path, target: str | Path, *, video: str | Path | None =
             "looks": made["looks"],
             "joins": [c["join"] for c in clips[1:]], "keys": len(keys), "framed": framed, "notes": notes,
             "graded": graded_told}
+    if dubbed_told:
+        told["dubbed"] = dubbed_told
     if shot is not None:
         told.update(take=made["take"], heard=heard_told)
     return told
@@ -1118,14 +1149,34 @@ def _from(sound: dict[str, Any], start: float) -> dict[str, Any]:
 def _sounds(made: dict[str, Any], work: Path, notes: list[str],
             progress: Callable[[str], None] | None) -> list[dict[str, Any] | None]:
     """What each line is heard through: a file, where its own time is in the short's source (`offset`), and what
-    to call it. A single recording's own sound, when it has one; for a take, the recording chosen for the line, or
+    to call it. A single recording's own sound, when it has one, or the file of sound `[sound FILE]` names (with
+    `under`, how far below it the recording's own plays, and `own`, that recording); for a take, the recording chosen for the line, or
     its microphones mixed to follow whoever speaks (made into `work`), each turned up or down to even them out."""
     shot, clips = made["shoot"], made["clips"]
     if shot is None:
-        file = clips[0]["seen"]["file"]
-        found = ffmpeg.probe(file)
-        has = bool(found and found.has_audio)
-        return [{"file": file, "offset": 0.0, "told": file.name, "why": ""} if has else None for _ in clips]
+        each: list[dict[str, Any] | None] = []
+        has: dict[Path, bool] = {}
+
+        def sounds(file: Path) -> bool:
+            if file not in has:
+                found = ffmpeg.probe(file)
+                has[file] = bool(found and found.has_audio)
+            return has[file]
+
+        for clip in clips:
+            own, dub = clip["seen"]["file"], clip.get("dubbed")
+            if dub is None:
+                each.append({"file": own, "offset": 0.0, "told": own.name, "why": ""} if sounds(own) else None)
+                continue
+            if not sounds(dub["file"]):
+                raise EditError(f"{dub['where']}: [sound {dub['file'].name}]: no sound in it to hear")
+            under = dub["under"]
+            if under is not None and not sounds(own):
+                notes.append(f"line {clip['line']}: {own.name} has no sound of its own to play under {dub['file'].name}")
+                under = None
+            each.append({"file": dub["file"], "offset": 0.0, "told": dub["file"].name, "under": under, "own": own,
+                         "why": f"[sound], its own sound {-under:g} dB under" if under is not None else "[sound]"})
+        return each
     from . import shoot as shooting
 
     out: list[dict[str, Any] | None] = []
@@ -1242,9 +1293,10 @@ def _graph_file(script: Path) -> list[str | Path]:
     return ["-/filter_complex", script]
 
 
-def _sound(k: int, sound: dict[str, Any], skip: float, source: int | None = None, gain: float = 0.0) -> str:
+def _sound(k: int, sound: dict[str, Any], skip: float, source: int | None = None, gain: float = 0.0,
+           name: str | None = None) -> str:
     """One clip's sound, from input `source` (`k` unless given): its stretch, turned up or down by `gain` dB, faded
-    at each end as its joins say, placed where it is heard."""
+    at each end as its joins say, placed where it is heard, as `[a{k}]` (or `[{name}]`)."""
     chain = [f"[{k if source is None else source}:a:0]atrim=start={max(skip, 0.0):.3f}:duration={sound['seconds']:.3f}",
              "asetpts=PTS-STARTPTS", "aresample=48000", "aformat=channel_layouts=stereo"]
     if gain:
@@ -1255,7 +1307,7 @@ def _sound(k: int, sound: dict[str, Any], skip: float, source: int | None = None
         chain.append(f"afade=t=out:st={max(sound['seconds'] - sound['fade_out'], 0):.3f}:d={sound['fade_out']:.3f}"
                      ":curve=qsin")
     chain.append(f"adelay=delays={round(sound['at'] * 1000)}:all=1")
-    return ",".join(chain) + f"[a{k}]"
+    return ",".join(chain) + f"[{name or f'a{k}'}]"
 
 
 def _joins(clips: Sequence[dict[str, Any]], graph: list[str]) -> str:

@@ -1,0 +1,16 @@
+# A short heard through a cleaned mix of the same recording, its own sound low under it.
+@characters
+HOST:  { persona: host }
+GUEST: { persona: guest }
+---
+[source panel.mp4]
+[output 9:16 loud:-14]
+[sound cleaned/mix.wav under:-14]
+HOST[start:12:04.5, end:12:09]: So what changed?
+GUEST[start:12:09.2, end:12:21]: We stopped shipping on Fridays.
+[sound "voices only.wav"]
+HOST[start:12:21, end:12:24]: And it stuck?
+[sound best]
+GUEST[start:12:24, end:12:30]: It did.
+[sound ./under:1.wav]
+HOST[start:12:30, end:12:31]: Good.

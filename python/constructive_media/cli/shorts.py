@@ -215,6 +215,9 @@ def _say(told: dict[str, Any], *, notes: bool) -> None:
     for heard in told.get("heard", []):
         print(f"  line {heard['line']} ({heard['who']}): seen through {heard['camera']} ({heard['camera_why']}), "
               f"heard through {heard['sound']} ({heard['sound_why']})")
+    for dubbed in told.get("dubbed", []):
+        print(f"  line {dubbed['line']} ({dubbed['who']}): heard through {dubbed['sound']}"
+              + (f", its own sound {-dubbed['under']:g} dB under" if dubbed.get("under") is not None else ""))
     for graded in told.get("graded", []):
         print(f"  line {graded['line']} graded: " + ", ".join(k if v is True else f"{k} {v}" for k, v in graded.items()
                                                              if k != "line"))
