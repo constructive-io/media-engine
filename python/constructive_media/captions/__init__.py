@@ -97,8 +97,9 @@ class CaptionError(RuntimeError):
 
 
 def words_of(recording: str | Path, *, settings: Settings | None = None, transcriber: Any = None,
-             language: str = "en") -> list[dict[str, Any]]:
-    """Every word said in `recording`, with when it starts and ends, in seconds: `{"start", "end", "text"}`."""
+             language: str = "en", glossary: Any = None) -> list[dict[str, Any]]:
+    """Every word said in `recording`, with when it starts and ends, in seconds: `{"start", "end", "text"}`.
+    `glossary` (`transcription.glossary`) gives the recogniser names to listen for and mends those misheard."""
     from ..transcription import clean
     from ..transcription import transcriber as default_transcriber
 
@@ -106,8 +107,18 @@ def words_of(recording: str | Path, *, settings: Settings | None = None, transcr
     if not source.is_file():
         raise CaptionError(f"{source}: no such recording")
     listens = transcriber if transcriber is not None else default_transcriber(settings=settings)
-    words = []
-    for segment in clean(listens.transcribe(source, language=language)):
+    prompt = glossary.prompt if glossary is not None else None
+    heard = listens.transcribe(source, language=language, prompt=prompt) if prompt else \
+        listens.transcribe(source, language=language)
+    segments = clean(heard, prompt)
+    return words_in(glossary.mend_segments(segments) if glossary is not None else segments)
+
+
+def words_in(segments: Any) -> list[dict[str, Any]]:
+    """The words of transcribed segments, with when each starts and ends: `{"start", "end", "text"}`; a mark of
+    punctuation heard on its own goes on the word before."""
+    words: list[dict[str, Any]] = []
+    for segment in segments:
         heard = segment.words or ()
         if not heard and segment.text.strip():
             # A recogniser that gives no words: the segment's text, spread evenly over its time.

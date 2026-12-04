@@ -32,8 +32,14 @@ def register(commands: Any) -> None:
                     "sounds like a persona in the voice library is noted beside it, never named for you. "
                     "The script reads back with media conv.",
     )
-    command.add_argument("recording", help="a sound or video file")
-    command.add_argument("output", help="the .conv file to write")
+    command.add_argument("recording", help="a sound or video file; or, with --glossary, a script (.conv) or words "
+                         "file (.json) already written, to mend without hearing it again")
+    command.add_argument("output", help="the .conv file to write (with a words file to mend, the .json)")
+    command.add_argument("--glossary", metavar="FILE", help="names the recogniser mishears, one a line: "
+                         "`heard => written`, or a name alone to listen for; each is mended in what is written")
+    command.add_argument("--save-words", metavar="FILE", help="also keep every word heard, with when it was said, "
+                         "as `media captions --save-words` does (RECORDING.words.json beside the recording is "
+                         "where `media shorts` looks)")
     command.add_argument("--voices", type=people, metavar="N", help="how many people speak, when you know")
     command.add_argument("--language", default="en", help="the language spoken (default: en)")
     command.add_argument("--whole-segments", action="store_true",
@@ -260,10 +266,18 @@ def run_life(arguments: argparse.Namespace) -> int:
 
 def run_transcript(arguments: argparse.Namespace) -> int:
     from ..conv import written
+    from ..transcription import glossary as names
 
     if not os.path.isfile(arguments.recording):
         print(f"media: {arguments.recording}: no such file", file=sys.stderr)
         return 2
+    try:
+        glossary = names.read(arguments.glossary) if arguments.glossary else None
+    except names.GlossaryError as error:
+        print(f"media: --glossary {error}", file=sys.stderr)
+        return 2
+    if arguments.recording.lower().endswith((".conv", ".json")):
+        return _mend(arguments.recording, arguments.output, glossary)
     from .. import ffmpeg
 
     found = ffmpeg.probe(arguments.recording)
@@ -274,6 +288,7 @@ def run_transcript(arguments: argparse.Namespace) -> int:
     try:
         told = written.write(arguments.recording, arguments.output, voices=arguments.voices,
                              language=arguments.language, by_word=not arguments.whole_segments,
+                             glossary=glossary, words=arguments.save_words,
                              word_settings={"step": arguments.word_step, "around": arguments.word_around,
                                             "margin": arguments.word_margin, "shortest": arguments.shortest_run})
     except OSError as error:
@@ -283,4 +298,45 @@ def run_transcript(arguments: argparse.Namespace) -> int:
           + (f", {told['unknown']} lines nobody could be told from" if told["unknown"] else ""))
     for who, offered in told["offers"].items():
         print(f"  {who} sounds like " + ", or ".join(f"{name} ({alike:.2f})" for name, alike in offered))
+    if arguments.save_words:
+        print(f"  the words heard are kept in {arguments.save_words}")
+    return 0
+
+
+def _mend(given: str, output: str, glossary: Any) -> int:
+    """A script or words file already written, its names mended by a glossary, written to `output`."""
+    from pathlib import Path
+
+    from .. import captions
+
+    if glossary is None:
+        print(f"media: {given} is written already: give --glossary to mend its names, or a recording to hear",
+              file=sys.stderr)
+        return 2
+    source, target = Path(given).expanduser(), Path(output).expanduser()
+    if source.suffix.lower() == ".json":
+        try:
+            words = captions.load_words(source)
+        except captions.CaptionError as error:
+            print(f"media: {error}", file=sys.stderr)
+            return 2
+        mended = glossary.mend_words(words)
+        captions.save_words(mended, target)
+        heard = {(w["start"], w["end"], w["text"]) for w in words}
+        changed = sum(1 for w in mended if (w["start"], w["end"], w["text"]) not in heard)
+    else:
+        from ..conv import ConvError, parse
+
+        text = source.read_text(encoding="utf-8")
+        mended_text = glossary.mend_script(text)
+        try:
+            parse(mended_text, source=str(target), strict=False)
+        except ConvError as error:
+            print(f"media: the mended script does not read: {error}", file=sys.stderr)
+            return 1
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(mended_text, encoding="utf-8")
+        changed = sum(1 for a, b in zip(text.splitlines(), mended_text.splitlines()) if a != b)
+    print(f"{target}: {changed} {'word' if source.suffix.lower() == '.json' else 'line'}{'' if changed == 1 else 's'} "
+          f"mended by the glossary")
     return 0
