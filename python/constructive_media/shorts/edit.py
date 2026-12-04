@@ -6,7 +6,8 @@
 
     [source ../talk.mp4]
     [output 9:16 loud:-14]
-    [captions pop]
+    [captions card accent:#e4572e]
+    [name Jo Example | Guest, Example Labs for:3]
     [frame follow:faces]
     GUEST[start:1:02.5, end:1:09, zoom:1->1.3]: Postgres was built at Berkeley.      # a push-in
     [join dissolve for:0.4]
@@ -21,8 +22,8 @@ How it is made, in one pass of ffmpeg:
   through the pause between them (up to BRIDGE seconds), so a short plays as it was said; `[cut]` between
   them cuts the pause out.
 - **Framing.** `zoom`, `x` and `y` are keys on one timeline across the short (a value holds until the
-  next key), each reached from the last with its ease. A key at a word is timed by spreading the line's
-  time over its letters. The frame is a window of the output's shape moved over the picture each frame (a
+  next key), each reached from the last with its ease. A key at a word is timed by when the word was said
+  (see Words), or else by spreading the line's time over its letters. The frame is a window of the output's shape moved over the picture each frame (a
   `perspective` warp evaluated per frame, so moves are smooth to the sub-pixel). `follow` says where the
   window's middle is: `faces` (the face path `media shorts` grades best), `group`, `centre`, `wide` and
   `fit` (the whole picture over a blur of itself), or a character: their face, when the engine can tell
@@ -34,8 +35,16 @@ How it is made, in one pass of ffmpeg:
 - **Sound.** Laid out on its own: each line's sound runs to the middle of its join, moved by `lead:`
   (the next line is heard first, a J-cut) or `trail:` (this one runs on, an L-cut), with a crossfade the
   length of the join (or a few hundredths of a second at a cut). Then made as loud as `[output loud:]`.
-- **Captions.** Each line's words in pieces (`pop`: three words, `lines`: eight), timed by their letters,
-  drawn by Pillow; `colour:`, `size:`, `font:` and `highlight:` (the longest word of each piece).
+- **Captions.** Each line's words, drawn by Pillow, in the script's words (so a word mended in the script is
+  mended on screen). `pop` and `lines`: pieces of three and of eight words, the longest word of each in
+  `highlight:`. `card` and `chip` (constructive_media.captions): up to three words at a time, the word being
+  said in `accent:`, with `box:`, `upper`, `at:` and `shade:`. Then `size:`, `colour:` and `font:` for all.
+- **Name cards.** `[name TITLE | SUBTITLE]` shows a name card from where it is written (`<name …>` in a line:
+  from that word) for `for:` seconds (3), at `at:` (`upper`), in `accent:` (the captions' accent).
+- **Words.** A line's words are timed by when each was said when the recording's words are known: a words
+  file (`captions.save_words`), by default RECORDING.words.json beside it, or heard once with `transcribe=True`
+  and kept there. The words heard are matched to the script's; those that don't match are spread over the
+  time between their neighbours. With no words, each line's time is spread over its letters.
 """
 
 from __future__ import annotations
@@ -69,7 +78,15 @@ XFADE = {
 #: The crossfade of the sound at a plain cut, and at a J- or L-cut, in seconds.
 CUT_FADE, OVERLAP_FADE = 0.02, 0.08
 #: Words in a caption, by style.
-CAPTION_WORDS = {"pop": 3, "lines": 8}
+CAPTION_WORDS = {"pop": 3, "lines": 8, "card": 3, "chip": 3}
+#: Letters in a caption, at most, in the styles drawn a word at a time.
+CAPTION_LETTERS = 18
+#: How long a name card shows, unless its `for:` says.
+NAME_FOR = 3.0
+#: A pause shorter than this between two pieces of a caption is covered by the first.
+PAUSE = 0.6
+#: How long the last piece of a line stays after its last word, inside the line.
+HOLD = 0.35
 #: Where a face sits in a window that follows it and is zoomed in: its middle this share of the window below
 #: the window's middle (a little above it, as a camera operator frames a head).
 HEADROOM = 0.1
@@ -84,9 +101,12 @@ class EditError(RuntimeError):
 # --------------------------------------------------------------------------------------------- the plan
 
 
-def plan(script: str | Path, *, video: str | Path | None = None) -> dict[str, Any]:
+def plan(script: str | Path, *, video: str | Path | None = None,
+         words: Sequence[dict[str, Any]] | None = None) -> dict[str, Any]:
     """What a script asks for: the recording, the lines (clips) in order, how each joins the last, the keys
-    on the short's timeline, the captions and what is made. Times are worked out; nothing is made."""
+    on the short's timeline, the captions, the name cards and what is made. Times are worked out; nothing is
+    made. `words` are the recording's words, with when each was said (`captions.words_of`): a line's words are
+    timed by them, else by its letters."""
     from ..conv import ConvError, parse
 
     path = Path(script).expanduser()
@@ -99,6 +119,7 @@ def plan(script: str | Path, *, video: str | Path | None = None) -> dict[str, An
     source, output, captions = None, {}, {"style": "pop"}
     clips: list[dict[str, Any]] = []
     frames: list[tuple[int, dict[str, Any]]] = []          # each [frame], with the clip it comes before
+    names: list[tuple[int, dict[str, Any]]] = []           # each [name], with the clip it comes before
     join: dict[str, Any] | None = None
     hold = 1.0
     for item in scene["items"]:
@@ -115,6 +136,8 @@ def plan(script: str | Path, *, video: str | Path | None = None) -> dict[str, An
                 hold = float(data.get("hold", hold))
             elif kind in ("cut", "join"):
                 join = data
+            elif kind == "name":
+                names.append((len(clips), data))
             continue
         if item["type"] != "line":
             continue
@@ -122,11 +145,12 @@ def plan(script: str | Path, *, video: str | Path | None = None) -> dict[str, An
         if "start" not in o or "end" not in o:
             raise EditError(f"{path.name}, line {item['line']}: a line in a short says where it was said "
                             "(`start:` and `end:`)")
-        words = " ".join(s["text"] for s in item["segments"] if s["type"] == "text").split()
+        said = " ".join(s["text"] for s in item["segments"] if s["type"] == "text").split()
         clips.append({"line": item["line"], "who": item["speaker"], "start": float(o["start"]),
                       "end": float(o["end"]), "a": float(o.get("in", o["start"])),
-                      "b": float(o.get("out", o["end"])), "words": words, "keys": item.get("keys", []),
-                      "inline": _inline_frames(item), "join": join or {"kind": "cut", "written": False},
+                      "b": float(o.get("out", o["end"])), "words": said, "keys": item.get("keys", []),
+                      "inline": _inline_frames(item), "names": _inline_frames(item, "name"),
+                      "join": join or {"kind": "cut", "written": False},
                       "hold": float(o.get("hold", hold))})
         join = None
     if not clips:
@@ -143,22 +167,28 @@ def plan(script: str | Path, *, video: str | Path | None = None) -> dict[str, An
     if aspect is None and "width" in output:
         aspect = next((a for a, s in SIZES.items() if s[0] * output["height"] == s[1] * output["width"]), "custom")
     aspect = aspect or "9:16"
+    for clip in clips:
+        clip["timed"] = timed(clip["words"], clip["start"], clip["end"], words)
     _bridge(clips)
     _place(clips)
     keys = _keys(clips, frames)
+    end = clips[-1]["at"] + clips[-1]["seconds"]
+    shown = [{**data, "from": clips[index]["at"] if index < len(clips) else end} for index, data in names]
+    shown += [{**data, "from": round(word_time(clip, word), 4)} for clip in clips for word, data in clip["names"]]
     return {"script": str(path), "video": str(recording), "characters": list(scene["characters"]),
             "aspect": aspect, "size": (output["width"], output["height"]) if "width" in output else None,
             "loud": float(output.get("loud", -14.0)), "captions": captions, "clips": clips, "keys": keys,
+            "names": sorted(shown, key=lambda n: n["from"]), "timed_by": "words" if words else "letters",
             "seconds": round(clips[-1]["at"] + clips[-1]["seconds"], 3)}
 
 
-def _inline_frames(item: dict[str, Any]) -> list[tuple[int, dict[str, Any]]]:
-    """The `<frame …>` marks inside a line, with the word each stands before."""
+def _inline_frames(item: dict[str, Any], kind: str = "frame") -> list[tuple[int, dict[str, Any]]]:
+    """The `<frame …>` marks (or another kind) inside a line, with the word each stands before."""
     found, said = [], 0
     for segment in item["segments"]:
         if segment["type"] == "text":
             said += len(segment["text"].split())
-        elif segment["type"] == "mark" and segment["kind"] == "frame":
+        elif segment["type"] == "mark" and segment["kind"] == kind:
             found.append((said, segment["data"]))
     return found
 
@@ -214,12 +244,51 @@ def _place(clips: list[dict[str, Any]]) -> None:
                          "fade_in": round(fades[k], 3), "fade_out": round(fades[k + 1], 3)}
 
 
+def _bare(word: str) -> str:
+    return re.sub(r"[^\w]", "", word.lower())
+
+
+def timed(words: Sequence[str], start: float, end: float,
+          heard: Sequence[dict[str, Any]] | None = None) -> list[tuple[float, float]]:
+    """When each of a line's words is said in the recording, (start, end): from the words heard there where
+    they match the line's, the rest spread by their letters over the time between their neighbours. With none
+    heard, the line's time spread over its letters."""
+    from difflib import SequenceMatcher
+
+    found: list[tuple[float, float] | None] = [None] * len(words)
+    near = [w for w in heard or () if start <= (w["start"] + w["end"]) / 2 <= end]
+    if near:
+        matched = SequenceMatcher(None, [_bare(w) for w in words], [_bare(w["text"]) for w in near], autojunk=False)
+        for block in matched.get_matching_blocks():
+            for k in range(block.size):
+                said = near[block.b + k]
+                found[block.a + k] = (min(max(said["start"], start), end), min(max(said["end"], start), end))
+    k = 0
+    while k < len(words):
+        if found[k] is not None:
+            k += 1
+            continue
+        j = k
+        while j < len(words) and found[j] is None:
+            j += 1
+        low = found[k - 1][1] if k else start            # type: ignore[index]
+        high = max(found[j][0] if j < len(words) else end, low)  # type: ignore[index]
+        letters = [len(w) + 1 for w in words[k:j]]
+        at = low
+        for n, count in enumerate(letters):
+            step = (high - low) * count / sum(letters)
+            found[k + n] = (at, at + step)
+            at += step
+        k = j
+    return found  # type: ignore[return-value]
+
+
 def word_time(clip: dict[str, Any], word: int) -> float:
-    """When, in the short, word `word` of a line starts: its share of the line's letters, on the line's time."""
-    letters = [len(w) + 1 for w in clip["words"]] or [1]
-    share = sum(letters[:word]) / sum(letters)
-    said = clip["start"] + (clip["end"] - clip["start"]) * share
-    return clip["at"] + min(max(said - clip["a"], 0.0), clip["seconds"])
+    """When, in the short, word `word` of a line starts: when it was said (`timed`), and at the line's end
+    after its last word."""
+    said = clip.get("timed") or timed(clip["words"], clip["start"], clip["end"])
+    when = said[word][0] if word < len(said) else (clip["end"] if said else clip["start"])
+    return clip["at"] + min(max(when - clip["a"], 0.0), clip["seconds"])
 
 
 def _keys(clips: list[dict[str, Any]], frames: list[tuple[int, dict[str, Any]]]) -> list[dict[str, Any]]:
@@ -469,14 +538,68 @@ def people(source: Path, made: dict[str, Any], share: float, progress: Callable[
 LARGEST = 4096
 
 
+def words_file(recording: str | Path) -> Path:
+    """Where a recording's words are kept, beside it: talk.mp4's in talk.words.json."""
+    held = Path(recording).expanduser()
+    return held.with_name(held.stem + ".words.json")
+
+
+def _heard(source: Path, words: Any, transcribe: bool, transcriber: Any, settings: Settings | None,
+           progress: Callable[[str], None] | None, notes: list[str]) -> list[dict[str, Any]] | None:
+    """The recording's words, with when each was said: given, read from a words file, or heard once and kept."""
+    from .. import captions as said
+
+    if words is False:
+        return None
+    if isinstance(words, (list, tuple)):
+        return list(words)
+    if words is not None:
+        try:
+            return said.load_words(words)
+        except said.CaptionError as error:
+            raise EditError(str(error)) from None
+    kept = words_file(source)
+    if kept.is_file():
+        try:
+            return said.load_words(kept)
+        except said.CaptionError as error:
+            notes.append(f"captions timed by letters: {error}")
+            return None
+    if not transcribe:
+        return None
+    if progress:
+        progress(f"hearing {source.name} once for its words (kept as {kept.name})")
+    try:
+        heard = said.words_of(source, settings=settings, transcriber=transcriber)
+    except Exception as error:   # noqa: BLE001 - no transcription here means letters, as before
+        notes.append(f"captions timed by letters: the words could not be heard ({error})")
+        return None
+    try:
+        said.save_words(heard, kept)
+    except OSError as error:
+        notes.append(f"the words were not kept beside the recording ({error.strerror or error})")
+    return heard
+
+
 def render(script: str | Path, target: str | Path, *, video: str | Path | None = None, finder: Any = None,
            font: str | Path | None = None, captions: bool = True, settings: Settings | None = None,
-           progress: Callable[[str], None] | None = None) -> dict[str, Any]:
+           progress: Callable[[str], None] | None = None, words: Any = None, transcribe: bool = False,
+           transcriber: Any = None) -> dict[str, Any]:
     """Make the short a script describes into `target`, and say what was made. `font` and `captions=False`
-    win over the script's `[captions]`."""
+    win over the script's `[captions]`.
+
+    `words` are the recording's words, to time captions and keys at words by: a list (`captions.words_of`), a
+    words file, or False for none. By default they are read from the words file beside the recording
+    (`words_file`), when there is one; with `transcribe`, the recording is heard once to make it (with
+    `transcriber`, or the configured one). Without them, a line's time is spread over its letters."""
     from . import _finder
 
+    notes: list[str] = []
     made = plan(script, video=video)
+    if words is not False and Path(made["video"]).is_file():
+        heard = _heard(Path(made["video"]), words, transcribe, transcriber, settings, progress, notes)
+        if heard:
+            made = plan(script, video=video, words=heard)
     if not captions:
         made["captions"] = {"style": "off"}
     if font is not None:
@@ -505,7 +628,6 @@ def render(script: str | Path, target: str | Path, *, video: str | Path | None =
     whom = {w for clip in clips for _, _, w in follows(keys, clip)}
     needs_faces = any(w not in ("centre", "wide", "fit") for w in whom)
     finder = finder if finder is not None or not needs_faces else _finder(settings)
-    notes: list[str] = []
     graph, inputs = [], []
     known: dict[str, Any] = {}
 
@@ -532,7 +654,7 @@ def render(script: str | Path, target: str | Path, *, video: str | Path | None =
     span = made["seconds"]
     with tempfile.TemporaryDirectory(prefix="shorts-edit-") as work:
         overlay = None
-        if made["captions"].get("style", "pop") != "off":
+        if made["captions"].get("style", "pop") != "off" or made["names"]:
             overlay = _caption_track(made, size, Path(work), font)
             inputs += ["-f", "concat", "-safe", "0", "-i", overlay]
             graph.append(f"[{len(clips)}:v]format=rgba[cap];[{joined}][cap]overlay=0:0:shortest=1[out]")
@@ -562,7 +684,8 @@ def render(script: str | Path, target: str | Path, *, video: str | Path | None =
         finally:
             part.unlink(missing_ok=True)
     return {"script": made["script"], "video": str(source), "output": str(target), "size": list(size),
-            "seconds": span, "lines": len(clips),
+            "seconds": span, "lines": len(clips), "captions": made["captions"].get("style", "pop"),
+            "timed_by": made["timed_by"], "names": len(made["names"]),
             "joins": [c["join"] for c in clips[1:]], "keys": len(keys), "notes": notes}
 
 
@@ -667,23 +790,47 @@ def _joins(clips: Sequence[dict[str, Any]], graph: list[str]) -> str:
 
 
 def caption_pieces(made: dict[str, Any]) -> list[tuple[float, float, str]]:
-    """Each line's words in pieces, timed in the short by their letters; what a trim takes off is gone."""
+    """Each line's words in pieces, timed in the short by when their words were said (or by their letters); what
+    a trim takes off is gone."""
     most = CAPTION_WORDS.get(made["captions"].get("style", "pop"), 3)
     out = []
     for clip in made["clips"]:
         words = clip["words"]
         if not words:
             continue
-        letters = sum(len(w) + 1 for w in words)
-        said = clip["end"] - clip["start"]
-        at = clip["at"] + clip["start"] - clip["a"]
+        said = clip.get("timed") or timed(words, clip["start"], clip["end"])
         for i in range(0, len(words), most):
-            group = words[i:i + most]
-            length = said * sum(len(w) + 1 for w in group) / letters
-            a, b = max(at, clip["at"]), min(at + length, clip["at"] + clip["seconds"])
+            last = min(i + most, len(words)) - 1
+            first, until = said[i][0], said[last][1]
+            if last + 1 < len(words):
+                if said[last + 1][0] - until < PAUSE:      # a short pause is covered; a long one is left empty
+                    until = max(until, said[last + 1][0])
+            else:
+                until = max(until, min(until + HOLD, clip["end"]))
+            a = max(clip["at"] + first - clip["a"], clip["at"])
+            b = min(clip["at"] + until - clip["a"], clip["at"] + clip["seconds"])
             if b - a > 0.15:
-                out.append((round(a, 3), round(b, 3), " ".join(group)))
-            at += length
+                out.append((round(a, 3), round(b, 3), " ".join(words[i:i + most])))
+    return out
+
+
+def caption_words(made: dict[str, Any]) -> list[Any]:
+    """Each line's words a few at a time, one caption a word as it is said (constructive_media.captions), timed
+    in the short; what a trim takes off is gone."""
+    from .. import captions as drawn
+
+    style = made["captions"]
+    kind = style.get("style", "pop")
+    out = []
+    for clip in made["clips"]:
+        said = clip.get("timed") or timed(clip["words"], clip["start"], clip["end"])
+        placed = [{"start": clip["at"] + a - clip["a"], "end": clip["at"] + b - clip["a"], "text": w}
+                  for w, (a, b) in zip(clip["words"], said)]
+        for caption in drawn.captions(placed, style=kind, start=clip["at"], end=clip["at"] + clip["seconds"],
+                                      max_words=CAPTION_WORDS.get(kind, 3), max_chars=CAPTION_LETTERS,
+                                      uppercase=bool(style.get("upper", kind == "card"))):
+            out.append(drawn.Caption(round(caption.start + clip["at"], 3), round(caption.end + clip["at"], 3),
+                                     caption.lines, caption.said))
     return out
 
 
@@ -694,13 +841,41 @@ def _colour(hex_: str | None, default: tuple[int, int, int]) -> tuple[int, int, 
 
 
 def _caption_track(made: dict[str, Any], size: tuple[int, int], work: Path, font: str | Path | None) -> Path:
-    from . import caption_track
+    """The captions, the shade under them and the name cards over them, as one track of pictures."""
+    from .. import captions as drawn
+    from . import caption_track, overlay_track
 
     style = made["captions"]
-    return caption_track(caption_pieces(made), made["seconds"], size, work,
+    kind = style.get("style", "pop")
+    width, height = size
+    named = style.get("font") or (str(font) if font else None)
+    try:
+        dark = style.get("shade", kind == "chip")
+        under = drawn.shading(width, height, drawn.SHADE if dark is True else float(dark)) if dark else None
+        accent = style.get("highlight") or drawn.YELLOW
+        over = []
+        for name in made["names"]:
+            card = drawn.name_card(width, height, name["title"], name.get("subtitle"),
+                                   accent=name.get("accent") or accent, colour=name.get("colour"),
+                                   font=name.get("font") or named, at=name.get("at", "upper"),
+                                   upper=name.get("upper", True))
+            over.append((name["from"], name["from"] + float(name.get("for", NAME_FOR)), card))
+        if kind in ("card", "chip"):
+            looks = drawn.look(width, height, style=kind, font=named, size=style.get("size"),
+                               colour=style.get("colour"), highlight=accent, box=style.get("box") or drawn.WHITE,
+                               at=style.get("at"), shade=0)
+            shown = [(c.start, c.end, (lambda c=c: drawn.draw(c, width, height, looks)))
+                     for c in caption_words(made)]
+            return overlay_track(shown, made["seconds"], size, work, under=under, over=over)
+    except drawn.CaptionError as error:
+        raise EditError(str(error)) from None
+    pieces = caption_pieces(made) if kind != "off" else []
+    return caption_track(pieces, made["seconds"], size, work,
                          style.get("font") if style.get("font") and Path(str(style["font"])).is_file() else font,
                          px=style.get("size"), colour=_colour(style.get("colour"), (255, 255, 255)),
-                         highlight=_colour(style.get("highlight"), None) if style.get("highlight") else None)
+                         highlight=_colour(style.get("highlight"), None) if style.get("highlight") else None,
+                         at=drawn.place(style["at"]) if "at" in style else None, upper=bool(style.get("upper")),
+                         under=under, over=over)
 
 
 # ------------------------------------------------------------------------------------------- writing

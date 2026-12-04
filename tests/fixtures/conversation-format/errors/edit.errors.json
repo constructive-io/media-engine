@@ -62,7 +62,7 @@
   {
     "line": 17,
     "text": "[captions sparkle]",
-    "message": "`sparkle` isn't a caption style — styles: pop, lines, off"
+    "message": "`sparkle` isn't a caption style — styles: pop, lines, card, chip, off"
   },
   {
     "line": 18,
@@ -168,5 +168,55 @@
     "line": 37,
     "text": "[join constructor]",
     "message": "`constructor` isn't a join — joins: cut, dissolve, fade, dip:black|white, whip:left|right, slide:left|right|up|down, wipe:left|right|up|down, zoom, circle:open|close, radial, blur, pixelize"
+  },
+  {
+    "line": 38,
+    "text": "[captions sparkle shade:2 at:low upper:maybe acent:#000000]",
+    "message": "`sparkle` isn't a caption style — styles: pop, lines, card, chip, off"
+  },
+  {
+    "line": 38,
+    "text": "[captions sparkle shade:2 at:low upper:maybe acent:#000000]",
+    "message": "`shade:2` — `shade:yes`, `shade:no`, or how dark at the bottom, 0 to 1"
+  },
+  {
+    "line": 38,
+    "text": "[captions sparkle shade:2 at:low upper:maybe acent:#000000]",
+    "message": "`at:low` — upper, middle, lower, or a share of the height from the top, 0 to 1"
+  },
+  {
+    "line": 38,
+    "text": "[captions sparkle shade:2 at:low upper:maybe acent:#000000]",
+    "message": "`upper:maybe` — `upper:yes` or `upper:no`"
+  },
+  {
+    "line": 38,
+    "text": "[captions sparkle shade:2 at:low upper:maybe acent:#000000]",
+    "message": "`acent:` isn't a caption option. Did you mean `accent`? — use `font:`, `size:`, `colour:`, `accent:`, `box:`, `upper:`, `at:`, `shade:`"
+  },
+  {
+    "line": 39,
+    "text": "[name for:2]",
+    "message": "`[name]` needs a title, e.g. `[name Jo Example | Host for:3]`"
+  },
+  {
+    "line": 40,
+    "text": "[name A | B | C]",
+    "message": "a name card is a title and one subtitle: `[name TITLE | SUBTITLE]`"
+  },
+  {
+    "line": 41,
+    "text": "[name A for:0 colr:#000000 accent:blue]",
+    "message": "`for:0` — seconds, above 0 and up to 60"
+  },
+  {
+    "line": 41,
+    "text": "[name A for:0 colr:#000000 accent:blue]",
+    "message": "`colr:` isn't a name card option. Did you mean `colour`? — use `for:`, `at:`, `accent:`, `colour:`, `font:`, `upper:`"
+  },
+  {
+    "line": 41,
+    "text": "[name A for:0 colr:#000000 accent:blue]",
+    "message": "`accent:blue` — a colour is six hex digits, e.g. `#01a1ff`"
   }
 ]

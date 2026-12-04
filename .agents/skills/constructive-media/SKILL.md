@@ -477,6 +477,7 @@ media fillers talk.mp4 out/ --script out/script.txt  # the cut a person marked i
 media transcript talk.mp4 talk.conv               # the recording as a .conv: a line a turn (a long turn broken at about 20 s), placed in it
 media captions talk.mp4 out.mp4 --save-words talk.words.json   # the words drawn on it as they are said
 media captions short.mp4 short-cap.mp4 --words talk.words.json --from 61 --to 105 --upper   # a stretch, in capitals
+media captions short.mp4 short-card.mp4 --words talk.words.json --style card --accent "#e4572e"   # words on a box
 ```
 
 **Fillers.** `media fillers` writes the cut, `edl.json`, `report.md` and
@@ -493,9 +494,13 @@ from `--save-words`, so it is heard once) and draws the words on it as they
 are said. `pop` (the default) shows a few big words at a time, the one being
 said highlighted and a little larger, wrapped to fit a 9:16 picture: the look
 of a short vertical video. `lines` is a line or two of subtitles a sentence at
-a time. `--font` (a file or a name on this machine), `--size`, `--colour`,
-`--highlight`, `--outline`, `--position lower|middle|upper`, `--max-words` and
-`--upper` set the look; `--from`/`--to` caption a stretch, timed from its
+a time. `card` is up to three words in capitals on a box (`--box`), a block of
+the accent set off behind it, the said word in the accent; `chip` is white
+words with the said one on a chip of the accent, the bottom of the picture
+shaded behind them (`--shade 0.4`, `--no-shade`). `--font` (a file or a name
+on this machine), `--size`, `--colour`, `--accent` (or `--highlight`),
+`--outline`, `--position lower|middle|upper` or `--at 0.7`, `--max-words` and
+`--upper`/`--no-upper` set the look; `--from`/`--to` caption a stretch, timed from its
 start; `--ass FILE` also writes them for an editing program. They are drawn
 with Pillow and laid on by ffmpeg's `overlay`, so they look the same on every
 machine whatever its ffmpeg was built with. Look at a frame before calling it
@@ -831,6 +836,12 @@ media shorts talk.mp4 out/ --aspect original --longest 90
   `centre`, `fit`; `[join dissolve for:0.4]` and the other joins; `[cut
   lead:0.4]` for a J-cut, `trail:` for an L-cut; `[captions …]`, `[output …]`.
   Look at frames of the result at each key before calling it done.
+- **Captions and name cards are in the script too**: `[captions card
+  accent:#e4572e]` or `[captions chip]` (with `box:`, `upper`, `at:`, `shade:`,
+  `font:`), and `[name Jo Example | Host for:3]` for who is talking. Put a show's
+  colours there, not in the engine. Captions are timed by when each word was
+  said when the recording has a words file beside it (`talk.words.json`);
+  `media shorts render … --transcribe` makes it once. The render says which.
 
 ## A face made to say a recording
 
