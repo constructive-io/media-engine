@@ -336,15 +336,17 @@ def score(window: Sequence[dict[str, Any]], *, aim: float) -> tuple[float, list[
 
 
 def pick(lines: Sequence[dict[str, Any]], count: int, *, shortest: float, longest: float,
-         heard: Sequence[dict[str, Any]] | None = None, left_out: list[dict[str, Any]] | None = None
-         ) -> list[dict[str, Any]]:
+         heard: Sequence[dict[str, Any]] | None = None, left_out: list[dict[str, Any]] | None = None,
+         secret: Sequence[dict[str, Any]] | None = None) -> list[dict[str, Any]]:
     """The `count` best stretches of whole sentences that do not overlap, best first. `heard` are the recording's
     words with when each was said (`captions.words_of`), to find the sentences' edges by; without them each line's
     time is spread over its letters. No stretch holds anything said off the record (`off_record`); the best
-    stretch left out for it, each time, is added to `left_out`, with why."""
+    stretch left out for it, each time, is added to `left_out`, with why. `secret` are the stretches said off the
+    record, when they were found in more of the script than `lines` (`within` keeps a stretch of it, and the
+    words that flag one may be said before it starts)."""
     aim = (shortest + longest) / 2
     found = sentences(lines, heard)
-    secret = off_record(found)
+    secret = off_record(found) if secret is None else list(secret)
     runs = [(first, last, _pieces(found, first, last, lines)) for first, last in _runs(found, shortest, longest)]
     ranked = sorted(((score(window, aim=aim), first, last, window) for first, last, window in runs),
                     key=lambda s: -s[0][0])
@@ -434,12 +436,15 @@ def make(
             written.write(source, script, settings=settings)
     characters = _characters(script)
     heard, kept = _words(source, words)
-    lines, heard = within(lines_of(script), heard, start, end)
+    every = lines_of(script)
+    # What was said off the record is found in the whole script: what flags it may be said before the stretch.
+    secret = off_record(sentences(every, heard))
+    lines, heard = within(every, heard, start, end)
     left_out: list[dict[str, Any]] = []
     from . import editor as editing
 
     picks, how = editing.choose(lines, count, shortest=shortest, longest=longest, heard=heard, left_out=left_out,
-                                by=editor, spans=spans, progress=progress)
+                                by=editor, spans=spans, progress=progress, secret=secret)
     for note in how["notes"]:
         if progress:
             progress(note)
@@ -503,7 +508,7 @@ def make(
             "picked_by": how["picked_by"], "editor": {k: v for k, v in how.items() if k != "picked_by"},
             "edges": "sentences, by the words heard" + (f" ({kept})" if kept else "")
             if heard else "sentences, each line's time spread over its letters", "shorts": made,
-            "off_record": off_record(sentences(lines, heard)), "left_out": left_out}
+            "off_record": _overlapping(secret, lines), "left_out": left_out}
     (out / "shorts.json").write_text(json.dumps(told, indent=2, ensure_ascii=False), encoding="utf-8")
     (out / "index.md").write_text(_index(told), encoding="utf-8")
     return told
@@ -523,6 +528,14 @@ def within(lines: Sequence[dict[str, Any]], heard: Sequence[dict[str, Any]] | No
         raise ShortsError(f"nothing is said from {_clock(max(first, 0))} to {_clock(last)}" if end is not None
                           else f"nothing is said after {_clock(max(first, 0))}")
     return kept, ([w for w in heard if w["start"] >= first and w["end"] <= last] if heard is not None else None)
+
+
+def _overlapping(secret: Sequence[dict[str, Any]], lines: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The stretches said off the record that reach into the lines picked from."""
+    if not lines:
+        return []
+    first, last = min(l["start"] for l in lines), max(l["end"] for l in lines)
+    return [o for o in secret if o["start"] < last and first < o["end"]]
 
 
 def _spans_told(chosen: dict[str, Any]) -> dict[str, Any]:

@@ -34,6 +34,7 @@ from __future__ import annotations
 import json
 import re
 import time
+from bisect import bisect_left, bisect_right
 from collections.abc import Callable, Sequence
 from typing import Any
 
@@ -246,12 +247,14 @@ def made(proposal: dict[str, Any], shown: Sequence[dict[str, Any]], found: Seque
     when shorter than SHORT_BY of `shortest` or when it shares a moment with `taken`."""
     from . import _pieces, _room, _title
 
-    by_n = {s["n"]: s for s in shown}
+    scope = proposal.get("scope")
+    by_n = {s["n"]: s for s in shown if scope is None or s["n"] in scope}
+    numbers = sorted(by_n)
     runs: list[list[int]] = []          # each span, as places in `found`
     seen: set[int] = set()
     told: list[str] = []
     for first, last in proposal["spans"]:
-        here = [by_n[n]["at"] for n in range(first, last + 1) if n in by_n]
+        here = [by_n[n]["at"] for n in numbers[bisect_left(numbers, first):bisect_right(numbers, last)]]
         if not here:
             told.append(f"span {first}-{last} was not shown")
             continue
@@ -315,14 +318,36 @@ def made(proposal: dict[str, Any], shown: Sequence[dict[str, Any]], found: Seque
             break
     if added:
         told.append(f"ran on {added} sentence{'s' if added != 1 else ''} to reach {shortest:g} s")
+    # It does not end on a question left hanging: on to its answer while there is room, else without it.
+    if _asks(found[runs[-1][-1]]["text"]):
+        after = runs[-1][-1] + 1
+        if after in shown_at and after not in held and not any(found[after]["start"] < b and a < found[after]["end"]
+                                                                 for a, b in taken):
+            runs[-1].append(after)
+            if length() <= longest and not _asks(found[after]["text"]):
+                told.append("ran on to the answer of the question it ended on")
+            else:
+                runs[-1].pop()
+        if _asks(found[runs[-1][-1]]["text"]) and (len(runs[-1]) > 1 or len(runs) > 1):
+            kept = [list(run) for run in runs]
+            dropped = runs[-1].pop()
+            runs = [run for run in runs if run]
+            if length() >= shortest * SHORT_BY:
+                told.append(f"left out the question it ended on, \"{_short(found[dropped]['text'])}\"")
+            else:
+                runs = kept
     seconds = length()
     if seconds > longest * 1.25:
         return None, f"one sentence of it runs {seconds:.0f} s"
     if seconds < shortest * SHORT_BY:
         return None, f"it runs {seconds:.0f} s, under {shortest:g} s"
-    spans = []
+    spans: list[dict[str, Any]] = []
     for run in runs:
         start, end = edges(run)
+        if any(start < s["end"] and s["start"] < end for s in spans):
+            # Two of its own spans would play the same moment twice: the later one is left out.
+            told.append(f"left out {_clock(start)}-{_clock(end)}: it plays again what an earlier span plays")
+            continue
         if any(start < b and a < end for a, b in taken):
             return None, f"it shares {_clock(start)}-{_clock(end)} with a short already chosen"
         # Everything said inside the span, someone speaking over it too, not only its own sentences.
@@ -333,15 +358,22 @@ def made(proposal: dict[str, Any], shown: Sequence[dict[str, Any]], found: Seque
                       "lines": _pieces(found, run[0], run[-1], lines, inside),
                       "first": next(s["n"] for s in shown if s["at"] == run[0]),
                       "last": next(s["n"] for s in shown if s["at"] == run[-1])})
+    seconds = sum(s["end"] - s["start"] for s in spans)
+    if seconds < shortest * SHORT_BY:
+        return None, f"it runs {seconds:.0f} s, under {shortest:g} s"
     opening = found[runs[0][0]]["text"]
     why = [w for w in (f"edited by {by}" if by else "", proposal.get("why") or "",
-                       f"opens on {proposal['hook']}" if proposal.get("hook") else f"opens on \"{_short(opening)}\"",
+                       f"opens on \"{_short(opening, 72)}\"",
                        f"{len(spans)} spans" if len(spans) > 1 else "") if w]
     pieces = [piece for span in spans for piece in span["lines"]]
     return {"start": min(s["start"] for s in spans), "end": max(s["end"] for s in spans),
             "seconds": round(seconds, 2), "score": proposal.get("strength", 0.0), "why": why,
             "speakers": sorted({p["who"] for p in pieces}), "lines": pieces, "spans": spans,
             "title": proposal.get("title") or _title(opening), "by": by, "told": told}, "; ".join(told)
+
+
+def _asks(text: str) -> bool:
+    return text.rstrip().rstrip("\"'”’)").endswith("?")
 
 
 def _short(text: str, most: int = 48) -> str:
@@ -361,20 +393,24 @@ def _clock(seconds: float) -> str:
 def choose(lines: Sequence[dict[str, Any]], count: int, *, shortest: float, longest: float, heard: Any = None,
            left_out: list[dict[str, Any]] | None = None, by: Any = None, spans: str | None = None,
            name: Callable[[str], str] = lambda who: who, budget: int = BUDGET,
-           progress: Callable[[str], None] | None = None) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+           progress: Callable[[str], None] | None = None, secret: Sequence[dict[str, Any]] | None = None
+           ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     """The `count` shorts of a script's lines, and how they were picked: `{picked_by, editor, notes}`.
 
     `by` is the editor, a text model (`text.Writer`); with none, or when it cannot be asked or answers nothing
     that can be used, the picks are counted (`shorts.pick`) and that is said in `notes`. `spans` are shorts
     written by number (`spans_said`), in place of asking anyone. Shorts the editor chose too few of are filled
-    from the counted picks that share no moment with them. `name` is how a speaker is shown to the model."""
+    from the counted picks that share no moment with them. `name` is how a speaker is shown to the model.
+    `secret` are the stretches said off the record, found in the whole script (`shorts.pick`); by default, in
+    `lines`. Nothing in them is shown or used. The model is asked MOST_ASKS times at most, in all."""
     from . import off_record, pick, sentences
 
-    counted = pick(lines, count, shortest=shortest, longest=longest, heard=heard, left_out=left_out)
+    found = sentences(lines, heard)
+    secret = off_record(found) if secret is None else list(secret)
+    counted = pick(lines, count, shortest=shortest, longest=longest, heard=heard, left_out=left_out, secret=secret)
     if by is None and spans is None:
         return counted, {"picked_by": "counting (no model)", "editor": None, "notes": []}
-    found = sentences(lines, heard)
-    shown = numbered(found, off_record(found))
+    shown = numbered(found, secret)
     notes: list[str] = []
     model = "by hand" if spans is not None else str(getattr(by, "model", "") or getattr(by, "name", "a model"))
     asks = 0
@@ -385,7 +421,7 @@ def choose(lines: Sequence[dict[str, Any]], count: int, *, shortest: float, long
         pieces = parts(shown, budget, overlap=longest)
         if len(pieces) > MOST_ASKS:
             # Read where counting rates it best: the pieces that hold the most of its best picks, in time order.
-            rated = pick(lines, count * MOST_ASKS, shortest=shortest, longest=longest, heard=heard)
+            rated = pick(lines, count * MOST_ASKS, shortest=shortest, longest=longest, heard=heard, secret=secret)
             held = [sum(1 for c in rated if p[0]["start"] <= c["start"] < p[-1]["end"]) for p in pieces]
             keep = sorted(sorted(range(len(pieces)), key=lambda k: -held[k])[:MOST_ASKS])
             notes.append(f"{model} read {len(keep)} of {len(pieces)} pieces of the recording, where counting rates "
@@ -394,8 +430,14 @@ def choose(lines: Sequence[dict[str, Any]], count: int, *, shortest: float, long
         proposed = []
         began = time.monotonic()
         waiting = [(piece, False) for piece in pieces]
+        tried = 0
         while waiting:
+            if tried >= MOST_ASKS:
+                notes.append(f"{model} was asked {tried} times, as many as a run asks; {len(waiting)} "
+                             f"piece{'s' if len(waiting) != 1 else ''} of the recording not read")
+                break
             piece, halved = waiting.pop(0)
+            tried += 1
             if progress:
                 progress(f"asking {model} to edit {len(piece)} sentences, {_clock(piece[0]['start'])}-"
                          f"{_clock(piece[-1]['end'])}")
@@ -418,6 +460,8 @@ def choose(lines: Sequence[dict[str, Any]], count: int, *, shortest: float, long
                                  "asks": asks, "seconds": round(time.monotonic() - began, 1)}
             asks += 1
             here = proposals(reply)
+            for proposal in here:           # a number it was not shown in this ask is not used
+                proposal["scope"] = {sentence["n"] for sentence in piece}
             if not here:
                 notes.append(f"{model} answered nothing usable for {_clock(piece[0]['start'])}-"
                              f"{_clock(piece[-1]['end'])}")

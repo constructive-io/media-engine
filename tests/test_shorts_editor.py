@@ -50,6 +50,7 @@ class Writer:
         answer = self.answers.pop(0) if len(self.answers) > 1 else self.answers[0]
         if isinstance(answer, Exception):
             raise answer
+        answer = answer(prompt) if callable(answer) else answer
         return answer if isinstance(answer, str) else json.dumps(answer)
 
 
@@ -147,7 +148,7 @@ class Made(unittest.TestCase):
 
     def test_a_span_across_what_was_not_shown_is_cut_there(self):
         short, _ = self.made([("So we turned", "Why did nobody")], shortest=5)
-        self.assertEqual([(s["start"], s["end"]) for s in short["spans"]], [(14.2, 24.0), (40.2, 48.0)])
+        self.assertEqual([(s["start"], s["end"]) for s in short["spans"]], [(14.2, 24.0), (40.2, 58.0)])   # on to the answer
         for span in short["spans"]:
             self.assertFalse(span["start"] < 40.0 and 24.2 < span["end"])      # nothing off the record
 
@@ -165,6 +166,39 @@ class Made(unittest.TestCase):
         self.assertIn("ran on 1 sentence", told)
         short, _ = self.made([("We spent", "We spent"), ("So we turned", "So we turned")])
         self.assertEqual(len(short["spans"]), 1)
+
+    def test_it_does_not_end_on_a_question_left_hanging(self):
+        short, told = self.made([("So we turned", "So we turned"), ("Why did nobody", "Why did nobody")], shortest=10)
+        self.assertEqual(short["lines"][-1]["text"], "Because every team thought another team owned the servers.")
+        self.assertIn("ran on to the answer", told)
+        short, told = self.made([("We spent", "So we turned"), ("Why did nobody", "Why did nobody")], shortest=10,
+                                longest=25)
+        self.assertEqual(short["lines"][-1]["text"], "So we turned half of them off in one weekend.")
+        self.assertIn("left out the question it ended on", told)
+
+    def test_numbers_far_out_of_range_and_spans_that_play_a_moment_twice(self):
+        from constructive_media.shorts import editor
+
+        listing, found = shown()
+        short, _ = editor.made({"spans": [(0, 10 ** 12)]}, listing, found, TALK, shortest=5, longest=200)
+        self.assertEqual(short["lines"][0]["text"], "Thanks so much for having me here today.")
+        talk = [line("HOST", 0.0, 10.0, "The first version shipped with no tests at all."),
+                line("GUEST", 2.0, 12.0, "Nobody on the team had ever written one before."),
+                line("HOST", 12.5, 30.0, "So we wrote them all in one long weekend and it worked.")]
+        from constructive_media.shorts import sentences
+
+        found = sentences(talk)
+        listing = editor.numbered(found)
+        short, told = editor.made({"spans": [(1, 1), (0, 0), (2, 2)]}, listing, found, talk, shortest=5, longest=60)
+        self.assertEqual(len(short["spans"]), 2)
+        self.assertIn("plays again what an earlier span plays", told)
+
+    def test_a_number_from_outside_its_ask_is_not_used(self):
+        from constructive_media.shorts import editor
+
+        listing, found = shown()
+        short, told = editor.made({"spans": [(1, 2)], "scope": {5, 6}}, listing, found, TALK, shortest=5, longest=40)
+        self.assertIsNone(short)
 
     def test_what_cannot_be_used_is_not(self):
         from constructive_media.shorts import editor
@@ -239,11 +273,24 @@ class Chosen(unittest.TestCase):
 
         talk = [line("GUEST", 10.0 * k, 10.0 * k + 9, f"Point number {k} is a claim that stands up on its own.")
                 for k in range(80)]
-        writer = Writer({"shorts": [{"title": "weak", "spans": [[0, 2]], "strength": 3}]},
-                        {"shorts": [{"title": "strong", "spans": [[1, 3]], "strength": 9}]}, {"shorts": []})
+        def first(prompt):
+            import re
+
+            return int(re.search(r"^\[(\d+)\]", prompt, re.M)[1])
+
+        writer = Writer(lambda p: {"shorts": [{"title": "weak", "spans": [[first(p), first(p) + 2]], "strength": 3}]},
+                        lambda p: {"shorts": [{"title": "strong", "spans": [[first(p) + 1, first(p) + 3]], "strength": 9}]},
+                        {"shorts": []})
         with mock.patch.object(editor, "MOST_ASKS", 2):
             picks, how = editor.choose(talk, 2, shortest=20, longest=40, by=writer, budget=1500)
         self.assertEqual(len(writer.asked), 2)
+        # A retry counts as an ask: the most asked in all is MOST_ASKS.
+        from constructive_media.text import Spent
+
+        retried = Writer(Spent("used all"), {"shorts": []})
+        with mock.patch.object(editor, "MOST_ASKS", 2):
+            editor.choose(talk, 2, shortest=20, longest=40, by=retried, budget=1500)
+        self.assertEqual(len(retried.asked), 2)
         self.assertEqual(how["asks"], 2)
         self.assertIn("read 2 of", " ".join(how["notes"]))
         self.assertEqual(picks[0]["title"], "strong")
@@ -347,6 +394,22 @@ class Written(unittest.TestCase):
         self.assertEqual([l["overrides"]["camera"] for l in lines], ["CAM1"] * 4)
 
 
+class OffTheRecordBeforeTheStretch(unittest.TestCase):
+    def test_what_is_flagged_before_the_stretch_still_counts(self):
+        from constructive_media.shorts import editor, off_record, sentences, within
+
+        secret = off_record(sentences(TALK))
+        lines, _ = within(TALK, None, 30.0, 70.0)          # starts after the words that flag it
+        writer = Writer({"shorts": [{"spans": [[0, 3]]}]})
+        picks, how = editor.choose(lines, 1, shortest=10, longest=40, by=writer, secret=secret)
+        self.assertNotIn("bill dropped", writer.asked[0])
+        for short in picks:
+            self.assertNotIn("bill dropped", " ".join(l["text"] for l in short["lines"]))
+        counted, _ = editor.choose(lines, 2, shortest=10, longest=40, secret=secret)
+        for short in counted:
+            self.assertNotIn("bill dropped", " ".join(l["text"] for l in short["lines"]))
+
+
 class Within(unittest.TestCase):
     def test_picks_are_kept_to_a_stretch(self):
         from constructive_media.shorts import ShortsError, within
@@ -386,6 +449,8 @@ class Command(unittest.TestCase):
             self.assertEqual(told["withheld"][0]["said"], "off the record")
             self.assertIn(f"[source {video}]", told["head"])
             self.assertFalse([s for s in told["sentences"] if "vendor" in s["text"]])
+            _, out, _ = self.run_main("shorts", "sentences", video, "--script", str(script), "--from", "30")
+            self.assertNotIn("bill dropped", out)               # flagged before 30 s, and still left out
             _, out, _ = self.run_main("shorts", "sentences", video, "--script", str(script), "--from", "40")
         self.assertIn("[0] HOST[start:40.20, end:48.00]: Why did nobody catch that any sooner?", out)
         self.assertIn("media shorts render", out)

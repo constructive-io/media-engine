@@ -174,9 +174,11 @@ def run_sentences(arguments: argparse.Namespace) -> int:
         head = ["@characters", *(f"{who}: {{ persona: {who.lower()} }}" for who in sorted({l["who"] for l in lines})),
                 "---", f"[source {source}]"]
     head += [f"[output {arguments.aspect} loud:{arguments.loud:g}]", "[captions pop]", "[frame follow:faces]"]
+    # What was said off the record is found in the whole script: what flags it may be said before the stretch.
+    secret = shorts.off_record(shorts.sentences(lines, heard or None))
     lines, heard = shorts.within(lines, heard or None, arguments.start, arguments.end)
     found = shorts.sentences(lines, heard)
-    secret = shorts.off_record(found)
+    secret = shorts._overlapping(secret, lines)
     shown = editor.numbered(found, secret)
     for sentence in shown:
         sentence["who"] = name(sentence["who"])

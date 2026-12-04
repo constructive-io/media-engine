@@ -121,19 +121,22 @@ asking gpt-oss:20b to edit 35 sentences, 3:08.1-5:34.2
 ```
 
 1. **What it is shown.** The script's sentences, read as above, numbered, each with when it was said, how
-   long it runs and who said it. Nothing said off the record is shown, wherever the model runs.
+   long it runs and who said it. Nothing said off the record is shown, wherever the model runs; with
+   `--from`, what was flagged before the stretch starts still counts.
    Sentences a short may not open on (a reply, a filler, an answer to the question just before, a
    sentence that starts by pointing back, "So that's where…") are marked so. A long recording is
-   shown in pieces of about 4000 tokens, each overlapping the last by `--longest`; at most six are
-   asked, where counting rates the recording best, and their shorts are taken strongest first. A
-   piece a model thinks through all its tokens over, answering nothing, is asked again in halves.
+   shown in pieces of about 4000 tokens, each overlapping the last by `--longest`, where counting rates
+   the recording best, and their shorts are taken strongest first. A piece a model thinks through all
+   its tokens over, answering nothing, is asked again in halves, once. A run asks six times at most.
 2. **What it answers.** Shorts, best first, each one to three spans of sentences by their first and
    last number, in the order they are to be seen: a strong line said later may open, then cut back to
    how the thought began. With a title, what it opens on, why, and how strong it is.
-3. **What is checked.** Only sentences it was shown are used, so it cannot make up a moment or move an
+3. **What is checked.** Only sentences it was shown in that ask are used, so it cannot make up a moment or move an
    edge: each span starts and ends on whole sentences, cut on the words heard. A span with something it
-   was not shown inside it is cut there. Two spans side by side are one. An opening it may not open on
-   is dropped; one too long loses sentences from its end; one too short runs on a sentence at a time;
+   was not shown inside it is cut there. Two spans side by side are one; a span that would play a moment
+   an earlier one plays is left out. An opening it may not open on is dropped; one too long loses
+   sentences from its end; one too short runs on a sentence at a time; a question left hanging at the
+   end runs on to its answer, or is left out;
    one that shares a moment with a short already chosen, or still too short, is not used. Fewer usable
    shorts than `--count` are filled from the counted picks.
 4. **What is written.** The same plain `.conv` as ever (captions, never a name card), the spans in its

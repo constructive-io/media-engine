@@ -422,7 +422,8 @@ def make(take: str, folder: str | Path, *, script_file: str | Path | None = None
     speaker's microphone. `shoot` is the take, read from the engine's database unless given; `said` gives each
     recording's transcript. `editor`, `spans`, `start` and `end` are as `shorts.make` takes them: a text model
     that chooses each short's sentences, shorts chosen by number, and the stretch to pick from, in take time."""
-    from . import ASPECTS, ShortsError, _finder, _index, _shown_size, _spans_told, off_record, sentences, within
+    from . import (ASPECTS, ShortsError, _finder, _index, _overlapping, _shown_size, _spans_told, off_record,
+                   sentences, within)
     from . import edit, editor as editing
     from . import shoot as shooting
     from .. import ffmpeg
@@ -439,10 +440,13 @@ def make(take: str, folder: str | Path, *, script_file: str | Path | None = None
         progress(f"reading what was said in take {take}, once: each line from the microphone that heard it loudest")
     said_once, cast, lines, heard_words = spoken(shot, script_file, said)
     kept = script_file if script_file is not None else script(out / "script.conv", take, said_once, cast)
+    # What was said off the record is found in the whole take: what flags it may be said before the stretch.
+    secret = off_record(sentences(lines, heard_words or None))
     lines, heard_words = within(lines, heard_words, start, end)
     left_out: list[dict[str, Any]] = []
     picks, how = editing.choose(lines, count, shortest=shortest, longest=longest, heard=heard_words or None,
-                                left_out=left_out, by=editor, spans=spans, name=character_name, progress=progress)
+                                left_out=left_out, by=editor, spans=spans, name=character_name, progress=progress,
+                                secret=secret)
     for note in how["notes"]:
         if progress:
             progress(note)
@@ -504,7 +508,7 @@ def make(take: str, folder: str | Path, *, script_file: str | Path | None = None
             "size": list(size), "picked_by": how["picked_by"],
             "editor": {k: v for k, v in how.items() if k != "picked_by"},
             "edges": "sentences, by the words heard" if heard_words else "sentences, each line's time spread over its letters",
-            "shorts": made, "off_record": off_record(sentences(lines, heard_words or None)), "left_out": left_out}
+            "shorts": made, "off_record": _overlapping(secret, lines), "left_out": left_out}
     (out / "shorts.json").write_text(json.dumps(told, indent=2, ensure_ascii=False), encoding="utf-8")
     (out / "index.md").write_text(_index(told), encoding="utf-8")
     return told
