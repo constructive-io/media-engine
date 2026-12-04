@@ -920,6 +920,10 @@ media shorts talk.mp4 out/ --aspect original --longest 90
   colours there, not in the engine. Captions are timed by when each word was
   said when the recording has a words file beside it (`talk.words.json`);
   `media shorts render … --transcribe` makes it once. The render says which.
+- **Captions or a name card, not both at once.** On a short, the moving
+  captions are what help people follow what is said; a name card on top of
+  them covers the picture and is hard to read. Leave `[name …]` out of a
+  captioned short; use a name card where the captions are off.
 - **A show's look goes in one file**, not repeated in every short: a `.look`
   file of `[captions …]`, `[names …]` (every name card's options, no name) and
   `[overlay logo.png at:top-right size:0.12]` marks, its fonts and pictures named

@@ -195,6 +195,10 @@ orange; the guest's name on a blue slanted bar at the top for the first 3.2 s. C
 font or the words and make it again: nothing is burned in until `render`. The engine's own colours are
 plain (white, black and a yellow accent); a show's colours come from its script.
 
+The example shows both marks; in a real short show one at a time. On a captioned short the words are what people follow; a name card over
+them covers the picture and makes both hard to read. Leave `[name …]` out of a short with captions, and
+use a name card where the captions are off (`[captions off]`) or before they start.
+
 ### A show's look, in one file
 
 When every short of a show has the same captions, name cards and logo, keep them in a look, a small file
