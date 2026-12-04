@@ -158,6 +158,13 @@ class Looks(unittest.TestCase):
         self.assertEqual(names[1]["from"], 2.0)                  # the start of the line it comes before
         self.assertAlmostEqual(names[2]["from"], 2.0 + 2 * 5 / 14, places=3)   # at "five", by the letters
 
+    def test_a_name_card_takes_a_box_colour(self):
+        made = self.plan("[names box:#141414]\n[name Jo Example | Host accent:#d0f060]\nA[start:1, end:3]: one two\n")
+        self.assertEqual((made["names"][0]["box"], made["names"][0]["accent"]), ("#141414", "#d0f060"))
+        from constructive_media.shorts import edit
+        with self.assertRaises(edit.EditError):
+            self.plan("[name Jo box:dark]\nA[start:1, end:3]: one two\n")
+
     def test_caption_options_reach_the_plan(self):
         made = self.plan("[captions card accent:#285ac8 box:#faf5e6 upper:no at:0.72 shade:0.4]\n"
                          "A[start:1, end:3]: one two\n")
@@ -531,6 +538,18 @@ class MadeWithLooks(unittest.TestCase):
         self.assertTrue(any("could not be heard" in note for note in told["notes"]))
         with self.assertRaises(edit.EditError):
             self.render(body, words=self.root / "no-such.words.json")
+
+    def test_the_words_are_found_beside_a_linked_recording_where_it_is_named(self):
+        from constructive_media import captions
+
+        held = self.root / "held"
+        held.mkdir()
+        (self.root / "talk.mp4").rename(held / "real.mp4")
+        (self.root / "talk.mp4").symlink_to(held / "real.mp4")
+        captions.save_words([{"start": 1.0, "end": 1.4, "text": "hello"}, {"start": 1.5, "end": 2.0, "text": "there"},
+                             {"start": 2.1, "end": 2.9, "text": "friend"}], self.root / "talk.words.json")
+        body = "[output 1:1 size:360x360]\n[captions pop]\n[frame centre]\nA[start:1, end:3]: hello there friend\n"
+        self.assertEqual(self.render(body)["timed_by"], "words")
 
 
 @unittest.skipUnless(HAVE_FFMPEG and HAVE_PIL, "ffmpeg and Pillow are needed")

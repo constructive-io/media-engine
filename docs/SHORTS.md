@@ -181,7 +181,7 @@ captions, over them and under the name cards.
 | the said word on a chip | `[captions chip accent:#2a6fdb]`: white words with a soft shadow, the word being said on a rounded chip; the bottom of the picture is shaded behind them (`shade:no` for none, `shade:0.4` for less) |
 | capitals, or not | `upper`, `upper:no` (a card is in capitals unless `upper:no`) |
 | move the captions up or down | `at:0.6`, a share of the height from the top (`card` and `chip` sit at `0.7`), or `at:upper`, `middle`, `lower` |
-| say who is talking | `[name Jo Example \| Host, Example Studio for:3]`: a name card from here for 3 s; `at:` (`upper` unless said), `accent:` (the captions' unless said), `colour:`, `font:`, `upper:no`. Inside a line, `<name …>` shows it from that word |
+| say who is talking | `[name Jo Example \| Host, Example Studio for:3]`: a name card from here for 3 s; `at:` (`upper` unless said), `accent:` (the captions' unless said), `colour:`, `box:` (the bar set off behind it, white unless said), `font:`, `upper:no`. Inside a line, `<name …>` shows it from that word |
 | time the captions by the words | a words file beside the recording (`talk.words.json` for `talk.mp4`), or `--transcribe` once to make it |
 | a show's look, kept in one file | `[look ../looks/show.look]`; marks after it win |
 | how every name card after it looks | `[names for:3 at:0.07 accent:#e4572e]`: a name card's options, without the name |

@@ -212,7 +212,7 @@
   {
     "line": 41,
     "text": "[name A for:0 colr:#000000 accent:blue]",
-    "message": "`colr:` isn't a name card option. Did you mean `colour`? — use `for:`, `at:`, `accent:`, `colour:`, `font:`, `upper:`"
+    "message": "`colr:` isn't a name card option. Did you mean `colour`? — use `for:`, `at:`, `accent:`, `colour:`, `box:`, `font:`, `upper:`"
   },
   {
     "line": 41,
@@ -252,7 +252,7 @@
   {
     "line": 47,
     "text": "[names for: colr:#000000]",
-    "message": "`colr:` isn't a name card option. Did you mean `colour`? — use `for:`, `at:`, `accent:`, `colour:`, `font:`, `upper:`"
+    "message": "`colr:` isn't a name card option. Did you mean `colour`? — use `for:`, `at:`, `accent:`, `colour:`, `box:`, `font:`, `upper:`"
   },
   {
     "line": 48,

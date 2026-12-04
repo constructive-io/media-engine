@@ -56,7 +56,7 @@ _RANGES = {"zoom": (1, 8), "x": (-1, 1), "y": (-1, 1)}
 _FRAME_KEYS = ("follow", "zoom", "x", "y", "offset", "ease", "hold")
 _KEY_KEYS = ("follow", "zoom", "x", "y", "offset", "ease")
 _CAPTION_KEYS = ("font", "size", "colour", "accent", "box", "upper", "at", "shade")
-_NAME_KEYS = ("for", "at", "accent", "colour", "font", "upper")
+_NAME_KEYS = ("for", "at", "accent", "colour", "box", "font", "upper")
 _OVERLAY_KEYS = ("at", "size", "for", "opacity")
 _IN_NAME = {"%25": "%", "%5B": "[", "%5D": "]"}
 _ARROW = re.compile(r"→|->")
@@ -549,14 +549,14 @@ def _name(said: str, wrong: Wrong) -> dict[str, Any] | None:
 
 
 def _name_option(key: str, value: str, out: dict[str, Any], wrong: Wrong) -> None:
-    """One of a name card's options (`for:`, `at:`, `accent:`, `colour:`, `font:`, `upper:`), into `out`."""
+    """One of a name card's options (`for:`, `at:`, `accent:`, `colour:`, `box:`, `font:`, `upper:`), into `out`."""
     if key == "for":
         s = _seconds(value)
         if not math.isfinite(s) or s <= 0 or s > 60:
             wrong(f"`for:{value}` — seconds, above 0 and up to 60")
         else:
             out["for"] = _whole(s)
-    elif key in ("accent", "colour", "color"):
+    elif key in ("accent", "colour", "color", "box"):
         colour = _colour_of(key, value, wrong)
         if colour is not None:
             out["colour" if key == "color" else key] = colour

@@ -194,7 +194,8 @@ def plan(script: str | Path, *, video: str | Path | None = None,
     else:
         recording = Path(source).expanduser()
         if not recording.is_absolute():
-            recording = (path.parent / recording).resolve()
+            # Absolute, but not through links: the words kept beside it are looked for where it is named.
+            recording = Path(os.path.abspath(path.parent / recording))
     aspect = output.get("aspect") or next((d["aspect"] for _, d in frames if "aspect" in d), None)
     if aspect is None and "width" in output:
         aspect = next((a for a, s in SIZES.items() if s[0] * output["height"] == s[1] * output["width"]), "custom")
@@ -940,6 +941,7 @@ def _caption_track(made: dict[str, Any], size: tuple[int, int], work: Path, font
         for name in made["names"]:
             card = drawn.name_card(width, height, name["title"], name.get("subtitle"),
                                    accent=name.get("accent") or accent, colour=name.get("colour"),
+                                   box=name.get("box") or drawn.WHITE,
                                    font=name.get("font") or named, at=name.get("at", "upper"),
                                    upper=name.get("upper", True))
             over.append((name["from"], name["from"] + float(name.get("for", NAME_FOR)), card))

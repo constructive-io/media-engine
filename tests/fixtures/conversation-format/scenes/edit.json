@@ -567,7 +567,8 @@
       "data": {
         "title": "Jo O'Connor",
         "subtitle": "Host",
-        "for": 3
+        "for": 3,
+        "box": "#141414"
       }
     },
     {
