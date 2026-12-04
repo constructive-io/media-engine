@@ -7,6 +7,10 @@
     "GUEST": {
       "persona": "guest",
       "mic": "LAV 2"
+    },
+    "PANEL": {
+      "persona": "panel",
+      "mic": "LAV[3]"
     }
   },
   "sounds": {},
@@ -14,7 +18,7 @@
   "items": [
     {
       "type": "mark",
-      "line": 5,
+      "line": 6,
       "kind": "source",
       "data": {
         "take": "panel-01"
@@ -22,7 +26,7 @@
     },
     {
       "type": "mark",
-      "line": 6,
+      "line": 7,
       "kind": "output",
       "data": {
         "aspect": "9:16"
@@ -30,7 +34,7 @@
     },
     {
       "type": "mark",
-      "line": 7,
+      "line": 8,
       "kind": "sound",
       "data": {
         "sound": "best"
@@ -38,7 +42,7 @@
     },
     {
       "type": "mark",
-      "line": 8,
+      "line": 9,
       "kind": "camera",
       "data": {
         "camera": "WIDE"
@@ -46,7 +50,7 @@
     },
     {
       "type": "line",
-      "line": 9,
+      "line": 10,
       "speaker": "HOST",
       "text": "Before the main camera rolled.",
       "overrides": {
@@ -63,7 +67,7 @@
     },
     {
       "type": "mark",
-      "line": 10,
+      "line": 11,
       "kind": "camera",
       "data": {
         "camera": "auto"
@@ -71,7 +75,7 @@
     },
     {
       "type": "line",
-      "line": 11,
+      "line": 12,
       "speaker": "HOST",
       "text": "So what changed?",
       "overrides": {
@@ -89,7 +93,7 @@
     },
     {
       "type": "line",
-      "line": 12,
+      "line": 13,
       "speaker": "GUEST",
       "text": "We stopped shipping on Fridays.",
       "overrides": {
@@ -108,7 +112,7 @@
     },
     {
       "type": "mark",
-      "line": 13,
+      "line": 14,
       "kind": "sound",
       "data": {
         "sound": "mix"
@@ -116,7 +120,7 @@
     },
     {
       "type": "mark",
-      "line": 14,
+      "line": 15,
       "kind": "camera",
       "data": {
         "camera": "CAM [2]"
@@ -124,7 +128,7 @@
     },
     {
       "type": "line",
-      "line": 15,
+      "line": 16,
       "speaker": "HOST",
       "text": "And it stuck.",
       "overrides": {
@@ -143,7 +147,7 @@
     },
     {
       "type": "mark",
-      "line": 16,
+      "line": 17,
       "kind": "source",
       "data": {
         "file": "panel.mp4"
@@ -151,7 +155,7 @@
     },
     {
       "type": "line",
-      "line": 17,
+      "line": 18,
       "speaker": "HOST",
       "text": "Back to one recording.",
       "overrides": {
@@ -175,16 +179,19 @@
       },
       "GUEST": {
         "line": 3
+      },
+      "PANEL": {
+        "line": 4
       }
     },
     "sound": {},
     "track": {},
     "speaker": {
       "HOST": {
-        "line": 9
+        "line": 10
       },
       "GUEST": {
-        "line": 12
+        "line": 13
       }
     },
     "file": {}

@@ -48,7 +48,9 @@ def seconds(value: str) -> int | float | None:
     if ":" not in value:
         return number(value)
     if value[:1] in "+-":
-        # A sign is the whole time's: `-1:02` is 62 seconds before zero, not -58.
+        # A sign is the whole time's: `-1:02` is 62 seconds before zero, not -58. One sign only.
+        if trim(value[1:])[:1] in ("+", "-"):
+            return None
         unsigned = seconds(value[1:])
         return None if unsigned is None else (-unsigned if value[0] == "-" else unsigned)
     total: int | float = 0

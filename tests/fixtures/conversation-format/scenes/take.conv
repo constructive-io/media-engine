@@ -1,6 +1,7 @@
 @characters
 HOST:  { persona: host, mic: LAV1 }
 GUEST: { persona: guest, mic: "LAV 2" }
+PANEL: { persona: panel, mic: LAV%5B3%5D }
 ---
 [source take:panel-01]
 [output 9:16]

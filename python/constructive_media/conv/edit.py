@@ -619,10 +619,10 @@ def _file_name(said: str) -> str:
 def _one_recording(mark: str, said: str, example: str, wrong: Wrong) -> str | None:
     """The one recording a `[camera]` or `[sound]` names, or None after saying what is wrong."""
     given = _words(said)
-    if len(given) == 1:
+    if len(given) == 1 and _file_name(given[0]):
         return _file_name(given[0])
     wrong(f"`[{mark} {said.strip()}]` — one recording at a time, e.g. `{example}`; quote a label with spaces"
-          if given else f"`[{mark}]` needs a recording of the take, e.g. `{example}`")
+          if len(given) > 1 else f"`[{mark}]` needs a recording of the take, e.g. `{example}`")
     return None
 
 
@@ -751,6 +751,10 @@ def _gather(scene: dict[str, Any], problem: Callable[[dict[str, Any], str], None
     def needs_take(said: str) -> str:
         return f"`{said}` — cameras and microphones are recordings of a take: cut from one first, `[source take:NAME]`"
 
+    # A character's microphone is a label like any other: `[`, `]` and `%` written as in `[source]`.
+    for character in scene["characters"].values():
+        if isinstance(character.get("mic"), str):
+            character["mic"] = _file_name(character["mic"])
     for item in scene["items"]:
         if item["type"] == "mark" and item["kind"] == "source":
             take = "take" in item["data"]
@@ -766,6 +770,11 @@ def _gather(scene: dict[str, Any], problem: Callable[[dict[str, Any], str], None
             for key in ("camera", "sound"):
                 if not take and o.get(key) is not None:
                     problem(item, needs_take(f"{key}:{o[key]}"))
+                elif isinstance(o.get(key), str) and re.search(r"\s", o[key]):
+                    label = o[key]
+                    pattern = re.sub(r"\s+", ".", label)
+                    problem(item, f"`{key}:{label}` — a label on a line is one word: quote it in a mark "
+                                  f"(`[{key} \"{label}\"]`), or write a pattern that fits it (`{key}:{pattern}`)")
             for segment in item["segments"]:
                 if segment["type"] == "mark" and segment["kind"] in ("camera", "sound"):
                     problem(item, f"a {segment['kind']} is set between lines (`[{segment['kind']} …]`) or on a line "

@@ -7,6 +7,8 @@ HOST[start:1, end:2, camera:CAM2, sound:LAV1]: Not a take yet.
 [source take:panel-01]
 [camera]
 [sound LAV1 LAV2]
+[camera " "]
+HOST[start:--1:00, end:4, camera:CAM 2]: Two words.
 HOST[start:3, end:4]: A <camera CAM3> word.
 [source talk.mp4]
 [sound best]
