@@ -1012,6 +1012,13 @@ media shorts talk.mp4 out/ --aspect original --longest 90
   folder; `[sound best]` or a new `[source]` is the recording's own again. No
   need to mux the mix into a copy of the video first. The render prints what
   each line was heard through. (In a take, `[sound LABEL]` instead.)
+- **One short from several recordings** (a recap: the opening, a talk, an
+  interview): write `[source FILE]` again where the lines change recording.
+  Don't render parts and join them with ffmpeg: one script keeps the captions
+  and the loudness across the whole short, and each recording's sound is
+  evened with the others (the render says by how much). Framing keys carry
+  across lines, so give each recording's first line its own framing
+  (`follow:faces, zoom:1`). Each recording's words file sits beside it.
 - **Colour**: footage that looks grey and washed out was shot in a log
   profile: `[grade log]` (the engine's own curve) fixes it; `[grade
   lut:looks/show.cube]` for a show's LUT; `contrast:`, `saturation:` (1 is as

@@ -270,6 +270,37 @@ from 4:24.29 in it. `under:` is from -60 to 0, and left out the recording's own 
 the joins and made as loud as `[output loud:]` together, as any short's sound is. In a take, the microphones
 are its own recordings: `[sound LAV2]` (below).
 
+### Several recordings in one short
+
+A night's recap tells its story from more than one recording: the opening, a talk, an interview after. Write
+`[source FILE]` again where the lines change recording; it holds for the lines after it:
+
+```
+[source ../intro.mp4]
+[output 9:16 size:1080x1920 loud:-14]
+[look ../looks/show.look]
+HOST[start:16.13, end:24.40]: Tonight's question is what changes when agents use our databases.
+[cut]
+[source ../talk.mp4]
+SPEAKER[start:1:30, end:1:41.75, follow:centre, zoom:2, offset:0.2/0.6]: One agent can send thousands of requests a second.
+[cut]
+[source ../interview.mp4]
+GUEST[start:51.35, end:57.10, follow:faces, zoom:1]: We just happen to have to build a database to do what we do.
+```
+
+It is one short, made in one pass: the captions run across all of it in one style, and the sound is made loud
+once, after each recording's sound is turned up or down (at most 12 dB) toward the middle of their loudness,
+measured over the lines heard from each, so a talk recorded quietly is not quieter than the interview after it;
+the render says by how much. Each line's words are timed by its own recording's words file
+(`intro.words.json` beside `intro.mp4`), the pause between two lines is played only when they are from the
+same recording, and each recording is framed on its own picture, at its own size. A short is cut from one take
+or from recordings, not both; `--video` stands in for the `[source]` of a short cut from one recording only, and
+`--words` gives one recording's words, so with several keep each beside its recording.
+
+A framing key holds across lines, and so across recordings: a `zoom:2` written for the talk is still in force on
+the interview's first line unless that line says otherwise. Write each recording's first line's framing
+(`follow:faces, zoom:1`).
+
 ### A logo or a mark over the short
 
 `[overlay logo.png at:top-right size:0.12]` lays a picture over the short from where it is written to
@@ -308,6 +339,7 @@ captions, over them and under the name cards.
 | colour by hand | `[grade contrast:1.1 saturation:1.2 brightness:0.03 warmth:0.2]`; 1 (or 0) leaves each as it is |
 | one camera of a take, or one line | `[grade log camera:WIDE]`, `[grade off camera:SCREEN]`; `grade:off`, `grade:log` or `grade:warm.cube` on a line |
 | hear cleaned voices or a stem instead | `[sound ../cleaned/mix.wav under:-14]`: the file on the recording's timeline, its own sound 14 dB under; `[sound best]` its own again |
+| cut from several recordings | `[source ../talk.mp4]` again where the lines change recording; captions and loudness run across the whole short |
 | the size and loudness | `[output 1:1 loud:-16]` |
 
 How it is made, in one pass of ffmpeg:
