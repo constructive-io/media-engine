@@ -1,7 +1,8 @@
 # conversation-format fixtures
 
 The conformance files of the [`.conv` format](https://github.com/constructive-io/conversation-format),
-copied as they are from its `__fixtures__` folder at commit `0fba64a`. They are
+copied as they are from its `__fixtures__` folder at commit `0fba64a`;
+`scenes/respell.*` comes from the change that added `{written|said}`. They are
 MIT licensed; the license is beside this file.
 
 - `scenes/X.conv` must parse to exactly `scenes/X.json`.

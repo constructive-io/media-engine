@@ -1,0 +1,124 @@
+{
+  "characters": {
+    "ALICE": {
+      "persona": "alice"
+    }
+  },
+  "sounds": {},
+  "tracks": {},
+  "items": [
+    {
+      "type": "line",
+      "line": 5,
+      "speaker": "ALICE",
+      "text": "Our {CVSS|C V S S} score fell {19x|nineteen times}.",
+      "overrides": {},
+      "segments": [
+        {
+          "type": "text",
+          "text": "Our C V S S score fell nineteen times.",
+          "overrides": {},
+          "shown": "Our CVSS score fell 19x."
+        }
+      ]
+    },
+    {
+      "type": "line",
+      "line": 6,
+      "speaker": "ALICE",
+      "text": "It was 1.5{M|} keys, {|um} really. <slide a> Then {AWS|A W S} <slide b>.",
+      "overrides": {},
+      "segments": [
+        {
+          "type": "text",
+          "text": "It was 1.5 keys, um really.",
+          "overrides": {},
+          "shown": "It was 1.5M keys, really."
+        },
+        {
+          "type": "mark",
+          "kind": "slide",
+          "data": {
+            "id": "a",
+            "step": 0
+          }
+        },
+        {
+          "type": "text",
+          "text": "Then A W S.",
+          "overrides": {},
+          "shown": "Then AWS."
+        },
+        {
+          "type": "mark",
+          "kind": "slide",
+          "data": {
+            "id": "b",
+            "step": 0
+          }
+        }
+      ]
+    },
+    {
+      "type": "line",
+      "line": 7,
+      "speaker": "ALICE",
+      "text": "{whisper: quiet} and {CVSS|C V S S} <0.3> again.",
+      "overrides": {},
+      "segments": [
+        {
+          "type": "text",
+          "text": "quiet",
+          "overrides": {
+            "emotion": "whisper"
+          }
+        },
+        {
+          "type": "text",
+          "text": "and C V S S",
+          "overrides": {},
+          "shown": "and CVSS"
+        },
+        {
+          "type": "break",
+          "seconds": 0.3
+        },
+        {
+          "type": "text",
+          "text": "again.",
+          "overrides": {}
+        }
+      ]
+    },
+    {
+      "type": "line",
+      "line": 8,
+      "speaker": "ALICE",
+      "text": "Not one: {a|b|c} and {|} stay words.",
+      "overrides": {},
+      "segments": [
+        {
+          "type": "text",
+          "text": "Not one: {a|b|c} and {|} stay words.",
+          "overrides": {}
+        }
+      ]
+    }
+  ],
+  "problems": [],
+  "index": {
+    "character": {
+      "ALICE": {
+        "line": 3
+      }
+    },
+    "sound": {},
+    "track": {},
+    "speaker": {
+      "ALICE": {
+        "line": 5
+      }
+    },
+    "file": {}
+  }
+}

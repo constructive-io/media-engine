@@ -655,6 +655,11 @@ class _Walk:
         found.update(said_as=given, asked=wanted)
         if "words" not in found:
             found["words"] = self._heard(file)    # kept from a render made before words were kept
+        # As it is written on the screen, where that is not as it is said.
+        found.pop("shown", None)
+        shown = _shown(item)
+        if shown != text:
+            found["shown"] = shown
         sound = pcm.read(file, rate=self.mixer.rate)
         # An echo or a room goes on after the words do, and rings under whatever comes next.
         seconds = max(0.0, len(sound) / self.mixer.rate - float(found.get("rings") or 0.0))
@@ -667,6 +672,7 @@ class _Walk:
                            self.clock + seconds * _part(segments, piece), piece["overrides"])
         self.marks.append({"t": round(self.clock, 3), "kind": "line", "line": number, "speaker": speaker,
                            "persona": persona, "track": track, "seconds": round(seconds, 3), "text": text,
+                           **({"shown": shown} if shown != text else {}),
                            **{key: character[key] for key in ("name", "title") if character.get(key)}})
         # A mark written inside the line falls where the words have reached.
         for piece in segments:
@@ -909,7 +915,12 @@ def layered(script: str | Path, layers: Layers | str | Sequence[str] | None = No
 
 
 def _text(item: dict[str, Any]) -> str:
-    return " ".join(piece["text"] for piece in lines.joined(item["segments"]) if piece["type"] == "text").strip()
+    return conv.said(lines.joined(item["segments"]))
+
+
+def _shown(item: dict[str, Any]) -> str:
+    """A line as it is written on the screen, where it is respelt to be said (`{CVSS|C V S S}`)."""
+    return conv.shown(lines.joined(item["segments"]))
 
 
 def _when(clock: float, asked: dict[str, Any]) -> float:

@@ -201,6 +201,18 @@ Run the dry run before rendering a transcript or anything with numbers,
 names or capitals in it, and read it: a name a layer gets wrong goes in the
 word list.
 
+**Shown one way, said another.** When one word in one line has to be said
+differently from how it is written, and a word list is too wide for it, write
+both in the line: `{written|said}`. `ADA: Our {CVSS|C V S S} score fell
+{19x|nineteen times}.` is said "Our C V S S score fell nineteen times." and
+shown "Our CVSS score fell 19x." Either side may be empty: `1.5{M|}` is shown
+"1.5M" and said "1.5"; `{|um}` is said and never shown. The line's `text` in
+the manifest is how it is said, and `shown` beside it is how it is written,
+which is what the stage's captions show (`conv.shown`, `conv.said` read a line
+either way). Respell this way rather than rewriting the line to be said: the
+script then keeps the words a caption or a short needs. A respelling goes
+outside a `{emotion: …}` span, never inside one.
+
 ## A script to video
 
 `media say` writes down when every line and mark fell. `media film` opens a page in a
@@ -1177,6 +1189,7 @@ and that repository has a `conv` skill for writing scripts
 | `ADA: Did you hear that?` | a line |
 | `ADA[whisper, seed:207, reverb:hall]: ...` | a line with its own emotion, take and effects |
 | `<break 0.4>` inside a line | a silence in the middle of it |
+| `{CVSS\|C V S S}`, `{19x\|nineteen times}`, `1.5{M\|}` inside a line | a word as it is shown and as it is said: captions show `CVSS`, the voice says "C V S S" |
 | `[pause 1.5]` | a silence between lines |
 | `[RAIN]`, `[CREAK hold]` | a sound; `hold` makes the scene wait for it |
 | `[music BED fade-in:3]`, `[music off]` | a sound started or stopped on a track |

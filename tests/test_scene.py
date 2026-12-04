@@ -254,6 +254,24 @@ class Walking(Rendered):
         self.assertEqual(marks[4][3], second["at"])
         self.assertEqual([mark["t"] for mark in report["marks"]], sorted(mark["t"] for mark in report["marks"]))
 
+    def test_a_line_respelt_to_be_said_is_said_one_way_and_kept_as_it_is_shown(self):
+        report = self.render("ADA: Our {CVSS|C V S S} score <slide a> fell {19x|nineteen times}.\n"
+                             "ADA: Mind the step.", layers="none")
+        first, second = report["lines"]
+        self.assertEqual([text for text, _, _ in self.speaker.asked],
+                         ["Our C V S S score fell nineteen times.", "Mind the step."])
+        self.assertEqual((first["text"], first["shown"]), ("Our C V S S score fell nineteen times.",
+                                                            "Our CVSS score fell 19x."))
+        self.assertNotIn("shown", second)
+        line = next(mark for mark in report["marks"] if mark["kind"] == "line")
+        self.assertEqual(line["shown"], "Our CVSS score fell 19x.")
+        # Kept as it was when only how it is shown has changed, and shown the new way.
+        self.speaker.asked.clear()
+        again = self.render("ADA: Our {CVSS.|C V S S} score <slide a> fell {19x|nineteen times}.\n"
+                            "ADA: Mind the step.", layers="none", keep=True)
+        self.assertEqual(self.speaker.asked, [])
+        self.assertEqual(again["lines"][0]["shown"], "Our CVSS. score fell 19x.")
+
     def test_a_clip_takes_the_screen_and_the_scene_waits_for_it(self):
         make_video(self.here / "clips/boat.mp4", colours=("red",), seconds=3.0)
         head = CAST + SOUNDS + "CLIP: { file: clips/boat.mp4 }\n"

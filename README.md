@@ -641,6 +641,12 @@ how words are said (`say`) and capitals said as words (`keep`).
 differently, and says nothing. The manifest keeps what each line was given as
 `spoken`, and the check compares what it hears with that.
 
+One word in one line can be written both ways in the script, as it is shown
+and as it is said: `ADA: Our {CVSS|C V S S} score fell {19x|nineteen times}.`
+is said with "C V S S" and "nineteen times", and its captions on the stage show
+"CVSS" and "19x". `1.5{M|}` is shown and not said. The manifest keeps each
+line as said (`text`) and, where it differs, as shown (`shown`).
+
 A sound described by
 a `prompt:` is made from its words by whatever fills the `audio` slot, once,
 and kept ([docs/ADAPTERS.md](./docs/ADAPTERS.md#sounds)); pass

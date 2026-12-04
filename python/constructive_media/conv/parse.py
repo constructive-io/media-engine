@@ -450,7 +450,8 @@ class _Script:
             else:
                 settings = check(read_overrides(piece.raw, wrong), made.schemas["span"],
                                  self._asking("an inline `{…: …}` span", "span"), wrong) if piece.raw else {}
-                segments.append({"type": "text", "text": piece.text, "overrides": settings})
+                segments.append({"type": "text", "text": piece.text, "overrides": settings,
+                                 **({"shown": piece.shown} if piece.shown is not None else {})})
         return segments
 
     def _on_track(self, name: str, rest: str, line: int, said: str, wrong: list[str]) -> dict[str, Any]:

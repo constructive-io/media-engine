@@ -67,6 +67,16 @@ class TimelineTest(unittest.TestCase):
         self.assertNotIn("name", made["lines"][1])
         self.assertEqual(made["clips"], [])
 
+    def test_a_line_respelt_to_be_said_keeps_how_it_is_shown(self):
+        manifest = make_render(self.folder / "out")
+        report = json.loads(manifest.read_text())
+        report["marks"][2].update(text="Our C V S S score.", shown="Our CVSS score.")
+        manifest.write_text(json.dumps(report))
+        lines = timeline.build(manifest, self.folder / "stage")["lines"]
+        self.assertEqual((lines[0]["text"], lines[0]["shown"]), ("Our C V S S score.", "Our CVSS score."))
+        self.assertNotIn("shown", lines[1])
+        self.assertIn("line.shown || line.text", (PAGE / "stage.js").read_text())
+
     def test_the_sound_is_found_from_its_own_path(self):
         make_render(self.folder / "out")
         self.assertEqual(timeline.read(self.folder / "out" / "scene.wav")["label"], "scene")
