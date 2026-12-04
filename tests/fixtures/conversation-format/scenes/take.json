@@ -1,0 +1,199 @@
+{
+  "characters": {
+    "HOST": {
+      "persona": "host",
+      "mic": "LAV1"
+    },
+    "GUEST": {
+      "persona": "guest",
+      "mic": "LAV 2"
+    },
+    "PANEL": {
+      "persona": "panel",
+      "mic": "LAV[3]"
+    }
+  },
+  "sounds": {},
+  "tracks": {},
+  "items": [
+    {
+      "type": "mark",
+      "line": 6,
+      "kind": "source",
+      "data": {
+        "take": "panel-01"
+      }
+    },
+    {
+      "type": "mark",
+      "line": 7,
+      "kind": "output",
+      "data": {
+        "aspect": "9:16"
+      }
+    },
+    {
+      "type": "mark",
+      "line": 8,
+      "kind": "sound",
+      "data": {
+        "sound": "best"
+      }
+    },
+    {
+      "type": "mark",
+      "line": 9,
+      "kind": "camera",
+      "data": {
+        "camera": "WIDE"
+      }
+    },
+    {
+      "type": "line",
+      "line": 10,
+      "speaker": "HOST",
+      "text": "Before the main camera rolled.",
+      "overrides": {
+        "start": -62.5,
+        "end": -58
+      },
+      "segments": [
+        {
+          "type": "text",
+          "text": "Before the main camera rolled.",
+          "overrides": {}
+        }
+      ]
+    },
+    {
+      "type": "mark",
+      "line": 11,
+      "kind": "camera",
+      "data": {
+        "camera": "auto"
+      }
+    },
+    {
+      "type": "line",
+      "line": 12,
+      "speaker": "HOST",
+      "text": "So what changed?",
+      "overrides": {
+        "start": 724.5,
+        "end": 729,
+        "sound": "mix"
+      },
+      "segments": [
+        {
+          "type": "text",
+          "text": "So what changed?",
+          "overrides": {}
+        }
+      ]
+    },
+    {
+      "type": "line",
+      "line": 13,
+      "speaker": "GUEST",
+      "text": "We stopped shipping on Fridays.",
+      "overrides": {
+        "start": 729.2,
+        "end": 741,
+        "camera": "TIGHT",
+        "sound": "BOARD"
+      },
+      "segments": [
+        {
+          "type": "text",
+          "text": "We stopped shipping on Fridays.",
+          "overrides": {}
+        }
+      ]
+    },
+    {
+      "type": "mark",
+      "line": 14,
+      "kind": "sound",
+      "data": {
+        "sound": "mix"
+      }
+    },
+    {
+      "type": "mark",
+      "line": 15,
+      "kind": "camera",
+      "data": {
+        "camera": "CAM [2]"
+      }
+    },
+    {
+      "type": "line",
+      "line": 16,
+      "speaker": "HOST",
+      "text": "And it stuck.",
+      "overrides": {
+        "start": 741,
+        "end": 750,
+        "camera": "auto",
+        "sound": "LAV[1]"
+      },
+      "segments": [
+        {
+          "type": "text",
+          "text": "And it stuck.",
+          "overrides": {}
+        }
+      ]
+    },
+    {
+      "type": "mark",
+      "line": 17,
+      "kind": "source",
+      "data": {
+        "file": "panel.mp4"
+      }
+    },
+    {
+      "type": "line",
+      "line": 18,
+      "speaker": "HOST",
+      "text": "Back to one recording.",
+      "overrides": {
+        "start": 1,
+        "end": 2
+      },
+      "segments": [
+        {
+          "type": "text",
+          "text": "Back to one recording.",
+          "overrides": {}
+        }
+      ]
+    }
+  ],
+  "problems": [],
+  "index": {
+    "character": {
+      "HOST": {
+        "line": 2
+      },
+      "GUEST": {
+        "line": 3
+      },
+      "PANEL": {
+        "line": 4
+      }
+    },
+    "sound": {},
+    "track": {},
+    "speaker": {
+      "HOST": {
+        "line": 10
+      },
+      "GUEST": {
+        "line": 13
+      }
+    },
+    "file": {}
+  }
+}

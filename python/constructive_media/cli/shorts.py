@@ -185,6 +185,9 @@ def _say(told: dict[str, Any], *, notes: bool) -> None:
     if told["captions"] != "off":
         print(f"  captions {told['captions']}, timed by " + ("when each word was said" if told["timed_by"] == "words"
                                                              else "the letters of each line"))
+    for heard in told.get("heard", []):
+        print(f"  line {heard['line']} ({heard['who']}): seen through {heard['camera']} ({heard['camera_why']}), "
+              f"heard through {heard['sound']} ({heard['sound_why']})")
     for framed in told.get("framed", []):
         print(f"  line {framed['line']} ({framed['follow']}), shot by shot: {framed['told']}")
     for note in told["notes"]:

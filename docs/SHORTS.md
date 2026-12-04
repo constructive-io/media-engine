@@ -298,6 +298,78 @@ How it is made, in one pass of ffmpeg:
 
 `[recipe …]` is read but not yet used: the fast way's picks are counted, not weighed by a recipe.
 
+## A short from a shoot with several cameras and microphones
+
+A panel is seldom one file. A wide camera and a close one, a microphone on each guest and a feed from the
+sound desk each make their own, started at different moments. The engine holds them as one **take**, each
+placed on one timeline, and a short can be cut from the whole of it: each line seen through the camera that
+shows it best and heard through the speaker's own microphone.
+
+First the take, once:
+
+```sh
+media ingest shoot/                               # every file
+media transcribe                                  # what each says, word by word
+media group --prefix panel                        # files rolling at the same moment become a take: panel-01
+media sync panel-01                               # each placed on the take's timeline, checked by what is said
+media takes panel-01                              # its recordings, their labels and offsets
+media wear panel-01 LAV1 "Jo Example" --new       # who wore which microphone
+media wear panel-01 LAV2 "Sam Example" --new
+```
+
+Then a script whose `[source]` is the take. Its times are in take time: the clock of the take's primary,
+which `media takes` shows first (a moment before the primary started is before zero: `start:-62.5`).
+
+```
+@characters
+HOST:  { persona: jo-example, mic: LAV1 }
+GUEST: { persona: sam-example }
+---
+[source take:panel-01]
+[output 9:16]
+[captions card]
+[frame follow:faces]
+[camera WIDE]
+HOST[start:12:04.5, end:12:09]: So what changed when you moved?
+GUEST[start:12:09.2, end:12:21, camera:TIGHT]: We stopped losing data on Fridays.
+[sound mix]
+HOST[start:12:21, end:12:24]: Every Friday?
+```
+
+```sh
+media shorts render panel.conv panel.mp4 --preview
+```
+
+What it says, line by line:
+
+```
+  line 10 (HOST): seen through WIDE (named), heard through LAV1 (HOST's mic:)
+  line 11 (GUEST): seen through TIGHT (named), heard through LAV2 (worn by GUEST)
+  line 13 (HOST): seen through WIDE (named), heard through the microphones mixed (led: LAV1 71%, LAV2 29%)
+```
+
+- **What a line is seen through.** `[camera LABEL]` for the lines after it, `camera:LABEL` for one line.
+  A label is what `media takes` shows, a file's name, or a pattern that fits one recording, as `media
+  take` reads one. With none (or `auto`), the primary, or the camera rolling then when the primary is
+  sound only. A camera that was not rolling through a line gives way to that one, and the render says so
+  in its notes. Framing (`follow:`, `zoom:`, shot by shot) works on whichever camera a line is seen
+  through, as on one recording.
+- **What a line is heard through.** `[sound best]`, the default: the character's `mic:` in
+  `@characters`; else the microphone `media wear` says they wore (their name or persona is the wearer's,
+  as `jo-example` is Jo Example's); else the microphone that heard the line loudest against its own loud
+  level, as `media microphones` measures it; else the take's board feed, or the one microphone nobody
+  wore; else the camera's own sound. `[sound mix]` mixes the take's microphones to follow whoever speaks,
+  as `media render --mix` does. `[sound LAV2]` hears every line after it through one recording, and
+  `sound:` does any of these for one line. A microphone that was not recording through a line gives way
+  to the next choice, said in the notes. When lines are heard through different microphones, each is
+  turned up or down (at most 12 dB) toward the others' level, so a guest on a recorder set low is not
+  quieter than the host; then the whole short is made as loud as `[output loud:]`.
+- **Words.** Captions are timed by the transcript of the recording each line is heard through, moved
+  into take time, so a word shows as it is heard; `--words FILE` gives words in take time instead.
+- **What goes wrong.** A line no camera saw whole is refused, with which cameras saw how much of it:
+  trim it with `in:` and `out:`. A pause played through after a line its camera stopped in is cut
+  instead. A label the take lacks, or two recordings a label could be, is an error naming them.
+
 ## Better, and slower
 
 The fast way counts; it does not understand. A model reading the conversation for hooks, tension and

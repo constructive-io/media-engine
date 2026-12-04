@@ -1,0 +1,62 @@
+[
+  {
+    "line": 4,
+    "text": "[camera CAM2]",
+    "message": "`[camera CAM2]` — cameras and microphones are recordings of a take: cut from one first, `[source take:NAME]`"
+  },
+  {
+    "line": 5,
+    "text": "HOST[start:1, end:2, camera:CAM2, sound:LAV1]: Not a take yet.",
+    "message": "`camera:CAM2` — cameras and microphones are recordings of a take: cut from one first, `[source take:NAME]`"
+  },
+  {
+    "line": 5,
+    "text": "HOST[start:1, end:2, camera:CAM2, sound:LAV1]: Not a take yet.",
+    "message": "`sound:LAV1` — cameras and microphones are recordings of a take: cut from one first, `[source take:NAME]`"
+  },
+  {
+    "line": 6,
+    "text": "[source take:]",
+    "message": "`[source take:]` needs the take's name, e.g. `[source take:panel-01]`"
+  },
+  {
+    "line": 8,
+    "text": "[camera]",
+    "message": "`[camera]` needs a recording of the take, e.g. `[camera CAM2]`"
+  },
+  {
+    "line": 9,
+    "text": "[sound LAV1 LAV2]",
+    "message": "`[sound LAV1 LAV2]` — one recording at a time, e.g. `[sound best]`; quote a label with spaces"
+  },
+  {
+    "line": 10,
+    "text": "[camera \" \"]",
+    "message": "`[camera]` needs a recording of the take, e.g. `[camera CAM2]`"
+  },
+  {
+    "line": 11,
+    "text": "HOST[start:--1:00, end:4, camera:CAM 2]: Two words.",
+    "message": "`start:--1:00` — start must be seconds or m:ss, e.g. `start:0:15`"
+  },
+  {
+    "line": 11,
+    "text": "HOST[start:--1:00, end:4, camera:CAM 2]: Two words.",
+    "message": "a line placed in a recording needs both `start:` and `end:`"
+  },
+  {
+    "line": 11,
+    "text": "HOST[start:--1:00, end:4, camera:CAM 2]: Two words.",
+    "message": "`camera:CAM 2` — a label on a line is one word: quote it in a mark (`[camera \"CAM 2\"]`), or write a pattern that fits it (`camera:CAM.2`)"
+  },
+  {
+    "line": 12,
+    "text": "HOST[start:3, end:4]: A <camera CAM3> word.",
+    "message": "a camera is set between lines (`[camera …]`) or on a line (`camera:…`), not at a word"
+  },
+  {
+    "line": 14,
+    "text": "[sound best]",
+    "message": "`[sound best]` — cameras and microphones are recordings of a take: cut from one first, `[source take:NAME]`"
+  }
+]

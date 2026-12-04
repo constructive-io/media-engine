@@ -933,6 +933,29 @@ media shorts talk.mp4 out/ --aspect original --longest 90
   from its own folder; each short then has `[look ../looks/show.look]` and its
   own lines (and a `[name Jo Example | Host]` only if it has no captions). Marks after the look win (`[overlay off]`
   takes its logo off). An error in a look names its file and line.
+- **A whole shoot** (several cameras, a microphone on each person, lined up
+  with `media group`/`media sync`, and `media wear` for who wore which): write
+  `[source take:NAME]` and times in take time (what `media takes NAME`
+  shows; before the primary started is negative seconds). `[camera WIDE]`
+  or `camera:TIGHT` on a line says the camera (`auto`: the primary, or the
+  camera rolling then); `[sound best]` (the default) hears each line
+  through its speaker's mic: `mic:LAV1` on the character, else who `media
+  wear` says wore it, else the loudest, else the board feed, else the
+  camera's own. `[sound mix]` follows whoever speaks; `[sound LAV2]` or
+  `sound:` one recording. The render prints what each line was seen and
+  heard through, and a note for every camera or mic that was not rolling and
+  was replaced: read them.
+
+  ```
+  @characters
+  HOST: { persona: jo-example, mic: LAV1 }
+  GUEST: { persona: sam-example }
+  ---
+  [source take:panel-01]
+  [camera WIDE]
+  HOST[start:12:04.5, end:12:09]: So what changed?
+  GUEST[start:12:09.2, end:12:21, camera:TIGHT]: We stopped losing data on Fridays.
+  ```
 - **Overlays**: `[overlay FILE at:… size:… for:… opacity:…]` lays a PNG over
   the short from there (`<overlay …>` in a line: from that word); `at:` is a
   corner or side (`top-right`, `bottom`, `middle`, …) or `X/Y` shares. Look at a

@@ -4,7 +4,8 @@
     slides    `[slide ID]`, `[slide ID step:N]`: a deck shows that slide from here
     speakers  `[speakers faces captions]`: what a player shows for whoever is speaking
     video     `[video CLIP]`: a clip takes the screen and the scene waits for it
-    source    `[source FILE]` and a line's `start:`/`end:`: where, in a recording, a line was said
+    source    `[source FILE]` and a line's `start:`/`end:`: where, in a recording, a line was said;
+              `[source take:NAME]`, in a take: several recordings of one moment on one timeline
     edit      cutting a recording: trims, framing keys, `[frame]`, `[cut]`, `[join]`, `[captions]`, `[output]`
 
 A slide and a speakers marker are silent and take no time. A renderer records
@@ -141,10 +142,17 @@ def name_in_source(file: str) -> str:
     return file.replace("%", "%25").replace("[", "%5B").replace("]", "%5D")
 
 
-def _source(said: str, wrong: Callable[[str], None]) -> dict[str, Any]:
+def _source(said: str, wrong: Callable[[str], None]) -> dict[str, Any] | None:
     file = re.sub(r"%(25|5B|5D)", lambda m: _IN_NAME["%" + m[1].upper()], said.strip(), flags=re.IGNORECASE)
     if not file:
         wrong("`[source]` needs the recording, e.g. `[source talk.mp4]`")
+    if file[:5].lower() == "take:":
+        # A take: several recordings of one moment, cameras and microphones, on one timeline (the format's §11.5).
+        take = file[5:].strip()
+        if not take:
+            wrong("`[source take:]` needs the take's name, e.g. `[source take:panel-01]`")
+            return None
+        return {"take": take}
     return {"file": file}
 
 
