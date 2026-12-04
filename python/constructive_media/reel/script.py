@@ -37,7 +37,6 @@ import re
 import shlex
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
 
 #: The sizes each shape is made at.
 SIZES = {"9:16": (1080, 1920), "1:1": (1080, 1080), "4:5": (1080, 1350), "16:9": (1920, 1080)}
@@ -115,10 +114,6 @@ def seconds(said: str) -> float:
     for part in said.split(":"):
         total = total * 60 + float(part)
     return total
-
-
-def _number(value: str) -> str:
-    return f"{float(value):g}"
 
 
 def write(reel: Reel) -> str:
@@ -217,7 +212,7 @@ def _setting(reel: Reel, line: str) -> None:
             if not 1 <= reel.fps <= 120:
                 raise ValueError(f"fps is 1 to 120, not {keyed['fps']}")
     elif name == "music":
-        if not rest or ":" in rest[0].split("/")[0] and rest[0].split(":")[0] in MUSIC_KEYS:
+        if not rest or rest[0].partition(":")[0] in MUSIC_KEYS:
             raise ValueError("[music] names its file first, as [music \"bed.mp3\" from:12]")
         reel.music = rest[0]
         keyed = _keys(rest[1:], MUSIC_KEYS)
@@ -287,7 +282,3 @@ def load(path: str | Path) -> Reel:
         return parse(text)
     except ScriptError as error:
         raise ScriptError(f"{where.name}: {error}") from None
-
-
-def describe(reel: Reel) -> dict[str, Any]:
-    return {"seconds": round(reel.seconds, 3), "shots": len(reel.shots), "size": list(reel.size), "music": reel.music}

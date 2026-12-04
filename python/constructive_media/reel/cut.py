@@ -121,6 +121,8 @@ def plan(found: dict[str, Any], music: str | Path, *, length: float = 30.0, aspe
     # How many shots: about one for each ordinary hold, the scout's best to the end of what it found.
     wanted = max(3, min(len(moments), math.ceil(length / (beat["plain"] * beats.period)) + 2))
     lined = order(moments, wanted)
+    # Too few moments to fill the length at ordinary holds: each holds longer.
+    sparse = len(lined) * beat["plain"] * beats.period < length
     size = SIZES[aspect]
     reel = Reel(size=size, fps=fps, music=str(Path(music).expanduser().resolve()), music_from=round(start, 3))
     at = 0          # the beat the next shot starts on
@@ -130,7 +132,7 @@ def plan(found: dict[str, Any], music: str | Path, *, length: float = 30.0, aspe
         if not last and times[min(at, len(times) - 1)] >= length - LONGEST:
             # Time for the ending: the last moment closes the reel.
             m, last = lined[-1], True
-        n = _beats_for(m, beat, loud[min(at, len(loud) - 1)], k)
+        n = _beats_for(m, beat, loud[min(at, len(loud) - 1)], k, sparse)
         if last:
             n = _ending(times, downbeats, at, length, beats.period)
         n = max(1, min(n, len(times) - 1 - at))
@@ -165,12 +167,10 @@ def _shorten(reel: Reel) -> None:
         shot.file = str(Path(shot.file).relative_to(common))
 
 
-def _beats_for(m: dict[str, Any], beat: dict[str, int], loud: float, k: int) -> int:
-    """How many beats a moment holds: long for the opening or a smooth move, quick now and then where the
-    music is loud, else ordinary."""
-    if k == 0:
-        return beat["long"] if beat["long"] * 1 <= beat["plain"] * 2 else beat["plain"]
-    if "smooth move" in m.get("shows", ()):
+def _beats_for(m: dict[str, Any], beat: dict[str, int], loud: float, k: int, sparse: bool = False) -> int:
+    """How many beats a moment holds: long for the opening, a smooth move, or when there are too few moments
+    to fill the reel otherwise; quick now and then where the music is loud; else ordinary."""
+    if k == 0 or sparse or "smooth move" in m.get("shows", ()):
         return beat["long"]
     if loud >= 0.85 and k % 3 == 2:
         return beat["quick"]
@@ -438,7 +438,8 @@ def _shot(source: Path, shot: Shot, reel: Reel, frames: int, target: Path) -> No
     picture = shown_size(source, probe)
     width, height = reel.size
     speed = f"setpts=(PTS-STARTPTS)/{shot.speed:g}," if shot.speed != 1 else "setpts=PTS-STARTPTS,"
-    timed = f"{speed}fps={reel.fps:g}"
+    # A shot that runs out before its beat (its clip ends) holds its last frame, so the next cut stays on the beat.
+    timed = f"{speed}fps={reel.fps:g},tpad=stop_mode=clone:stop=-1"
     if shot.follow == "fit":
         graph = (f"[0:v]{timed},split=2[a][b];"
                  f"[a]scale={width}:{height}:force_original_aspect_ratio=increase,crop={width}:{height},"

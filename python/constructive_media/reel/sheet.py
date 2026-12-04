@@ -36,18 +36,14 @@ def contact(found: Sequence[dict[str, Any]], target: str | Path, *, title: str =
         x, y = (k % across) * cell[0], head + (k // across) * (cell[1] + WORDS)
         sheet.paste(still(m, cell), (x, y))
         name = Path(m["file"]).name
+        span = f"{name}  {_clock(m['start'])}-{_clock(m['end'])}"
+        colour = BAD if rejects else GOOD if k < 3 else INK
         if rejects:
-            first = f"{', '.join(m['why_not'])}"
-            colour = BAD
+            first, second, third = ", ".join(m["why_not"]), span, ""
+        elif cell == TALL:     # narrow: what it shows on a line of its own
+            first, second, third = f"#{k + 1}  {m['score']:.2f}", ", ".join(m["shows"][:2]), span
         else:
-            first = f"#{k + 1}  {m['score']:.2f}  {', '.join(m['shows'][:3]) or ''}"
-            colour = GOOD if k < 3 else INK
-        if cell == TALL and not rejects:
-            first = f"#{k + 1}  {m['score']:.2f}"
-            second = f"{', '.join(m['shows'][:2])}"
-            third = f"{name}  {_clock(m['start'])}"
-        else:
-            second, third = f"{name}  {_clock(m['start'])}-{_clock(m['end'])}", ""
+            first, second, third = f"#{k + 1}  {m['score']:.2f}  {', '.join(m['shows'][:3])}", span, ""
         draw.text((x + 8, y + cell[1] + 4), _fit(draw, first, large, cell[0] - 16), fill=colour, font=large)
         draw.text((x + 8, y + cell[1] + 27), _fit(draw, second, small, cell[0] - 16), fill=FAINT, font=small)
         if third:

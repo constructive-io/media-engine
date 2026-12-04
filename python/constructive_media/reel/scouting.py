@@ -33,6 +33,7 @@ from a clip already used, waits its turn. What is written in the folder:
 
 from __future__ import annotations
 
+import bisect
 import json
 import math
 import os
@@ -287,10 +288,7 @@ def grade(stretch: dict[str, Any], against: dict[str, Sequence[float]]) -> dict[
     `against` holds every stretch's sharpness, colour and energy in the folder, sorted, to count these by."""
     def share(key: str) -> float:
         values = against.get(key) or []
-        if not values:
-            return 0.5
-        import bisect
-        return bisect.bisect_left(values, stretch[key]) / len(values)
+        return bisect.bisect_left(values, stretch[key]) / len(values) if values else 0.5
 
     shows: list[str] = []
     why: list[str] = []
