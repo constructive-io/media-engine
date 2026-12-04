@@ -124,9 +124,36 @@ SPEAKER[start:1:11.63, end:1:41.85, follow:centre, zoom:1.9, offset:0.22/0.62]: 
 ```
 
 When a cut falls before a line's first word is half said, or after its last, the line beside it is made
-longer to meet it instead, so no word is split. Someone who walks out of the frame inside a shot is
+longer to meet it instead, so no word is split. A cut a frame or two from either end of a stretch (a sliver of
+another camera, under half a second) is a shot of its own, framed on the faces in it, not as the shot beside
+it: framed that way, the sliver showed an empty corner of the other camera's picture. A cut inside a stretch
+less than half a second after the last is still part of the same shot (a flash, a dissolve). Someone who walks out of the frame inside a shot is
 written as keys on the line (`offset:-0.6/0@0 -0.6/0@4 0.6/0@5`). The short is made from this script.
 Change a number, or write `follow:fit` on a line, and make it again.
+
+### Framing lines you picked yourself
+
+A short whose lines you picked by hand gets the same, in its script:
+
+```sh
+media shorts frame short-04.conv                  # in place; the script as it was kept as short-04.before.conv
+media shorts frame short-04.conv framed.conv      # written elsewhere
+media shorts frame short-04.conv --all            # the lines framed by hand too
+```
+
+Each line is framed as `media shorts render` would frame it (the faces, or the character it follows), and
+written out in plain numbers: split where the recording cuts, between the words either side, each part with
+its `follow:`, `zoom:` and `offset:`, under a note per shot saying why. Change a number and render it.
+
+- **Slivers.** A line that starts or ends a frame or two from a cut is moved onto the cut when no word is lost
+  by it: by the words file beside the recording, or without one, by the sound there being quiet (24 dB under
+  the line's loud level). One that can't be moved, a word said in the sliver, is framed in two with
+  `ease:hold` keys: the sliver as its own shot is, then the line's shot. The command says which lines moved.
+  A sliver between two lines played through is the next line's first shot, not a cut.
+- **Left as they are:** lines framed by hand (`zoom:`, `offset:`, `x:`, `y:`, `follow:` to `centre`, `wide`,
+  `fit` or `group`, a key or a frame at a word), unless `--all`. A line's other settings (`camera:`,
+  `grade:`, `hold:` …), the script's marks, notes and joins, and marks inside a line (a name card at a word)
+  are kept as written. A short from a take is framed at render for now.
 
 `follow:faces`, and following someone by name, do the same at render time: the line is cut where the
 recording cuts, and each shot framed by these rules. A `zoom:` written on such a line is on top of the
@@ -392,6 +419,7 @@ captions, over them and under the name cards.
 | frame a shot yourself | `follow:centre, zoom:2, offset:0.2/0.6`: x and y say where in the room the frame sits, from -1 to 1 |
 | place the whole picture | `fit:top` or `fit:bottom` on a line (`[frame fit:top]` for the lines after it): a slide shown whole sits high or low, leaving one big band for the captions; `fit:middle` is the default |
 | make a slide's words bigger | `fit:content`: what is on the slide, cut out from its background and made as big as fits, none of it cut off |
+| have each shot of hand-picked lines framed in numbers | `media shorts frame short.conv`: split at the recording's cuts, `zoom:` and `offset:` written, slivers at cuts moved onto them |
 | join two lines | `[join dissolve for:0.4]`, `dip:white`, `whip:left`, `slide:up`, `wipe:right`, `zoom`, `circle:open`, `radial`, `blur`, `pixelize` |
 | hear the next line first, or this one over the next | `[cut lead:0.4]` (a J-cut), `[cut trail:0.4]` (an L-cut); on any join |
 | open on a slide, not on its fade-in | `[cut settle]` (any join): the next line holds its first settled frame until its picture stops changing; `settle:0.6` for a set time; `settle:auto`, `no` or seconds on a line, which wins (the first line has no join before it) |

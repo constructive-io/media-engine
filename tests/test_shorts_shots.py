@@ -115,7 +115,7 @@ class Plans(unittest.TestCase):
     def test_each_shot_is_framed_on_its_own_and_flashes_are_not_shots(self):
         from constructive_media.shorts import shots as shooting
 
-        self.assertEqual(shooting.edges([0.2, 3.0, 3.3, 9.8], 10.0), [(0.0, 3.0), (3.0, 10.0)])
+        self.assertEqual(shooting.edges([3.0, 3.3], 10.0), [(0.0, 3.0), (3.0, 10.0)])
         looks = [[] for _ in range(12)] + [[seen(0.7, h=0.08)] for _ in range(28)]
         planned = self.plan(looks, shots=shooting.edges([3.0], 10.0))
         self.assertEqual([(s.how, s.start, s.end) for s in planned], [("fit", 0.0, 3.0), ("closer", 3.0, 10.0)])

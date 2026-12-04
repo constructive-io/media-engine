@@ -12,6 +12,8 @@ framed on its own:
   left along the frame's long side (a 1080-line recording goes to 2.25x at most, so a 9:16 short at 1920 is
   enlarged at most four times; a 720-line one to 1.5x). A face that would still be under LEAST_FACE at that zoom is not framed on: it is a speck,
   as in a slide's picture-in-picture or a face in the audience.
+- **A sliver** at either end of the stretch (a cut a frame or two from its start or end): a shot of its own,
+  framed on a glimpse of the faces in it (`glimpse`), or shown whole; never as the shot beside it.
 - **A face big enough**: the frame is set on it and held for the shot. It moves only when the face has left
   the frame for `hold` seconds, and then eases there over EASE seconds.
 
@@ -86,6 +88,8 @@ AWAY = 2.0
 STILL = 0.01
 #: A face this near the picture's own side is cut by it: no frame shows it whole.
 SIDE = 0.005
+#: The shortest sliver of another shot at the edge of a stretch that is framed on its own: a frame or so.
+SLIVER = 0.03
 
 
 @dataclass
@@ -134,19 +138,34 @@ def cuts(source: str | Path, first: float, seconds: float) -> list[float]:
     fps = shown.fps if shown.fps and 1.0 <= shown.fps <= 120.0 else 25.0
     width = min(finder.ANALYSIS_WIDTH, int(shown.width))
     height = max(2, round(width * int(shown.height) / int(shown.width) / 2) * 2)
+    # Looked at from a little before the stretch: a cut is only seen after a calm, so one a frame or two into the
+    # stretch would be missed without the calm before it.
+    before = min(first, SHORTEST + 2 / fps)
     stream = (pixels.image(raw, width, height)
-              for raw in ffmpeg.frames(source, fps=fps, size=(width, height), start_s=first, seconds=seconds))
+              for raw in ffmpeg.frames(source, fps=fps, size=(width, height), start_s=first - before,
+                                       seconds=seconds + before))
     starts, _ = finder.cuts(stream, threshold=finder.DEFAULT_THRESHOLD, min_frames=max(1, round(SHORTEST * fps)))
-    return [round(s / fps, 3) for s in starts if 0 < s / fps < seconds]
+    return [round(s / fps - before, 3) for s in starts if 0 < s / fps - before < seconds]
 
 
 def edges(cut_at: Sequence[float], seconds: float) -> list[tuple[float, float]]:
-    """The shots of a stretch `seconds` long that cuts at `cut_at`, none shorter than SHORTEST."""
-    kept = [0.0]
-    for at in sorted(cut_at):
+    """The shots of a stretch `seconds` long that cuts at `cut_at`: none shorter than SHORTEST inside it (a flash, a
+    dissolve), but a sliver at either end, as when a line starts or ends a frame or two from a cut, is a shot of its
+    own (SLIVER or longer), so it is not framed as the shot beside it is."""
+    inside = [at for at in sorted(cut_at) if SLIVER <= at <= seconds - SLIVER]
+    first = [at for at in inside if at < SHORTEST][-1:]
+    last = [at for at in inside if at > seconds - SHORTEST][:1]
+    kept = [0.0, *first]
+    for at in inside:
         if at - kept[-1] >= SHORTEST and seconds - at >= SHORTEST:
             kept.append(at)
+    kept += [at for at in last if at > kept[-1]]
     return [(a, b) for a, b in zip(kept, [*kept[1:], seconds])]
+
+
+def sliver(shot: tuple[float, float]) -> bool:
+    """Whether a shot is a sliver at the edge of a stretch, shorter than SHORTEST."""
+    return shot[1] - shot[0] < SHORTEST
 
 
 def look(source: str | Path, first: float, seconds: float, finder: Any, *, rate: float = RATE,
@@ -218,11 +237,12 @@ def _stir(grey: Any, before: Any, face: Any) -> float:
 
 def plan(looks: Sequence[Sequence[Any]], rate: float, shots: Sequence[tuple[float, float]],
          picture: tuple[int, int], window: tuple[float, float], *, subject: Sequence[int] | None = None,
-         hold: float = 1.0, talker: bool = True, only: str | None = None) -> list[Shot]:
+         hold: float = 1.0, talker: bool = True, only: str | None = None,
+         glimpses: dict[tuple[float, float], Sequence[Any]] | None = None) -> list[Shot]:
     """Each shot framed from the faces in its looks (look k at k / rate seconds). `window` is the frame's size
     in the picture's pixels before any zoom. With `subject` (tracks), those faces are followed where they are
     seen; elsewhere, as without. Without `talker`, a shot of several faces is on the biggest, not the one
-    talking.
+    talking. A sliver no look fell in is framed on its glimpse (`glimpse`), when it has one.
 
     With `only` (whose face `subject` is, told by likeness), nobody else is framed on: a shot, or a stretch of
     AWAY seconds or more inside one, where they are not seen is the whole picture ("not in view"), and the frame
@@ -234,6 +254,13 @@ def plan(looks: Sequence[Sequence[Any]], rate: float, shots: Sequence[tuple[floa
     out = []
     for start, end, away in ((*shot, False) if len(shot) == 2 else shot for shot in shots):
         mine = [(k / rate, look) for k, look in enumerate(looks) if start <= k / rate < end]
+        if not mine and sliver((start, end)):
+            # A sliver no look fell in: the shot beside it is another camera's, so its faces say nothing here.
+            seen = (glimpses or {}).get((start, end))
+            if seen is None:
+                out.append(Shot(start, end, "fit", why="a sliver of another shot, not looked at"))
+                continue
+            mine = [(start, seen)]
         if not mine and looks:
             middle = min(len(looks) - 1, max(0, int((start + end) / 2 * rate)))
             mine = [(start, looks[middle])]
@@ -288,6 +315,23 @@ def _away(looks: Sequence[Sequence[Any]], rate: float, shots: Sequence[tuple[flo
         for a, b in zip(kept, kept[1:]):
             a[1] = b[0]
         out += [(a, b, away) for a, b, away in kept if b > a]
+    return out
+
+
+def glimpse(source: str | Path, first: float, shots: Sequence[tuple[float, float]], looks: Sequence[Any], rate: float,
+            finder: Any, settings: Settings | None = None) -> dict[tuple[float, float], Sequence[Any]]:
+    """The faces in one frame from the middle of each sliver (`sliver`) no look fell in, so it is framed on what is
+    in it, not shown whole."""
+    out: dict[tuple[float, float], Sequence[Any]] = {}
+    for start, end in shots:
+        if not sliver((start, end)) or any(start <= k / rate < end for k in range(len(looks))):
+            continue
+        try:
+            seen = look(source, first + (start + end) / 2, 1 / 50, finder, rate=50, settings=settings)
+        except Exception:   # noqa: BLE001 - a frame that cannot be looked at: the sliver is shown whole
+            continue
+        if seen:
+            out[(start, end)] = seen[0]
     return out
 
 
@@ -490,7 +534,8 @@ def frame(source: str | Path, first: float, seconds: float, *, picture: tuple[in
         if rough[0].how in ("face", "fit"):
             return rough
     looks = look(source, first, seconds, finder, settings=settings)
-    return plan(looks, RATE, shots, picture, window, hold=hold, talker=talker)
+    return plan(looks, RATE, shots, picture, window, hold=hold, talker=talker,
+                glimpses=glimpse(source, first, shots, looks, RATE, finder, settings))
 
 
 def literal(shot: Shot, picture: tuple[int, int], window: tuple[float, float],

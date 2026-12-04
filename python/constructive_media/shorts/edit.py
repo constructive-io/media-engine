@@ -866,7 +866,9 @@ def _paths(source: Path, clip: dict[str, Any], wanted: set[str], picture: tuple[
         if found:
             looks, tracks = found
             out[who] = track(shooting.plan(looks, WHO_RATE, edges(), picture, window, subject=sorted(tracks),
-                                           hold=hold), clip.get("told_at", clip["a"]))
+                                           hold=hold, glimpses=shooting.glimpse(source, clip["a"], edges(), looks,
+                                                                                WHO_RATE, finder, settings)),
+                             clip.get("told_at", clip["a"]))
         else:
             notes.append(f"line {clip['line']}: {who} followed by the faces in the picture: "
                          + ("who is who needs the engine's reframing (constructive_media.reframe)"
@@ -876,7 +878,9 @@ def _paths(source: Path, clip: dict[str, Any], wanted: set[str], picture: tuple[
         # A line of a word or two is looked at for a second, so there is a frame to find a face in.
         try:
             looks = shooting.look(source, clip["a"], max(seconds, 1.0), finder, settings=settings)
-            framed = track(shooting.plan(looks, shooting.RATE, edges(), picture, window, hold=hold),
+            framed = track(shooting.plan(looks, shooting.RATE, edges(), picture, window, hold=hold,
+                                         glimpses=shooting.glimpse(source, clip["a"], edges(), looks, shooting.RATE,
+                                                                   finder, settings)),
                            clip.get("told_at", clip["a"]))
         except Exception as error:   # noqa: BLE001 - without numpy or Pillow, or a finder that fails: as before
             notes.append(f"line {clip['line']}: framed on the faces as a whole, not shot by shot ({error})")
