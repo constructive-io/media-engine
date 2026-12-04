@@ -309,7 +309,7 @@ LOST_SURE = 0.06
 SMALLEST_FACE = 0.035
 #: A face this tall, seen in HELD_SHARE of the looks and wandering no more than HELD_WANDER (shares of the
 #: frame), is held in the frame: a selfie, or a camera moving with someone. Its background may fly by.
-HELD_FACE, HELD_SHARE, HELD_WANDER = 0.15, 0.8, 0.18
+HELD_FACE, HELD_SHARE, HELD_WANDER = 0.15, 0.7, 0.2
 #: A move this fast (frame widths a second) that keeps one direction this much is sustained and meant: a pan
 #: with someone, a ride, a turn: not a whip pan unless faster than WHIP twice over, or the picture is lost
 #: half the time.
