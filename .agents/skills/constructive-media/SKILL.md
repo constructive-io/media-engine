@@ -475,6 +475,8 @@ media fillers talk.mp4 out/                       # ums, uhs, stutters and resta
 media fillers talk.mp4 out/ --remove "I think"    # and named words, everywhere or `"like@1:05-1:40"`
 media fillers talk.mp4 out/ --script out/script.txt  # the cut a person marked in script.txt
 media transcript talk.mp4 talk.conv               # the recording as a .conv: a line a turn (a long turn broken at about 20 s), placed in it
+media transcript talk.mp4 talk.conv --glossary names.txt --save-words talk.words.json   # names mended; the words kept too
+media transcript talk.conv mended.conv --glossary names.txt   # a script already written, mended without hearing it
 media captions talk.mp4 out.mp4 --save-words talk.words.json   # the words drawn on it as they are said
 media captions short.mp4 short-cap.mp4 --words talk.words.json --from 61 --to 105 --upper   # a stretch, in capitals
 media captions short.mp4 short-card.mp4 --words talk.words.json --style card --accent "#e4572e"   # words on a box
@@ -486,8 +488,21 @@ out, and every cut is listened to letter by letter: one that would take a word
 is put back, and laughter or a long pause is never cut. Named words ("like",
 "I think") come out only when asked. A person edits `script.txt` (`[cut]` marks
 what goes) and runs it again with `--script`. Listen to the joins the report
-lists before calling it done. It needs `whisper-cli`, and `torch` with
-`transformers` for wav2vec2.
+lists before calling it done. No shot is shorter than `--shortest-shot`
+(1 s): a stretch kept between two cuts with nothing said in it is cut with
+them, else the shorter cut beside it is put back, so a short filler stays
+rather than a flash in the picture; the report gives the joins and the
+shortest shot before and after. A punch-in framing is held at least 3 s
+before it changes. The report also notes anything said "off the record". It
+needs `whisper-cli`, and `torch` with `transformers` for wav2vec2.
+
+**Names misheard.** A glossary is a text file, one entry a line: `heard =>
+written` (`Kestral => Kestrel`), or a name alone to listen for (`Orrin`).
+`media transcript --glossary` and `media captions --glossary` give the
+recogniser the names and mend what it writes, in the script and the words
+file; given a `.conv` or a words `.json`, `media transcript` mends that and
+hears nothing. Use made-up names in examples; keep a real glossary with the
+project, not in the engine.
 
 **Captions.** `media captions` transcribes the video (or takes a words file
 from `--save-words`, so it is heard once) and draws the words on it as they
@@ -817,6 +832,15 @@ media shorts talk.mp4 out/ --aspect original --longest 90
 - **Fast and cheap:** no model; picks are counted from the script (back and forth,
   questions, openings that start a thought, claims, pace). Seconds, once the script
   exists (`script.conv` in the folder; `--script` takes one you corrected).
+- **Whole sentences:** a short starts and ends on a sentence, across the script's
+  lines (a transcriber often splits turns mid-sentence), and never opens on a reply
+  ("Yeah.") or an answer to the question just before. Keep the recording's words
+  beside it (`talk.words.json`, from `media transcript --save-words` or `media
+  captions --save-words`; or `--words FILE`) so the cuts land on the words.
+- **Off the record:** nothing said after "off the record", "we don't talk about
+  this publicly", "between us", "not public yet" and the like is picked;
+  `index.md` says what was left out and why. The list cannot know every secret:
+  watch the shorts before anyone else does.
 - **Read `index.md`** in the folder: each short's title, times and why it was
   picked. Watch a short before calling it good: counting finds lively stretches,
   not always the best ones.
