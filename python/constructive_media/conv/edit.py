@@ -627,6 +627,9 @@ def _overlay(said: str, wrong: Wrong) -> dict[str, Any] | None:
     file = None
     for word in _words(said):
         found = _keyed(word)
+        # The picture is the first word that isn't one of the options, a colon in its name or not.
+        if file is None and found and found[0] not in _OVERLAY_KEYS:
+            found = None
         if not found:
             if file is None:
                 file = _file_name(word)
@@ -658,7 +661,7 @@ def _overlay(said: str, wrong: Wrong) -> dict[str, Any] | None:
         else:
             wrong(f"`{key}:` isn't an overlay option" + did_you_mean(key, _OVERLAY_KEYS)
                   + " — use " + ", ".join(f"`{k}:`" for k in _OVERLAY_KEYS))
-    if file is None:
+    if not file:
         wrong("`[overlay]` needs a picture, e.g. `[overlay logo.png at:top-right size:0.12]`, or `[overlay off]`")
         return None
     if file.lower() == "off":

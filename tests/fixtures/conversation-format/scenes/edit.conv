@@ -37,3 +37,4 @@ HOST[start:120, end:124]: One more <name "Sam Sample" for:2 at:0.3 upper:no> thi
 HOST[start:130, end:134]: And here <overlay stamp.png at:middle size:0.3 for:1> it is, <overlay off> gone.
 [overlay off]
 [look shows/take %5B2%5D.look]
+[overlay logo:dark.png at:top-left]

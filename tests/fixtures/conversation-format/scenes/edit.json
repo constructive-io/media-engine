@@ -700,6 +700,15 @@
       "data": {
         "file": "shows/take [2].look"
       }
+    },
+    {
+      "type": "mark",
+      "line": 40,
+      "kind": "overlay",
+      "data": {
+        "file": "logo:dark.png",
+        "at": "top-left"
+      }
     }
   ],
   "problems": [],

@@ -308,5 +308,10 @@
     "line": 52,
     "text": "HOST[start:10, end:20]: A <look show.look> look and <names for:2> names.",
     "message": "how name cards look is set between lines, not inside one: `[names for:3]` on a line of its own"
+  },
+  {
+    "line": 53,
+    "text": "[overlay \"   \" size:0.1]",
+    "message": "`[overlay]` needs a picture, e.g. `[overlay logo.png at:top-right size:0.12]`, or `[overlay off]`"
   }
 ]

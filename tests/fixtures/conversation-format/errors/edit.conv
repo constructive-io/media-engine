@@ -50,3 +50,4 @@ HOST[start:10, end:20, zoom:1@0@2]: A key with two times.
 [overlay logo.png other.png at:1/2]
 [overlay off for:2]
 HOST[start:10, end:20]: A <look show.look> look and <names for:2> names.
+[overlay "   " size:0.1]
