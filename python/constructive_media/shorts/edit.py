@@ -573,8 +573,9 @@ def _keys(clips: list[dict[str, Any]], frames: list[tuple[int, dict[str, Any]]])
     """Every key on the short's timeline: from `[frame]` marks, from lines and from words, in time order."""
     keys: list[dict[str, Any]] = []
 
-    def add(prop: str, value: Any, at: float, ease: str) -> None:
-        keys.append({"property": prop, "value": value, "at": round(at, 4), "ease": ease})
+    def add(prop: str, value: Any, at: float, ease: str, line: int | None = None) -> None:
+        # `line`: the line the key is written on, or None for a `[frame]` mark (`carried` reads it).
+        keys.append({"property": prop, "value": value, "at": round(at, 4), "ease": ease, "line": line})
 
     end = clips[-1]["at"] + clips[-1]["seconds"]
     for n, (index, data) in enumerate(frames):
@@ -599,16 +600,73 @@ def _keys(clips: list[dict[str, Any]], frames: list[tuple[int, dict[str, Any]]])
                 at = clip["at"] + clip["seconds"]
             else:
                 at = clip["at"] + min(float(where["seconds"]), clip["seconds"])
-            add(key["property"], key["value"], at, key["ease"])
+            add(key["property"], key["value"], at, key["ease"], clip["line"])
         for word, data in clip["inline"]:            # <frame zoom:1.6> inside a line: a punch-in, a cut
             at = word_time(clip, word)
             for prop in ("zoom", "x", "y"):
                 value = data.get(prop)
                 if value is not None:
-                    add(prop, value["to"] if isinstance(value, dict) else value, at, "hold")
+                    add(prop, value["to"] if isinstance(value, dict) else value, at, "hold", clip["line"])
             if "follow" in data:
-                add("follow", data["follow"], at, "hold")
+                add("follow", data["follow"], at, "hold", clip["line"])
     return sorted(keys, key=lambda k: k["at"])        # a stable sort: keys at one moment keep their order
+
+
+#: A zoom held into a line from an earlier one is worth a warning from this far in; an offset, from this far
+#: off the middle (`carried`).
+CARRIED_ZOOM, CARRIED_OFFSET = 1.3, 0.3
+
+
+def carried(made: dict[str, Any]) -> list[str]:
+    """A warning for each line whose framing is a zoom or an offset written on an earlier line, held into it when
+    the framing has changed under it: it follows someone or something else than when the key was written (a close-up
+    after a wide shot, faces after the middle), or it is another moment of the recording, cut to. A zoom from
+    CARRIED_ZOOM and an offset from CARRIED_OFFSET count; a line shown whole (`fit`, `wide`) does not, since a zoom
+    does nothing there. Keys hold across lines by design, so this is said, not changed."""
+    keys, clips = made["keys"], made["clips"]
+    out: list[str] = []
+    told: set[int] = set()                   # each key is warned of once, at the first line it changes
+    for k in range(1, len(clips)):
+        clip, before = clips[k], clips[k - 1]
+        start = clip["at"]
+        follow = value_at(keys, "follow", start + 1e-3) or "faces"
+        if follow in ("fit", "wide"):
+            continue
+        held = []
+        for prop in ("zoom", "x", "y"):
+            written = [key for key in keys if key["property"] == prop and key["at"] <= start + 1e-3]
+            if not written:
+                continue
+            last = written[-1]
+            if last.get("line") == clip["line"] or (last.get("line") is None and abs(last["at"] - start) < 1e-3):
+                continue                     # written on this line, or by a [frame] mark just before it
+            value = value_at(keys, prop, start + 1e-3)
+            strong = value >= CARRIED_ZOOM if prop == "zoom" else abs(value) >= CARRIED_OFFSET
+            if strong:
+                held.append((prop, value, last))
+        if not held:
+            continue
+        setter = held[0][2]
+        if id(setter) in told:
+            continue
+        then = value_at(keys, "follow", setter["at"] + 1e-3) or "faces"
+        why = []
+        if then != follow:
+            why.append(f"it follows {follow}, where the key was written it followed {then}")
+        if clip["a"] != before["b"]:
+            why.append("it is another moment of the recording, cut to")
+        if not why:
+            continue
+        told.add(id(setter))
+        where = f"line {setter['line']}" if setter.get("line") is not None else "a [frame] mark"
+        what = " and ".join([*(f"zoom {_n(v)}" for p, v, _ in held if p == "zoom"),
+                             *([f"offset {_n(value_at(keys, 'x', start + 1e-3))}/{_n(value_at(keys, 'y', start + 1e-3))}"]
+                               if any(p != "zoom" for p, _, _ in held) else [])])
+        fix = " and ".join(f for f, wanted in (("zoom:1", any(p == "zoom" for p, _, _ in held)),
+                                                ("offset:0/0", any(p != "zoom" for p, _, _ in held))) if wanted)
+        out.append(f"warning: line {clip['line']} ({clip['who']}) keeps {what} from {where}, and its framing has "
+                   f"changed ({'; '.join(why)}): write {fix} on it, or its own framing, if that is not meant")
+    return out
 
 
 # --------------------------------------------------------------------------------------- values in time
@@ -1063,7 +1121,7 @@ def render(script: str | Path, target: str | Path, *, video: str | Path | None =
     whom = {w for clip in clips for _, _, w in follows(keys, clip)}
     needs_faces = any(w not in ("centre", "wide", "fit") for w in whom)
     finder = finder if finder is not None or not needs_faces else _finder(settings)
-    notes += made["notes"]
+    notes += made["notes"] + carried(made)
     graph, inputs, count = [], [], 0
     framed: list[dict[str, Any]] = []
     heard_told: list[dict[str, Any]] = []

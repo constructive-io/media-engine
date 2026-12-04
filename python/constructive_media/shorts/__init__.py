@@ -226,6 +226,27 @@ def off_record_notes(script: str | Path) -> list[str]:
             "record" for line in lines for said in offrecord.found(line["text"])]
 
 
+def money_notes(script: str | Path) -> list[str]:
+    """A warning for each line of a script that talks of a company's money (a raise, a round, burn, runway, a
+    valuation, investors, a sum: `constructive_media.money`), for `media shorts render`, which makes the short all
+    the same: whether it is for this audience is a person's to say. Only the words are read, not a slide's."""
+    from .. import money
+
+    try:
+        lines = lines_of(script)
+    except Exception:  # noqa: BLE001 - a script that does not read is told of by the render itself
+        return []
+    out = []
+    for line in lines:
+        said = money.found(line["text"])
+        if said:
+            words = ", ".join(f'"{s.text}"' for s in said)
+            kinds = ", ".join(dict.fromkeys(s.kind for s in said))
+            out.append(f"warning: {line['who']} at {_clock(line['start'])} says {words}: money ({kinds}); is the "
+                       "short for this audience?")
+    return out
+
+
 def windows(lines: Sequence[dict[str, Any]], shortest: float, longest: float,
             heard: Sequence[dict[str, Any]] | None = None) -> list[list[dict[str, Any]]]:
     """Every run of whole sentences that lasts from `shortest` to `longest` seconds and may open where it does
