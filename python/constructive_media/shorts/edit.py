@@ -169,7 +169,7 @@ def plan(script: str | Path, *, video: str | Path | None = None,
             kind, data = item["kind"], item["data"]
             if kind == "source":
                 source, take = data.get("file"), data.get("take")
-                dubbed = None                               # a new recording is heard as itself until said
+                dubbed, heard_as = None, "best"             # a new recording is heard as itself until said
             elif kind == "camera":
                 camera = data["camera"]
             elif kind == "sound":
@@ -284,7 +284,7 @@ def _dub(data: dict[str, Any], script: Path, line: int) -> dict[str, Any]:
     heard = _beside(script, data["sound"])
     if not heard.is_file():
         raise EditError(f"{script.name}, line {line}: [sound {data['sound']}]: no such file of sound (looked for {heard})")
-    return {"file": heard, "under": data.get("under")}
+    return {"file": heard, "under": data.get("under"), "where": f"{script.name}, line {line}"}
 
 
 def _line_grade(said: str | None, script: Path, line: int) -> str | None:
@@ -1074,14 +1074,15 @@ def render(script: str | Path, target: str | Path, *, video: str | Path | None =
                 inputs += ["-ss", f"{placed['from']:.3f}", "-t", f"{placed['seconds']:.3f}", "-i", heard["file"]]
                 graph.append(_sound(k, placed, 0.0, source=count, gain=heard.get("gain", 0.0)))
                 count += 1
-                if beneath:
-                    graph.append(_sound(k, placed, placed["from"] - first, source=picture, gain=heard["under"],
-                                        name=f"u{k}"))
-                    under_lines.append(k)
-                dubbed_told.append({"line": clip["line"], "who": clip["who"], "sound": heard["told"],
-                                    "under": heard.get("under") if beneath else None})
             else:
                 sounds[k] = None
+            if sounds[k] is not None and beneath:
+                graph.append(_sound(k, placed, placed["from"] - first, source=picture, gain=heard["under"],
+                                    name=f"u{k}"))
+                under_lines.append(k)
+            if sounds[k] is not None and clip.get("dubbed"):
+                dubbed_told.append({"line": clip["line"], "who": clip["who"], "sound": heard["told"],
+                                    "under": heard.get("under") if beneath else None})
         joined = _joins(clips, graph)
         overlay = None
         if made["captions"].get("style", "pop") != "off" or made["names"] or made["overlays"]:
@@ -1168,7 +1169,7 @@ def _sounds(made: dict[str, Any], work: Path, notes: list[str],
                 each.append({"file": own, "offset": 0.0, "told": own.name, "why": ""} if sounds(own) else None)
                 continue
             if not sounds(dub["file"]):
-                raise EditError(f"{dub['file']}: no sound in it to hear (the script's [sound])")
+                raise EditError(f"{dub['where']}: [sound {dub['file'].name}]: no sound in it to hear")
             under = dub["under"]
             if under is not None and not sounds(own):
                 notes.append(f"line {clip['line']}: {own.name} has no sound of its own to play under {dub['file'].name}")

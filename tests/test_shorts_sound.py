@@ -32,6 +32,19 @@ class Planned(unittest.TestCase):
                      files=("voices/mix.wav", "stem.wav"))
         self.assertEqual(heard, [("mix.wav", -14), ("stem.wav", None), None, None])
 
+    def test_a_take_after_a_file_of_sound_is_heard_through_its_own(self):
+        from constructive_media.shorts import edit
+
+        from .test_shorts_take import shoot
+
+        with tempfile.TemporaryDirectory() as folder:
+            (Path(folder) / "mix.wav").write_bytes(b"")
+            script = Path(folder) / "short.conv"
+            script.write_text(HEAD + "[sound mix.wav]\n[source take:panel-01]\nA[start:5, end:6]: two\n",
+                              encoding="utf-8")
+            made = edit.plan(script, shoot=shoot())
+        self.assertEqual(made["clips"][0]["heard_as"], "best")
+
     def test_a_file_of_sound_that_is_not_there_names_its_line(self):
         from constructive_media.shorts.edit import EditError
 
