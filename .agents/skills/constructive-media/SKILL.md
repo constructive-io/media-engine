@@ -838,10 +838,20 @@ media shorts talk.mp4 out/ --aspect original --longest 90
   In it (the conv skill's "Cut it" has the whole syntax): `in:`/`out:` trim a
   line; `zoom:1.3` holds, `zoom:1->1.3` pushes in, `offset:-0.5/0->0.5/0` pans;
   `<key zoom:1.25>` before a word moves there, `ease:hold` punches in;
-  `follow:GUEST` (by voice and mouth, when reframing is installed), `group`,
-  `centre`, `fit`; `[join dissolve for:0.4]` and the other joins; `[cut
+  `follow:GUEST` (by voice and mouth, when reframing is installed), `faces`,
+  `group`, `centre`, `fit`; `[join dissolve for:0.4]` and the other joins; `[cut
   lead:0.4]` for a J-cut, `trail:` for an L-cut; `[captions …]`, `[output …]`.
   Look at frames of the result at each key before calling it done.
+- **Edited recordings are framed shot by shot.** Where the recording cuts
+  (slides, a wide shot, close-ups), each shot gets its own framing: a slide is
+  shown whole (`follow:fit`), a small face is zoomed in on (at most 2.5x, and
+  less on a small recording), a big one is held for the shot. `media shorts`
+  writes it out: the line is split at the cut and each part says its framing
+  in plain numbers (`follow:centre, zoom:1.8, offset:0.2/0.6`), with a `#`
+  note saying why. Check the note "who is talking could not be told": the
+  engine took the bigger face, and it may be the wrong person; change the
+  `offset:` x to the other side. `follow:faces` and `follow:GUEST` do the
+  same at render time.
 - **Captions and name cards are in the script too**: `[captions card
   accent:#e4572e]` or `[captions chip]` (with `box:`, `upper`, `at:`, `shade:`,
   `font:`), and `[name Jo Example | Host for:3]` for who is talking (`accent:` its bar, `box:`

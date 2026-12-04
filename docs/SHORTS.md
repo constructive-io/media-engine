@@ -30,8 +30,11 @@ media shorts talk.mp4 out/ --script talk.conv                # a script you have
    | ending on a full stop | |
 
    The best that do not overlap are kept, and each says why it was picked.
-3. **The framing.** For 9:16, 1:1 or 4:5, frames are pulled twice a second and the faces in them
-   found (the faces slot), and four framings are tried and graded on every one of them:
+3. **The framing.** For 9:16, 1:1 or 4:5, the stretch is first cut where the recording cuts, and the
+   faces in it found (the faces slot), four looks a second. When the recording cuts inside the stretch
+   (an edited talk: slides, a wide shot of the stage, close-ups), or its one shot has no face or only a
+   small one, each shot is framed on its own: see [Shot by shot](#shot-by-shot). Otherwise frames are
+   pulled twice a second and four framings are tried and graded on every one of them:
 
    | Framing | What it does |
    | --- | --- |
@@ -61,15 +64,53 @@ media shorts talk.mp4 out/ --script talk.conv                # a script you have
 
 Each short is one pass of ffmpeg.
 
+## Shot by shot
+
+An edited recording cuts between a slide, a wide shot of a stage and a close-up. No one framing fits all
+three: in the wide shot a face is about 60 pixels tall in 1080, too small to follow, and a slide has no
+face at all. So each shot is framed as a camera operator would:
+
+| In the shot | Framing |
+| --- | --- |
+| no face, as on a slide or a screen | the whole picture, fitted inside the frame over a blur of itself |
+| a face too small to frame on even zoomed in, as in a slide's picture-in-picture | the same |
+| a face under 11% of the frame's height | zoomed in until it is 15% of it, at most 2.5x, and only as far as leaves 480 pixels of the recording along the frame's long side: 2.25x for 1080 lines, 1.5x for 720, so a 9:16 short is never enlarged more than four times |
+| a face big enough | the frame set on it, the face on the line a third of the way down, and held for the shot |
+
+With more than one face, the frame goes to the one talking: whose mouth moves, or, when a microphone hides
+it, whose head and hands move. When that can't be told, it goes to the biggest, and the script says so. Others about as big that fit beside it are kept in. Inside a shot the
+frame holds still while the face stays whole in it, and moves only when the face has been out of it for
+the `hold:` time (a second unless said), easing there over a second. A move at a cut is free.
+
+`media shorts` writes what it chose into the short's script, in plain numbers, so it can be changed: a
+line is split where the recording cuts, between the words either side of the cut, and each part says its
+framing. A note above the first line of each shot says why:
+
+```
+# shot 1 of 2 (1:00.70-1:11.63): the whole picture (no face)
+SPEAKER[start:1:00.70, end:1:11.63, follow:fit]: Here is what we mean by it. ...
+# shot 2 of 2 (1:11.63-1:41.85): the one talking; its face 8% of the frame's height, so zoomed 1.9x
+SPEAKER[start:1:11.63, end:1:41.85, follow:centre, zoom:1.9, offset:0.22/0.62]: It reasons the way a person would. ...
+```
+
+When a cut falls before a line's first word is half said, or after its last, the line beside it is made
+longer to meet it instead, so no word is split. Someone who walks out of the frame inside a shot is
+written as keys on the line (`offset:-0.6/0@0 -0.6/0@4 0.6/0@5`). The short is made from this script.
+Change a number, or write `follow:fit` on a line, and make it again.
+
+`follow:faces`, and following someone by name, do the same at render time: the line is cut where the
+recording cuts, and each shot framed by these rules. A `zoom:` written on such a line is on top of the
+shot's own.
+
 ## What is written
 
 | File | What it is |
 | --- | --- |
 | `short-01-<title>.mp4` … | each short, 1080 wide |
 | `short-01-<title>.jpg` … | a still from it |
-| `short-01-<title>.framings.png` … | each framing tried, on the same frames, with its grade |
+| `short-01-<title>.framings.png` … | each framing tried, on the same frames, with its grade (not for a short framed shot by shot: its script says why) |
 | `short-01-<title>.conv` … | its script: edit it and make the short again (below) |
-| `shorts.json` | every short: where in the recording it came from, its title, its score and why, who speaks, how it was framed, its words |
+| `shorts.json` | every short: where in the recording it came from, its title, its score and why, who speaks, how it was framed (and each shot, when framed shot by shot), its words |
 | `index.md` | the same, to read |
 | `script.conv` | the recording's script, when it was made here |
 
@@ -173,7 +214,8 @@ captions, over them and under the name cards.
 | pan | `offset:-0.5/0->0.5/0` (with `follow:centre` it crosses the room) |
 | move at a word | `<key zoom:1.25>` before the word; `ease:hold` (or `<frame zoom:1.6>`) is a punch-in |
 | move at a time | `zoom:1@0 1.3@2.5 1.1@4`, seconds into the line |
-| follow someone else | `follow:GUEST`, `follow:group`, `centre`, `wide`, `fit`; `<key follow:HOST>` at a word cuts to them |
+| follow someone else | `follow:GUEST`, `follow:faces`, `group`, `centre`, `wide`, `fit`; `<key follow:HOST>` at a word cuts to them |
+| frame a shot yourself | `follow:centre, zoom:2, offset:0.2/0.6`: x and y say where in the room the frame sits, from -1 to 1 |
 | join two lines | `[join dissolve for:0.4]`, `dip:white`, `whip:left`, `slide:up`, `wipe:right`, `zoom`, `circle:open`, `radial`, `blur`, `pixelize` |
 | hear the next line first, or this one over the next | `[cut lead:0.4]` (a J-cut), `[cut trail:0.4]` (an L-cut); on any join |
 | captions | `[captions pop]`, `lines`, `card`, `chip`, `off`; `font:`, `size:`, `colour:`, `accent:` (or `highlight:`) |
@@ -210,7 +252,8 @@ How it is made, in one pass of ffmpeg:
 - **Following someone by name** needs the engine to tell whose face is whose: each voice matched to
   the face whose mouth moves while it speaks, across all the lines of the short, so a listener can be
   followed too. That is `media reframe`'s matching; without it, a name is followed by the faces, and
-  the render says so.
+  the render says so. Either way the frame is held for each shot ([Shot by shot](#shot-by-shot)), so it
+  does not jump while they sway.
   A short framed by following whoever is talking is written that way: each line `follow:` its own
   speaker.
 - **Joins** are xfade's transitions; a transition overlaps the two pictures by its length. **The

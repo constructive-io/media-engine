@@ -46,6 +46,7 @@ from typing import Any
 
 from .. import ffmpeg
 from ..settings import Settings
+from . import shots
 
 ASPECTS = {"9:16": (1080, 1920), "1:1": (1080, 1080), "4:5": (1080, 1350), "original": None}
 #: How loud a short is made, in LUFS: what phones and the apps on them expect.
@@ -200,24 +201,40 @@ def make(
         name = f"short-{number:02d}-" + (re.sub(r"[^a-z0-9]+", "-", chosen["title"].lower()).strip("-")[:40] or "clip")
         if progress:
             progress(f"{name}: {chosen['start']:.1f}-{chosen['end']:.1f} s, {', '.join(chosen['why'][:3])}")
-        crop = _crop(source, shown, chosen, aspect, finder, sheet=out / f"{name}.framings.png",
-                     speaker=speaker, settings=settings)
         target = out / f"{name}.mp4"
         from . import edit
 
-        written = edit.write(out / f"{name}.conv", video=source, chosen=chosen, characters=characters, aspect=aspect,
-                             size=size, loud=loud, captions=captions, framing=crop["framing"],
-                             note=f"picked for: {'; '.join(chosen['why'][:4])}", font=font)
-        with tempfile.TemporaryDirectory(prefix="shorts-") as work:
-            overlay = _captions(chosen, size, Path(work), font) if captions else None
-            _cut(source, target, chosen, crop, size, overlay, loud)
+        note = f"picked for: {'; '.join(chosen['why'][:4])}"
+        planned = _shots(source, shown, chosen, aspect, finder, settings) if finder is not None else None
+        if planned is not None:
+            # Shot by shot: the script says each shot's framing, and the short is made from the script.
+            if progress:
+                progress(f"{name}: framed shot by shot: {shots.told(planned, chosen['start'])}")
+            width, height = _shown_size(source, shown)
+            written = edit.write(out / f"{name}.conv", video=source, chosen=chosen, characters=characters,
+                                 aspect=aspect, size=size, loud=loud, captions=captions, framing="shots", note=note,
+                                 font=font, shots=planned, picture=(width, height),
+                                 window=edit._window(width, height, size), heard=_words_beside(source))
+            edit.render(written, target, finder=finder, captions=captions, settings=settings)
+            crop = {"how": f"shot by shot ({shots.told(planned, chosen['start'])})", "grades": [],
+                    "shots": [s.told() for s in planned]}
+        else:
+            crop = _crop(source, shown, chosen, aspect, finder, sheet=out / f"{name}.framings.png",
+                         speaker=speaker, settings=settings)
+            written = edit.write(out / f"{name}.conv", video=source, chosen=chosen, characters=characters,
+                                 aspect=aspect, size=size, loud=loud, captions=captions, framing=crop["framing"],
+                                 note=note, font=font)
+            with tempfile.TemporaryDirectory(prefix="shorts-") as work:
+                overlay = _captions(chosen, size, Path(work), font) if captions else None
+                _cut(source, target, chosen, crop, size, overlay, loud)
         still = out / f"{name}.jpg"
         ffmpeg.run(ffmpeg.FFMPEG, "-hide_banner", "-loglevel", "error", "-y", "-ss", f"{min(1.0, (chosen['end'] - chosen['start']) / 2):.3f}", "-i", target,
                    "-frames:v", "1", "-q:v", "3", still)
         made.append({"file": str(target), "still": str(still), "title": chosen["title"], "start": chosen["start"],
                      "end": chosen["end"], "seconds": round(chosen["end"] - chosen["start"], 2),
                      "score": chosen["score"], "why": chosen["why"], "speakers": chosen["speakers"],
-                     "framed": crop["how"], "framings": crop["grades"], "script": str(written),
+                     "framed": crop["how"], "framings": crop["grades"], "shots": crop.get("shots", []),
+                     "script": str(written),
                      "text": " ".join(line["text"] for line in chosen["lines"])})
     told = {"video": str(source), "script": str(script), "folder": str(out), "aspect": aspect, "size": list(size),
             "picked_by": "counting (no model)", "shorts": made}
@@ -242,6 +259,39 @@ def _finder(settings: Settings | None) -> Any:
 
         return faces.finder(settings=settings)
     except Exception:
+        return None
+
+
+def _shots(source: Path, shown: Any, chosen: dict[str, Any], aspect: str, finder: Any,
+           settings: Settings | None) -> list[shots.Shot] | None:
+    """The stretch framed shot by shot (`shots`), when that is what it wants: when the recording cuts inside
+    it, or its one shot has no face to frame on or one too small. None when one framing for the whole stretch
+    does (a single shot of faces big enough: then the framings below are graded), or for the whole picture."""
+    if aspect == "original":
+        return None
+    width, height = _shown_size(source, shown)
+    from . import edit
+
+    window = edit._window(width, height, ASPECTS[aspect])
+    try:
+        planned = shots.frame(source, chosen["start"], chosen["end"] - chosen["start"], picture=(width, height),
+                              window=window, finder=finder, settings=settings)
+    except (ffmpeg.FfmpegError, ImportError, OSError):
+        return None
+    if not planned or (len(planned) == 1 and planned[0].how == "face"):
+        return None
+    return planned
+
+
+def _words_beside(source: Path) -> list[dict[str, Any]] | None:
+    """The recording's words, from the words file beside it, when there is one: to split a line between them."""
+    from . import edit
+    from .. import captions as said
+
+    try:
+        kept = edit.words_file(source)
+        return said.load_words(kept) if kept.is_file() else None
+    except Exception:   # noqa: BLE001 - without them a line's time is spread over its letters
         return None
 
 
