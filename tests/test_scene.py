@@ -339,6 +339,56 @@ class Speaking(Rendered):
         self.assertAlmostEqual(third["at"], second["at"] + scene.QUIET + scene.GAP, places=2)
         self.assertEqual(third["status"], line.CLEAN)
 
+    def test_every_word_is_kept_with_when_it_was_said_as_the_script_spells_it(self):
+        from constructive_media import captions
+
+        # The layers give the voice "C V S S" and "nineteen x", and the stand-in hears what the voice was given.
+        report = self.render("ADA: The lantern is lit.\nGRACE: Our CVSS score fell 19x.")
+        kept = self.here / "out/night.words.json"
+        self.assertEqual(report["words"], str(kept))
+        words = captions.load_words(kept)
+        self.assertEqual([w["text"] for w in words],
+                         ["The", "lantern", "is", "lit.", "Our", "CVSS", "score", "fell", "19x."])
+        self.assertEqual({(w["line"], w["speaker"]) for w in words[:4]}, {(1, "ADA")})
+        self.assertEqual({(w["line"], w["speaker"]) for w in words[4:]}, {(2, "GRACE")})
+        first, second = report["lines"]
+        for word, said in ((words[0], first), (words[4], second)):
+            self.assertEqual(word["start"], said["at"])
+        for word in words:
+            said = first if word["line"] == 1 else second
+            self.assertGreaterEqual(word["start"], said["at"])
+            self.assertLessEqual(word["end"], said["at"] + said["seconds"] + 1e-6)
+        # What was heard is in the manifest, from the start of the line, so a line kept is not heard again.
+        self.assertEqual([w["text"] for w in second["words"]], "Our C V S S score fell nineteen x.".split())
+        self.listener.listened.clear()
+        again = self.render(keep=True)
+        self.assertEqual(self.listener.listened, [])
+        self.assertEqual(captions.load_words(again["words"]), words)
+
+    def test_a_line_kept_from_a_render_that_kept_no_words_is_heard_once_for_them(self):
+        from constructive_media import captions
+
+        self.render("ADA: The lantern is lit.")
+        manifest = self.here / "out/night.manifest.json"
+        old = json.loads(manifest.read_text())
+        for one in old["lines"]:
+            del one["words"]
+        manifest.write_text(json.dumps(old))
+        self.listener.listened.clear()
+        report = self.render(keep=True)
+        self.assertEqual(self.listener.listened, [str(self.here / "out/night.lines/line_001.wav")])
+        self.assertEqual([w["text"] for w in captions.load_words(report["words"])], ["The", "lantern", "is", "lit."])
+
+    def test_the_words_of_a_line_said_in_pieces_fall_where_each_piece_was_put(self):
+        from constructive_media import captions
+
+        report = self.render("ADA: The lantern is lit. <break 1> {warm: Mind the step.}")
+        words = captions.load_words(report["words"])
+        self.assertEqual([w["text"] for w in words], ["The", "lantern", "is", "lit.", "Mind", "the", "step."])
+        # The stand-in hears each piece over its first second; the second piece starts after the first and the break.
+        first = 0.6 + 0.3 * 4
+        self.assertAlmostEqual(words[4]["start"], first + 1.0, delta=0.06)
+
     def test_only_some_lines_are_said_again(self):
         body = "ADA: The lantern is lit.\nGRACE: I am on my way over.\nADA: Mind the step."
         first = self.render(body)

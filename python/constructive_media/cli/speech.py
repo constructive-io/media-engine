@@ -80,7 +80,9 @@ def register(commands: Any) -> None:
         description="Say every line of a script in its persona's voice, listen back to each and say it again "
                     "until a take passes, put every sound in its place, and mix it all into one file. Beside "
                     "the output are kept every line as it was said, a manifest of how each was judged and "
-                    "where everything landed, and each track on its own with --stems. The render is written "
+                    "where everything landed, every word with when it was said (OUTPUT.words.json, as heard "
+                    "when each line was checked and spelt as the script spells it), and each track on its own "
+                    "with --stems. The render is written "
                     "down, and so is every line that should be listened to. With --voice there is no script: "
                     "the words are given, said in that persona's voice, checked the same way and written as "
                     "the output, as in `media say --voice ada \"The lantern is lit.\" out.wav`.",
@@ -505,6 +507,7 @@ def _say_script(arguments: argparse.Namespace) -> int | None:
     scene.record(report)
     said = report["lines"]
     print(f"{len(said)} lines, {report['seconds']:.1f} seconds: {arguments.output}")
+    print(f"  every word, with when it was said: {report['words']}")
     if report["sound"]["left_out"]:
         print(f"left out, having no file: {', '.join(report['sound']['left_out'])}")
     listen = [str(one["line"]) for one in said if one["status"] == line.NEEDS_REVIEW]

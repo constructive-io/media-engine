@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import sys
+from pathlib import Path
 from typing import Any
 
 
@@ -14,7 +15,8 @@ def register(commands: Any) -> None:
                     "against the render's clock: it shows each slide where the script's `[slide …]` falls, "
                     "reveals its steps, draws whoever is speaking as `[speakers …]` asks, and each "
                     "`[video …]` clip is put in from its own frames. The sound goes under it. Filming is in "
-                    "real time. With no page, a plain one is filmed: the speakers and what they say.",
+                    "real time. Beside the film go its words (FILM.words.json, kept by `media say`) and its "
+                    "script (FILM.script.json: every line and slide with when), to cut shorts from it by. With no page, a plain one is filmed: the speakers and what they say.",
     )
     command.add_argument("manifest", help="the manifest `media say` wrote, or the sound it is beside")
     command.add_argument("output", help="the video to write, such as out/scene.mp4")
@@ -112,6 +114,11 @@ def run_film(arguments: argparse.Namespace) -> int | None:
                        bitrate=arguments.bitrate, tell=print)
     print(f"{report['seconds']:.1f} seconds, {report['slides']} slides, {report['clips']} clips, "
           f"{report['frames']} pictures, {report['bytes'] / 1_000_000:.1f} MB: {arguments.output}")
+    if report["words"]:
+        print(f"  its words and script, to cut shorts by: {Path(report['words']).name}, {Path(report['script']).name}")
+    else:
+        print(f"  its script: {Path(report['script']).name}; no words were kept with the render, so it has none "
+              "(say it again with media say --keep, which hears each line once)")
     if report["notes"]:
         print(f"{len(report['notes'])} to look at, above")
     return None

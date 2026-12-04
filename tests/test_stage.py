@@ -259,9 +259,33 @@ class FilmTest(unittest.TestCase):
         self.assertIn("size=320x180", browser.asked["url"])
         self.assertIn('data-stage="plain"', browser.page)
         self.assertEqual(browser.asked["seconds"], 3.0)
-        # Nothing is left beside the film.
+        # Nothing is left beside the film but its script; a render that kept no words gives it none.
         self.assertEqual(sorted(path.name for path in (self.folder / "out").iterdir()),
-                         ["scene.lines", "scene.manifest.json", "scene.mp4", "scene.wav"])
+                         ["scene.lines", "scene.manifest.json", "scene.mp4", "scene.script.json", "scene.wav"])
+        self.assertIsNone(report["words"])
+        script = json.loads((self.folder / "out" / "scene.script.json").read_text())
+        self.assertEqual((script["film"], script["seconds"], script["words"]), ("scene.mp4", 3.0, None))
+        self.assertEqual([(line["t"], line["line"], line["text"]) for line in script["lines"]],
+                         [(0.2, 1, "The lantern is lit at dusk."), (1.8, 2, "Then we should leave.")])
+        self.assertNotIn("loudness", script["lines"][0])
+        self.assertEqual(script["slides"], [{"t": 0.0, "id": "title", "step": 0}, {"t": 1.5, "id": "title", "step": 1}])
+
+    def test_the_words_a_render_kept_go_beside_its_film(self):
+        from constructive_media import captions
+
+        manifest = make_render(self.folder / "out")
+        words = [{"start": 0.2, "end": 0.5, "text": "The", "line": 1, "speaker": "ADA"}]
+        captions.save_words(words, self.folder / "out" / "scene.words.json")
+        report = film.film(manifest, self.folder / "films" / "teaser.mp4", size=(320, 180), fps=25,
+                           browser=StandIn(self.pictures))
+        self.assertEqual(report["words"], str((self.folder / "films" / "teaser.words.json").resolve()))
+        self.assertEqual(captions.load_words(report["words"]), words)
+        script = json.loads(Path(report["script"]).read_text())
+        self.assertEqual((script["film"], script["words"]), ("teaser.mp4", "teaser.words.json"))
+        # Filmed beside its sound under the same name, the words are already where they go.
+        again = film.film(manifest, self.folder / "out" / "scene.mp4", size=(320, 180), fps=25,
+                          browser=StandIn(self.pictures))
+        self.assertEqual(again["words"], str((self.folder / "out" / "scene.words.json").resolve()))
 
     def test_a_moment_is_seconds_or_a_mark_of_the_script_or_so_long_after_one(self):
         made = {"seconds": 10.0, "slides": [{"t": 0.0, "id": "title", "step": 0}, {"t": 2.0, "id": "title", "step": 2},

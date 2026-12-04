@@ -8,7 +8,10 @@ pictures are laid on the recording's clock: each is shown from the moment it
 was painted until the next one, the clips are put over them where they play,
 and the sound goes under it all.
 
-The film is as long as the sound, to the frame.
+The film is as long as the sound, to the frame. Beside it go what a short is
+cut from it by: its words (`scene.words.json`, as `media say` kept them) and
+its script (`scene.script.json`: every line and slide, with when), both on the
+film's clock.
 
     report = film.stills("out/scene.manifest.json", "out/stills", page="deck", at=["land:1+2", "48.5"])
 
@@ -19,6 +22,7 @@ is looked at while it is being made.
 
 from __future__ import annotations
 
+import json
 import re
 import shutil
 import tempfile
@@ -82,12 +86,36 @@ def film(manifest: str | Path, target: str | Path, *, page: str | Path | None = 
     finally:
         if keep is None:
             shutil.rmtree(scratch, ignore_errors=True)
+    words, script = alongside(report, made, target)
     return {
         "output": str(target.resolve()), "seconds": made["seconds"], "size": list(size), "fps": fps,
         "frames": shown, "clips": len(made["clips"]), "slides": len(made["slides"]), "lines": len(made["lines"]),
         "encoder": encoder, "bitrate": rate, "bytes": target.stat().st_size, "notes": filmed.notes,
-        "page": url or str(page or "built in"),
+        "page": url or str(page or "built in"), "words": words, "script": script,
     }
+
+
+def alongside(report: Mapping[str, Any], made: Mapping[str, Any], target: str | Path) -> tuple[str | None, str]:
+    """Write a film's words and script beside it, and say where: `scene.words.json` and `scene.script.json`.
+
+    The words are the render's, as `media say` kept them; a render made before
+    words were kept has none, and None is said. The script is every line and
+    slide of the timeline, with when each falls.
+    """
+    target = Path(target)
+    base = target.with_suffix("")
+    kept = Path(report.get("words") or Path(report["output"]).with_suffix(".words.json"))
+    words = Path(f"{base}.words.json")
+    if kept.is_file() and kept.resolve() != words.resolve():
+        shutil.copyfile(kept, words)
+    script = Path(f"{base}.script.json")
+    script.write_text(json.dumps({
+        "film": target.name, "seconds": made["seconds"],
+        "words": words.name if words.is_file() else None,
+        "lines": [{key: line[key] for key in line if key != "loudness"} for line in made["lines"]],
+        "slides": made["slides"],
+    }, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+    return (str(words.resolve()) if words.is_file() else None), str(script.resolve())
 
 
 #: How long before a beat ends its picture is taken, when no moments are asked for.

@@ -77,7 +77,9 @@ class Take:
     to the voice, which is the line unless it was calmed or reworded.
     `attempts` is how many readings had been made when this one was kept.
     `repeat` is the clearest stutter heard in it, `tail_db` how loud it ended
-    when it ended too loud to have ended.
+    when it ended too loud to have ended. `words` are the words heard in it
+    when it was listened back to, each `{"start", "end", "text"}` in seconds
+    from the start of its file.
     """
 
     path: Path | None
@@ -88,6 +90,7 @@ class Take:
     attempts: int
     repeat: listen.Repeat | None = None
     tail_db: float | None = None
+    words: tuple[dict[str, Any], ...] = ()
 
     @property
     def ok(self) -> bool:
@@ -152,7 +155,9 @@ def speak(
 def _take(spoken: str, voice: Voice, path: Path, seed: int, status: str, made: int, *, synthesizer: Synthesizer,
           transcriber: Transcriber, repeats: bool, language: str) -> Take:
     """Say it once, clean its start, listen back and judge."""
-    repeat, tail_db = None, None
+    from ..captions import words_in
+
+    repeat, tail_db, words = None, None, ()
     try:
         try:
             synthesizer.say(spoken, path, voice=voice, seed=seed)
@@ -165,7 +170,10 @@ def _take(spoken: str, voice: Voice, path: Path, seed: int, status: str, made: i
         sound = listen.clean_start(pcm.read(path, stereo=False), rate)
         pcm.write(path, sound, rate)
         try:
-            heard = " ".join(segment.text.strip() for segment in transcriber.transcribe(path, language=language))
+            segments = transcriber.transcribe(path, language=language)
+            heard = " ".join(segment.text.strip() for segment in segments)
+            # What was heard, word by word, is kept: it times the line's words without hearing it again.
+            words = tuple(words_in(segments))
         except Exception as error:  # noqa: BLE001 - as above
             raise TranscriptionError(_said(error)) from error
         verdict = evals.speech(spoken, heard, reference=voice.reference_text or "", audio=path)
@@ -184,7 +192,7 @@ def _take(spoken: str, voice: Voice, path: Path, seed: int, status: str, made: i
         verdict = check.Verdict(False, ERROR, 1.0, 0.0, _said(error))
         return Take(path if path.is_file() and path.stat().st_size >= _SMALLEST else None,
                     seed, spoken, verdict, status, made)
-    return Take(path, seed, spoken, verdict, status, made, repeat, tail_db)
+    return Take(path, seed, spoken, verdict, status, made, repeat, tail_db, words)
 
 
 def _said(error: Exception) -> str:
@@ -257,6 +265,7 @@ def perform(
     pieces: list[tuple[str, Any]] = []
     takes: list[Take] = []
     applied: list[dict[str, Any]] = []
+    heard: list[tuple[int, Take]] = []      # each piece's take, with the place in `pieces` it went
     voice, rate = None, None
     for piece in segments:
         if piece["type"] == "break":
@@ -279,6 +288,7 @@ def perform(
                                       backend=backend, settings=settings)
             applied.append({key: value for key, value in asked.items() if key not in ("emotion", "seed")})
         rate = rate or pcm.rate(path)
+        heard.append((len(pieces), take))
         pieces.append((listen.TEXT, pcm.read(path, rate=rate, stereo=False)))
 
     if not takes or voice is None:
@@ -290,10 +300,13 @@ def perform(
              for kind, what in pieces]
     # The whole is judged by its worst piece, and the first of those when several are as bad.
     worst = max(takes, key=lambda take: STATUSES.index(take.status))
+    starts = listen.starts(sound, rate)
+    words = tuple(dict(word, start=round(word["start"] + starts[place], 3), end=round(word["end"] + starts[place], 3))
+                  for place, take in heard for word in take.words)
     whole = Take(
         pcm.write(folder / f"{name}.wav", listen.join(sound, rate), rate) if any(t.path for t in takes) else None,
         worst.seed, " ".join(take.spoken for take in takes), worst.verdict, worst.status,
-        sum(take.attempts for take in takes), worst.repeat, worst.tail_db,
+        sum(take.attempts for take in takes), worst.repeat, worst.tail_db, words,
     )
     return Line(whole, voice, " ".join(piece["text"] for piece in said), tuple(applied))
 
