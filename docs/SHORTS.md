@@ -249,6 +249,27 @@ a short from a take, it is that camera's grade, over the rest for its lines. A l
 The grade is made on each line's picture at the output's size, so it costs little. The render says which
 lines were graded, and how.
 
+### Sound made again
+
+Voices are often cleaned or converted apart from the picture, or mixed again at the sound desk, and kept as a
+file of their own: a WAV as long as the recording, on its timeline. `[sound FILE]` hears the lines after it
+through that file, and `under:` plays the recording's own sound that many dB below it, so the room is still there
+under cleaned voices:
+
+```
+[source ../talk.mp4]
+[sound ../cleaned/mix.wav under:-14]     # the cleaned voices, the room 14 dB under them
+GUEST[start:4:24.29, end:4:53.63]: We tested it on the biggest machine we could rent. ...
+[sound best]                             # the recording's own sound again
+HOST[start:4:54, end:4:58]: Wow.
+```
+
+The file is found from the script's folder, and its start is the recording's start: a line at 4:24.29 is heard
+from 4:24.29 in it. `under:` is from -60 to 0, and left out the recording's own sound is not heard at all. A new
+`[source]` is heard as itself again. The render says what each line was heard through. Each is cut, faded at
+the joins and made as loud as `[output loud:]` together, as any short's sound is. In a take, the microphones
+are its own recordings: `[sound LAV2]` (below).
+
 ### A logo or a mark over the short
 
 `[overlay logo.png at:top-right size:0.12]` lays a picture over the short from where it is written to
@@ -286,6 +307,7 @@ captions, over them and under the name cards.
 | a LUT | `[grade lut:looks/show.cube]`, a `.cube` file, found from the folder of the file it is written in |
 | colour by hand | `[grade contrast:1.1 saturation:1.2 brightness:0.03 warmth:0.2]`; 1 (or 0) leaves each as it is |
 | one camera of a take, or one line | `[grade log camera:WIDE]`, `[grade off camera:SCREEN]`; `grade:off`, `grade:log` or `grade:warm.cube` on a line |
+| hear cleaned voices or a stem instead | `[sound ../cleaned/mix.wav under:-14]`: the file on the recording's timeline, its own sound 14 dB under; `[sound best]` its own again |
 | the size and loudness | `[output 1:1 loud:-16]` |
 
 How it is made, in one pass of ffmpeg:

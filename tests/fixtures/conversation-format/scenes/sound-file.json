@@ -1,0 +1,171 @@
+{
+  "characters": {
+    "HOST": {
+      "persona": "host"
+    },
+    "GUEST": {
+      "persona": "guest"
+    }
+  },
+  "sounds": {},
+  "tracks": {},
+  "items": [
+    {
+      "type": "mark",
+      "line": 6,
+      "kind": "source",
+      "data": {
+        "file": "panel.mp4"
+      }
+    },
+    {
+      "type": "mark",
+      "line": 7,
+      "kind": "output",
+      "data": {
+        "aspect": "9:16",
+        "loud": -14
+      }
+    },
+    {
+      "type": "mark",
+      "line": 8,
+      "kind": "sound",
+      "data": {
+        "sound": "cleaned/mix.wav",
+        "under": -14
+      }
+    },
+    {
+      "type": "line",
+      "line": 9,
+      "speaker": "HOST",
+      "text": "So what changed?",
+      "overrides": {
+        "start": 724.5,
+        "end": 729
+      },
+      "segments": [
+        {
+          "type": "text",
+          "text": "So what changed?",
+          "overrides": {}
+        }
+      ]
+    },
+    {
+      "type": "line",
+      "line": 10,
+      "speaker": "GUEST",
+      "text": "We stopped shipping on Fridays.",
+      "overrides": {
+        "start": 729.2,
+        "end": 741
+      },
+      "segments": [
+        {
+          "type": "text",
+          "text": "We stopped shipping on Fridays.",
+          "overrides": {}
+        }
+      ]
+    },
+    {
+      "type": "mark",
+      "line": 11,
+      "kind": "sound",
+      "data": {
+        "sound": "voices only.wav"
+      }
+    },
+    {
+      "type": "line",
+      "line": 12,
+      "speaker": "HOST",
+      "text": "And it stuck?",
+      "overrides": {
+        "start": 741,
+        "end": 744
+      },
+      "segments": [
+        {
+          "type": "text",
+          "text": "And it stuck?",
+          "overrides": {}
+        }
+      ]
+    },
+    {
+      "type": "mark",
+      "line": 13,
+      "kind": "sound",
+      "data": {
+        "sound": "best"
+      }
+    },
+    {
+      "type": "line",
+      "line": 14,
+      "speaker": "GUEST",
+      "text": "It did.",
+      "overrides": {
+        "start": 744,
+        "end": 750
+      },
+      "segments": [
+        {
+          "type": "text",
+          "text": "It did.",
+          "overrides": {}
+        }
+      ]
+    },
+    {
+      "type": "mark",
+      "line": 15,
+      "kind": "sound",
+      "data": {
+        "sound": "./under:1.wav"
+      }
+    },
+    {
+      "type": "line",
+      "line": 16,
+      "speaker": "HOST",
+      "text": "Good.",
+      "overrides": {
+        "start": 750,
+        "end": 751
+      },
+      "segments": [
+        {
+          "type": "text",
+          "text": "Good.",
+          "overrides": {}
+        }
+      ]
+    }
+  ],
+  "problems": [],
+  "index": {
+    "character": {
+      "HOST": {
+        "line": 3
+      },
+      "GUEST": {
+        "line": 4
+      }
+    },
+    "sound": {},
+    "track": {},
+    "speaker": {
+      "HOST": {
+        "line": 9
+      },
+      "GUEST": {
+        "line": 10
+      }
+    },
+    "file": {}
+  }
+}

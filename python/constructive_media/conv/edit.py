@@ -30,6 +30,9 @@ heard through:
     camera:LABEL        on a line: its camera
     [sound best]        each line heard through its speaker's own microphone (the default); `mix`, the take's
                         microphones mixed; or a LABEL, one recording
+    [sound FILE under:DB]
+                        outside a take: the lines after it heard through another file on the recording's
+                        timeline (cleaned voices, a stem), its own sound DB under it; `[sound best]` its own again
     sound:…             on a line: its sound
     mic:LABEL           on a character: the microphone they wore
 
@@ -75,6 +78,7 @@ _KEY_KEYS = ("follow", "zoom", "x", "y", "offset", "ease")
 _CAPTION_KEYS = ("font", "size", "colour", "accent", "box", "upper", "at", "shade")
 _NAME_KEYS = ("for", "at", "accent", "colour", "box", "font", "upper")
 _OVERLAY_KEYS = ("at", "size", "for", "opacity")
+_SOUND_KEYS = ("under",)
 #: A grade's knobs, and the values each takes: 1 (or 0) leaves the picture as it is.
 GRADE_KNOBS = {"contrast": (0, 3), "saturation": (0, 3), "brightness": (-1, 1), "warmth": (-1, 1)}
 _GRADE_KEYS = ("lut", *GRADE_KNOBS, "camera")
@@ -639,8 +643,29 @@ def _camera(said: str, wrong: Wrong) -> dict[str, Any] | None:
 
 
 def _sound(said: str, wrong: Wrong) -> dict[str, Any] | None:
-    sound = _one_recording("sound", said, "[sound best]", wrong)
-    return None if sound is None else {"sound": sound.lower() if sound.lower() in SOUNDS else sound}
+    """`[sound best|mix|LABEL]` in a take; outside one, `[sound FILE under:DB]` too (checked in `_gather`)."""
+    out: dict[str, Any] = {}
+    named: list[str] = []
+    for word in _words(said):
+        # The recording is the first word that isn't `under:`, a colon in its name or not.
+        found = None if not named and (_keyed(word) or ("",))[0] != "under" else _keyed(word)
+        if not found:
+            named.append(word)
+            continue
+        key, value = found
+        if key == "under":
+            n = _number(value, -60, 0, "under", wrong)
+            if n is not None:
+                out["under"] = n
+        else:
+            wrong(f"`{key}:` isn't a sound option" + did_you_mean(key, _SOUND_KEYS) + " — use `under:`")
+    if len(named) != 1 or not _file_name(named[0]):
+        wrong(f"`[sound {said.strip()}]` — one recording at a time, e.g. `[sound best]`; quote a label with spaces"
+              if len(named) > 1 else
+              "`[sound]` needs a recording, e.g. `[sound best]`, or a file of sound: `[sound mix.wav under:-14]`")
+        return None
+    sound = _file_name(named[0])
+    return {"sound": sound.lower() if sound.lower() in SOUNDS else sound, **out}
 
 
 def _grade(said: str, wrong: Wrong) -> dict[str, Any] | None:
@@ -807,8 +832,17 @@ def _gather(scene: dict[str, Any], problem: Callable[[dict[str, Any], str], None
     for item in scene["items"]:
         if item["type"] == "mark" and item["kind"] == "source":
             take = "take" in item["data"]
-        if item["type"] == "mark" and not take and item["kind"] in ("camera", "sound"):
-            problem(item, needs_take(f"[{item['kind']} {item['data'].get('camera', item['data'].get('sound'))}]"))
+        if item["type"] == "mark" and not take and item["kind"] == "camera":
+            problem(item, needs_take(f"[camera {item['data']['camera']}]"))
+        # Outside a take, `[sound FILE]` is a file of sound on the recording's timeline, and `[sound best]` the
+        # recording's own sound again; mixing microphones is a take's.
+        if item["type"] == "mark" and item["kind"] == "sound":
+            data = item["data"]
+            if not take and data["sound"] == "mix":
+                problem(item, needs_take("[sound mix]"))
+            elif "under" in data and (take or data["sound"] in SOUNDS):
+                problem(item, f"`under:{_n(data['under'])}` plays the recording's own sound under a file of sound, as in "
+                              "`[sound mix.wav under:-14]`" + ("; a take is heard through its own recordings" if take else ""))
         if item["type"] == "mark" and not take and item["kind"] == "grade" and "camera" in item["data"]:
             problem(item, needs_take(f"camera:{item['data']['camera']}"))
         if item["type"] == "line":

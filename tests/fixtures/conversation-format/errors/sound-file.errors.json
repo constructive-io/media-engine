@@ -1,0 +1,42 @@
+[
+  {
+    "line": 5,
+    "text": "[sound]",
+    "message": "`[sound]` needs a recording, e.g. `[sound best]`, or a file of sound: `[sound mix.wav under:-14]`"
+  },
+  {
+    "line": 6,
+    "text": "[sound mix]",
+    "message": "`[sound mix]` — cameras and microphones are recordings of a take: cut from one first, `[source take:NAME]`"
+  },
+  {
+    "line": 7,
+    "text": "[sound best under:-14]",
+    "message": "`under:-14` plays the recording's own sound under a file of sound, as in `[sound mix.wav under:-14]`"
+  },
+  {
+    "line": 8,
+    "text": "[sound mix.wav under:-80]",
+    "message": "`under:-80` — out of range; use -60 to 0"
+  },
+  {
+    "line": 9,
+    "text": "[sound mix.wav under:loud]",
+    "message": "`under:loud` — under must be a number"
+  },
+  {
+    "line": 10,
+    "text": "[sound mix.wav over:-3]",
+    "message": "`over:` isn't a sound option — use `under:`"
+  },
+  {
+    "line": 11,
+    "text": "[sound a.wav b.wav]",
+    "message": "`[sound a.wav b.wav]` — one recording at a time, e.g. `[sound best]`; quote a label with spaces"
+  },
+  {
+    "line": 13,
+    "text": "[sound LAV1 under:-12]",
+    "message": "`under:-12` plays the recording's own sound under a file of sound, as in `[sound mix.wav under:-14]`; a take is heard through its own recordings"
+  }
+]
