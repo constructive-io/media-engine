@@ -127,7 +127,7 @@ class Written(unittest.TestCase):
         from constructive_media.transcription import Segment, Word, glossary
 
         asked = []
-        said = ["Good morning from Zepp.", "And to you, thank you.", "Shall we begin then?", "Yes, let us begin."]
+        said = ["Good morning from Velle.", "And to you, thank you.", "Shall we begin then?", "Yes, let us begin."]
 
         def transcribe(audio, language="en", prompt=None):
             asked.append(prompt)
@@ -137,14 +137,14 @@ class Written(unittest.TestCase):
 
         target, words = self.root / "talk.conv", self.root / "talk.words.json"
         written.write(self.root / "talk.wav", target, transcriber=SimpleNamespace(transcribe=transcribe),
-                      embedder=ByNote(), library=[], voices=2, glossary=glossary.parse("Zepp => Zep\nOrrin\n"),
+                      embedder=ByNote(), library=[], voices=2, glossary=glossary.parse("Velle => Vell\nOrrin\n"),
                       words=words)
-        self.assertEqual(asked, ["Zep, Orrin"])
-        self.assertIn("Good morning from Zep.", target.read_text())
-        self.assertNotIn("Zepp", target.read_text())
+        self.assertEqual(asked, ["Vell, Orrin"])
+        self.assertIn("Good morning from Vell.", target.read_text())
+        self.assertNotIn("Velle", target.read_text())
         kept = [w["text"] for w in json.loads(words.read_text())["words"]]
-        self.assertIn("Zep.", kept)
-        self.assertNotIn("Zepp.", kept)
+        self.assertIn("Vell.", kept)
+        self.assertNotIn("Velle.", kept)
 
     def test_a_voice_like_a_library_persona_is_noted_and_not_named(self):
         from constructive_media.conv import written

@@ -497,7 +497,7 @@ before it changes. The report also notes anything said "off the record". It
 needs `whisper-cli`, and `torch` with `transformers` for wav2vec2.
 
 **Names misheard.** A glossary is a text file, one entry a line: `heard =>
-written` (`Kestral => Kestrel`), or a name alone to listen for (`Orrin`).
+written` (`Pelacor => Pellacor`), or a name alone to listen for (`Orrin`).
 `media transcript --glossary` and `media captions --glossary` give the
 recogniser the names and mend what it writes, in the script and the words
 file; given a `.conv` or a words `.json`, `media transcript` mends that and

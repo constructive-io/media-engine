@@ -7,9 +7,9 @@ from pathlib import Path
 from types import SimpleNamespace
 
 GLOSSARY = """# names the recogniser gets wrong
-Kestral Labs => Kestrel Labs
+Pelacor Labs => Pellacor Labs
 quill store => Quillstore
-Zepp => Zep          # a short name heard long
+Velle => Vell          # a short name heard long
 Orrin                # listened for, nothing mended
 """
 
@@ -19,15 +19,15 @@ class Read(unittest.TestCase):
         from constructive_media.transcription import glossary
 
         read = glossary.parse(GLOSSARY)
-        self.assertEqual(read.mends, (("Kestral Labs", "Kestrel Labs"), ("quill store", "Quillstore"), ("Zepp", "Zep")))
-        self.assertEqual(read.names, ("Kestrel Labs", "Quillstore", "Zep", "Orrin"))
-        self.assertEqual(read.prompt, "Kestrel Labs, Quillstore, Zep, Orrin")
+        self.assertEqual(read.mends, (("Pelacor Labs", "Pellacor Labs"), ("quill store", "Quillstore"), ("Velle", "Vell")))
+        self.assertEqual(read.names, ("Pellacor Labs", "Quillstore", "Vell", "Orrin"))
+        self.assertEqual(read.prompt, "Pellacor Labs, Quillstore, Vell, Orrin")
 
     def test_a_line_with_nothing_on_one_side_is_refused_with_its_number(self):
         from constructive_media.transcription import glossary
 
         with self.assertRaisesRegex(glossary.GlossaryError, "line 2"):
-            glossary.parse("Orrin\nZepp =>\n")
+            glossary.parse("Orrin\nVelle =>\n")
 
 
 class Mend(unittest.TestCase):
@@ -37,36 +37,36 @@ class Mend(unittest.TestCase):
         self.glossary = glossary.parse(GLOSSARY)
 
     def test_text_as_whole_words_in_any_case_with_what_is_round_them(self):
-        mended = self.glossary.mend("We met KESTRAL LABS at Quill-store's stand; ZEPP and two Zepps. Zeppelin stays.")
-        self.assertEqual(mended, "We met Kestrel Labs at Quillstore's stand; Zep and two Zeps. Zeppelin stays.")
+        mended = self.glossary.mend("We met PELACOR LABS at Quill-store's stand; VELLE and two Velles. Vellemont stays.")
+        self.assertEqual(mended, "We met Pellacor Labs at Quillstore's stand; Vell and two Vells. Vellemont stays.")
 
     def test_words_keep_their_times_and_a_name_heard_as_two_words_is_one(self):
         words = [{"start": 0.0, "end": 0.4, "text": " Quill"}, {"start": 0.4, "end": 0.9, "text": "store,"},
-                 {"start": 1.0, "end": 1.3, "text": "Zepp's"}, {"start": 1.4, "end": 1.8, "text": "kestral"},
+                 {"start": 1.0, "end": 1.3, "text": "Velle's"}, {"start": 1.4, "end": 1.8, "text": "pelacor"},
                  {"start": 1.8, "end": 2.2, "text": "labs."}, {"start": 2.3, "end": 2.6, "text": "Orrin"}]
         mended = self.glossary.mend_words(words)
-        self.assertEqual([w["text"] for w in mended], [" Quillstore,", "Zep's", "Kestrel", "Labs.", "Orrin"])
+        self.assertEqual([w["text"] for w in mended], [" Quillstore,", "Vell's", "Pellacor", "Labs.", "Orrin"])
         self.assertEqual((mended[0]["start"], mended[0]["end"]), (0.0, 0.9))
         self.assertEqual((mended[2]["start"], mended[2]["end"]), (1.4, 1.8))
 
     def test_a_script_has_only_what_is_said_mended(self):
         from constructive_media.conv import parse
 
-        script = ("@characters\nZEPP: { persona: zepp }\n---\n[source talk.mp4]\n# Zepp said this\n"
-                  "ZEPP[start:1.00, end:3.00]: Zepp is built on quill store.\n")
+        script = ("@characters\nVELLE: { persona: velle }\n---\n[source talk.mp4]\n# Velle said this\n"
+                  "VELLE[start:1.00, end:3.00]: Velle is built on quill store.\n")
         mended = self.glossary.mend_script(script)
-        self.assertIn("ZEPP: { persona: zepp }", mended)
-        self.assertIn("# Zepp said this", mended)
-        self.assertIn("ZEPP[start:1.00, end:3.00]: Zep is built on Quillstore.", mended)
+        self.assertIn("VELLE: { persona: velle }", mended)
+        self.assertIn("# Velle said this", mended)
+        self.assertIn("VELLE[start:1.00, end:3.00]: Vell is built on Quillstore.", mended)
         parse(mended)
 
     def test_segments_are_mended_in_their_text_and_words(self):
         from constructive_media.transcription import Segment, Word
 
-        segment = Segment(0.0, 1.0, "Zepp ships.", (Word(0.0, 0.5, "Zepp", 0.9), Word(0.5, 1.0, "ships.", 0.8)))
+        segment = Segment(0.0, 1.0, "Velle ships.", (Word(0.0, 0.5, "Velle", 0.9), Word(0.5, 1.0, "ships.", 0.8)))
         mended = self.glossary.mend_segments([segment])[0]
-        self.assertEqual(mended.text, "Zep ships.")
-        self.assertEqual(mended.words[0], Word(0.0, 0.5, "Zep", 0.9))
+        self.assertEqual(mended.text, "Vell ships.")
+        self.assertEqual(mended.words[0], Word(0.0, 0.5, "Vell", 0.9))
 
 
 class Heard(unittest.TestCase):
@@ -78,18 +78,18 @@ class Heard(unittest.TestCase):
 
         def transcribe(audio, language="en", prompt=None):
             asked["prompt"] = prompt
-            return [Segment(0.0, 1.2, "Kestral labs made Zepp.",
-                            (Word(0.0, 0.3, "Kestral"), Word(0.3, 0.6, "labs"), Word(0.6, 0.9, "made"),
-                             Word(0.9, 1.2, "Zepp."))),
-                    Segment(2.0, 3.0, "Kestrel Labs, Quillstore, Zep, Orrin.")]      # the prompt read back
+            return [Segment(0.0, 1.2, "Pelacor labs made Velle.",
+                            (Word(0.0, 0.3, "Pelacor"), Word(0.3, 0.6, "labs"), Word(0.6, 0.9, "made"),
+                             Word(0.9, 1.2, "Velle."))),
+                    Segment(2.0, 3.0, "Pellacor Labs, Quillstore, Vell, Orrin.")]      # the prompt read back
 
         with tempfile.TemporaryDirectory() as folder:
             recording = Path(folder) / "talk.wav"
             recording.write_bytes(b"not read by the stand-in")
             words = captions.words_of(recording, transcriber=SimpleNamespace(transcribe=transcribe),
                                       glossary=glossary.parse(GLOSSARY))
-        self.assertIn("Kestrel Labs", asked["prompt"])
-        self.assertEqual([w["text"] for w in words], ["Kestrel", "Labs", "made", "Zep."])
+        self.assertIn("Pellacor Labs", asked["prompt"])
+        self.assertEqual([w["text"] for w in words], ["Pellacor", "Labs", "made", "Vell."])
 
     def test_media_transcript_mends_a_script_and_a_words_file_already_written(self):
         from .test_cli import run
@@ -98,18 +98,18 @@ class Heard(unittest.TestCase):
             root = Path(folder)
             (root / "names.txt").write_text(GLOSSARY)
             (root / "talk.conv").write_text("@characters\nA: { persona: a }\n---\n[source talk.mp4]\n"
-                                            "A[start:0.00, end:2.00]: We use zepp and quill store.\n")
+                                            "A[start:0.00, end:2.00]: We use velle and quill store.\n")
             (root / "talk.words.json").write_text(json.dumps({"words": [
                 {"start": 0.0, "end": 0.5, "text": "We"}, {"start": 0.5, "end": 1.0, "text": "use"},
-                {"start": 1.0, "end": 1.4, "text": "zepp."}]}))
+                {"start": 1.0, "end": 1.4, "text": "velle."}]}))
             status, out, err = run("transcript", str(root / "talk.conv"), str(root / "mended.conv"),
                                    "--glossary", str(root / "names.txt"))
             self.assertEqual(status, 0, err)
-            self.assertIn("We use Zep and Quillstore.", (root / "mended.conv").read_text())
+            self.assertIn("We use Vell and Quillstore.", (root / "mended.conv").read_text())
             status, _, err = run("transcript", str(root / "talk.words.json"), str(root / "mended.words.json"),
                                  "--glossary", str(root / "names.txt"))
             self.assertEqual(status, 0, err)
-            self.assertEqual(json.loads((root / "mended.words.json").read_text())["words"][-1]["text"], "Zep.")
+            self.assertEqual(json.loads((root / "mended.words.json").read_text())["words"][-1]["text"], "Vell.")
             status, _, err = run("transcript", str(root / "talk.conv"), str(root / "x.conv"))
             self.assertEqual(status, 2)
             self.assertIn("--glossary", err)

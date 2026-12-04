@@ -3,7 +3,7 @@
 A small text file, one entry a line:
 
     # names.txt
-    Kestral Labs => Kestrel Labs        # heard => written
+    Pelacor Labs => Pellacor Labs        # heard => written
     quill store => Quillstore
     Orrin                               # a name alone: listened for, nothing replaced
 
