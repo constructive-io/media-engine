@@ -472,9 +472,11 @@ class Cutting(unittest.TestCase):
         two = [(k / 4, [(0.25, 0.45, 0.3), (0.75, 0.45, 0.3)]) for k in range(8)]
         self.assertTrue(cut.crowded(two, picture, held))
         close = [(k / 4, [(0.45, 0.45, 0.2), (0.55, 0.45, 0.2)]) for k in range(8)]
+        crowd_near = [(k / 4, [(0.1 * n + 0.05, 0.45, 0.16) for n in range(9)]) for k in range(8)]
+        self.assertFalse(cut.crowded(crowd_near, picture, held))   # a packed tent: cropping into it is fine
         self.assertFalse(cut.crowded(close, picture, held))
-        crowd = [(k / 4, [(0.1, 0.4, 0.04), (0.9, 0.4, 0.04)]) for k in range(8)]
-        self.assertFalse(cut.crowded(crowd, picture, held))     # specks in a crowd: nobody to cut off
+        crowd = [(k / 4, [(0.1, 0.4, 0.1), (0.9, 0.4, 0.1)]) for k in range(8)]
+        self.assertFalse(cut.crowded(crowd, picture, held))     # people across the room: nobody to cut off
 
     def test_the_best_opens_a_strong_one_closes_and_alike_shots_are_kept_apart(self):
         def moment(name, file, signature):

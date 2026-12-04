@@ -336,21 +336,22 @@ def frame(m: dict[str, Any], shot: Shot, size: tuple[int, int], finder: Any) -> 
             "upscale": size[1] / held[1]}
 
 
-#: A face this tall (a share of the picture's height) is someone in the shot, not the crowd behind.
-GROUP_FACE = 0.08
+#: A face this tall (a share of the picture's height) is someone close to the camera, in a selfie or a group
+#: shot, not the crowd behind; more than GROUP_MOST of them is a crowd, which a crop may cut into.
+GROUP_FACE, GROUP_MOST = 0.15, 5
 
 
 def crowded(looks: Sequence[tuple[float, Sequence[tuple[Any, ...]]]], picture: tuple[int, int],
             held: tuple[float, float]) -> bool:
-    """Whether two or more people in a shot are spread wider than the reel's window (`held`, at zoom 1), in
-    most of the looks where they are seen: a selfie of two, a group. Each face is taken as two thirds as
-    wide as tall, and a little room kept either side of it."""
+    """Whether two to GROUP_MOST people close to the camera are spread wider than the reel's window (`held`, at
+    zoom 1) in most of the looks: a selfie of two, a group shot. A crowd behind does not count. Each face is
+    taken as two thirds as wide as tall, and a little room kept either side of it."""
     share = held[0] / picture[0]
     across = picture[1] / picture[0]     # a share of the height, as a share of the width
     together = spread = 0
     for _, faces in looks:
         near = [f for f in faces if f[2] >= GROUP_FACE]
-        if len(near) < 2:
+        if not 2 <= len(near) <= GROUP_MOST:
             continue
         together += 1
         left = min(f[0] - f[2] * across * 0.6 for f in near)
