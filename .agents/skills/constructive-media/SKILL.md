@@ -968,7 +968,11 @@ media shorts talk.mp4 out/ --aspect original --longest 90
   ```
 
   Change `zoom:`/`offset:` (x and y from -1 to 1 across the room), or write
-  `follow:fit`, and render again. Read the notes: "who is talking could not be
+  `follow:fit`, and render again. A slide shown whole sits in the middle with
+  the captions in the band under it; `fit:top` (on a line, or `[frame fit:top]`)
+  puts it high to leave one big band, `fit:content` cuts a minimal slide down to
+  its words and makes them as big as fits. Captions with no `at:` of their own
+  go in the larger band. Read the notes: "who is talking could not be
   told" means it took the bigger face, which may be the wrong person (move
   `offset:` x to the other side). `follow:faces` and `follow:GUEST` do the
   same shot by shot at render time, held within a shot; the render prints each

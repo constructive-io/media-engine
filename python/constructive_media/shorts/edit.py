@@ -31,7 +31,9 @@ How it is made, in one pass of ffmpeg:
   (`constructive_media.reframe`); otherwise the faces. `faces` and a character are framed shot by shot
   (`shots`): cut where the recording cuts, each shot held on a face, zoomed in when it is small, or shown
   whole when there is none. `x` and `y` move the window from there: by half its own size per unit when it
-  follows someone, across the room it has when it doesn't.
+  follows someone, across the room it has when it doesn't. Where the whole picture is shown, `fit:` (`[frame
+  fit:top]`, or on a line) places it (`fit`): `middle`, `top`, `bottom`, or `content`, cut down to what is on it
+  and made as big as fits.
 - **Joins.** Cuts, and xfade's transitions for the rest: dissolve (`fade`), fade (`fadegrays`), dip
   (`fadeblack`, `fadewhite`), whip (`smoothleft`, `smoothright`), slide, wipe, zoom (`zoomin`), circle,
   radial, blur (`hblur`) and pixelize. A transition overlaps the two lines' pictures by its length.
@@ -45,6 +47,7 @@ How it is made, in one pass of ffmpeg:
   mended on screen). `pop` and `lines`: pieces of three and of eight words, the longest word of each in
   `highlight:`. `card` and `chip` (constructive_media.captions): up to three words at a time, the word being
   said in `accent:`, with `box:`, `upper`, `at:` and `shade:`. Then `size:`, `colour:` and `font:` for all.
+  With no `at:` written, captions over the whole picture go in the larger band it leaves (`fit.band`).
 - **Name cards.** `[name TITLE | SUBTITLE]` shows a name card from where it is written (`<name …>` in a line:
   from that word) for `for:` seconds (3), at `at:` (`upper`), in `accent:` (the captions' accent).
 - **Overlays.** `[overlay logo.png at:top-right size:0.12]` lays a picture (a PNG keeps its clear parts clear)
@@ -165,6 +168,7 @@ def plan(script: str | Path, *, video: str | Path | None = None,
     written = 0                                             # overlays so far, in the order written
     join: dict[str, Any] | None = None
     hold = 1.0
+    fitting = "middle"                                      # where the whole picture sits, from [frame fit:]
     for item in items:
         if item["type"] == "mark":
             kind, data = item["kind"], item["data"]
@@ -192,6 +196,7 @@ def plan(script: str | Path, *, video: str | Path | None = None,
             elif kind == "frame":
                 frames.append((len(clips), data))
                 hold = float(data.get("hold", hold))
+                fitting = data.get("fit", fitting)
             elif kind in ("cut", "join"):
                 join = data
             elif kind == "name":
@@ -219,7 +224,7 @@ def plan(script: str | Path, *, video: str | Path | None = None,
                       "names": [(word, {**named, **data}) for word, data in _inline_frames(item, "name")],
                       "join": join or {"kind": "cut", "written": False},
                       "settle": _settle_of(o.get("settle"), join),
-                      "hold": float(o.get("hold", hold)),
+                      "hold": float(o.get("hold", hold)), "fit": o.get("fit", fitting),
                       "camera": o.get("camera", camera), "heard_as": o.get("sound", heard_as), "dubbed": dubbed,
                       "graded": (graded, by_camera, _line_grade(o.get("grade"), path, item["line"]))})
         join = None
@@ -1267,11 +1272,22 @@ def render(script: str | Path, target: str | Path, *, video: str | Path | None =
             if grade:
                 graded_told.append({"line": clip["line"], **{k: v for k, v in grade.items() if k != "lut"},
                                     **({"lut": Path(grade["lut"]).name} if "lut" in grade else {})})
+            whole = _whole_spans(spans, paths)
+            box = None
+            if whole and clip.get("fit") == "content":
+                from .fit import content_of
+
+                box = content_of(file, mine["a"], clip["seconds"], picture=(width, height))
+                if box is None:
+                    notes.append(f"line {clip['line']}: fit:content found nothing on the picture but its background, "
+                                 "or content filling it; shown whole")
+            clip["whole"] = {"spans": whole, "placed": _placed((width, height), size, clip.get("fit", "middle"),
+                                                               *(box or ()))}
             held, how = _held(clip, file, mine["a"])
             if held > 0:
                 settled_told.append({"line": clip["line"], "held": held, "how": how})
             graph.append(_picture(k, clip, keys, spans, paths, mine["a"] - first, (width, height), window, size, fps,
-                                  source=picture, grade=grading(grade), settled=held))
+                                  source=picture, grade=grading(grade), placed=clip["whole"]["placed"], settled=held))
             if shot is not None:
                 heard_told.append({"line": clip["line"], "who": clip["who"],
                                    "camera": clip["seen"]["recording"].shown, "camera_why": clip["seen"]["why"],
@@ -1488,21 +1504,22 @@ def _even(heard: list[dict[str, Any] | None], clips: Sequence[dict[str, Any]], n
 
 def _picture(k: int, clip: dict[str, Any], keys: Sequence[dict[str, Any]], spans: Sequence[tuple[float, float, str]],
              paths: dict[str, Any], skip: float, picture: tuple[int, int], window: tuple[int, int],
-             size: tuple[int, int], fps: Fraction, source: int | None = None, grade: str = "", settled: float = 0.0) -> str:
+             size: tuple[int, int], fps: Fraction, source: int | None = None, grade: str = "",
+             placed: Any = None, settled: float = 0.0) -> str:
     """One clip's picture, from input `source` (`k` unless given): trimmed, its window moved over it frame by
-    frame, the whole picture where it is fitted, at the output's size, then graded (`grade`, ffmpeg filters). With
-    `settled`, its first `settled` seconds are the frame there, held (a slide settled after its fade-in), and the picture
-    runs on from it: the line's sound and captions are laid on apart, so they play as they are."""
+    frame, the whole picture where it is fitted (placed as `placed` says, `fit.placed`; in the middle unless
+    given), at the output's size, then graded (`grade`, ffmpeg filters). With `settled`, its first `settled` seconds
+    are the frame there, held (a slide settled after its fade-in), and the picture runs on from it: the line's sound
+    and captions are laid on apart, so they play as they are."""
     width, height = picture
     t = f"(in*{fps.denominator}/{fps.numerator})"
     zoom = expression(keys, "zoom", clip["at"], clip["seconds"], t)
     x = expression(keys, "x", clip["at"], clip["seconds"], t)
     y = expression(keys, "y", clip["at"], clip["seconds"], t)
-    middles, heights, following, fitted, zooms, lifts = [], [], [], [], [], []
+    middles, heights, following, zooms, lifts = [], [], [], [], []
+    fitted = _whole_spans(spans, paths)
     for a, b, who in spans:
         if who in ("wide", "fit", "centre"):
-            if who != "centre":
-                fitted.append((a, b))
             middles.append((a, 0.5, False))
             heights.append((a, 0.5, False))
             following.append((a, 0.0))
@@ -1514,7 +1531,6 @@ def _picture(k: int, clip: dict[str, Any], keys: Sequence[dict[str, Any]], spans
         middles += _within(held["x"], a, b)
         heights += _within(held["y"], a, b)
         zooms += [(at, z) for at, z, _ in _within([(at, z, False) for at, z in held["zoom"]], a, b)]
-        fitted += [(max(fa, a), min(fb, b)) for fa, fb in held["fit"] if min(fb, b) > max(fa, a)]
     mx, my, f = glide(middles, t, 0.5), glide(heights, t, 0.5), steps(following, t, 0.0)
     closer, lift = steps(zooms, t, 1.0), steps(lifts, t, HEADROOM)
     if closer != "1":
@@ -1538,11 +1554,36 @@ def _picture(k: int, clip: dict[str, Any], keys: Sequence[dict[str, Any]], spans
     if not fitted:
         return f"{head},{warp},scale={w}:{h},setsar=1,{tail}"
     when = "+".join(f"between(t\\,{a:.3f}\\,{b:.3f})" for a, b in fitted)
+    if placed is None:
+        placed = _placed(picture, size)
+    cut = f"crop={placed.crop[2]}:{placed.crop[3]}:{placed.crop[0]}:{placed.crop[1]}," if placed.crop else ""
+    # Around the whole picture, a blur of it; around content cut out of a slide, the slide's own background.
+    under = (f"crop=2:2:{placed.fill[0]}:{placed.fill[1]},scale={w}:{h}" if placed.fill
+             else f"scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h},boxblur=24:2")
     return (f"{head},split=3[p{k}][q{k}][r{k}];[p{k}]{warp},scale={w}:{h},setsar=1[f{k}];"
-            f"[q{k}]scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h},boxblur=24:2[b{k}];"
-            f"[r{k}]scale={w}:{h}:force_original_aspect_ratio=decrease[w{k}];"
-            f"[b{k}][w{k}]overlay=(W-w)/2:(H-h)/2,setsar=1[fit{k}];"
+            f"[q{k}]{under}[b{k}];"
+            f"[r{k}]{cut}scale={placed.width}:{placed.height}[w{k}];"
+            f"[b{k}][w{k}]overlay={placed.x}:{placed.y},setsar=1[fit{k}];"
             f"[f{k}][fit{k}]overlay=0:0:enable='{when}',setsar=1,{tail}")
+
+
+def _whole_spans(spans: Sequence[tuple[float, float, str]], paths: dict[str, Any]) -> list[tuple[float, float]]:
+    """Where a clip shows the whole picture, (from, to) in its own seconds: where it follows `wide` or `fit`, and the
+    shots framed whole (no face) where it follows someone."""
+    out: list[tuple[float, float]] = []
+    for a, b, who in spans:
+        if who in ("wide", "fit"):
+            out.append((a, b))
+        elif who != "centre" and who in paths:
+            out += [(max(fa, a), min(fb, b)) for fa, fb in paths[who]["fit"] if min(fb, b) > max(fa, a)]
+    return out
+
+
+def _placed(picture: tuple[int, int], size: tuple[int, int], how: str = "middle", box: Any = None,
+            fill: Any = None) -> Any:
+    from .fit import placed
+
+    return placed(picture, size, how or "middle", box, fill)
 
 
 def _graph_file(script: Path) -> list[str | Path]:
@@ -1637,6 +1678,21 @@ def caption_words(made: dict[str, Any]) -> list[Any]:
     return out
 
 
+def band_at(made: dict[str, Any], at: float, size: tuple[int, int], tall: float) -> float | None:
+    """Where captions `tall` pixels high go at `at` seconds into the short, as a share of its height: in the larger
+    band beside the whole picture (`fit.band`) when the line playing then shows it whole; else None (as written)."""
+    from .fit import band, spans_at
+
+    playing = [c for c in made["clips"] if c["at"] <= at + 1e-6]
+    if not playing:
+        return None
+    clip = playing[-1]
+    whole = clip.get("whole")
+    if not whole or not spans_at(whole["spans"], at - clip["at"] + 1e-3):
+        return None
+    return band(whole["placed"], size, tall)
+
+
 def _colour(hex_: str | None, default: tuple[int, int, int]) -> tuple[int, int, int]:
     if not hex_:
         return default
@@ -1676,12 +1732,28 @@ def _caption_track(made: dict[str, Any], size: tuple[int, int], work: Path, font
             looks = drawn.look(width, height, style=kind, font=named, size=style.get("size"),
                                colour=style.get("colour"), highlight=accent, box=style.get("box") or drawn.WHITE,
                                at=style.get("at"), shade=0)
-            shown = [(c.start, c.end, (lambda c=c: drawn.draw(c, width, height, looks)))
+            banded: dict[float, Any] = {}
+
+            def looked(start: float) -> Any:
+                """The captions' look at a moment: in the band beside the whole picture, when it is shown whole there
+                and no `at:` was written."""
+                where = None if "at" in style else band_at(made, start, size, looks.size)
+                if where is None:
+                    return looks
+                if where not in banded:
+                    banded[where] = drawn.Look(**{**looks.__dict__, "at": where})
+                return banded[where]
+
+            shown = [(c.start, c.end, (lambda c=c, chosen=looked(c.start): drawn.draw(c, width, height, chosen)))
                      for c in caption_words(made)]
             return overlay_track(shown, made["seconds"], size, work, under=under, over=over)
     except drawn.CaptionError as error:
         raise EditError(str(error)) from None
     pieces = caption_pieces(made) if kind != "off" else []
+    if "at" not in style:
+        tall = float(style.get("size") or max(28, int(width * 0.078)))
+        pieces = [(a, b, words, *([where] if (where := band_at(made, a, size, tall)) is not None else []))
+                  for a, b, words in pieces]
     return caption_track(pieces, made["seconds"], size, work,
                          style.get("font") if style.get("font") and Path(str(style["font"])).is_file() else font,
                          px=style.get("size"), colour=_colour(style.get("colour"), (255, 255, 255)),

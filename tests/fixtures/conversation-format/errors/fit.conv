@@ -1,0 +1,8 @@
+@characters
+HOST: { persona: host }
+---
+[source talk.mp4]
+[frame follow:fit fit:high]
+[frame fit:]
+HOST[start:1, end:2, fit:sideways]: Not a place.
+HOST[start:2, end:3]: A <frame fit:top> word.

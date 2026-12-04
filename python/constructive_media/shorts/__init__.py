@@ -910,7 +910,7 @@ def _captions(chosen: dict[str, Any], size: tuple[int, int], work: Path, font: s
     return caption_track(pieces(chosen), chosen["end"] - chosen["start"], size, work, font)
 
 
-def caption_track(timed: Sequence[tuple[float, float, str]], span: float, size: tuple[int, int], work: Path,
+def caption_track(timed: Sequence[tuple[Any, ...]], span: float, size: tuple[int, int], work: Path,
                   font: str | Path | None, *, px: int | None = None, colour: tuple[int, int, int] = (255, 255, 255),
                   highlight: tuple[int, int, int] | None = None, at: float | None = None, upper: bool = False,
                   under: Any = None, over: Sequence[tuple[float, float, Any]] = ()) -> Path:
@@ -923,7 +923,7 @@ def caption_track(timed: Sequence[tuple[float, float, str]], span: float, size: 
     face = _font(font, int(px) if px else max(28, int(width * 0.078)))
     middle = at if at is not None else (0.68 if height > width else 0.80)
 
-    def drawer(words: str) -> Callable[[], Any]:
+    def drawer(words: str, middle: float = middle) -> Callable[[], Any]:
         def drawn() -> Any:
             picture = Image.new("RGBA", size, (0, 0, 0, 0))
             draw = ImageDraw.Draw(picture)
@@ -942,7 +942,9 @@ def caption_track(timed: Sequence[tuple[float, float, str]], span: float, size: 
             return picture
         return drawn
 
-    shown = [(start, end, drawer(words.upper() if upper else words)) for start, end, words in timed]
+    # A piece may say where its own middle is (a fourth value), as beside a picture shown whole.
+    shown = [(start, end, drawer(words.upper() if upper else words, *where[:1]))
+             for start, end, words, *where in timed]
     return overlay_track(shown, span, size, work, under=under, over=over)
 
 

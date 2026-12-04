@@ -1,0 +1,22 @@
+[
+  {
+    "line": 5,
+    "text": "[frame follow:fit fit:high]",
+    "message": "`fit:high` — where the whole picture sits: `middle`, `top`, `bottom` or `content`"
+  },
+  {
+    "line": 6,
+    "text": "[frame fit:]",
+    "message": "`fit:` — where the whole picture sits: `middle`, `top`, `bottom` or `content`"
+  },
+  {
+    "line": 7,
+    "text": "HOST[start:1, end:2, fit:sideways]: Not a place.",
+    "message": "`fit:sideways` — not one of: middle, top, bottom, content"
+  },
+  {
+    "line": 8,
+    "text": "HOST[start:2, end:3]: A <frame fit:top> word.",
+    "message": "where the whole picture sits is set between lines (`[frame fit:top]`) or on a line (`fit:top`), not at a word"
+  }
+]
