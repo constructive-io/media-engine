@@ -944,7 +944,13 @@ media shorts talk.mp4 out/ --aspect original --longest 90
   camera's own. `[sound mix]` follows whoever speaks; `[sound LAV2]` or
   `sound:` one recording. The render prints what each line was seen and
   heard through, and a note for every camera or mic that was not rolling and
-  was replaced: read them.
+  was replaced: read them. `media shorts take:NAME out/ --count 3` picks and
+  cuts them for you: each line from the mic that heard it loudest, each
+  camera graded on the faces it frames (tight for someone talking at length,
+  wide for back and forth, held `--shortest-shot` seconds, 2 by default),
+  written into each short's `.conv` as `camera:`/`sound:` under a `#` note
+  saying why. `out/script.conv` is what was said, once: correct a speaker
+  there and pick again with `--script out/script.conv`.
 
   ```
   @characters

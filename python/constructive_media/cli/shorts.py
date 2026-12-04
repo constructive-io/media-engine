@@ -19,7 +19,8 @@ def register(commands: argparse._SubParsersAction) -> None:
                     "claims, pace), each short is framed for its size on the faces in it, captioned and made as "
                     "loud as a phone expects, in one pass of ffmpeg. As in `media shorts talk.mp4 out/ --count 3`.",
     )
-    command.add_argument("video", help="the recording to cut from; or `render`, to make a short from its script")
+    command.add_argument("video", help="the recording to cut from; `take:NAME`, a take's cameras and microphones "
+                         "(as `media takes` lists them); or `render`, to make a short from its script")
     command.add_argument("folder", help="where the shorts, shorts.json and index.md go; with `render`, a short's "
                          ".conv, or a folder of them")
     command.add_argument("more", nargs="*", metavar="target", help="with `render`: the video to write, as in "
@@ -44,6 +45,8 @@ def register(commands: argparse._SubParsersAction) -> None:
                          "the recording, when there is one")
     command.add_argument("--transcribe", action="store_true", help="with `render`: with no words file, hear the "
                          "recording once for its words and keep them beside it as RECORDING.words.json")
+    command.add_argument("--shortest-shot", type=float, default=2.0, metavar="SECONDS", help="with `take:NAME`: "
+                         "the shortest a camera is held, and is cut to, in seconds (2)")
     command.add_argument("--loud", type=float, default=-14.0, metavar="LUFS", help="how loud, in LUFS (-14)")
     command.add_argument("--preview", action="store_true", help="with `render`: also a small copy of each short, "
                          "540 wide, beside it as SHORT.small.mp4, to send to a phone")
@@ -60,16 +63,34 @@ def run_shorts(arguments: argparse.Namespace) -> int | None:
         raise shorts.ShortsError("media shorts takes a recording and a folder; to make a short from its script, "
                                  "`media shorts render SHORT.conv OUT.mp4`")
 
-    told = shorts.make(arguments.video, arguments.folder, script=arguments.script, count=arguments.count,
-                       aspect=arguments.aspect, shortest=arguments.shortest, longest=arguments.longest,
-                       captions=arguments.captions, speaker=arguments.speaker, font=arguments.font, loud=arguments.loud,
-                       words=arguments.words, progress=lambda line: print(line, file=sys.stderr))
+    if arguments.video.lower().startswith("take:"):
+        from ..shorts import cameras
+
+        if arguments.words:
+            raise shorts.ShortsError("a take's words are each recording's own transcript; --words is for one "
+                                     "recording")
+        told = cameras.make(arguments.video[5:].strip(), arguments.folder, script_file=arguments.script,
+                            count=arguments.count, aspect=arguments.aspect, shortest=arguments.shortest,
+                            longest=arguments.longest, captions=arguments.captions, font=arguments.font,
+                            loud=arguments.loud, shortest_shot=arguments.shortest_shot,
+                            progress=lambda line: print(line, file=sys.stderr))
+    else:
+        told = shorts.make(arguments.video, arguments.folder, script=arguments.script, count=arguments.count,
+                           aspect=arguments.aspect, shortest=arguments.shortest, longest=arguments.longest,
+                           captions=arguments.captions, speaker=arguments.speaker, font=arguments.font,
+                           loud=arguments.loud, words=arguments.words, progress=lambda line: print(line, file=sys.stderr))
     if arguments.json:
         print(json.dumps(told, indent=2, ensure_ascii=False))
         return
     for number, short in enumerate(told["shorts"], start=1):
         print(f"{number}. {short['file']} ({short['seconds']:.0f} s): {short['title']}")
         print(f"   {'; '.join(short['why'])}")
+        # From a take: each line's camera and what it is heard through, and why.
+        for line in short.get("lines", []):
+            print(f"   {_clock(line['start'])} {line['who']}: {line['camera']} ({line['camera_why']}), heard through "
+                  f"{line['sound']} ({line['sound_why']})")
+        for note in short.get("notes", []):
+            print(f"   {note}")
     for dropped in told["left_out"]:
         print(f"left out {dropped['start']:.0f}-{dropped['end']:.0f} s ({dropped['title']}): {dropped['why']}")
     print(f"{told['folder']}/index.md says what each is and why")
@@ -112,6 +133,12 @@ def run_render(arguments: argparse.Namespace) -> int:
     if failed:
         print(f"{failed} of {len(jobs)} shorts failed", file=sys.stderr)
     return 1 if failed else 0
+
+
+def _clock(seconds: float) -> str:
+    from ..shorts.shoot import clock
+
+    return clock(seconds)
 
 
 #: The kinds of file a short is written as.
