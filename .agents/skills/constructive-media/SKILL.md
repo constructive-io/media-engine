@@ -496,13 +496,27 @@ shortest shot before and after. A punch-in framing is held at least 3 s
 before it changes. The report also notes anything said "off the record". It
 needs `whisper-cli`, and `torch` with `transformers` for wav2vec2.
 
-**Names misheard.** A glossary is a text file, one entry a line: `heard =>
-written` (`Pelacor => Pellacor`), or a name alone to listen for (`Orrin`).
-`media transcript --glossary` and `media captions --glossary` give the
-recogniser the names and mend what it writes, in the script and the words
-file; given a `.conv` or a words `.json`, `media transcript` mends that and
-hears nothing. Use made-up names in examples; keep a real glossary with the
-project, not in the engine.
+**Names misheard.** A name the transcript gets wrong (a product, a company, a
+person) goes in a glossary, and the glossary is given every time that recording
+is written down. It is a text file, one entry a line, `#` for a note:
+
+```
+# names.txt
+Pelacor Labs => Pellacor Labs     # heard => written
+quill store => Quillstore         # two words heard, one written
+Orrin                             # a name alone: listened for, nothing replaced
+```
+
+`media transcript talk.mp4 talk.conv --glossary names.txt` gives the recogniser
+every name to listen for and mends each `heard => written` as whole words, in
+any case, a plural or possessive kept, in the script and in the words it keeps
+(`--save-words talk.words.json`). A script or words file written already is
+mended without hearing it again: `media transcript talk.conv mended.conv
+--glossary names.txt` (or a `.words.json`). `media captions --glossary` does
+the same for its words. Use it when the same name keeps coming out wrong;
+for one slip, edit the script. Transcripts in the database use `media
+vocabulary --heard-as` and `media mend` instead. Keep a real glossary with the
+project, never in the engine.
 
 **Captions.** `media captions` transcribes the video (or takes a words file
 from `--save-words`, so it is heard once) and draws the words on it as they
@@ -837,10 +851,17 @@ media shorts talk.mp4 out/ --aspect original --longest 90
   ("Yeah.") or an answer to the question just before. Keep the recording's words
   beside it (`talk.words.json`, from `media transcript --save-words` or `media
   captions --save-words`; or `--words FILE`) so the cuts land on the words.
-- **Off the record:** nothing said after "off the record", "we don't talk about
-  this publicly", "between us", "not public yet" and the like is picked;
-  `index.md` says what was left out and why. The list cannot know every secret:
-  watch the shorts before anyone else does.
+- **Off the record:** nothing is picked from a stretch where someone says what
+  follows is not for everyone. The list (`constructive_media/offrecord.py`):
+  "off the record"; "we don't talk about this publicly" / "in public"; "between
+  us", "between you and me" (not "between us and them"); "don't share / post /
+  repeat this"; "not public yet", "hasn't been announced"; "keep this quiet";
+  "under NDA", "under embargo"; "this is confidential". What is left out runs
+  from that sentence through the rest of what the person says. The stretches
+  dropped for it, and why, are in `index.md` ("Left out", "Off the record") and
+  `shorts.json` (`left_out`, `off_record`), and the command prints them.
+  `media shorts render` and `media fillers` warn of the same words. The list
+  cannot know every secret: watch the shorts before anyone else does.
 - **Read `index.md`** in the folder: each short's title, times and why it was
   picked. Watch a short before calling it good: counting finds lively stretches,
   not always the best ones.
