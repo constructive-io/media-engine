@@ -1,0 +1,17 @@
+@characters
+HOST:  { persona: host, mic: LAV1 }
+GUEST: { persona: guest, mic: "LAV 2" }
+---
+[source take:panel-01]
+[output 9:16]
+[sound best]
+[camera WIDE]
+HOST[start:-1:02.5, end:-58]: Before the main camera rolled.
+[camera auto]
+HOST[start:12:04.5, end:12:09, sound:MIX]: So what changed?
+GUEST[start:12:09.2, end:12:21, camera:TIGHT, sound:BOARD]: We stopped shipping on Fridays.
+[sound mix]
+[camera "CAM %5B2%5D"]
+HOST[start:12:21, end:12:30, camera:Auto, sound:LAV%5B1%5D]: And it stuck.
+[source panel.mp4]
+HOST[start:1, end:2]: Back to one recording.

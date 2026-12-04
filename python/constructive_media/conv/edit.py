@@ -21,6 +21,16 @@ written. The rest says how each is cut and shown:
     [look FILE]         a look: a file of [captions], [names] and [overlay] marks, read as if written here
     [output …]          a size, size:WxH, loud:LUFS
 
+From a take (`[source take:NAME]`, several recordings of one moment on one timeline), what each line is seen and
+heard through:
+
+    [camera LABEL]      the lines after it seen through this recording; `auto` (the default) is the renderer's
+    camera:LABEL        on a line: its camera
+    [sound best]        each line heard through its speaker's own microphone (the default); `mix`, the take's
+                        microphones mixed; or a LABEL, one recording
+    sound:…             on a line: its sound
+    mic:LABEL           on a character: the microphone they wore
+
 A placed line's keys are gathered on it as `keys`: `{property, value, at, ease}`, `at` being
 `{"word": N}`, `{"seconds": S}` or `{"end": True}`. Every message matches the reference parser's.
 """
@@ -51,6 +61,11 @@ EASES = ("linear", "in", "out", "in-out", "hold")
 CORNERS = ("top-left", "top", "top-right", "left", "middle", "right", "bottom-left", "bottom", "bottom-right")
 #: The marks a look file holds.
 LOOK_MARKS = ("captions", "names", "overlay")
+#: How the lines of a take are heard, as well as through one recording of it by its label: each through its
+#: speaker's own microphone, or the take's microphones mixed to follow whoever speaks.
+SOUNDS = ("best", "mix")
+#: The camera a renderer chooses, which is what a take's lines are seen through until a camera is named.
+AUTO = "auto"
 
 _RANGES = {"zoom": (1, 8), "x": (-1, 1), "y": (-1, 1)}
 _FRAME_KEYS = ("follow", "zoom", "x", "y", "offset", "ease", "hold")
@@ -601,6 +616,26 @@ def _file_name(said: str) -> str:
     return re.sub(r"%(25|5B|5D)", lambda m: _IN_NAME["%" + m[1].upper()], said.strip(), flags=re.IGNORECASE)
 
 
+def _one_recording(mark: str, said: str, example: str, wrong: Wrong) -> str | None:
+    """The one recording a `[camera]` or `[sound]` names, or None after saying what is wrong."""
+    given = _words(said)
+    if len(given) == 1:
+        return _file_name(given[0])
+    wrong(f"`[{mark} {said.strip()}]` — one recording at a time, e.g. `{example}`; quote a label with spaces"
+          if given else f"`[{mark}]` needs a recording of the take, e.g. `{example}`")
+    return None
+
+
+def _camera(said: str, wrong: Wrong) -> dict[str, Any] | None:
+    camera = _one_recording("camera", said, "[camera CAM2]", wrong)
+    return None if camera is None else {"camera": AUTO if camera.lower() == AUTO else camera}
+
+
+def _sound(said: str, wrong: Wrong) -> dict[str, Any] | None:
+    sound = _one_recording("sound", said, "[sound best]", wrong)
+    return None if sound is None else {"sound": sound.lower() if sound.lower() in SOUNDS else sound}
+
+
 def _look(said: str, wrong: Wrong) -> dict[str, Any] | None:
     file = _file_name(said)
     if not file:
@@ -710,7 +745,31 @@ def _gather(scene: dict[str, Any], problem: Callable[[dict[str, Any], str], None
     def who_hint(who: str) -> str:
         return f"`follow:{who}` — follow a character ({roster}) or one of {', '.join(FOLLOWS)}"
 
+    # Cameras and microphones are a take's: they are named after `[source take:NAME]`.
+    take = False
+
+    def needs_take(said: str) -> str:
+        return f"`{said}` — cameras and microphones are recordings of a take: cut from one first, `[source take:NAME]`"
+
     for item in scene["items"]:
+        if item["type"] == "mark" and item["kind"] == "source":
+            take = "take" in item["data"]
+        if item["type"] == "mark" and not take and item["kind"] in ("camera", "sound"):
+            problem(item, needs_take(f"[{item['kind']} {item['data'].get('camera', item['data'].get('sound'))}]"))
+        if item["type"] == "line":
+            o = item["overrides"]
+            # A label on a line is one word, with `[`, `]` and `%` written as in `[source]`.
+            if isinstance(o.get("camera"), str):
+                o["camera"] = AUTO if o["camera"].lower() == AUTO else _file_name(o["camera"])
+            if isinstance(o.get("sound"), str):
+                o["sound"] = o["sound"].lower() if o["sound"].lower() in SOUNDS else _file_name(o["sound"])
+            for key in ("camera", "sound"):
+                if not take and o.get(key) is not None:
+                    problem(item, needs_take(f"{key}:{o[key]}"))
+            for segment in item["segments"]:
+                if segment["type"] == "mark" and segment["kind"] in ("camera", "sound"):
+                    problem(item, f"a {segment['kind']} is set between lines (`[{segment['kind']} …]`) or on a line "
+                                  f"(`{segment['kind']}:…`), not at a word")
         if item["type"] == "mark":
             if item["kind"] == "key":
                 problem(item, "a key belongs inside a line, before the word it falls at: "
@@ -798,9 +857,11 @@ def edit() -> Plugin:
     return Plugin(
         name="edit",
         keys={"line": {"in": time(), "out": time(), "follow": text(), "zoom": text(), "x": text(), "y": text(),
-                       "offset": text(), "ease": one_of(*EASES), "hold": number(0, 60)}},
+                       "offset": text(), "ease": one_of(*EASES), "hold": number(0, 60), "camera": text(),
+                       "sound": text()},
+              "character": {"mic": text()}},
         directives={"frame": _frame, "key": _key, "cut": lambda said, wrong: _joined(said, wrong, "cut"),
                     "join": _joined, "recipe": _recipe, "captions": _captions, "name": _name, "names": _names, "look": _look,
-                    "overlay": _overlay, "output": _output},
+                    "overlay": _overlay, "camera": _camera, "sound": _sound, "output": _output},
         finalize=_gather,
     )

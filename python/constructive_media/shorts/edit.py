@@ -117,12 +117,17 @@ class EditError(RuntimeError):
 
 def plan(script: str | Path, *, video: str | Path | None = None,
          words: Sequence[dict[str, Any]] | Callable[[Path], Sequence[dict[str, Any]] | None] | None = None,
-         font: str | Path | None = None) -> dict[str, Any]:
+         font: str | Path | None = None, shoot: Any = None) -> dict[str, Any]:
     """What a script asks for: the recording, the lines (clips) in order, how each joins the last, the keys
     on the short's timeline, the captions, the name cards and what is made. Times are worked out; nothing is
     made. `words` are the recording's words, with when each was said (`captions.words_of`): a line's words are
     timed by them, else by its letters. `words` may be a function of the recording that gives them, so they are
-    the words of the recording this script names, read with it."""
+    the words of the recording this script names, read with it.
+
+    A script cut from a take (`[source take:NAME]`, see `shoot`) has each line's camera and the recording it is
+    heard through chosen here, and is timed by the words of that recording, unless `words` are given (in take
+    time). `shoot` is the take (`shoot.Shoot`), or a function of its name that gives it; by default it is read from
+    the engine's database."""
     from ..conv import ConvError, parse
 
     path = Path(script).expanduser()
@@ -139,6 +144,7 @@ def plan(script: str | Path, *, video: str | Path | None = None,
     except LookError as error:
         raise EditError(str(error)) from None
     source, output, captions = None, {}, {"style": "pop"}
+    take, camera, heard_as = None, None, "best"            # a take's name, and what its lines are seen and heard through
     clips: list[dict[str, Any]] = []
     frames: list[tuple[int, dict[str, Any]]] = []          # each [frame], with the clip it comes before
     names: list[tuple[int, dict[str, Any]]] = []           # each [name], with the clip it comes before
@@ -151,7 +157,11 @@ def plan(script: str | Path, *, video: str | Path | None = None,
         if item["type"] == "mark":
             kind, data = item["kind"], item["data"]
             if kind == "source":
-                source = data["file"]
+                source, take = data.get("file"), data.get("take")
+            elif kind == "camera":
+                camera = data["camera"]
+            elif kind == "sound":
+                heard_as = data["sound"]
             elif kind == "output":
                 output.update(data)
             elif kind == "captions":
@@ -184,12 +194,19 @@ def plan(script: str | Path, *, video: str | Path | None = None,
                                    for k, (word, data) in enumerate(_inline_frames(item, "overlay"))],
                       "names": [(word, {**named, **data}) for word, data in _inline_frames(item, "name")],
                       "join": join or {"kind": "cut", "written": False},
-                      "hold": float(o.get("hold", hold))})
+                      "hold": float(o.get("hold", hold)),
+                      "camera": o.get("camera", camera), "heard_as": o.get("sound", heard_as)})
         join = None
         written += len(clips[-1]["overlays"])
     if not clips:
         raise EditError(f"{path.name}: no line to cut; a short is lines placed in a recording (`start:`, `end:`)")
-    if video is not None:
+    notes: list[str] = []
+    if take is not None:
+        if video is not None:
+            raise EditError(f"{path.name}: it is cut from take {take}, so it takes no other recording; "
+                            "name the cameras with `[camera LABEL]`")
+        recording = None
+    elif video is not None:
         recording = Path(video).expanduser()
     elif source is None:
         raise EditError(f"{path.name}: say which recording with `[source FILE]`, or give the video")
@@ -202,11 +219,23 @@ def plan(script: str | Path, *, video: str | Path | None = None,
     if aspect is None and "width" in output:
         aspect = next((a for a, s in SIZES.items() if s[0] * output["height"] == s[1] * output["width"]), "custom")
     aspect = aspect or "9:16"
-    if callable(words):
-        words = words(recording)
+    if take is not None:
+        shot = _shoot(take, shoot)
+        if callable(words):
+            words = None                    # the words of each line's recording, from the take
+        _heard_through(shot, clips, scene["characters"], words, notes)
+        words = words or None
+    else:
+        shot = None
+        if callable(words):
+            words = words(recording)
+        for clip in clips:
+            clip["timed"] = timed(clip["words"], clip["start"], clip["end"], words)
     for clip in clips:
-        clip["timed"] = timed(clip["words"], clip["start"], clip["end"], words)
+        clip["said_b"] = clip["b"]
     _bridge(clips)
+    if shot is not None:
+        _seen_through(shot, clips, notes)
     _place(clips)
     keys = _keys(clips, frames)
     end = clips[-1]["at"] + clips[-1]["seconds"]
@@ -215,12 +244,65 @@ def plan(script: str | Path, *, video: str | Path | None = None,
     laid = _overlaid(clips, overlays, end)
     if font is not None:
         captions["font"] = str(font)                        # in place of the script's or its look's
-    return {"script": str(path), "video": str(recording), "characters": list(scene["characters"]),
+    timed_by = "words" if words or any(clip.get("words_from") for clip in clips) else "letters"
+    return {"script": str(path), "video": str(recording) if recording is not None else None, "take": take,
+            "shoot": shot, "notes": notes, "characters": list(scene["characters"]),
             "aspect": aspect, "size": (output["width"], output["height"]) if "width" in output else None,
             "loud": float(output.get("loud", -14.0)), "captions": captions, "clips": clips, "keys": keys,
             "names": sorted(shown, key=lambda n: n["from"]), "overlays": laid, "looks": looked,
-            "timed_by": "words" if words else "letters",
-            "seconds": round(clips[-1]["at"] + clips[-1]["seconds"], 3)}
+            "timed_by": timed_by, "seconds": round(clips[-1]["at"] + clips[-1]["seconds"], 3)}
+
+
+def _shoot(take: str, shoot: Any) -> Any:
+    """The take a script is cut from: given, made by a function of its name, or read from the engine's database."""
+    from .shoot import Shoot, ShootError
+
+    try:
+        if isinstance(shoot, Shoot):
+            if shoot.name != take:
+                raise EditError(f"the script is cut from take {take}, not {shoot.name}")
+            return shoot
+        return shoot(take) if callable(shoot) else Shoot.load(take)
+    except ShootError as error:
+        raise EditError(str(error)) from None
+
+
+def _heard_through(shot: Any, clips: list[dict[str, Any]], characters: dict[str, Any],
+                   given: Sequence[dict[str, Any]] | bool | None, notes: list[str]) -> None:
+    """Each line of a take given the recording it is heard through (`shoot.sound`), and its words timed by the
+    words heard there, or by `given` (in take time); by their letters when `given` is False."""
+    from . import shoot as shooting
+
+    for clip in clips:
+        try:
+            pictured, _, _ = shooting.camera(shot, clip["camera"], clip["a"], clip["b"], clip["line"])
+            heard, why, told = shooting.sound(shot, clip["heard_as"], clip["a"], clip["b"], clip["line"],
+                                              clip["who"], characters, pictured)
+        except shooting.ShootError as error:
+            raise EditError(f"{error}") from None
+        notes += told
+        clip["heard"] = {"recording": heard, "why": why, "mix": clip["heard_as"] == "mix"}
+        said = None if given is False else given if given else shooting.words(shot, heard, clip["start"], clip["end"])
+        clip["words_from"] = bool(said)
+        clip["timed"] = timed(clip["words"], clip["start"], clip["end"], said)
+
+
+def _seen_through(shot: Any, clips: list[dict[str, Any]], notes: list[str]) -> None:
+    """Each line of a take given the camera it is seen through (`shoot.camera`). A pause played through after a
+    line that its camera did not see is cut instead."""
+    from . import shoot as shooting
+
+    for clip in clips:
+        try:
+            # The camera for the line itself; the pause played through after it is cut where that camera stopped.
+            recording, why, told = shooting.camera(shot, clip["camera"], clip["a"], clip["said_b"], clip["line"])
+        except shooting.ShootError as error:
+            raise EditError(f"{error}") from None
+        if not recording.covers(clip["a"], clip["b"]):
+            clip["b"] = clip["said_b"]
+        if told:
+            notes.append(told)
+        clip["seen"] = {"recording": recording, "why": why}
 
 
 def _overlaid(clips: list[dict[str, Any]], marks: list[tuple[int, int, dict[str, Any]]],
@@ -672,7 +754,8 @@ def people(source: Path, made: dict[str, Any], progress: Callable[[str], None] |
         if progress:
             progress("telling who is who: each voice matched to the face whose mouth moves with it")
         looks, said, where = [], [], []
-        for k, clip in enumerate(made["clips"]):
+        for n, clip in enumerate(made["clips"]):
+            k = clip.get("index", n)
             seen = reframe._look(source, clip["a"], clip["seconds"], WHO_RATE, int(shown.width), int(shown.height),
                                  finder, None, settings)
             offset = len(looks) / WHO_RATE
@@ -747,9 +830,13 @@ def _heard(source: Path, words: Any, transcribe: bool, transcriber: Any, setting
 def render(script: str | Path, target: str | Path, *, video: str | Path | None = None, finder: Any = None,
            font: str | Path | None = None, captions: bool = True, settings: Settings | None = None,
            progress: Callable[[str], None] | None = None, words: Any = None, transcribe: bool = False,
-           transcriber: Any = None) -> dict[str, Any]:
+           transcriber: Any = None, shoot: Any = None) -> dict[str, Any]:
     """Make the short a script describes into `target`, and say what was made. `font` and `captions=False`
     win over the script's `[captions]`.
+
+    A script cut from a take (`[source take:NAME]`) is made from its cameras and microphones (`shoot`): each line
+    cut from the camera it is seen through and the recording it is heard through, each at the line's take time
+    less that recording's offset. What each was, and why, is told in `heard`. `shoot` is as `plan` takes it.
 
     `words` are the recording's words, to time captions and keys at words by: a list (`captions.words_of`), a
     words file, or False for none. By default they are read from the words file beside the recording
@@ -763,75 +850,141 @@ def render(script: str | Path, target: str | Path, *, video: str | Path | None =
             return None
         return _heard(recording, words, transcribe, transcriber, settings, progress, notes)
 
-    # One reading of the script: the words are those of the recording it names.
-    made = plan(script, video=video, words=hear, font=font)
+    def given() -> Any:
+        """Words given for a take, in take time: a list or a words file. None for each recording's own."""
+        from .. import captions as said
+
+        if words is None or words is False:
+            return None
+        if isinstance(words, (list, tuple)):
+            return list(words)
+        try:
+            return said.load_words(words)
+        except said.CaptionError as error:
+            raise EditError(str(error)) from None
+
+    # One reading of the script: the words are those of the recording it names, or for a take, of each line's.
+    made = plan(script, video=video, words=hear if not _from_take(script) else (False if words is False else given()),
+                font=font, shoot=shoot)
     if not captions:
         made["captions"] = {"style": "off"}
     if font is not None:
         made["captions"]["font"] = str(font)
     if made["size"] and max(made["size"]) > LARGEST:
         raise EditError(f"[output size:{made['size'][0]}x{made['size'][1]}]: at most {LARGEST} pixels a side")
-    source, target = Path(made["video"]), Path(target).expanduser()
-    if not source.is_file():
-        raise EditError(f"{source}: no such video (the script's `[source]`, from {Path(made['script']).parent})")
+    target = Path(target).expanduser()
+    shot, keys, clips = made["shoot"], made["keys"], made["clips"]
+    if shot is None:
+        source = Path(made["video"])
+        if not source.is_file():
+            raise EditError(f"{source}: no such video (the script's `[source]`, from {Path(made['script']).parent})")
     if target.suffix.lower() not in (".mp4", ".mov", ".m4v"):
         raise EditError(f"{target.name}: the name says what kind of file is written: .mp4, .mov or .m4v")
-    shown = ffmpeg.probe(source)
-    if shown is None or shown.medium != "video" or not shown.width:
-        raise EditError(f"{source} holds no picture")
     from . import _shown_size
 
-    width, height = (side // 2 * 2 for side in _shown_size(source, shown))
+    probed: dict[Path, tuple[Any, tuple[int, int]]] = {}
+
+    def picture_of(file: Path) -> tuple[Any, tuple[int, int]]:
+        """A recording's picture, as probed, and its size as shown, each looked at once."""
+        if file not in probed:
+            if not file.is_file():
+                raise EditError(f"{file}: no such video" + (f" (a camera of take {made['take']})" if shot else ""))
+            found = ffmpeg.probe(file)
+            if found is None or found.medium != "video" or not found.width:
+                raise EditError(f"{file} holds no picture")
+            probed[file] = (found, tuple(side // 2 * 2 for side in _shown_size(file, found)))  # type: ignore[misc]
+        return probed[file]
+
+    # What each line is seen through, and heard through: one recording and where its own time is in the short's
+    # source (its offset in the take; nothing for a single recording).
+    for k, clip in enumerate(clips):
+        clip["index"] = k
+        if shot is None:
+            clip["seen"] = {"recording": None, "file": source, "offset": 0.0, "why": ""}
+        else:
+            seen = clip["seen"]["recording"]
+            clip["seen"].update(file=seen.file, offset=seen.offset)
+    first_shown, (width, height) = picture_of(clips[0]["seen"]["file"])
     aspect = made["aspect"]
     size = made["size"] or (SIZES.get(aspect) or (width, height))
     if aspect == "original" and not made["size"]:
         size = (width, height)
-    fps = Fraction(shown.fps or 30).limit_denominator(1001)
-    window = _window(width, height, size)
-    keys, clips = made["keys"], made["clips"]
+    fps = Fraction(first_shown.fps or 30).limit_denominator(1001)
     whom = {w for clip in clips for _, _, w in follows(keys, clip)}
     needs_faces = any(w not in ("centre", "wide", "fit") for w in whom)
     finder = finder if finder is not None or not needs_faces else _finder(settings)
-    graph, inputs = [], []
+    notes += made["notes"]
+    graph, inputs, count = [], [], 0
     framed: list[dict[str, Any]] = []
-    known: dict[str, Any] = {}
-
-    def who_is_who() -> dict[str, Any]:
-        if "people" not in known:
-            known["people"] = people(source, made, progress, finder, settings)
-        return known["people"]
-
-    for k, clip in enumerate(clips):
-        clip["index"] = k
-        if progress:
-            progress(f"line {clip['line']} ({clip['who']}): {clip['a']:.2f}-{clip['b']:.2f} s")
-        sound = clip["sound"]
-        first = max(min(clip["a"], sound["from"]), 0.0)
-        last = max(clip["b"], sound["from"] + sound["seconds"])
-        inputs += ["-ss", f"{first:.3f}", "-t", f"{last - first:.3f}", "-i", source]
-        spans = follows(keys, clip)
-        wanted = {w for _, _, w in spans if w not in ("centre", "wide", "fit")}
-        paths = (_paths(source, clip, wanted, (width, height), window, clip["hold"], finder, who_is_who, notes, settings)
-                 if wanted else {})
-        framed += [{"line": clip["line"], "follow": who, "shots": held["shots"], "told": held["told"]}
-                   for who, held in sorted(paths.items()) if "shots" in held]
-        graph.append(_picture(k, clip, keys, spans, paths, clip["a"] - first, (width, height), window, size, fps))
-        if shown.has_audio:
-            graph.append(_sound(k, sound, sound["from"] - first))
-    joined = _joins(clips, graph)
+    heard_told: list[dict[str, Any]] = []
+    known: dict[Path, Any] = {}
     span = made["seconds"]
+
+    def own(clip: dict[str, Any], offset: float) -> dict[str, Any]:
+        """A clip in its camera's own time."""
+        return {**clip, **{key: clip[key] - offset for key in ("a", "b", "start", "end")}}
+
+    def who_is_who(file: Path, offset: float) -> Callable[[], dict[str, Any]]:
+        def told() -> dict[str, Any]:
+            if file not in known:
+                seen = [own(c, offset) for c in clips if c["seen"]["file"] == file and c["seen"]["offset"] == offset]
+                known[file] = people(file, {"clips": seen}, progress, finder, settings)
+            return known[file]
+        return told
+
     with tempfile.TemporaryDirectory(prefix="shorts-edit-") as work:
+        sounds = _sounds(made, Path(work), notes, progress)
+        for k, clip in enumerate(clips):
+            file, offset = clip["seen"]["file"], clip["seen"]["offset"]
+            shown, (width, height) = picture_of(file)
+            window = _window(width, height, size)
+            if progress:
+                progress(f"line {clip['line']} ({clip['who']}): {clip['a']:.2f}-{clip['b']:.2f} s"
+                         + (f", seen through {clip['seen']['recording'].shown}" if shot else ""))
+            mine = own(clip, offset)
+            sound, heard = clip["sound"], sounds[k]
+            together = heard is not None and heard["file"] == file and heard["offset"] == offset
+            first = max(min(mine["a"], sound["from"] - offset) if together else mine["a"], 0.0)
+            last = max(mine["b"], sound["from"] - offset + sound["seconds"]) if together else mine["b"]
+            inputs += ["-ss", f"{first:.3f}", "-t", f"{last - first:.3f}", "-i", file]
+            picture, count = count, count + 1
+            spans = follows(keys, clip)
+            wanted = {w for _, _, w in spans if w not in ("centre", "wide", "fit")}
+            paths = (_paths(file, mine, wanted, (width, height), window, clip["hold"], finder,
+                            who_is_who(file, offset), notes, settings) if wanted else {})
+            framed += [{"line": clip["line"], "follow": who, "shots": held["shots"], "told": held["told"]}
+                       for who, held in sorted(paths.items()) if "shots" in held]
+            graph.append(_picture(k, clip, keys, spans, paths, mine["a"] - first, (width, height), window, size, fps,
+                                  source=picture))
+            if shot is not None:
+                heard_told.append({"line": clip["line"], "who": clip["who"],
+                                   "camera": clip["seen"]["recording"].shown, "camera_why": clip["seen"]["why"],
+                                   "sound": heard["told"] if heard else "nothing", "sound_why": heard["why"] if heard
+                                   else "nothing of the take was recording sound then"})
+            if heard is None:
+                continue
+            placed = _from(sound, sound["from"] - heard["offset"])
+            if together:
+                graph.append(_sound(k, placed, placed["from"] - first, source=picture, gain=heard.get("gain", 0.0)))
+            elif placed["seconds"] > 0:
+                inputs += ["-ss", f"{placed['from']:.3f}", "-t", f"{placed['seconds']:.3f}", "-i", heard["file"]]
+                graph.append(_sound(k, placed, 0.0, source=count, gain=heard.get("gain", 0.0)))
+                count += 1
+            else:
+                sounds[k] = None
+        joined = _joins(clips, graph)
         overlay = None
         if made["captions"].get("style", "pop") != "off" or made["names"] or made["overlays"]:
             overlay = _caption_track(made, size, Path(work), font)
             inputs += ["-f", "concat", "-safe", "0", "-i", overlay]
-            graph.append(f"[{len(clips)}:v]format=rgba[cap];[{joined}][cap]overlay=0:0:shortest=1[out]")
+            graph.append(f"[{count}:v]format=rgba[cap];[{joined}][cap]overlay=0:0:shortest=1[out]")
         else:
             graph.append(f"[{joined}]null[out]")
         audio = []
-        if shown.has_audio:
-            mixed = "".join(f"[a{k}]" for k in range(len(clips)))
-            graph.append(f"{mixed}amix=inputs={len(clips)}:normalize=0:duration=longest,"
+        heard_lines = [k for k in range(len(clips)) if sounds[k] is not None]
+        if heard_lines:
+            mixed = "".join(f"[a{k}]" for k in heard_lines)
+            graph.append(f"{mixed}amix=inputs={len(heard_lines)}:normalize=0:duration=longest,"
                          f"loudnorm=I={made['loud']:g}:TP=-1.0:LRA=11,apad[aout]")
             audio = ["-map", "[aout]", "-c:a", "aac", "-b:a", "160k", "-ar", "48000"]
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -851,18 +1004,96 @@ def render(script: str | Path, target: str | Path, *, video: str | Path | None =
             part.replace(target)
         finally:
             part.unlink(missing_ok=True)
-    return {"script": made["script"], "video": str(source), "output": str(target), "size": list(size),
+    told = {"script": made["script"], "video": made["video"], "output": str(target), "size": list(size),
             "seconds": span, "lines": len(clips), "captions": made["captions"].get("style", "pop"),
             "timed_by": made["timed_by"], "names": len(made["names"]), "overlays": len(made["overlays"]),
             "looks": made["looks"],
             "joins": [c["join"] for c in clips[1:]], "keys": len(keys), "framed": framed, "notes": notes}
+    if shot is not None:
+        told.update(take=made["take"], heard=heard_told)
+    return told
+
+
+def _from_take(script: str | Path) -> bool:
+    """Whether a script is cut from a take: a quick look for `[source take:…]`, to know which words it wants."""
+    try:
+        text = Path(script).expanduser().read_text(encoding="utf-8")
+    except OSError:
+        return False
+    return re.search(r"^\s*\[source\s+take:", text, re.MULTILINE | re.IGNORECASE) is not None
+
+
+def _from(sound: dict[str, Any], start: float) -> dict[str, Any]:
+    """A line's sound read from `start` in its recording's own time: a stretch from before the recording started
+    begins where it starts, later in the short."""
+    if start >= 0:
+        return {**sound, "from": start}
+    return {**sound, "from": 0.0, "at": round(sound["at"] - start, 3), "seconds": round(max(sound["seconds"] + start, 0.0), 3),
+            "fade_in": 0.0}
+
+
+def _sounds(made: dict[str, Any], work: Path, notes: list[str],
+            progress: Callable[[str], None] | None) -> list[dict[str, Any] | None]:
+    """What each line is heard through: a file, where its own time is in the short's source (`offset`), and what
+    to call it. A single recording's own sound, when it has one; for a take, the recording chosen for the line, or
+    its microphones mixed to follow whoever speaks (made into `work`), each turned up or down to even them out."""
+    shot, clips = made["shoot"], made["clips"]
+    if shot is None:
+        file = clips[0]["seen"]["file"]
+        found = ffmpeg.probe(file)
+        has = bool(found and found.has_audio)
+        return [{"file": file, "offset": 0.0, "told": file.name, "why": ""} if has else None for _ in clips]
+    from . import shoot as shooting
+
+    out: list[dict[str, Any] | None] = []
+    mixing: Any = None
+    unable = False
+    for k, clip in enumerate(clips):
+        recording, why = clip["heard"]["recording"], clip["heard"]["why"]
+        if clip["heard"]["mix"]:
+            if mixing is None:
+                try:
+                    mixing = shooting.mixer(shot)
+                except Exception as error:   # noqa: BLE001 - without numpy, or a microphone gone: heard as `best`
+                    notes.append(f"the microphones were not mixed ({error}); each line is heard as [sound best]")
+                    mixing = False
+            sound = clip["sound"]
+            made_mix = None
+            if mixing and mixing.able:
+                if progress:
+                    progress(f"line {clip['line']}: mixing the microphones to follow whoever speaks")
+                made_mix = mixing.mix(sound["from"], sound["from"] + sound["seconds"], work / f"mix-{k:03d}.wav")
+            elif mixing is not False and not unable:
+                unable = True
+                notes.append(f"take {shot.name} has fewer than two microphones that recorded anything to mix; "
+                             "each line is heard as [sound best]")
+            if made_mix is not None:
+                led = ", ".join(f"{name} {share:.0%}" for name, share in sorted(made_mix.led.items(), key=lambda x: -x[1]))
+                out.append({"file": made_mix.file, "offset": sound["from"], "told": "the microphones mixed",
+                            "why": f"led: {led}", "mixed": True})
+                continue
+            if mixing and mixing.able:
+                notes.append(f"line {clip['line']}: not every microphone was recording through it to mix; heard "
+                             f"through {recording.shown if recording else 'nothing'} ({why})")
+        if recording is None:
+            out.append(None)
+            continue
+        out.append({"file": recording.file, "offset": recording.offset, "told": recording.shown, "why": why,
+                    "recording": recording})
+    gains = shooting.evened(shot, [h["recording"] for h in out if h is not None and "recording" in h])
+    for heard in out:
+        if heard is not None and "recording" in heard:
+            heard["gain"] = gains.get(heard["recording"].label, 0.0)
+            if heard["gain"]:
+                heard["why"] += f"; {heard['gain']:+.0f} dB to even it with the others"
+    return out
 
 
 def _picture(k: int, clip: dict[str, Any], keys: Sequence[dict[str, Any]], spans: Sequence[tuple[float, float, str]],
              paths: dict[str, Any], skip: float, picture: tuple[int, int], window: tuple[int, int],
-             size: tuple[int, int], fps: Fraction) -> str:
-    """One clip's picture: trimmed, its window moved over it frame by frame, the whole picture where it is
-    fitted, at the output's size."""
+             size: tuple[int, int], fps: Fraction, source: int | None = None) -> str:
+    """One clip's picture, from input `source` (`k` unless given): trimmed, its window moved over it frame by
+    frame, the whole picture where it is fitted, at the output's size."""
     width, height = picture
     t = f"(in*{fps.denominator}/{fps.numerator})"
     zoom = expression(keys, "zoom", clip["at"], clip["seconds"], t)
@@ -900,7 +1131,7 @@ def _picture(k: int, clip: dict[str, Any], keys: Sequence[dict[str, Any]], spans
     top, bottom = f"{cy}-{hr}/2", f"{cy}+{hr}/2"
     warp = (f"perspective=x0='{left}':y0='{top}':x1='{right}':y1='{top}':x2='{left}':y2='{bottom}':"
             f"x3='{right}':y3='{bottom}':interpolation=linear:eval=frame")
-    head = (f"[{k}:v]trim=start={skip:.3f}:duration={clip['seconds']:.3f},setpts=PTS-STARTPTS,"
+    head = (f"[{k if source is None else source}:v]trim=start={skip:.3f}:duration={clip['seconds']:.3f},setpts=PTS-STARTPTS,"
             f"fps={fps.numerator}/{fps.denominator},scale={width}:{height},format=yuv420p")
     w, h = size
     if not fitted:
@@ -927,10 +1158,13 @@ def _graph_file(script: Path) -> list[str | Path]:
     return ["-/filter_complex", script]
 
 
-def _sound(k: int, sound: dict[str, Any], skip: float) -> str:
-    """One clip's sound: its stretch, faded at each end as its joins say, placed where it is heard."""
-    chain = [f"[{k}:a:0]atrim=start={max(skip, 0.0):.3f}:duration={sound['seconds']:.3f}", "asetpts=PTS-STARTPTS",
-             "aresample=48000", "aformat=channel_layouts=stereo"]
+def _sound(k: int, sound: dict[str, Any], skip: float, source: int | None = None, gain: float = 0.0) -> str:
+    """One clip's sound, from input `source` (`k` unless given): its stretch, turned up or down by `gain` dB, faded
+    at each end as its joins say, placed where it is heard."""
+    chain = [f"[{k if source is None else source}:a:0]atrim=start={max(skip, 0.0):.3f}:duration={sound['seconds']:.3f}",
+             "asetpts=PTS-STARTPTS", "aresample=48000", "aformat=channel_layouts=stereo"]
+    if gain:
+        chain.append(f"volume={gain:g}dB")
     if sound["fade_in"] > 0:
         chain.append(f"afade=t=in:st=0:d={sound['fade_in']:.3f}:curve=qsin")
     if sound["fade_out"] > 0:

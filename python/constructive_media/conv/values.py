@@ -47,6 +47,10 @@ def seconds(value: str) -> int | float | None:
     value = trim(value)
     if ":" not in value:
         return number(value)
+    if value[:1] in "+-":
+        # A sign is the whole time's: `-1:02` is 62 seconds before zero, not -58.
+        unsigned = seconds(value[1:])
+        return None if unsigned is None else (-unsigned if value[0] == "-" else unsigned)
     total: int | float = 0
     for part in value.split(":"):
         read = number(part)

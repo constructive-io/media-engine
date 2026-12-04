@@ -164,13 +164,19 @@ class Mixer:
     win every moment. So each is measured once, over all of its file.
     """
 
-    def __init__(self, take: Take, *, duck_db: float = DUCK_DB, lead_db: float = LEAD_DB) -> None:
+    def __init__(self, take: Take | None, *, duck_db: float = DUCK_DB, lead_db: float = LEAD_DB,
+                 microphones: list[Microphone] | None = None, lengths: dict[Any, float | None] | None = None) -> None:
+        """A take's worn microphones, from its database; or, with `microphones` (and how long each recording is,
+        `lengths`, by its asset id), those."""
         self.take = take
         self.duck_db, self.lead_db = duck_db, lead_db
         self.microphones: list[Microphone] = []
         self.loud: list[float] = []
-        self.lengths = {member.asset_id: member.duration_s for member in members(take.id)}
-        for microphone in worn(take):
+        if microphones is None and take is None:
+            raise TakeError("a mixer needs a take or its microphones")
+        self.lengths = dict(lengths or {}) if microphones is not None else \
+            {member.asset_id: member.duration_s for member in members(take.id)}
+        for microphone in worn(take) if microphones is None else microphones:
             if not Path(microphone.source).exists():
                 raise TakeError(f"{microphone.name} is not where it was: {microphone.source}")
             found = levels(microphone.source)
