@@ -16,6 +16,9 @@ written. The rest says how each is cut and shown:
                         box:, upper, at:, shade:
     [name T | S …]      a name card: a title and a subtitle, from here for for: seconds, with at:, accent:,
                         colour:, font:, upper:
+    [names …]           how the name cards after it look: [name]'s options, no title
+    [overlay FILE …]    a picture over the short from here, with at:, size:, for:, opacity:; [overlay off]
+    [look FILE]         a look: a file of [captions], [names] and [overlay] marks, read as if written here
     [output …]          a size, size:WxH, loud:LUFS
 
 A placed line's keys are gathered on it as `keys`: `{property, value, at, ease}`, `at` being
@@ -44,12 +47,18 @@ CAPTIONS = ("pop", "lines", "card", "chip", "off")
 #: Where on the picture captions and name cards go, top to bottom, as well as a share of its height.
 PLACES = ("upper", "middle", "lower")
 EASES = ("linear", "in", "out", "in-out", "hold")
+#: Where an overlay sits on the picture, as well as `X/Y`, shares of its width and height.
+CORNERS = ("top-left", "top", "top-right", "left", "middle", "right", "bottom-left", "bottom", "bottom-right")
+#: The marks a look file holds.
+LOOK_MARKS = ("captions", "names", "overlay")
 
 _RANGES = {"zoom": (1, 8), "x": (-1, 1), "y": (-1, 1)}
 _FRAME_KEYS = ("follow", "zoom", "x", "y", "offset", "ease", "hold")
 _KEY_KEYS = ("follow", "zoom", "x", "y", "offset", "ease")
 _CAPTION_KEYS = ("font", "size", "colour", "accent", "box", "upper", "at", "shade")
 _NAME_KEYS = ("for", "at", "accent", "colour", "font", "upper")
+_OVERLAY_KEYS = ("at", "size", "for", "opacity")
+_IN_NAME = {"%25": "%", "%5B": "[", "%5D": "]"}
 _ARROW = re.compile(r"→|->")
 _NUMBER = re.compile(r"\s*[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?\s*\Z")
 _RATIO = re.compile(r"\d+:\d+\Z")
@@ -528,30 +537,7 @@ def _name(said: str, wrong: Wrong) -> dict[str, Any] | None:
                     if piece:
                         parts[-1].append(piece)
             continue
-        key, value = found[1], found[2]
-        if key == "for":
-            s = _seconds(value)
-            if not math.isfinite(s) or s <= 0 or s > 60:
-                wrong(f"`for:{value}` — seconds, above 0 and up to 60")
-            else:
-                out["for"] = _whole(s)
-        elif key in ("accent", "colour", "color"):
-            colour = _colour_of(key, value, wrong)
-            if colour is not None:
-                out["colour" if key == "color" else key] = colour
-        elif key == "at":
-            at = _at(value, wrong)
-            if at is not None:
-                out["at"] = at
-        elif key == "font":
-            out["font"] = value
-        elif key == "upper":
-            yes = _yes_no(key, value, wrong)
-            if yes is not None:
-                out["upper"] = yes
-        else:
-            wrong(f"`{key}:` isn't a name card option" + did_you_mean(key, _NAME_KEYS)
-                  + " — use " + ", ".join(f"`{k}:`" for k in _NAME_KEYS))
+        _name_option(found[1], found[2], out, wrong)
     title, subtitle, *more = [" ".join(p).strip() for p in parts] + [""]
     if more[:-1]:
         wrong("a name card is a title and one subtitle: `[name TITLE | SUBTITLE]`")
@@ -560,6 +546,129 @@ def _name(said: str, wrong: Wrong) -> dict[str, Any] | None:
         wrong("`[name]` needs a title, e.g. `[name Jo Example | Host for:3]`")
         return None
     return {"title": title, **({"subtitle": subtitle} if subtitle else {}), **out}
+
+
+def _name_option(key: str, value: str, out: dict[str, Any], wrong: Wrong) -> None:
+    """One of a name card's options (`for:`, `at:`, `accent:`, `colour:`, `font:`, `upper:`), into `out`."""
+    if key == "for":
+        s = _seconds(value)
+        if not math.isfinite(s) or s <= 0 or s > 60:
+            wrong(f"`for:{value}` — seconds, above 0 and up to 60")
+        else:
+            out["for"] = _whole(s)
+    elif key in ("accent", "colour", "color"):
+        colour = _colour_of(key, value, wrong)
+        if colour is not None:
+            out["colour" if key == "color" else key] = colour
+    elif key == "at":
+        at = _at(value, wrong)
+        if at is not None:
+            out["at"] = at
+    elif key == "font":
+        out["font"] = value
+    elif key == "upper":
+        yes = _yes_no(key, value, wrong)
+        if yes is not None:
+            out["upper"] = yes
+    else:
+        wrong(f"`{key}:` isn't a name card option" + did_you_mean(key, _NAME_KEYS)
+              + " — use " + ", ".join(f"`{k}:`" for k in _NAME_KEYS))
+
+
+def _names(said: str, wrong: Wrong) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    given = _name_words(said)
+    text = []
+    for word, quoted in given:
+        found = None if quoted else re.match(r"([a-z]+):(.+)\Z", word)
+        if not found and not quoted and ":" in word:
+            wrong(f"`{word}` — an option needs a value, e.g. `for:3`")
+            continue
+        if not found:
+            text.append(word)
+            continue
+        _name_option(found[1], found[2], out, wrong)
+    if text:
+        wrong(f"`{' '.join(text)}` — `[names]` sets how the name cards after it look, so it takes only options; "
+              "a card is `[name TITLE | SUBTITLE]`")
+    if not given:
+        wrong("`[names]` needs options, e.g. `[names accent:#01a1ff at:upper for:3]`")
+    return out
+
+
+def _file_name(said: str) -> str:
+    """A file named in a mark: `%5B`, `%5D` and `%25` are `[`, `]` and `%`, as in `[source]`."""
+    return re.sub(r"%(25|5B|5D)", lambda m: _IN_NAME["%" + m[1].upper()], said.strip(), flags=re.IGNORECASE)
+
+
+def _look(said: str, wrong: Wrong) -> dict[str, Any] | None:
+    file = _file_name(said)
+    if not file:
+        wrong("`[look]` needs a look file, e.g. `[look looks/show.look]`")
+        return None
+    return {"file": file}
+
+
+def _overlay_at(value: str, wrong: Wrong) -> str | dict[str, Any] | None:
+    """Where an overlay goes: a corner or side (`top-right`), `middle`, or `X/Y`, shares of the width and height."""
+    if value.lower() in CORNERS:
+        return value.lower()
+    two = value.split("/")
+    shares = [_float(v) for v in two]
+    if len(two) == 2 and all(math.isfinite(n) and 0 <= n <= 1 for n in shares):
+        return {"x": _whole(shares[0]), "y": _whole(shares[1])}
+    wrong(f"`at:{value}` — {', '.join(CORNERS)}, or `X/Y`, shares of the width and height, 0 to 1"
+          + did_you_mean(value.lower(), CORNERS))
+    return None
+
+
+def _overlay(said: str, wrong: Wrong) -> dict[str, Any] | None:
+    out: dict[str, Any] = {}
+    file = None
+    for word in _words(said):
+        found = _keyed(word)
+        # The picture is the first word that isn't one of the options, a colon in its name or not.
+        if file is None and found and found[0] not in _OVERLAY_KEYS:
+            found = None
+        if not found:
+            if file is None:
+                file = _file_name(word)
+            else:
+                wrong(f"`{word}` — an overlay is one picture, e.g. `[overlay logo.png at:top-right size:0.12]`; "
+                      "quote a name with spaces")
+            continue
+        key, value = found
+        if key == "at":
+            at = _overlay_at(value, wrong)
+            if at is not None:
+                out["at"] = at
+        elif key == "size":
+            n = _float(value)
+            if not math.isfinite(n) or n <= 0 or n > 1:
+                wrong(f"`size:{value}` — a share of the picture's width, above 0 and up to 1")
+            else:
+                out["size"] = _whole(n)
+        elif key == "for":
+            s = _seconds(value)
+            if not math.isfinite(s) or s <= 0:
+                wrong(f"`for:{value}` — seconds, above 0")
+            else:
+                out["for"] = _whole(s)
+        elif key == "opacity":
+            n = _number(value, 0, 1, "opacity", wrong)
+            if n is not None:
+                out["opacity"] = n
+        else:
+            wrong(f"`{key}:` isn't an overlay option" + did_you_mean(key, _OVERLAY_KEYS)
+                  + " — use " + ", ".join(f"`{k}:`" for k in _OVERLAY_KEYS))
+    if not file:
+        wrong("`[overlay]` needs a picture, e.g. `[overlay logo.png at:top-right size:0.12]`, or `[overlay off]`")
+        return None
+    if file.lower() == "off":
+        if out:
+            wrong("`[overlay off]` ends the overlays showing; it takes no options")
+        return {"off": True}
+    return {"file": file, **out}
 
 
 def _output(said: str, wrong: Wrong) -> dict[str, Any]:
@@ -645,6 +754,10 @@ def _gather(scene: dict[str, Any], problem: Callable[[dict[str, Any], str], None
         for segment in item["segments"]:
             if segment["type"] == "text":
                 said += len(segment["text"].split())
+            if segment["type"] == "mark" and segment["kind"] in ("look", "names"):
+                problem(item, "a look is set between lines, not inside one: `[look looks/show.look]` on a line of its own"
+                        if segment["kind"] == "look" else
+                        "how name cards look is set between lines, not inside one: `[names for:3]` on a line of its own")
             if segment["type"] == "mark" and segment["kind"] == "frame":
                 follow = segment["data"].get("follow")
                 if follow is not None and not who_ok(follow):
@@ -680,12 +793,14 @@ def _gather(scene: dict[str, Any], problem: Callable[[dict[str, Any], str], None
 
 
 def edit() -> Plugin:
-    """Cutting a recording: trims, framing keys, joins, what to look for, captions, name cards and what is made."""
+    """Cutting a recording: trims, framing keys, joins, what to look for, captions, name cards, overlays, looks and
+    what is made."""
     return Plugin(
         name="edit",
         keys={"line": {"in": time(), "out": time(), "follow": text(), "zoom": text(), "x": text(), "y": text(),
                        "offset": text(), "ease": one_of(*EASES), "hold": number(0, 60)}},
         directives={"frame": _frame, "key": _key, "cut": lambda said, wrong: _joined(said, wrong, "cut"),
-                    "join": _joined, "recipe": _recipe, "captions": _captions, "name": _name, "output": _output},
+                    "join": _joined, "recipe": _recipe, "captions": _captions, "name": _name, "names": _names, "look": _look,
+                    "overlay": _overlay, "output": _output},
         finalize=_gather,
     )

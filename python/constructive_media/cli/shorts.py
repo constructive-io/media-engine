@@ -5,6 +5,8 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+from pathlib import Path
+from typing import Any
 
 
 def register(commands: argparse._SubParsersAction) -> None:
@@ -18,10 +20,11 @@ def register(commands: argparse._SubParsersAction) -> None:
                     "loud as a phone expects, in one pass of ffmpeg. As in `media shorts talk.mp4 out/ --count 3`.",
     )
     command.add_argument("video", help="the recording to cut from; or `render`, to make a short from its script")
-    command.add_argument("folder", help="where the shorts, shorts.json and index.md go; with `render`, the short's "
-                         ".conv")
-    command.add_argument("target", nargs="?", help="with `render`: the video to write, as in "
-                         "`media shorts render short-01.conv short-01.mp4`")
+    command.add_argument("folder", help="where the shorts, shorts.json and index.md go; with `render`, a short's "
+                         ".conv, or a folder of them")
+    command.add_argument("more", nargs="*", metavar="target", help="with `render`: the video to write, as in "
+                         "`media shorts render short-01.conv short-01.mp4`; or more scripts and folders, each made "
+                         "beside its script (short-01.conv makes short-01.mp4)")
     command.add_argument("--video", dest="recording", metavar="FILE", help="with `render`: the recording, in place "
                          "of the script's [source]")
     command.add_argument("--script", metavar="FILE", help="its script (.conv), as media transcript writes; made and "
@@ -41,17 +44,18 @@ def register(commands: argparse._SubParsersAction) -> None:
     command.add_argument("--transcribe", action="store_true", help="with `render`: with no words file, hear the "
                          "recording once for its words and keep them beside it as RECORDING.words.json")
     command.add_argument("--loud", type=float, default=-14.0, metavar="LUFS", help="how loud, in LUFS (-14)")
+    command.add_argument("--preview", action="store_true", help="with `render`: also a small copy of each short, "
+                         "540 wide, beside it as SHORT.small.mp4, to send to a phone")
     command.add_argument("--json", action="store_true", help="print the whole report as JSON")
     command.set_defaults(run=run_shorts)
 
 
-def run_shorts(arguments: argparse.Namespace) -> None:
+def run_shorts(arguments: argparse.Namespace) -> int | None:
     from .. import shorts
 
     if arguments.video == "render":
-        run_render(arguments)
-        return
-    if arguments.target is not None:
+        return run_render(arguments)
+    if arguments.more:
         raise shorts.ShortsError("media shorts takes a recording and a folder; to make a short from its script, "
                                  "`media shorts render SHORT.conv OUT.mp4`")
 
@@ -68,24 +72,112 @@ def run_shorts(arguments: argparse.Namespace) -> None:
     print(f"{told['folder']}/index.md says what each is and why")
 
 
-def run_render(arguments: argparse.Namespace) -> None:
-    from ..shorts import ShortsError, edit
+def run_render(arguments: argparse.Namespace) -> int:
+    """`media shorts render A.conv [A.mp4] [B.conv …] [FOLDER …]`: each script made into its video, beside it unless
+    a video's name follows it. One line a short; one that fails does not stop the rest."""
+    from ..shorts import edit
 
-    if arguments.target is None:
-        raise ShortsError("media shorts render SHORT.conv OUT.mp4: say where the short goes")
+    jobs = _jobs([arguments.folder, *arguments.more])
+    _apart(jobs, arguments.preview, edit)
+    if len(jobs) == 1:
+        script, target = jobs[0]
+        told = _render(script, target, arguments, edit)
+        if arguments.json:
+            print(json.dumps(told, indent=2, ensure_ascii=False))
+        else:
+            _say(told, notes=True)
+        return 0
+    made, failed = [], 0
+    for script, target in jobs:
+        try:
+            told = _render(script, target, arguments, edit)
+        except Exception as error:   # noqa: BLE001 - one short that fails does not stop the rest
+            failed += 1
+            made.append({"script": str(script), "error": str(error)})
+            first, _, rest = str(error).partition("\n")
+            print(f"{script}: failed: {first}", file=sys.stderr if arguments.json else sys.stdout)
+            if rest.strip():
+                print(rest.rstrip(), file=sys.stderr)
+            continue
+        made.append(told)
+        if not arguments.json:
+            _say(told, notes=False)
+            for note in told["notes"]:
+                print(f"  {Path(told['output']).name}: {note}", file=sys.stderr)
+    if arguments.json:
+        print(json.dumps(made, indent=2, ensure_ascii=False))
+    if failed:
+        print(f"{failed} of {len(jobs)} shorts failed", file=sys.stderr)
+    return 1 if failed else 0
+
+
+#: The kinds of file a short is written as.
+VIDEOS = (".mp4", ".mov", ".m4v")
+
+
+def _jobs(named: list[str]) -> list[tuple[Path, Path]]:
+    """Each script to make, and the video it is made into: a video's name right after a script is its target;
+    otherwise it is made beside the script. A folder is the scripts in it (not the `.before.conv` copies)."""
+    from ..shorts import ShortsError
+
+    jobs: list[tuple[Path, Path | None]] = []
+    for said in named:
+        path = Path(said).expanduser()
+        if path.suffix.lower() in VIDEOS:
+            if not jobs or jobs[-1][1] is not None:
+                raise ShortsError(f"{said}: a video's name comes right after the script it is made from, as in "
+                                  "`media shorts render short-01.conv short-01.mp4`")
+            jobs[-1] = (jobs[-1][0], path)
+        elif path.is_dir():
+            found = sorted(p for p in path.glob("*.conv") if not p.name.endswith(".before.conv"))
+            if not found:
+                raise ShortsError(f"{said}: no .conv script in this folder")
+            jobs += [(p, p.with_suffix(".mp4")) for p in found]
+        else:
+            jobs.append((path, None))
+    return [(script, target if target is not None else script.with_suffix(".mp4")) for script, target in jobs]
+
+
+def _apart(jobs: list[tuple[Path, Path]], preview: bool, edit: Any) -> None:
+    """Refuse, before making any, shorts that would be written over each other: two to one file, or a small copy
+    where another short goes."""
+    from ..shorts import ShortsError
+
+    seen: dict[Path, Path] = {}
+    for script, target in jobs:
+        for path in (target, edit.preview_of(target)) if preview else (target,):
+            where = path.resolve()
+            if where in seen:
+                raise ShortsError(f"{script} and {seen[where]} would both be written to {path}: name another video")
+            seen[where] = script
+
+
+def _render(script: Path, target: Path, arguments: argparse.Namespace, edit: Any) -> dict[str, Any]:
+    from ..shorts import ShortsError
+
     try:
-        told = edit.render(arguments.folder, arguments.target, video=arguments.recording, font=arguments.font,
+        told = edit.render(script, target, video=arguments.recording, font=arguments.font,
                            captions=arguments.captions, words=arguments.words, transcribe=arguments.transcribe,
                            progress=lambda line: print(line, file=sys.stderr))
+        if arguments.preview:
+            told["preview"] = str(edit.preview(told["output"]))
     except edit.EditError as error:
         raise ShortsError(str(error)) from None
-    if arguments.json:
-        print(json.dumps(told, indent=2, ensure_ascii=False))
-        return
+    return told
+
+
+def _say(told: dict[str, Any], *, notes: bool) -> None:
+    """What was made, in a line; with `notes`, how its captions were timed and what else is worth knowing."""
     joins = ", ".join(j["kind"] + (f" lead {j['lead']:g} s" if "lead" in j else "") + (f" trail {j['trail']:g} s" if "trail" in j else "")
                       for j in told["joins"]) or "none"
+    extra = "".join([f"; captions {told['captions']} timed by {told['timed_by']}" if not notes and told["captions"] != "off" else "",
+                     f"; {told['overlays']} overlay" + ("s" if told["overlays"] != 1 else "") if told.get("overlays") else "",
+                     f"; look {', '.join(Path(look).name for look in told['looks'])}" if told.get("looks") else "",
+                     f"; small copy {Path(told['preview']).name}" if told.get("preview") else ""])
     print(f"{told['output']} ({told['seconds']:.1f} s, {told['size'][0]}x{told['size'][1]}): {told['lines']} lines, "
-          f"{told['keys']} keys; joins: {joins}")
+          f"{told['keys']} keys; joins: {joins}{extra}")
+    if not notes:
+        return
     if told["captions"] != "off":
         print(f"  captions {told['captions']}, timed by " + ("when each word was said" if told["timed_by"] == "words"
                                                              else "the letters of each line"))

@@ -82,7 +82,15 @@ Change the text and make it again:
 ```sh
 media shorts render out/short-01-postgres.conv out/short-01-postgres.mp4
 media shorts render out/short-01-postgres.conv out/short-01-postgres.mp4 --transcribe   # words timed as said
+media shorts render out/short-01-postgres.conv out/short-02-tests.conv     # each beside its script, as .mp4
+media shorts render out/ --preview          # every script in the folder, and a small copy of each
 ```
+
+Given scripts and no video's name, each short is made beside its script (`short-01-postgres.conv` makes
+`short-01-postgres.mp4`); a folder is every `.conv` in it. It prints a line a short. One that fails says
+so on its line and the rest are still made; the command then ends with an error, so a script knows.
+`--preview` also makes a small copy of each, 540 wide, beside it as `short-01-postgres.small.mp4`: the
+one to send to a phone.
 
 ```
 [source ../talk.mp4]
@@ -116,6 +124,47 @@ orange; the guest's name on a blue slanted bar at the top for the first 3.2 s. C
 font or the words and make it again: nothing is burned in until `render`. The engine's own colours are
 plain (white, black and a yellow accent); a show's colours come from its script.
 
+### A show's look, in one file
+
+When every short of a show has the same captions, name cards and logo, keep them in a look, a small file
+of marks, and use it with one mark:
+
+```
+# looks/show.look
+[captions card accent:#e4572e box:#f4f1ea font:fonts/Example-Black.ttf]
+[names for:3 at:0.07]
+[overlay logo.png at:top-right size:0.12 opacity:0.9]
+```
+
+```
+[source ../talk.mp4]
+[output 9:16 size:1080x1920 loud:-14]
+[look ../looks/show.look]
+[name Jo Example | Guest, Example Labs]
+[frame follow:faces]
+GUEST[start:1:26.81, end:1:34.21]: So I turned it on ...
+```
+
+A look holds `[captions …]`, `[names …]` (how every name card after it looks: a name card's options,
+without the name) and `[overlay …]`, one to a line, with `#` comments. Its marks are read as if they
+were written where the `[look]` is, so what is written after it wins: `[captions chip]` changes the
+style and keeps the look's colours; `[name … at:upper]` moves one card; `[overlay off]` takes the logo
+off. A second show is a second look file, and its shorts differ by one line.
+
+A file named in a look (a font, a picture) is found from the look's folder; one named in a script, from
+the script's. When something in a look is wrong, the render says which file and which line.
+
+### A logo or a mark over the short
+
+`[overlay logo.png at:top-right size:0.12]` lays a picture over the short from where it is written to
+the end; a PNG keeps its clear parts clear. `at:` is a corner or a side (`top-left`, `top`, `top-right`,
+`left`, `middle`, `right`, `bottom-left`, `bottom`, `bottom-right`; `top-right` unless said), a little in
+from the edge, or `at:0.8/0.1` for where its middle goes, as shares of the width and height. `size:` is
+how much of the width it takes (0.15 unless said), `opacity:` 0 to 1, and `for:2` shows it for two
+seconds. Inside a line, `<overlay stamp.png at:middle for:1>` shows one from that word, and `[overlay
+off]` (or `<overlay off>`) takes off every overlay showing there. Overlays are drawn by Pillow like the
+captions, over them and under the name cards.
+
 | To | Write |
 | --- | --- |
 | cut a line shorter | `in:` / `out:` on it (inside its `start:` and `end:`) |
@@ -134,6 +183,9 @@ plain (white, black and a yellow accent); a show's colours come from its script.
 | move the captions up or down | `at:0.6`, a share of the height from the top (`card` and `chip` sit at `0.7`), or `at:upper`, `middle`, `lower` |
 | say who is talking | `[name Jo Example \| Host, Example Studio for:3]`: a name card from here for 3 s; `at:` (`upper` unless said), `accent:` (the captions' unless said), `colour:`, `font:`, `upper:no`. Inside a line, `<name …>` shows it from that word |
 | time the captions by the words | a words file beside the recording (`talk.words.json` for `talk.mp4`), or `--transcribe` once to make it |
+| a show's look, kept in one file | `[look ../looks/show.look]`; marks after it win |
+| how every name card after it looks | `[names for:3 at:0.07 accent:#e4572e]`: a name card's options, without the name |
+| a logo in a corner | `[overlay logo.png at:top-right size:0.12]`; `for:`, `opacity:`, `at:0.8/0.1`; `[overlay off]` takes it off |
 | the size and loudness | `[output 1:1 loud:-16]` |
 
 How it is made, in one pass of ffmpeg:
@@ -149,7 +201,7 @@ How it is made, in one pass of ffmpeg:
   a line's time is spread over its letters, which drifts on a long line, and a line whose text is cut
   short in the script times its words wrongly: keep the whole line's words. The render says which.
 - **Captions** are drawn as pictures by Pillow and laid over in the same pass, with the shade under
-  them and the name cards over them. `card` and `chip` show up to three words (18 letters) at a time
+  them, and the overlays and the name cards over them. `card` and `chip` show up to three words (18 letters) at a time
   and change picture as each word is said; `pop` and `lines` show pieces of three and eight words.
 - **Framing** is one timeline of keys across the short: a value holds until the next key and is
   reached with its ease (`in-out` unless said). A key at a word falls when the word is said (above). The window is moved over the picture every frame (a `perspective` warp), so moves

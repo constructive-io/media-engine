@@ -827,7 +827,13 @@ media shorts talk.mp4 out/ --aspect original --longest 90
 
   ```sh
   media shorts render out/short-01-x.conv out/short-01-x.mp4
+  media shorts render out/ --preview    # every script in it, each beside its script, and a small copy
   ```
+
+  Many scripts (or a folder) are made one by one, each beside its script as
+  `.mp4`, a line printed for each; one that fails doesn't stop the rest, and the
+  command then exits non-zero. `--preview` adds `X.small.mp4`, 540 wide: send
+  that one to a phone, not the full one.
 
   In it (the conv skill's "Cut it" has the whole syntax): `in:`/`out:` trim a
   line; `zoom:1.3` holds, `zoom:1->1.3` pushes in, `offset:-0.5/0->0.5/0` pans;
@@ -842,6 +848,16 @@ media shorts talk.mp4 out/ --aspect original --longest 90
   colours there, not in the engine. Captions are timed by when each word was
   said when the recording has a words file beside it (`talk.words.json`);
   `media shorts render … --transcribe` makes it once. The render says which.
+- **A show's look goes in one file**, not repeated in every short: a `.look`
+  file of `[captions …]`, `[names …]` (every name card's options, no name) and
+  `[overlay logo.png at:top-right size:0.12]` marks, its fonts and pictures named
+  from its own folder; each short then has `[look ../looks/show.look]` and its
+  own `[name Jo Example | Host]`. Marks after the look win (`[overlay off]`
+  takes its logo off). An error in a look names its file and line.
+- **Overlays**: `[overlay FILE at:… size:… for:… opacity:…]` lays a PNG over
+  the short from there (`<overlay …>` in a line: from that word); `at:` is a
+  corner or side (`top-right`, `bottom`, `middle`, …) or `X/Y` shares. Look at a
+  frame to check it sits clear of the captions and the name card.
 
 ## A face made to say a recording
 

@@ -30,3 +30,11 @@ HOST[start:120, end:124]: One more <name "Sam Sample" for:2 at:0.3 upper:no> thi
 [name "Ready | Set" | Go font:"Inter Black"]
 [name "Ready | Set"|Go]
 [name Jo |"Ready | Set"]
+[look ../looks/show.look]
+[names accent:#e4572e at:0.07 for:3 font:fonts/Example-Bold.ttf]
+[overlay logo.png at:top-right size:0.12 opacity:0.9]
+[overlay "corner mark.png" at:0.1,0.9 for:2.5]
+HOST[start:130, end:134]: And here <overlay stamp.png at:middle size:0.3 for:1> it is, <overlay off> gone.
+[overlay off]
+[look shows/take %5B2%5D.look]
+[overlay logo:dark.png at:top-left]

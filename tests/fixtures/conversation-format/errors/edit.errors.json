@@ -228,5 +228,90 @@
     "line": 43,
     "text": "[name Jo for:]",
     "message": "`for:` — a word with a colon is a name card option; quote text that has one, e.g. `[name \"Note: draft\"]`"
+  },
+  {
+    "line": 44,
+    "text": "[look]",
+    "message": "`[look]` needs a look file, e.g. `[look looks/show.look]`"
+  },
+  {
+    "line": 45,
+    "text": "[names Jo Example | Host]",
+    "message": "`Jo Example | Host` — `[names]` sets how the name cards after it look, so it takes only options; a card is `[name TITLE | SUBTITLE]`"
+  },
+  {
+    "line": 46,
+    "text": "[names]",
+    "message": "`[names]` needs options, e.g. `[names accent:#01a1ff at:upper for:3]`"
+  },
+  {
+    "line": 47,
+    "text": "[names for: colr:#000000]",
+    "message": "`for:` — an option needs a value, e.g. `for:3`"
+  },
+  {
+    "line": 47,
+    "text": "[names for: colr:#000000]",
+    "message": "`colr:` isn't a name card option. Did you mean `colour`? — use `for:`, `at:`, `accent:`, `colour:`, `font:`, `upper:`"
+  },
+  {
+    "line": 48,
+    "text": "[overlay]",
+    "message": "`[overlay]` needs a picture, e.g. `[overlay logo.png at:top-right size:0.12]`, or `[overlay off]`"
+  },
+  {
+    "line": 49,
+    "text": "[overlay logo.png at:top-centre size:2 for:0 opacity:1.5 fade:1]",
+    "message": "`at:top-centre` — top-left, top, top-right, left, middle, right, bottom-left, bottom, bottom-right, or `X/Y`, shares of the width and height, 0 to 1. Did you mean `top-left`?"
+  },
+  {
+    "line": 49,
+    "text": "[overlay logo.png at:top-centre size:2 for:0 opacity:1.5 fade:1]",
+    "message": "`size:2` — a share of the picture's width, above 0 and up to 1"
+  },
+  {
+    "line": 49,
+    "text": "[overlay logo.png at:top-centre size:2 for:0 opacity:1.5 fade:1]",
+    "message": "`for:0` — seconds, above 0"
+  },
+  {
+    "line": 49,
+    "text": "[overlay logo.png at:top-centre size:2 for:0 opacity:1.5 fade:1]",
+    "message": "`opacity:1.5` — out of range; use 0 to 1"
+  },
+  {
+    "line": 49,
+    "text": "[overlay logo.png at:top-centre size:2 for:0 opacity:1.5 fade:1]",
+    "message": "`fade:` isn't an overlay option — use `at:`, `size:`, `for:`, `opacity:`"
+  },
+  {
+    "line": 50,
+    "text": "[overlay logo.png other.png at:1/2]",
+    "message": "`other.png` — an overlay is one picture, e.g. `[overlay logo.png at:top-right size:0.12]`; quote a name with spaces"
+  },
+  {
+    "line": 50,
+    "text": "[overlay logo.png other.png at:1/2]",
+    "message": "`at:1/2` — top-left, top, top-right, left, middle, right, bottom-left, bottom, bottom-right, or `X/Y`, shares of the width and height, 0 to 1"
+  },
+  {
+    "line": 51,
+    "text": "[overlay off for:2]",
+    "message": "`[overlay off]` ends the overlays showing; it takes no options"
+  },
+  {
+    "line": 52,
+    "text": "HOST[start:10, end:20]: A <look show.look> look and <names for:2> names.",
+    "message": "a look is set between lines, not inside one: `[look looks/show.look]` on a line of its own"
+  },
+  {
+    "line": 52,
+    "text": "HOST[start:10, end:20]: A <look show.look> look and <names for:2> names.",
+    "message": "how name cards look is set between lines, not inside one: `[names for:3]` on a line of its own"
+  },
+  {
+    "line": 53,
+    "text": "[overlay \"   \" size:0.1]",
+    "message": "`[overlay]` needs a picture, e.g. `[overlay logo.png at:top-right size:0.12]`, or `[overlay off]`"
   }
 ]

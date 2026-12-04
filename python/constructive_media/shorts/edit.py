@@ -41,6 +41,12 @@ How it is made, in one pass of ffmpeg:
   said in `accent:`, with `box:`, `upper`, `at:` and `shade:`. Then `size:`, `colour:` and `font:` for all.
 - **Name cards.** `[name TITLE | SUBTITLE]` shows a name card from where it is written (`<name …>` in a line:
   from that word) for `for:` seconds (3), at `at:` (`upper`), in `accent:` (the captions' accent).
+- **Overlays.** `[overlay logo.png at:top-right size:0.12]` lays a picture (a PNG keeps its clear parts clear)
+  over the short from where it is written (`<overlay …>` in a line: from that word), for `for:` seconds or to
+  the end; `[overlay off]` ends those showing. Drawn by Pillow over the captions, under the name cards.
+- **Looks.** `[look ../looks/show.look]` reads a file of `[captions]`, `[names]` and `[overlay]` marks as if
+  they were written there (`looks`), so the marks after it win. `[names …]` is how the name cards after it
+  look. A file a mark names is found from the folder of the file it is written in.
 - **Words.** A line's words are timed by when each was said when the recording's words are known: a words
   file (`captions.save_words`), by default RECORDING.words.json beside it, or heard once with `transcribe=True`
   and kept there. The words heard are matched to the script's; those that don't match are spread over the
@@ -83,6 +89,8 @@ CAPTION_WORDS = {"pop": 3, "lines": 8, "card": 3, "chip": 3}
 CAPTION_LETTERS = 18
 #: How long a name card shows, unless its `for:` says.
 NAME_FOR = 3.0
+#: Where an overlay goes, and how much of the picture's width it takes, unless its mark says.
+OVERLAY_AT, OVERLAY_SIZE = "top-right", 0.15
 #: A pause shorter than this between two pieces of a caption is covered by the first.
 PAUSE = 0.6
 #: How long the last piece of a line stays after its last word, inside the line.
@@ -106,8 +114,8 @@ class EditError(RuntimeError):
 
 
 def plan(script: str | Path, *, video: str | Path | None = None,
-         words: Sequence[dict[str, Any]] | Callable[[Path], Sequence[dict[str, Any]] | None] | None = None
-         ) -> dict[str, Any]:
+         words: Sequence[dict[str, Any]] | Callable[[Path], Sequence[dict[str, Any]] | None] | None = None,
+         font: str | Path | None = None) -> dict[str, Any]:
     """What a script asks for: the recording, the lines (clips) in order, how each joins the last, the keys
     on the short's timeline, the captions, the name cards and what is made. Times are worked out; nothing is
     made. `words` are the recording's words, with when each was said (`captions.words_of`): a line's words are
@@ -122,13 +130,22 @@ def plan(script: str | Path, *, video: str | Path | None = None,
         raise EditError(str(error)) from None
     except OSError as error:
         raise EditError(f"{path}: {error.strerror or error}") from None
+    from .looks import LookError, expand
+
+    try:
+        items, looked = expand(scene["items"], path, captions_font=font is None)
+    except LookError as error:
+        raise EditError(str(error)) from None
     source, output, captions = None, {}, {"style": "pop"}
     clips: list[dict[str, Any]] = []
     frames: list[tuple[int, dict[str, Any]]] = []          # each [frame], with the clip it comes before
     names: list[tuple[int, dict[str, Any]]] = []           # each [name], with the clip it comes before
+    named: dict[str, Any] = {}                              # how name cards look, from [names]
+    overlays: list[tuple[int, int, dict[str, Any]]] = []    # each [overlay], with the clip it comes before
+    written = 0                                             # overlays so far, in the order written
     join: dict[str, Any] | None = None
     hold = 1.0
-    for item in scene["items"]:
+    for item in items:
         if item["type"] == "mark":
             kind, data = item["kind"], item["data"]
             if kind == "source":
@@ -143,7 +160,12 @@ def plan(script: str | Path, *, video: str | Path | None = None,
             elif kind in ("cut", "join"):
                 join = data
             elif kind == "name":
-                names.append((len(clips), data))
+                names.append((len(clips), {**named, **data}))
+            elif kind == "names":
+                named = {**named, **data}
+            elif kind == "overlay":
+                overlays.append((len(clips), written, data))
+                written += 1
             continue
         if item["type"] != "line":
             continue
@@ -155,10 +177,14 @@ def plan(script: str | Path, *, video: str | Path | None = None,
         clips.append({"line": item["line"], "who": item["speaker"], "start": float(o["start"]),
                       "end": float(o["end"]), "a": float(o.get("in", o["start"])),
                       "b": float(o.get("out", o["end"])), "words": said, "keys": item.get("keys", []),
-                      "inline": _inline_frames(item), "names": _inline_frames(item, "name"),
+                      "inline": _inline_frames(item),
+                      "overlays": [(word, written + k, data)
+                                   for k, (word, data) in enumerate(_inline_frames(item, "overlay"))],
+                      "names": [(word, {**named, **data}) for word, data in _inline_frames(item, "name")],
                       "join": join or {"kind": "cut", "written": False},
                       "hold": float(o.get("hold", hold))})
         join = None
+        written += len(clips[-1]["overlays"])
     if not clips:
         raise EditError(f"{path.name}: no line to cut; a short is lines placed in a recording (`start:`, `end:`)")
     if video is not None:
@@ -183,11 +209,32 @@ def plan(script: str | Path, *, video: str | Path | None = None,
     end = clips[-1]["at"] + clips[-1]["seconds"]
     shown = [{**data, "from": clips[index]["at"] if index < len(clips) else end} for index, data in names]
     shown += [{**data, "from": round(word_time(clip, word), 4)} for clip in clips for word, data in clip["names"]]
+    laid = _overlaid(clips, overlays, end)
+    if font is not None:
+        captions["font"] = str(font)                        # in place of the script's or its look's
     return {"script": str(path), "video": str(recording), "characters": list(scene["characters"]),
             "aspect": aspect, "size": (output["width"], output["height"]) if "width" in output else None,
             "loud": float(output.get("loud", -14.0)), "captions": captions, "clips": clips, "keys": keys,
-            "names": sorted(shown, key=lambda n: n["from"]), "timed_by": "words" if words else "letters",
+            "names": sorted(shown, key=lambda n: n["from"]), "overlays": laid, "looks": looked,
+            "timed_by": "words" if words else "letters",
             "seconds": round(clips[-1]["at"] + clips[-1]["seconds"], 3)}
+
+
+def _overlaid(clips: list[dict[str, Any]], marks: list[tuple[int, int, dict[str, Any]]],
+              end: float) -> list[dict[str, Any]]:
+    """Each overlay with when it shows in the short, `from` and `until`: from where its mark is written, for its
+    `for:` or to the end, unless an `[overlay off]` after it ends it sooner. Marks are taken in the order written."""
+    told = [(clips[index]["at"] if index < len(clips) else end, order, data) for index, order, data in marks]
+    told += [(round(word_time(clip, word), 4), order, data) for clip in clips for word, order, data in clip["overlays"]]
+    laid: list[dict[str, Any]] = []
+    for at, _, data in sorted(told, key=lambda t: (t[0], t[1])):
+        if data.get("off"):
+            for shown in laid:
+                shown["until"] = min(shown["until"], at)
+            continue
+        until = min(at + float(data["for"]), end) if "for" in data else end
+        laid.append({**data, "from": at, "until": round(until, 4)})
+    return [shown for shown in laid if shown["until"] - shown["from"] > 1e-3]
 
 
 def _inline_frames(item: dict[str, Any], kind: str = "frame") -> list[tuple[int, dict[str, Any]]]:
@@ -626,7 +673,7 @@ def render(script: str | Path, target: str | Path, *, video: str | Path | None =
         return _heard(recording, words, transcribe, transcriber, settings, progress, notes)
 
     # One reading of the script: the words are those of the recording it names.
-    made = plan(script, video=video, words=hear)
+    made = plan(script, video=video, words=hear, font=font)
     if not captions:
         made["captions"] = {"style": "off"}
     if font is not None:
@@ -681,7 +728,7 @@ def render(script: str | Path, target: str | Path, *, video: str | Path | None =
     span = made["seconds"]
     with tempfile.TemporaryDirectory(prefix="shorts-edit-") as work:
         overlay = None
-        if made["captions"].get("style", "pop") != "off" or made["names"]:
+        if made["captions"].get("style", "pop") != "off" or made["names"] or made["overlays"]:
             overlay = _caption_track(made, size, Path(work), font)
             inputs += ["-f", "concat", "-safe", "0", "-i", overlay]
             graph.append(f"[{len(clips)}:v]format=rgba[cap];[{joined}][cap]overlay=0:0:shortest=1[out]")
@@ -712,7 +759,8 @@ def render(script: str | Path, target: str | Path, *, video: str | Path | None =
             part.unlink(missing_ok=True)
     return {"script": made["script"], "video": str(source), "output": str(target), "size": list(size),
             "seconds": span, "lines": len(clips), "captions": made["captions"].get("style", "pop"),
-            "timed_by": made["timed_by"], "names": len(made["names"]),
+            "timed_by": made["timed_by"], "names": len(made["names"]), "overlays": len(made["overlays"]),
+            "looks": made["looks"],
             "joins": [c["join"] for c in clips[1:]], "keys": len(keys), "notes": notes}
 
 
@@ -868,7 +916,8 @@ def _colour(hex_: str | None, default: tuple[int, int, int]) -> tuple[int, int, 
 
 
 def _caption_track(made: dict[str, Any], size: tuple[int, int], work: Path, font: str | Path | None) -> Path:
-    """The captions, the shade under them and the name cards over them, as one track of pictures."""
+    """The captions, the shade under them, and the overlays and the name cards over them, as one track of
+    pictures."""
     from .. import captions as drawn
     from . import caption_track, overlay_track
 
@@ -881,6 +930,13 @@ def _caption_track(made: dict[str, Any], size: tuple[int, int], work: Path, font
         under = drawn.shading(width, height, drawn.SHADE if dark is True else float(dark)) if dark else None
         accent = style.get("highlight") or drawn.YELLOW
         over = []
+        for laid in made["overlays"]:
+            try:
+                picture = drawn.still(width, height, laid["file"], at=laid.get("at", OVERLAY_AT),
+                                      size=float(laid.get("size", OVERLAY_SIZE)), opacity=float(laid.get("opacity", 1)))
+            except drawn.CaptionError as error:
+                raise EditError(f"{laid['where']}: {error}" if laid.get("where") else str(error)) from None
+            over.append((laid["from"], laid["until"], picture))
         for name in made["names"]:
             card = drawn.name_card(width, height, name["title"], name.get("subtitle"),
                                    accent=name.get("accent") or accent, colour=name.get("colour"),
@@ -951,4 +1007,31 @@ def write(target: str | Path, *, video: str | Path, chosen: dict[str, Any], char
     if target.is_file() and target.read_text(encoding="utf-8") != text:
         target.replace(target.with_name(target.stem + ".before.conv"))
     target.write_text(text, encoding="utf-8")
+    return target
+
+
+# ------------------------------------------------------------------------------------------- a small copy
+
+#: How wide the small copy of a short is, to send to a phone.
+PREVIEW_WIDTH = 540
+
+
+def preview_of(video: str | Path) -> Path:
+    """Where a short's small copy goes: X.small.mp4 beside X.mp4."""
+    video = Path(video).expanduser()
+    return video.with_name(f"{video.stem}.small.mp4")
+
+
+def preview(video: str | Path, *, width: int = PREVIEW_WIDTH) -> Path:
+    """A small copy of a short beside it, `width` wide (`preview_of`): quick to send and to look at."""
+    video = Path(video).expanduser()
+    target = preview_of(video)
+    part = target.with_name(f".{target.stem}.part.mp4")
+    try:
+        ffmpeg.run(ffmpeg.FFMPEG, "-hide_banner", "-loglevel", "error", "-y", "-i", video,
+                   "-vf", f"scale={width}:-2", "-c:v", "libx264", "-preset", "fast", "-crf", "26",
+                   "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "96k", "-movflags", "+faststart", part)
+        part.replace(target)
+    finally:
+        part.unlink(missing_ok=True)
     return target

@@ -591,9 +591,9 @@ class FromShorts(unittest.TestCase):
             status, out, err = run("shorts", "render", str(script), str(Path(folder) / "out.mp4"), "--words", str(heard))
             self.assertEqual(status, 0, err)
             self.assertIn("captions chip, timed by when each word was said", out)
-            status, _, err = run("shorts", "render", str(script))
-            self.assertNotEqual(status, 0)
-            self.assertIn("say where the short goes", err)
+            status, out, err = run("shorts", "render", str(script))           # beside the script, by its name
+            self.assertEqual(status, 0, err)
+            self.assertTrue(out.startswith(str(script.with_suffix(".mp4"))), out)
 
 
 if __name__ == "__main__":
