@@ -105,6 +105,30 @@ class Made(unittest.TestCase):
         voices, room = heard["own"]
         self.assertGreater(room, voices * 100)                  # without the mark: the recording's own
 
+    def test_the_room_stays_under_its_file_of_sound_when_that_is_evened_with_another_recording(self):
+        from constructive_media import ffmpeg
+        from constructive_media.shorts import edit
+
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            tone(root / "talk.mp4", 440, 3, picture=True)      # the room, as recorded
+            tone(root / "mix.wav", 1000, 3)                     # the voices made again
+            ffmpeg.run(ffmpeg.FFMPEG, "-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i",
+                       "color=c=gray:s=320x240:r=25:d=3", "-f", "lavfi", "-i", "sine=frequency=700:duration=3",
+                       "-af", "volume=-30dB", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p",
+                       "-c:a", "aac", "-shortest", root / "quiet.mp4")
+            alone, both = root / "alone.conv", root / "both.conv"
+            alone.write_text(HEAD + "[sound mix.wav under:-12]\nA[start:0, end:2]: one\n", encoding="utf-8")
+            both.write_text(HEAD + "[sound mix.wav under:-12]\nA[start:0, end:2]: one\n[cut]\n[source quiet.mp4]\n"
+                            "A[start:0, end:2]: two\n", encoding="utf-8")
+            edit.render(alone, root / "alone.mp4")
+            told = edit.render(both, root / "both.mp4")
+            heard = {name: strength(root / f"{name}.mp4", 1000) / strength(root / f"{name}.mp4", 440)
+                     for name in ("alone", "both")}
+        self.assertTrue(any("mix.wav: turned down" in n for n in told["notes"]), told["notes"])
+        # The voices over the room, as `under:` says, whether or not the file was turned down to even it.
+        self.assertLess(abs(heard["both"] / heard["alone"] - 1), 0.4, heard)
+
 
 if __name__ == "__main__":
     unittest.main()

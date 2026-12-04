@@ -1371,8 +1371,9 @@ def render(script: str | Path, target: str | Path, *, video: str | Path | None =
             else:
                 sounds[k] = None
             if sounds[k] is not None and beneath:
-                graph.append(_sound(k, placed, placed["from"] - first, source=picture, gain=heard["under"],
-                                    name=f"u{k}"))
+                # `under:` is below the file of sound, so the room moves with it when it is evened with other recordings.
+                graph.append(_sound(k, placed, placed["from"] - first, source=picture,
+                                    gain=heard.get("gain", 0.0) + heard["under"], name=f"u{k}"))
                 under_lines.append(k)
             if sounds[k] is not None and clip.get("dubbed"):
                 dubbed_told.append({"line": clip["line"], "who": clip["who"], "sound": heard["told"],
