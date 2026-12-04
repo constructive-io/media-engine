@@ -218,6 +218,7 @@ def plan(script: str | Path, *, video: str | Path | None = None,
                                    for k, (word, data) in enumerate(_inline_frames(item, "overlay"))],
                       "names": [(word, {**named, **data}) for word, data in _inline_frames(item, "name")],
                       "join": join or {"kind": "cut", "written": False},
+                      "settle": _settle_of(o.get("settle"), join),
                       "hold": float(o.get("hold", hold)),
                       "camera": o.get("camera", camera), "heard_as": o.get("sound", heard_as), "dubbed": dubbed,
                       "graded": (graded, by_camera, _line_grade(o.get("grade"), path, item["line"]))})
@@ -310,6 +311,13 @@ def _dub(data: dict[str, Any], script: Path, line: int) -> dict[str, Any]:
     if not heard.is_file():
         raise EditError(f"{script.name}, line {line}: [sound {data['sound']}]: no such file of sound (looked for {heard})")
     return {"file": heard, "under": data.get("under"), "where": f"{script.name}, line {line}"}
+
+
+def _settle_of(line: Any, join: dict[str, Any] | None) -> str | float | None:
+    """How long a line's picture holds its first settled frame: its own `settle:` (`auto`, `no` or seconds), else
+    the join's before it; None for not at all."""
+    said = line if line is not None else (join or {}).get("settle")
+    return None if said in (None, "no") else said
 
 
 def _line_grade(said: str | None, script: Path, line: int) -> str | None:
@@ -986,6 +994,47 @@ def people(source: Path, made: dict[str, Any], progress: Callable[[str], None] |
 LARGEST = 4096
 
 
+#: How far into a line its picture is looked at for when it settles, in seconds, and how often.
+SETTLE_LOOK, SETTLE_RATE = 1.0, 30.0
+#: The least change between two frames (out of 255, on a small grey copy) that is the picture moving; more where the
+#: picture is never still (a talking head beside the slide), three times its steady change.
+SETTLE_FLOOR = 0.05
+
+
+def settles(source: str | Path, first: float, *, look: float = SETTLE_LOOK, rate: float = SETTLE_RATE) -> float:
+    """When the picture of a recording settles after `first`, in seconds from it: the first frame after the last
+    change in the first `look` seconds, as a slide's fade-in ends. The picture is looked at small and grey, `rate`
+    times a second, for twice `look`; its steady change (the median of the second half) sets how much is a change.
+    0 when it does not change at all, or cannot be read."""
+    import numpy as np
+
+    width, height = 64, 36
+    try:
+        seen = [np.frombuffer(raw, np.uint8).reshape(height, width, 3).mean(axis=2)
+                for raw in ffmpeg.frames(source, fps=rate, size=(width, height), start_s=first, seconds=2 * look)]
+    except ffmpeg.FfmpegError:
+        return 0.0
+    if len(seen) < 3:
+        return 0.0
+    change = [float(abs(b - a).mean()) for a, b in zip(seen, seen[1:])]
+    steady = float(np.median(change[len(change) // 2:]))
+    moving = [k for k, c in enumerate(change) if k / rate < look and c > max(SETTLE_FLOOR, 3 * steady)]
+    return round((moving[-1] + 2) / rate, 3) if moving else 0.0
+
+
+def _held(clip: dict[str, Any], file: Path, first: float) -> tuple[float, str]:
+    """How long a line's first settled frame is held, and how that was known: as written, or found (`settles`) in
+    its picture from `first` (its start in that recording). Never more than half the line."""
+    said = clip.get("settle")
+    if said is None:
+        return 0.0, ""
+    if said == "auto":
+        held, how = settles(file, first), "found"
+    else:
+        held, how = float(said), "as written"
+    return round(min(held, clip["seconds"] / 2), 3), how
+
+
 def words_file(recording: str | Path) -> Path:
     """Where a recording's words are kept, beside it: talk.mp4's in talk.words.json."""
     held = Path(recording).expanduser()
@@ -1128,6 +1177,7 @@ def render(script: str | Path, target: str | Path, *, video: str | Path | None =
     graded_told: list[dict[str, Any]] = []
     dubbed_told: list[dict[str, Any]] = []
     under_lines: list[int] = []
+    settled_told: list[dict[str, Any]] = []
     known: dict[Path, Any] = {}
     span = made["seconds"]
 
@@ -1217,8 +1267,11 @@ def render(script: str | Path, target: str | Path, *, video: str | Path | None =
             if grade:
                 graded_told.append({"line": clip["line"], **{k: v for k, v in grade.items() if k != "lut"},
                                     **({"lut": Path(grade["lut"]).name} if "lut" in grade else {})})
+            held, how = _held(clip, file, mine["a"])
+            if held > 0:
+                settled_told.append({"line": clip["line"], "held": held, "how": how})
             graph.append(_picture(k, clip, keys, spans, paths, mine["a"] - first, (width, height), window, size, fps,
-                                  source=picture, grade=grading(grade)))
+                                  source=picture, grade=grading(grade), settled=held))
             if shot is not None:
                 heard_told.append({"line": clip["line"], "who": clip["who"],
                                    "camera": clip["seen"]["recording"].shown, "camera_why": clip["seen"]["why"],
@@ -1280,7 +1333,7 @@ def render(script: str | Path, target: str | Path, *, video: str | Path | None =
             "timed_by": made["timed_by"], "names": len(made["names"]), "overlays": len(made["overlays"]),
             "looks": made["looks"],
             "joins": [c["join"] for c in clips[1:]], "keys": len(keys), "framed": framed, "notes": notes,
-            "graded": graded_told}
+            "graded": graded_told, "settled": settled_told}
     if dubbed_told:
         told["dubbed"] = dubbed_told
     if shot is not None:
@@ -1435,9 +1488,11 @@ def _even(heard: list[dict[str, Any] | None], clips: Sequence[dict[str, Any]], n
 
 def _picture(k: int, clip: dict[str, Any], keys: Sequence[dict[str, Any]], spans: Sequence[tuple[float, float, str]],
              paths: dict[str, Any], skip: float, picture: tuple[int, int], window: tuple[int, int],
-             size: tuple[int, int], fps: Fraction, source: int | None = None, grade: str = "") -> str:
+             size: tuple[int, int], fps: Fraction, source: int | None = None, grade: str = "", settled: float = 0.0) -> str:
     """One clip's picture, from input `source` (`k` unless given): trimmed, its window moved over it frame by
-    frame, the whole picture where it is fitted, at the output's size, then graded (`grade`, ffmpeg filters)."""
+    frame, the whole picture where it is fitted, at the output's size, then graded (`grade`, ffmpeg filters). With
+    `settled`, its first `settled` seconds are the frame there, held (a slide settled after its fade-in), and the picture
+    runs on from it: the line's sound and captions are laid on apart, so they play as they are."""
     width, height = picture
     t = f"(in*{fps.denominator}/{fps.numerator})"
     zoom = expression(keys, "zoom", clip["at"], clip["seconds"], t)
@@ -1475,8 +1530,9 @@ def _picture(k: int, clip: dict[str, Any], keys: Sequence[dict[str, Any]], spans
     top, bottom = f"{cy}-{hr}/2", f"{cy}+{hr}/2"
     warp = (f"perspective=x0='{left}':y0='{top}':x1='{right}':y1='{top}':x2='{left}':y2='{bottom}':"
             f"x3='{right}':y3='{bottom}':interpolation=linear:eval=frame")
-    head = (f"[{k if source is None else source}:v]trim=start={skip:.3f}:duration={clip['seconds']:.3f},setpts=PTS-STARTPTS,"
-            f"fps={fps.numerator}/{fps.denominator},scale={width}:{height},format=yuv420p")
+    hold = f"tpad=start_duration={settled:.3f}:start_mode=clone," if settled > 0 else ""
+    head = (f"[{k if source is None else source}:v]trim=start={skip + settled:.3f}:duration={clip['seconds'] - settled:.3f},"
+            f"setpts=PTS-STARTPTS,fps={fps.numerator}/{fps.denominator},{hold}scale={width}:{height},format=yuv420p")
     w, h = size
     tail = f"{grade},settb=AVTB[v{k}]" if grade else f"settb=AVTB[v{k}]"
     if not fitted:

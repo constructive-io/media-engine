@@ -11,6 +11,8 @@ written. The rest says how each is cut and shown:
     [frame …]           framing from here on: a size, follow:, zoom:, x:, y:, offset:, ease:, hold:
     [cut] [join …]      how the next line follows: dissolve, dip:white, whip:left, slide:up, …;
                         lead:S (a J-cut) and trail:S (an L-cut)
+                        settle (and settle:S): the next line's first settled frame held while a slide
+                        fades in under it; `settle:` on a line (auto, no, seconds) wins
     [recipe …]          what to look for, by name or by weighted signals
     [captions …]        pop, lines, card, chip or off, with font:, size:, colour:, accent: (or highlight:),
                         box:, upper, at:, shade:
@@ -361,6 +363,19 @@ def _key(said: str, wrong: Wrong) -> dict[str, Any]:
     return {"keys": keys}
 
 
+#: The longest a line's first frame may be held while its picture settles, in seconds.
+SETTLE_MOST = 3
+
+
+def _settled(value: str) -> str | float | int | None:
+    """How long a line's picture is held at its first settled frame: `auto` (the renderer finds when the picture
+    stops changing) or seconds, above 0 and up to SETTLE_MOST; None when it can't be read."""
+    if value.strip().lower() == "auto":
+        return "auto"
+    s = _seconds(value)
+    return _whole(s) if math.isfinite(s) and 0 < s <= SETTLE_MOST else None
+
+
 def _joined(said: str, outer: Wrong, fixed: str | None = None) -> dict[str, Any] | None:
     out: dict[str, Any] = {}
     told = []
@@ -372,6 +387,17 @@ def _joined(said: str, outer: Wrong, fixed: str | None = None) -> dict[str, Any]
     kind = fixed
     for word in _words(said):
         found = _keyed(word)
+        if not found and word.lower() == "settle":
+            out["settle"] = "auto"
+            continue
+        if found and found[0] == "settle":
+            held = _settled(found[1])
+            if held is None:
+                wrong(f"`settle:{found[1]}` — seconds, above 0 and up to {SETTLE_MOST}, or `settle` alone for when the "
+                      "picture settles")
+            else:
+                out["settle"] = held
+            continue
         if found and found[0] == "for":
             s = _seconds(found[1])
             if not math.isfinite(s) or s <= 0 or s > 10:
@@ -401,7 +427,7 @@ def _joined(said: str, outer: Wrong, fixed: str | None = None) -> dict[str, Any]
                 out["way"] = ways[0]
             continue
         if found and lower not in JOINS:
-            wrong(f"`{found[0]}:` isn't a join option — use `for:`, `lead:` or `trail:`")
+            wrong(f"`{found[0]}:` isn't a join option — use `for:`, `lead:`, `trail:` or `settle`")
             continue
         wrong(f"`{word}` isn't a join" + did_you_mean(lower, JOINS) + " — joins: "
               + ", ".join(f"{k}:{'|'.join(w)}" if w else k for k, w in JOINS.items()))
@@ -903,6 +929,14 @@ def _gather(scene: dict[str, Any], problem: Callable[[dict[str, Any], str], None
                 else:
                     problem(item, f"`grade:{o['grade']}` — a line's grade is `off`, `log` or a LUT file, e.g. "
                                   "`grade:looks/warm.cube`")
+            if isinstance(o.get("settle"), str):
+                # How long the line's first settled frame is held: `auto`, `no`, or seconds.
+                held = "no" if o["settle"].strip().lower() == "no" else _settled(o["settle"])
+                if held is None:
+                    problem(item, f"`settle:{o['settle']}` — a line's settle is `auto` (hold its first frame until the "
+                                  f"picture settles), `no`, or seconds above 0 and up to {SETTLE_MOST}")
+                else:
+                    o["settle"] = held
             for segment in item["segments"]:
                 if segment["type"] == "mark" and segment["kind"] == "grade":
                     problem(item, "a grade is set between lines (`[grade …]`) or on a line (`grade:`), not at a word")
@@ -997,7 +1031,7 @@ def edit() -> Plugin:
         name="edit",
         keys={"line": {"in": time(), "out": time(), "follow": text(), "zoom": text(), "x": text(), "y": text(),
                        "offset": text(), "ease": one_of(*EASES), "hold": number(0, 60), "camera": text(),
-                       "sound": text(), "grade": text()},
+                       "sound": text(), "grade": text(), "settle": text()},
               "character": {"mic": text(), "face": text()}},
         directives={"frame": _frame, "key": _key, "cut": lambda said, wrong: _joined(said, wrong, "cut"),
                     "join": _joined, "recipe": _recipe, "captions": _captions, "name": _name, "names": _names, "look": _look,

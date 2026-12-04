@@ -1,0 +1,185 @@
+{
+  "characters": {
+    "HOST": {
+      "persona": "host"
+    }
+  },
+  "sounds": {},
+  "tracks": {},
+  "items": [
+    {
+      "type": "mark",
+      "line": 4,
+      "kind": "source",
+      "data": {
+        "file": "film.mp4"
+      }
+    },
+    {
+      "type": "mark",
+      "line": 5,
+      "kind": "output",
+      "data": {
+        "aspect": "4:5"
+      }
+    },
+    {
+      "type": "mark",
+      "line": 6,
+      "kind": "frame",
+      "data": {
+        "follow": "fit"
+      }
+    },
+    {
+      "type": "line",
+      "line": 7,
+      "speaker": "HOST",
+      "text": "Six years ago, they asked what it was.",
+      "overrides": {
+        "start": 555.66,
+        "end": 564.68,
+        "settle": "auto"
+      },
+      "segments": [
+        {
+          "type": "text",
+          "text": "Six years ago, they asked what it was.",
+          "overrides": {}
+        }
+      ]
+    },
+    {
+      "type": "line",
+      "line": 8,
+      "speaker": "HOST",
+      "text": "Then it became the default.",
+      "overrides": {
+        "start": 564.97,
+        "end": 571.79
+      },
+      "segments": [
+        {
+          "type": "text",
+          "text": "Then it became the default.",
+          "overrides": {}
+        }
+      ]
+    },
+    {
+      "type": "mark",
+      "line": 9,
+      "kind": "cut",
+      "data": {
+        "kind": "cut",
+        "settle": "auto"
+      }
+    },
+    {
+      "type": "line",
+      "line": 10,
+      "speaker": "HOST",
+      "text": "That is why we build it.",
+      "overrides": {
+        "start": 613.83,
+        "end": 618.89
+      },
+      "segments": [
+        {
+          "type": "text",
+          "text": "That is why we build it.",
+          "overrides": {}
+        }
+      ]
+    },
+    {
+      "type": "mark",
+      "line": 11,
+      "kind": "join",
+      "data": {
+        "kind": "dissolve",
+        "for": 0.4,
+        "settle": 0.6
+      }
+    },
+    {
+      "type": "line",
+      "line": 12,
+      "speaker": "HOST",
+      "text": "One more thing.",
+      "overrides": {
+        "start": 662,
+        "end": 666
+      },
+      "segments": [
+        {
+          "type": "text",
+          "text": "One more thing.",
+          "overrides": {}
+        }
+      ]
+    },
+    {
+      "type": "mark",
+      "line": 13,
+      "kind": "cut",
+      "data": {
+        "kind": "cut",
+        "lead": 0.3,
+        "settle": "auto"
+      }
+    },
+    {
+      "type": "line",
+      "line": 14,
+      "speaker": "HOST",
+      "text": "The join asks; the line says no.",
+      "overrides": {
+        "start": 720,
+        "end": 724,
+        "settle": "no"
+      },
+      "segments": [
+        {
+          "type": "text",
+          "text": "The join asks; the line says no.",
+          "overrides": {}
+        }
+      ]
+    },
+    {
+      "type": "line",
+      "line": 15,
+      "speaker": "HOST",
+      "text": "Held a second and a half.",
+      "overrides": {
+        "start": 724,
+        "end": 729,
+        "settle": 1.5
+      },
+      "segments": [
+        {
+          "type": "text",
+          "text": "Held a second and a half.",
+          "overrides": {}
+        }
+      ]
+    }
+  ],
+  "problems": [],
+  "index": {
+    "character": {
+      "HOST": {
+        "line": 2
+      }
+    },
+    "sound": {},
+    "track": {},
+    "speaker": {
+      "HOST": {
+        "line": 7
+      }
+    },
+    "file": {}
+  }
+}

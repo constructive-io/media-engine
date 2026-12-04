@@ -1,0 +1,27 @@
+[
+  {
+    "line": 6,
+    "text": "[cut settle:5]",
+    "message": "`settle:5` — seconds, above 0 and up to 3, or `settle` alone for when the picture settles"
+  },
+  {
+    "line": 8,
+    "text": "[join dissolve settle:soon]",
+    "message": "`settle:soon` — seconds, above 0 and up to 3, or `settle` alone for when the picture settles"
+  },
+  {
+    "line": 10,
+    "text": "[cut hold:1]",
+    "message": "`hold:` isn't a join option — use `for:`, `lead:`, `trail:` or `settle`"
+  },
+  {
+    "line": 11,
+    "text": "HOST[start:30, end:34, settle:later]: Not a settle.",
+    "message": "`settle:later` — a line's settle is `auto` (hold its first frame until the picture settles), `no`, or seconds above 0 and up to 3"
+  },
+  {
+    "line": 12,
+    "text": "HOST[start:40, end:44, settle:0]: No time at all.",
+    "message": "`settle:0` — a line's settle is `auto` (hold its first frame until the picture settles), `no`, or seconds above 0 and up to 3"
+  }
+]

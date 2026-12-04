@@ -1,0 +1,15 @@
+@characters
+HOST: { persona: host }
+---
+[source film.mp4]
+[output 4:5]
+[frame follow:fit]
+HOST[start:9:15.66, end:9:24.68, settle:auto]: Six years ago, they asked what it was.
+HOST[start:9:24.97, end:9:31.79]: Then it became the default.
+[cut settle]
+HOST[start:10:13.83, end:10:18.89]: That is why we build it.
+[join dissolve for:0.4 settle:0.6]
+HOST[start:11:02, end:11:06]: One more thing.
+[cut lead:0.3 settle]
+HOST[start:12:00, end:12:04, settle:no]: The join asks; the line says no.
+HOST[start:12:04, end:12:09, settle:1.5]: Held a second and a half.

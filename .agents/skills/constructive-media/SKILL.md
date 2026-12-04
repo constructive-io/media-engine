@@ -943,7 +943,9 @@ media shorts talk.mp4 out/ --aspect original --longest 90
   `<key zoom:1.25>` before a word moves there, `ease:hold` punches in;
   `follow:GUEST` (by voice and mouth, when reframing is installed), `faces`,
   `group`, `centre`, `fit`; `[join dissolve for:0.4]` and the other joins; `[cut
-  lead:0.4]` for a J-cut, `trail:` for an L-cut; `[captions …]`, `[output …]`.
+  lead:0.4]` for a J-cut, `trail:` for an L-cut; `[cut settle]` (or
+  `settle:auto` on the first line) so a line cut from a slide film opens on
+  its slide, not on the fade into it; `[captions …]`, `[output …]`.
   Look at frames of the result at each key before calling it done.
 - **Edited recordings are framed shot by shot.** When a picked stretch has a
   cut in it (an edited talk: slides, a wide shot, close-ups), or its one shot
