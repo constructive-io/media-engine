@@ -367,14 +367,14 @@ def grade(stretch: dict[str, Any], against: dict[str, Sequence[float]]) -> dict[
         shows.append("sustained move")
     elif steady >= 0.75 and stretch["speed"] < MOVE[0]:
         shows.append("steady")
-    if held or sustained:
+    if held:
         motion = max(motion, 0.7)
     elif not camera:
         # A held camera on something that moves: the lost frames are the subject's, not the camera's.
         motion = max(motion, 0.8 * steady)
     faces = stretch["faces"]
     # Something to look at with no one in it: light and colour, texture, detail (decks, ceilings, water).
-    scene = 0.5 * light + 0.25 * share("detail") + 0.25 * share("sharp")
+    scene = light * (0.5 + 0.25 * share("detail") + 0.25 * share("sharp"))
     if stretch["looked"]:
         people = min(1.0, (0.15 if faces >= 1 else 0.0) + 0.15 * faces + (0.3 if stretch["face"] >= BIG_FACE else 0.0))
         if faces >= 1:

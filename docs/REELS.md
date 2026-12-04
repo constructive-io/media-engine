@@ -41,13 +41,16 @@ whole picture slid, and how plainly. Shaking is how far that slide strays from i
 pan is a fast slide, or one that could not be found at all while the camera moves. Motion that is meant is
 told from motion that is not: a face big enough, seen in most of the looks and staying put in the frame, is
 being held there (a selfie, a camera moving with someone), and a move that keeps one direction three
-quarters of the time is sustained (a ride, a turn); neither is shaking or a whip pan. A held camera on
+quarters of the time is sustained (a ride, a turn); neither is shaking or a whip pan. A held face also
+counts as a steady camera; a sustained move is only not left out, since walking with the phone pointed at
+the floor is sustained too. A held camera on
 something that moves so much the frames cannot be lined up (riders flung off a spinning wheel) is the
 subject's motion, not the camera's. Sharpness, colour, detail and energy are counted against the rest of
 the folder (the share of its stretches each beats), so one camera's footage is not marked down for being
 another's; light, exposure and steadiness are counted as they are.
 
-A scene counts as a subject at 0.8 of its own grade (half light, a quarter detail, a quarter sharpness),
+A scene counts as a subject at 0.8 of its own grade (its light, times half and a quarter each of its
+detail and sharpness, so a dull floor or a plate of food earns little however sharp: the light carries it),
 so a good-looking room with no one in it ranks beside a shot of people rather than below them all. A scene
 with no face close and plenty of detail is marked `wide`.
 
