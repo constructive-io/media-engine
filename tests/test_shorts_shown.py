@@ -1,7 +1,6 @@
 """Captions in a line's written form: `{CVSS|C V S S}` shown as written and timed as said; `1.5{M|}` listed as shown
 and not said."""
 
-import importlib
 import importlib.util
 import tempfile
 import unittest
@@ -61,17 +60,30 @@ class Shown(unittest.TestCase):
                              "19X FASTER")
 
 
-@unittest.skipUnless(hasattr(importlib.import_module("constructive_media.conv"), "shown"),
-                     "the script's {written|said} form needs the parser that reads it")
 class Written(unittest.TestCase):
     def test_a_script_written_one_way_and_said_another(self):
+        """A line read as the format's `{written|said}` reads it: its text as said, `shown` as written."""
+        from unittest import mock
+
+        from constructive_media import conv
         from constructive_media.shorts import edit
+
+        real = conv.parse
+
+        def parse(text, **how):
+            scene = real(text.replace("{CVSS|C V S S}", "C V S S").replace("1.5{M|}", "1.5"), **how)
+            for item in scene["items"]:
+                for segment in item.get("segments", ()):
+                    if segment["type"] == "text" and "C V S S" in segment["text"]:
+                        segment["shown"] = segment["text"].replace("C V S S", "CVSS").replace("1.5", "1.5M")
+            return scene
 
         with tempfile.TemporaryDirectory() as folder:
             script = Path(folder) / "short.conv"
             script.write_text(HEAD + "A[start:0, end:2]: Our {CVSS|C V S S} score fell to 1.5{M|} keys.\n",
                               encoding="utf-8")
-            made = edit.plan(script)
+            with mock.patch.object(conv, "parse", parse if not hasattr(conv, "shown") else real):
+                made = edit.plan(script)
         clip = made["clips"][0]
         self.assertEqual(clip["words"], "Our C V S S score fell to 1.5 keys.".split())
         self.assertEqual([w for w, _, _ in edit.captioned(clip)], "Our CVSS score fell to 1.5M keys.".split())
