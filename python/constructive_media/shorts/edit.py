@@ -44,7 +44,8 @@ How it is made, in one pass of ffmpeg:
   stem), with `under:DB` the recording's own sound that far below it; `[sound best]` (or a new `[source]`) is the
   recording's own again.
 - **Captions.** Each line's words, drawn by Pillow, in the script's words (so a word mended in the script is
-  mended on screen). `pop` and `lines`: pieces of three and of eight words, the longest word of each in
+  mended on screen), as they are written: `{CVSS|C V S S}` is shown "CVSS", timed by the words said
+  (`shown_words`, `captioned`); what is shown and not said (`1.5{M|}`) is told (`unsaid`). `pop` and `lines`: pieces of three and of eight words, the longest word of each in
   `highlight:`. `card` and `chip` (constructive_media.captions): up to three words at a time, the word being
   said in `accent:`, with `box:`, `upper`, `at:` and `shade:`. Then `size:`, `colour:` and `font:` for all.
   With no `at:` written, captions over the whole picture go in the larger band it leaves (`fit.band`).
@@ -217,7 +218,8 @@ def plan(script: str | Path, *, video: str | Path | None = None,
         clips.append({"line": item["line"], "who": item["speaker"], "source": source, "take": take,
                       "start": float(o["start"]),
                       "end": float(o["end"]), "a": float(o.get("in", o["start"])),
-                      "b": float(o.get("out", o["end"])), "words": said, "keys": item.get("keys", []),
+                      "b": float(o.get("out", o["end"])), "words": said, "shown": shown_words(item["segments"]),
+                      "keys": item.get("keys", []),
                       "inline": _inline_frames(item),
                       "overlays": [(word, written + k, data)
                                    for k, (word, data) in enumerate(_inline_frames(item, "overlay"))],
@@ -572,6 +574,66 @@ def timed(words: Sequence[str], start: float, end: float,
             starts[k] = max(min(starts[k], (starts[k + 1] if k + 1 < len(starts) else end) - NEXT_WORD), start)
         found = [(a, min(max(b, a + NEXT_WORD), end)) for a, (_, b) in zip(starts, found)]  # type: ignore[misc]
     return found  # type: ignore[return-value]
+
+
+def shown_words(segments: Sequence[dict[str, Any]]) -> list[tuple[str, tuple[int, int] | None, str]]:
+    """A line's words as they are shown on the screen (a text piece's `shown`, `{CVSS|C V S S}` written in the
+    script), each with the said words it stands for, (first, last + 1) in the line's said words, or None for a word
+    shown and not said; and what of it is shown and not said (`1.5{M|}` shows "1.5M" for "1.5": "M"). A said word
+    that is not shown (`{|um}`) has no caption."""
+    from difflib import SequenceMatcher
+
+    out: list[tuple[str, tuple[int, int] | None, str]] = []
+    at = 0
+    for segment in segments:
+        if segment["type"] != "text":
+            continue
+        said = segment["text"].split()
+        shown = (segment.get("shown") or segment["text"]).split()
+        matched = SequenceMatcher(None, [_bare(w) for w in said], [_bare(w) for w in shown], autojunk=False)
+        for tag, a0, a1, b0, b1 in matched.get_opcodes():
+            if tag == "equal":
+                out += [(shown[b0 + k], (at + a0 + k, at + a0 + k + 1), "") for k in range(b1 - b0)]
+            elif tag == "insert":
+                out += [(word, None, word) for word in shown[b0:b1]]
+            elif tag == "replace":
+                # The words shown stand for the words said together, each for its share of them in order.
+                heard, many = _bare("".join(said[a0:a1])), b1 - b0
+                for k in range(many):
+                    first = a0 + k * (a1 - a0) // many
+                    last = max(a0 + (k + 1) * (a1 - a0) // many, first + 1)
+                    written = shown[b0 + k]
+                    plain = re.sub(r"[^\w]", "", written)            # as written, its case kept
+                    extra = plain[len(heard):] if many == 1 and _bare(written).startswith(heard) else ""
+                    out.append((written, (at + first, at + min(last, a1)), extra))
+        at += len(said)
+    return out
+
+
+def captioned(clip: dict[str, Any]) -> list[tuple[str, float, float]]:
+    """A line's words as they are shown, each with when it is said in the recording (start, end): the said words it
+    stands for, or, shown and not said, the moment the word before it ends (the next one starts, at the line's
+    start). Timed by `timed` (or the line's letters)."""
+    said = clip.get("timed") or timed(clip["words"], clip["start"], clip["end"])
+    shown = clip.get("shown")
+    if shown is None:
+        return [(w, a, b) for w, (a, b) in zip(clip["words"], said)]
+    out: list[tuple[str, float, float]] = []
+    for n, (word, stands, _) in enumerate(shown):
+        if stands is not None and stands[0] < len(said):
+            out.append((word, said[stands[0]][0], said[min(stands[1], len(said)) - 1][1]))
+            continue
+        if out:
+            out.append((word, out[-1][2], out[-1][2]))
+            continue
+        after = next((said[t[0]][0] for _, t, _ in shown[n + 1:] if t is not None and t[0] < len(said)), clip["start"])
+        out.append((word, after, after))
+    return out
+
+
+def unsaid(clip: dict[str, Any]) -> list[str]:
+    """What a line shows that is not said: whole words (`{million|}`), and the shown part of a word (`1.5{M|}`)."""
+    return [extra if extra != word else word for word, _, extra in clip.get("shown") or () if extra]
 
 
 def word_time(clip: dict[str, Any], word: int) -> float:
@@ -1353,7 +1415,8 @@ def render(script: str | Path, target: str | Path, *, video: str | Path | None =
             "timed_by": made["timed_by"], "names": len(made["names"]), "overlays": len(made["overlays"]),
             "looks": made["looks"],
             "joins": [c["join"] for c in clips[1:]], "keys": len(keys), "framed": framed, "notes": notes,
-            "graded": graded_told, "settled": settled_told}
+            "graded": graded_told, "settled": settled_told,
+            "unsaid": [{"line": c["line"], "words": unsaid(c)} for c in clips if unsaid(c)]}
     if dubbed_told:
         told["dubbed"] = dubbed_told
     if shot is not None:
@@ -1643,10 +1706,10 @@ def caption_pieces(made: dict[str, Any]) -> list[tuple[float, float, str]]:
     most = CAPTION_WORDS.get(made["captions"].get("style", "pop"), 3)
     out = []
     for clip in made["clips"]:
-        words = clip["words"]
+        shown = captioned(clip)
+        words, said = [w for w, _, _ in shown], [(a, b) for _, a, b in shown]
         if not words:
             continue
-        said = clip.get("timed") or timed(words, clip["start"], clip["end"])
         for i in range(0, len(words), most):
             last = min(i + most, len(words)) - 1
             first, until = said[i][0], said[last][1]
@@ -1671,9 +1734,8 @@ def caption_words(made: dict[str, Any]) -> list[Any]:
     kind = style.get("style", "pop")
     out = []
     for clip in made["clips"]:
-        said = clip.get("timed") or timed(clip["words"], clip["start"], clip["end"])
         placed = [{"start": clip["at"] + a - clip["a"], "end": clip["at"] + b - clip["a"], "text": w}
-                  for w, (a, b) in zip(clip["words"], said)]
+                  for w, a, b in captioned(clip)]
         for caption in drawn.captions(placed, style=kind, start=clip["at"], end=clip["at"] + clip["seconds"],
                                       max_words=CAPTION_WORDS.get(kind, 3), max_chars=CAPTION_LETTERS,
                                       uppercase=bool(style.get("upper", kind == "card"))):
