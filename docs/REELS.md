@@ -21,7 +21,9 @@ up; it asks no other model anything.
 it where it cuts (a cut is where the picture changes as much as at a cut in an edited film *and* the
 camera's move could not be followed from the frame before, so a quick pan is not a cut). Faces are looked
 for twice a second. A second copy of a file (the same size and bytes, as a sync service's conflicted copy
-is) and an empty file are left out, and the notes say so.
+is) and an empty file are left out, and the notes say so. A film the engine made is not footage: a reel or
+a short with its script beside it (`.reel`, `.conv`) or its small copy (`.small.mp4`) is passed over, so a
+folder of shorts beside the footage does not end up in its reel.
 
 Each shot is looked at three seconds at a time, half a second apart, and graded on five things, each
 from 0 to 1:

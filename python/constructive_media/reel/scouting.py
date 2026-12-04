@@ -95,7 +95,8 @@ class ScoutError(RuntimeError):
 def videos(folders: Sequence[str | Path]) -> tuple[list[Path], list[str]]:
     """The video files under some folders (or files), in order, and notes on any left out: a second copy of
     a file (the same size and bytes, as a sync service's conflicted copy is) is scouted once, an empty file
-    not at all, and a reel this made (with its script beside it) is not footage."""
+    not at all, and a film the engine made (`_a_reel`: a reel or short with its script or small copy
+    beside it) is not footage."""
     found: list[Path] = []
     for folder in folders:
         root = Path(folder).expanduser()
@@ -124,9 +125,11 @@ def videos(folders: Sequence[str | Path]) -> tuple[list[Path], list[str]]:
 
 
 def _a_reel(path: Path) -> bool:
-    """A reel this made (its script beside it), or its small copy: not footage."""
-    stem = path.stem[: -len(".small")] if path.stem.endswith(".small") else path.stem
-    return (path.parent / f"{stem}.reel").is_file()
+    """A film the engine made, not footage: a reel or a short with its script beside it (`.reel`, `.conv`),
+    one with a small copy beside it (`--preview`), or that small copy."""
+    if path.stem.endswith(".small"):
+        return True
+    return any((path.parent / f"{path.stem}{ending}").exists() for ending in (".reel", ".conv", ".small.mp4"))
 
 
 def _same(a: Path, b: Path) -> bool:

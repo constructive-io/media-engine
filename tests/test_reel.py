@@ -206,9 +206,14 @@ class Grading(unittest.TestCase):
             (Path(folder) / "clip (conflicted copy).mp4").write_bytes(b"x" * 5000)
             (Path(folder) / "other.mov").write_bytes(b"y" * 5000)
             (Path(folder) / "notes.txt").write_text("not a video")
+            (Path(folder) / "empty.mp4").write_bytes(b"")
+            made = Path(folder) / "shorts"
+            made.mkdir()
+            for name in ("short.mp4", "short.conv", "reel.mp4", "reel.reel", "cut.mp4", "cut.small.mp4"):
+                (made / name).write_bytes(name.encode())
             kept, notes = scouting.videos([folder])
         self.assertEqual(sorted(p.name for p in kept), ["clip (conflicted copy).mp4", "other.mov"])
-        self.assertEqual(len(notes), 1)
+        self.assertEqual(len(notes), 2)
 
 
 @unittest.skipUnless(HAVE_NUMPY, "numpy is needed")
