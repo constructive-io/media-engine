@@ -210,10 +210,11 @@ def _place(m: dict[str, Any], seconds: float, reel: Reel, finder: Any) -> Shot:
     span = seconds * speed
     low, high = m.get("shot_start", m["start"]), m.get("shot_end", m["end"])
     if high - low < span:
-        speed = max(0.25, (high - low) / seconds)
-        span = seconds * speed
+        # A shot shorter than its hold is slowed to fill it, so the cut after it stays on the beat.
+        speed = max(0.1, (high - low) / seconds)
+        span = min(seconds * speed, high - low)
     centre = m.get("best", (m["start"] + m["end"]) / 2)
-    start = min(max(centre - span / 2, low), high - span)
+    start = max(low, min(centre - span / 2, high - span))
     shot = Shot(file=m["file"], start=round(start, 3), end=round(start + span, 3), speed=round(speed, 3))
     framed = frame(m, shot, reel.size, finder)
     shot.follow, shot.zoom, shot.x, shot.y = framed["follow"], framed["zoom"], framed["x"], framed["y"]
@@ -262,17 +263,14 @@ def faces_in(file: str | Path, start: float, seconds: float, picture: tuple[int,
     from PIL import Image
 
     from ..video import pixels
-    from .scouting import FACE_SIDE, SMALLEST_FACE, SURE_FACE
+    from .scouting import FACE_SIDE, SMALLEST_FACE, SURE_FACE, faces_of
 
     scale = FACE_SIDE / max(picture)
     size = (max(2, round(picture[0] * scale / 2) * 2), max(2, round(picture[1] * scale / 2) * 2))
     out = []
     for k, raw in enumerate(ffmpeg.frames(file, fps=LOOKS, size=size, start_s=start, seconds=seconds,
                                           hardware=True)):
-        try:
-            found = finder.faces(Image.fromarray(pixels.image(raw, *size)))
-        except Exception:   # noqa: BLE001 - a frame that cannot be looked at has no one in it
-            found = []
+        found = faces_of(finder, Image.fromarray(pixels.image(raw, *size)))
         out.append((k / LOOKS, [(float(f.x + f.w / 2), float(f.y + f.h / 2), float(f.h)) for f in found
                                 if f.score >= SURE_FACE and f.h >= SMALLEST_FACE]))
     return out
@@ -397,6 +395,10 @@ def render(reel: Reel, target: str | Path, *, beside: str | Path | None = None, 
             music = Path(beside or ".") / music     # the music is named from the script's folder
     if music is not None and not music.exists():
         raise ReelError(f"the music {music} is not there")
+    sources = {reel.where(shot.file, beside).resolve() for shot in reel.shots} | ({music.resolve()} if music else set())
+    for written in (target, target.with_name(target.stem + ".small.mp4")):
+        if written.resolve() in sources:
+            raise ReelError(f"{written} is one of the reel's own clips or its music: write the reel somewhere else")
     work = Path(tempfile.mkdtemp(prefix="reel-"))
     try:
         parts = []

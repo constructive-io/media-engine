@@ -147,7 +147,11 @@ def _place(at: float, to: float | None) -> str:
 
 
 def _quoted(text: str) -> str:
-    return text if text and all(c not in text for c in " \t\"'#[]") else '"' + text.replace('"', '\\"') + '"'
+    """A path as a script writes it: bare, or in double quotes (a backslash and a quote escaped) when it has
+    anything a shot's line would read otherwise."""
+    if text and all(c not in text for c in " \t\"'#[]\\"):
+        return text
+    return '"' + text.replace("\\", "\\\\").replace('"', '\\"') + '"'
 
 
 def parse(text: str) -> Reel:

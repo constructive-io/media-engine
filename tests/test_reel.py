@@ -266,6 +266,14 @@ class Cutting(unittest.TestCase):
         framed = cut.placed({"x": 0.5, "y": 0.4, "h": 0.04}, (1920, 1080), cut.window((1920, 1080), (1080, 1920)))
         self.assertEqual(framed["zoom"], cut.CLOSEST)
 
+    def test_a_long_hold_stays_inside_a_short_shot(self):
+        moment = {"file": "a.mp4", "start": 3.0, "end": 4.0, "shot_start": 3.0, "shot_end": 4.0, "best": 3.5,
+                  "fps": 30.0, "size": [1080, 1920], "score": 0.9, "shows": []}
+        shot = cut._place(moment, 4.1, script.Reel(), None)
+        self.assertGreaterEqual(shot.start, 3.0)
+        self.assertLessEqual(shot.end, 4.0)
+        self.assertAlmostEqual(shot.seconds, 4.1, delta=0.01)
+
     def test_with_no_face_the_frame_goes_where_there_is_most(self):
         moment = {"columns": [0.1] * 18 + [1.0] * 6, "face_x": None}
         self.assertGreater(cut.across(moment, (1920, 1080), cut.window((1920, 1080), (1080, 1920))), 0.8)
@@ -302,6 +310,20 @@ clip-3.mp4 0:01.00-0:02.00 x:-0.5->0.5 y:0.2->0
         again = script.parse(script.write(reel))
         self.assertEqual([vars(s) | {"note": ""} for s in again.shots], [vars(s) | {"note": ""} for s in reel.shots])
         self.assertEqual((again.music, again.music_from, again.footage), (reel.music, reel.music_from, reel.footage))
+
+    def test_odd_file_names_read_back_as_written(self):
+        for name in ("take\\1.mp4", 'my "clip".mov', "a b/c #2.mp4", "[x].mp4"):
+            reel = script.Reel(shots=[script.Shot(file=name, start=1.0, end=2.0)])
+            self.assertEqual(script.parse(script.write(reel)).shots[0].file, name)
+
+    def test_a_reel_never_writes_over_its_own_clip(self):
+        with tempfile.TemporaryDirectory() as folder:
+            clip = Path(folder) / "clip.mp4"
+            clip.write_bytes(b"footage")
+            reel = script.Reel(shots=[script.Shot(file=str(clip), start=0.0, end=1.0)])
+            with self.assertRaises(cut.ReelError):
+                cut.render(reel, clip)
+            self.assertEqual(clip.read_bytes(), b"footage")
 
     def test_every_wrong_line_is_named(self):
         with self.assertRaises(script.ScriptError) as said:

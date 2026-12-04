@@ -38,6 +38,7 @@ import json
 import math
 import os
 import statistics
+import tempfile
 from collections.abc import Callable, Iterator, Sequence
 from pathlib import Path
 from typing import Any
@@ -126,14 +127,22 @@ def _a_reel(path: Path) -> bool:
 
 
 def _same(a: Path, b: Path) -> bool:
-    """Two files of one size are one when their first and last megabyte match too."""
+    """Two files of one size are one when every byte matches: the first and last megabyte first, which tells
+    most apart at once."""
     with open(a, "rb") as one, open(b, "rb") as two:
         if one.read(1 << 20) != two.read(1 << 20):
             return False
         size = a.stat().st_size
         one.seek(max(0, size - (1 << 20)))
         two.seek(max(0, size - (1 << 20)))
-        return one.read() == two.read()
+        if one.read() != two.read():
+            return False
+        one.seek(0)
+        two.seek(0)
+        while chunk := one.read(1 << 22):
+            if chunk != two.read(1 << 22):
+                return False
+        return True
 
 
 def shown_size(path: str | Path, probe: Any) -> tuple[int, int]:
@@ -195,17 +204,28 @@ def read(path: str | Path, *, finder: Any = None, rate: float = RATE) -> dict[st
     # the picture could not be followed from the frame before as well.
     starts = [s for s in starts if s < len(samples) and samples[s]["sure"] < LOST_SURE]
     seconds = count / rate
-    return {"file": str(path), "size": [width, height], "fps": probe.fps or 0.0,
+    return {"file": str(Path(path).expanduser().resolve()), "size": [width, height], "fps": probe.fps or 0.0,
             "seconds": round(probe.duration_s or seconds, 3), "cuts": [round(s / rate, 3) for s in starts],
             "samples": samples}
 
 
-def _faces(finder: Any, picture: Any) -> list[list[float]]:
-    """The faces in a frame as [middle x, middle y, height], shares of the frame; none when it cannot be told."""
+def faces_of(finder: Any, picture: Any) -> list[Any]:
+    """The faces a finder sees in a Pillow picture: by its `faces` when it has one, else by the slot's own
+    `find` on the picture written to a file. None found when it cannot be looked at."""
     try:
-        found = finder.faces(picture) if hasattr(finder, "faces") else []
+        if hasattr(finder, "faces"):
+            return list(finder.faces(picture))
+        with tempfile.TemporaryDirectory(prefix="reel-faces-") as work:
+            held = Path(work) / "frame.png"
+            picture.save(held)
+            return list(finder.find([held])[0])
     except Exception:   # noqa: BLE001 - a frame that cannot be looked at has no one in it
         return []
+
+
+def _faces(finder: Any, picture: Any) -> list[list[float]]:
+    """The faces in a frame as [middle x, middle y, height], shares of the frame."""
+    found = faces_of(finder, picture)
     return [[round(float(f.x + f.w / 2), 4), round(float(f.y + f.h / 2), 4), round(float(f.h), 4)]
             for f in found if f.score >= SURE_FACE]
 
@@ -225,7 +245,7 @@ def stretches(clip: dict[str, Any], rate: float = RATE) -> list[dict[str, Any]]:
         start = a
         while start + span <= b + 1e-6:
             first, last = round(start * rate), min(len(samples), round((start + span) * rate))
-            measured = measure(samples[first:last], rate)
+            measured = measure(samples[first:last], rate, tall=clip["size"][1] / clip["size"][0])
             measured.update({"shot": shot, "start": round(start, 3), "end": round(start + span, 3),
                              "shot_start": round(a, 3), "shot_end": round(b, 3)})
             out.append(measured)
@@ -233,15 +253,16 @@ def stretches(clip: dict[str, Any], rate: float = RATE) -> list[dict[str, Any]]:
     return out
 
 
-def measure(samples: Sequence[dict[str, Any]], rate: float = RATE) -> dict[str, Any]:
+def measure(samples: Sequence[dict[str, Any]], rate: float = RATE, *, tall: float = 9 / 16) -> dict[str, Any]:
     """What a run of samples shows, as single numbers: the middle of each still measure, how the camera
     moved (its speed and how far it strayed from a smooth path, in frame widths a second, and the share of
-    frames where the move was lost), and the faces."""
+    frames where the move was lost), and the faces. `tall` is the picture's height over its width, so that an
+    up-and-down move is counted in frame widths too."""
     def middle(key: str) -> float:
         return float(statistics.median(s[key] for s in samples))
 
     vx = [s["dx"] * rate for s in samples[1:]]
-    vy = [s["dy"] * rate * 9 / 16 for s in samples[1:]]
+    vy = [s["dy"] * rate * tall for s in samples[1:]]
     smooth_x, smooth_y = _smooth(vx), _smooth(vy)
     shake = math.sqrt(statistics.fmean([(a - b) ** 2 + (c - d) ** 2
                                         for a, b, c, d in zip(vx, smooth_x, vy, smooth_y)])) if vx else 0.0
@@ -381,16 +402,19 @@ def rank(found: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
     ranked: list[dict[str, Any]] = []
     used: dict[str, int] = {}
     left = sorted(good, key=lambda m: -m["score"])
+    # How alike each one left is to the most alike already ranked, brought up to date as each is ranked.
+    near = {id(m): 0.0 for m in left}
     while left:
         def worth(m: dict[str, Any]) -> float:
-            near = max((alike(m["signature"], r["signature"]) for r in ranked), default=0.0)
-            return m["score"] - ALIKE_COST * max(0.0, near - 0.5) - SAME_CLIP_COST * used.get(m["file"], 0)
+            return m["score"] - ALIKE_COST * max(0.0, near[id(m)] - 0.5) - SAME_CLIP_COST * used.get(m["file"], 0)
 
         best = max(left, key=worth)
         best["rank_worth"] = round(worth(best), 4)
         ranked.append(best)
         used[best["file"]] = used.get(best["file"], 0) + 1
         left.remove(best)
+        for m in left:
+            near[id(m)] = max(near[id(m)], alike(m["signature"], best["signature"]))
     return ranked + bad
 
 
