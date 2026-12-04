@@ -122,6 +122,7 @@ class Choosing(unittest.TestCase):
         with self.assertRaisesRegex(EditError, "cut from take panel-01, so it takes no other recording"):
             plan("HOST[start:1, end:2]: one\n", shoot(), video="talk.mp4")
 
+    @unittest.skipUnless(HAVE_NUMPY, "numpy is needed")
     def test_a_microphone_by_mic_then_wear_then_loudest_then_the_cameras_own(self):
         levels = {"LAV1": loud_between(9.0, 10.0), "LAV2": loud_between(3.0, 4.5)}
         made = shoot(levels=lambda r: levels.get(r.label))
