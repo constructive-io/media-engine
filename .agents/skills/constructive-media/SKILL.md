@@ -1,6 +1,6 @@
 ---
 name: constructive-media
-description: Constructive Media — one engine for video, images, audio and voice, driven by the `media` command line with its state in PostgreSQL. Use when asked to "render a .conv", "turn a script into audio", "make a voiced scene", "say this script", "say this in a voice", "give a persona a voice", "clone a voice", "audition a voice", "blend two voices", "mix voices", "make a new voice from two", "make a quick voice", "a fast voice for talking", "mimic a voice", "use Kokoro", "say this recording in another voice", "revoice a recording", "ADR", "replace the dialogue in a video", "fix bad audio in a video", "clean voices for each person in a video", "make stems for each speaker", "convert a voice", "talk in a cloned voice", "take a voice out of a song", "separate a voice from music", "remove the music from under a voice", "remove filler words", "cut the ums out of a recording", "add captions", "burn in subtitles", "caption a video", "TikTok-style captions", "word-by-word captions", "clean up a talk", "turn a recording into a script", "write a recording as a .conv", "who is speaking in this recording", "recognise a voice", "evaluate a speech model", "compare transcription models", "say numbers and acronyms properly", "preview how a line will be said", "make a narrated deck", "film a deck", "turn a script into a video", "make a walkthrough video", "narrate a document", "add a voice library", "set up the media engine", "ingest footage", "transcribe recordings", "find the best takes", "make a cut", "render a cut", "generate an image", "generate a video", "make a picture from a prompt", "lip sync a video", "make a face say a recording", "make a picture talk", "use LatentSync", "find the best moments in a video", "find highlights", "what is worth clipping", "make TikTok clips from a talk", "find the hook", "make a music visualizer", "visualize a song", "a 3D scene that moves with the music", "make visuals for a podcast", "use Vim3D", "render a scene", "render a 3D scene", "render with Blender", "use Cycles", "use EEVEE", "render frames", "preview a 3D scene", "render a glTF", "render USD", "export a Vim3D scene to Blender", "split a render across machines", "make a vertical video", "reframe to 9:16", "crop a video for TikTok", "follow the speaker", "make a video tall", "write a 3D scene from a prompt", "make shorts", "cut a TikTok", "edit a short", "zoom in on a line", "add a push-in", "pan across", "add a dissolve", "add a J-cut", "change who the frame follows", "re-render a short", "make Reels from a video", "find the best moments in a video", "cut clips from a podcast", "vertical video", "make a scene from a description", "generate a Vim3D scene", "talk to a model", "have a voice conversation", "measure the voice latency", "tag faces in photos", "recognize family members in photos", "organize old photos", "date old photos", "rename photos by date", "sort my photos", "find duplicate photos", "remove duplicate photos", "open the photos page", or to choose a model, an adapter or a plugin for the engine.
+description: Constructive Media — one engine for video, images, audio and voice, driven by the `media` command line with its state in PostgreSQL. Use when asked to "render a .conv", "turn a script into audio", "make a voiced scene", "say this script", "say this in a voice", "give a persona a voice", "clone a voice", "audition a voice", "blend two voices", "mix voices", "make a new voice from two", "make a quick voice", "a fast voice for talking", "mimic a voice", "use Kokoro", "say this recording in another voice", "revoice a recording", "ADR", "replace the dialogue in a video", "fix bad audio in a video", "clean voices for each person in a video", "make stems for each speaker", "convert a voice", "talk in a cloned voice", "take a voice out of a song", "separate a voice from music", "remove the music from under a voice", "remove filler words", "cut the ums out of a recording", "add captions", "burn in subtitles", "caption a video", "TikTok-style captions", "word-by-word captions", "clean up a talk", "turn a recording into a script", "write a recording as a .conv", "who is speaking in this recording", "recognise a voice", "evaluate a speech model", "compare transcription models", "say numbers and acronyms properly", "preview how a line will be said", "make a narrated deck", "film a deck", "turn a script into a video", "make a walkthrough video", "narrate a document", "add a voice library", "set up the media engine", "ingest footage", "transcribe recordings", "find the best takes", "make a cut", "render a cut", "generate an image", "generate a video", "make a picture from a prompt", "lip sync a video", "make a face say a recording", "make a picture talk", "use LatentSync", "find the best moments in a video", "find highlights", "what is worth clipping", "make TikTok clips from a talk", "find the hook", "make a music visualizer", "visualize a song", "a 3D scene that moves with the music", "make visuals for a podcast", "use Vim3D", "render a scene", "render a 3D scene", "render with Blender", "use Cycles", "use EEVEE", "render frames", "preview a 3D scene", "render a glTF", "render USD", "export a Vim3D scene to Blender", "split a render across machines", "make a vertical video", "reframe to 9:16", "crop a video for TikTok", "follow the speaker", "make a video tall", "write a 3D scene from a prompt", "make shorts", "cut a TikTok", "edit a short", "zoom in on a line", "add a push-in", "pan across", "add a dissolve", "add a J-cut", "change who the frame follows", "re-render a short", "make Reels from a video", "make a vibes reel", "cut footage to music", "find the good shots in my footage", "which shots are good", "make a b-roll reel", "cut on the beat", "find the best moments in a video", "cut clips from a podcast", "vertical video", "make a scene from a description", "generate a Vim3D scene", "talk to a model", "have a voice conversation", "measure the voice latency", "tag faces in photos", "recognize family members in photos", "organize old photos", "date old photos", "rename photos by date", "sort my photos", "find duplicate photos", "remove duplicate photos", "open the photos page", or to choose a model, an adapter or a plugin for the engine.
 compatibility: Python 3.11+, PostgreSQL 17+ with pgvector, pgpm, ffmpeg, whisper.cpp; Chrome or Chromium for video of a page
 metadata:
   author: constructive-io
@@ -41,6 +41,9 @@ goes in, and a mixed recording comes out.
   [Pictures and video from a description](#pictures-and-video-from-a-description).
 - **Talking with a model:** a page that hears, answers and speaks, and how
   long it makes someone wait. See [Talk with a model](#talk-with-a-model).
+- **Reels from footage:** the best-looking moments of a folder of clips found
+  and cut to music on the beat, 9:16, as an editable script. See
+  [Reels from a folder of footage](#reels-from-a-folder-of-footage).
 - **Photographs:** a folder of old family photographs dated, the faces in
   them found, grouped and named, and the photographs copied or renamed into
   order. See [Photographs](#photographs-dated-faces-named-put-in-order).
@@ -930,6 +933,32 @@ media shorts talk.mp4 out/ --aspect original --longest 90
   the short from there (`<overlay …>` in a line: from that word); `at:` is a
   corner or side (`top-right`, `bottom`, `middle`, …) or `X/Y` shares. Look at a
   frame to check it sits clear of the captions and the name card.
+
+## Reels from a folder of footage
+
+```sh
+media reel scout footage/ picks/                                  # ranked moments, contact.jpg, rejects.jpg
+media reel make picks/ reel.mp4 --music bed.mp3 --length 30       # cut on the beats, 9:16, reel.reel beside it
+media reel render reel.reel                                       # made again after editing the script
+```
+
+- **Scout first, and look at the sheet.** `contact.jpg` shows the best moments
+  with their grades and what they show; `rejects.jpg` what was left out and why
+  (blurred, too dark, blown out, shaking, whip pan, nothing in it). The grades
+  are pixels and motion, not taste: a floor with sparkly shoes, or crew fixing a
+  light, can pass. Several reels from one scout cost no second look.
+- **The music decides the cuts.** Holds are whole beats, half a second to two;
+  the reel starts on a bar's first beat where the music is near its loudest
+  (`--music-from` to choose) and ends on one near `--length`, the music fading.
+  A bed with a clear beat cuts best.
+- **Edit the `.reel`, not the film.** A shot a line: `FILE IN-OUT follow:centre
+  zoom:Z x:X y:Y` (`x:-0.4->0.2` slides the window; `follow:fit` shows the
+  whole picture; `speed:0.5` is slow motion). Keep a shot's length to keep the
+  cuts on the beat; delete a line to drop a shot. See [docs/REELS.md](../../../docs/REELS.md).
+- **Check frames before calling it done**: pull a still every second and look
+  for a face cut off or a shot that should not be there.
+- **The people are people.** Use footage whose people agreed to be filmed, and
+  keep a reel private until they would be glad to see it.
 
 ## A face made to say a recording
 
