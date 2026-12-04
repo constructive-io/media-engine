@@ -293,6 +293,22 @@ The example shows both marks; in a real short show one at a time. On a captioned
 them covers the picture and makes both hard to read. Leave `[name …]` out of a short with captions, and
 use a name card where the captions are off (`[captions off]`) or before they start.
 
+### Words written one way and said another
+
+A script may write a word as it is shown and as it is said, `{written|said}` (the format's inline form): a film's
+script written to be said keeps the caption's spelling beside it.
+
+```
+HOST[start:9:15.66, end:9:24.68]: Our {CVSS|C V S S} score fell {19x|nineteen times}.
+HOST[start:1:44.6, end:1:52]: There were 1.5{M|} API keys exposed.
+```
+
+The captions show the written words, each timed by the words said for it: "CVSS" while "C V S S" is said, "19x"
+for "nineteen times". A word said and not written (`{|um}`) has no caption. What is shown and not said, a whole word
+(`{million|}`) or part of one (`1.5{M|}`, said "1.5"), is shown with the word before it, and the render lists it
+(`line 12: shown and not said, check it reads right: M`), since the sound will not say it. Keys and marks at a word
+count the words said.
+
 ### A show's look, in one file
 
 When every short of a show has the same captions, name cards and logo, keep them in a look, a small file
@@ -430,6 +446,7 @@ captions, over them and under the name cards.
 | move the captions up or down | `at:0.6`, a share of the height from the top (`card` and `chip` sit at `0.7`), or `at:upper`, `middle`, `lower` |
 | say who is talking | `[name Jo Example \| Host, Example Studio for:3]`: a name card from here for 3 s; `at:` (`upper` unless said), `accent:` (the captions' unless said), `colour:`, `box:` (the bar set off behind it, white unless said), `font:`, `upper:no`. Inside a line, `<name …>` shows it from that word |
 | time the captions by the words | a words file beside the recording (`talk.words.json` for `talk.mp4`), or `--transcribe` once to make it |
+| a caption spelt otherwise than it is said | `{CVSS\|C V S S}`, `{19x\|nineteen times}`; `1.5{M\|}` shows what the speaker swallowed, and the render lists it |
 | a show's look, kept in one file | `[look ../looks/show.look]`; marks after it win |
 | how every name card after it looks | `[names for:3 at:0.07 accent:#e4572e]`: a name card's options, without the name |
 | a logo in a corner | `[overlay logo.png at:top-right size:0.12]`; `for:`, `opacity:`, `at:0.8/0.1`; `[overlay off]` takes it off |

@@ -988,6 +988,11 @@ media shorts talk.mp4 out/ --aspect original --longest 90
   colours there, not in the engine. Captions are timed by when each word was
   said when the recording has a words file beside it (`talk.words.json`);
   `media shorts render … --transcribe` makes it once. The render says which.
+- **A caption that should read otherwise than it is said**: write the line
+  `{written|said}` (`{CVSS|C V S S}`, `{86%|eighty six percent}`) instead of
+  rewriting it for the screen; the captions show the written form timed by the
+  said one. A word the speaker swallowed that the screen should show (`1.5M` said
+  "1.5") is `1.5{M|}`; the render lists every such word: check each.
 - **Captions or a name card, not both at once.** On a short, the moving
   captions are what help people follow what is said; a name card on top of
   them covers the picture and is hard to read. Leave `[name …]` out of a
