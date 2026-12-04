@@ -20,7 +20,7 @@ as they are. Some stretches are left out whatever else they have, each with why:
 shaking, a whip pan, or nothing in the picture to look at (a floor, a wall, the inside of a pocket).
 
 The best stretch of each shot is kept, and more of a long one, never two that overlap. They are ranked by
-grade with variety weighed in: a moment that looks like one already ranked above it (`look.alike`), or comes
+grade with variety weighed in: a moment that looks like one already ranked above it (`alike`), or comes
 from a clip already used, waits its turn. What is written in the folder:
 
 | File | What it is |
@@ -378,14 +378,12 @@ def rank(found: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
     already ranked from its clip, is highest. Those left out (`why_not`) come last, by grade."""
     good = [m for m in found if not m["why_not"]]
     bad = sorted((m for m in found if m["why_not"]), key=lambda m: -m["score"])
-    from . import look
-
     ranked: list[dict[str, Any]] = []
     used: dict[str, int] = {}
     left = sorted(good, key=lambda m: -m["score"])
     while left:
         def worth(m: dict[str, Any]) -> float:
-            near = max((look.alike(m["signature"], r["signature"]) for r in ranked), default=0.0)
+            near = max((alike(m["signature"], r["signature"]) for r in ranked), default=0.0)
             return m["score"] - ALIKE_COST * max(0.0, near - 0.5) - SAME_CLIP_COST * used.get(m["file"], 0)
 
         best = max(left, key=worth)
@@ -394,6 +392,14 @@ def rank(found: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
         used[best["file"]] = used.get(best["file"], 0) + 1
         left.remove(best)
     return ranked + bad
+
+
+def alike(a: Any, b: Any) -> float:
+    """How alike two moments' signatures (`look.still`) are: 1 the same picture, about 0.5 or less two
+    different ones."""
+    if a is None or b is None:
+        return 0.0
+    return float(sum(float(x) * float(y) for x, y in zip(a, b)))
 
 
 def scout(folders: Sequence[str | Path], out: str | Path, *, count: int = 24, faces: bool = True,

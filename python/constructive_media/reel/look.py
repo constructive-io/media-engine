@@ -96,13 +96,6 @@ def _signature(grey: np.ndarray, hue: np.ndarray, saturation: np.ndarray) -> np.
     return both / (np.linalg.norm(both) or 1.0)
 
 
-def alike(a: Any, b: Any) -> float:
-    """How alike two signatures are: 1 the same picture, about 0.5 or less two different ones."""
-    if a is None or b is None:
-        return 0.0
-    return float(np.dot(np.asarray(a), np.asarray(b)))
-
-
 @dataclass
 class Step:
     """How the picture changed since the frame before. A slide is a share of the frame's width and height

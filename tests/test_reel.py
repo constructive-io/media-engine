@@ -88,13 +88,13 @@ class Looking(unittest.TestCase):
     def test_alike_pictures_have_alike_signatures(self):
         import numpy as np
 
-        from constructive_media.reel import look
+        from constructive_media.reel import look, scouting
 
         a = look.still(board())
         b = look.still(np.clip(board().astype(int) + 10, 0, 255).astype(np.uint8))
         c = look.still(np.dstack([np.tile(np.linspace(0, 255, 320, dtype=np.uint8), (180, 1))] * 3))
-        self.assertGreater(look.alike(a.signature, b.signature), 0.95)
-        self.assertLess(look.alike(a.signature, c.signature), look.alike(a.signature, b.signature))
+        self.assertGreater(scouting.alike(a.signature, b.signature), 0.95)
+        self.assertLess(scouting.alike(a.signature, c.signature), scouting.alike(a.signature, b.signature))
 
     def test_columns_show_where_the_interest_is(self):
         import numpy as np

@@ -9,7 +9,7 @@
   bar near the length asked for, so the reel ends on a beat as the music fades.
 - **Which, in what order.** Only moments graded at least ENOUGH of the best (a reel short of them holds each
   longer). The best moment first and the second best last. Between them the rest in rank
-  order, except that no shot follows one from the same clip, or one it looks like (`look.alike`), while
+  order, except that no shot follows one from the same clip, or one it looks like (`scouting.alike`), while
   another will do.
 - **Where in each moment.** The stretch the hold needs, around the moment's sharpest frame, inside its shot.
   Footage made at 48 frames a second or more plays a smooth move or a lively moment at half speed.
@@ -68,7 +68,7 @@ def holds(period: float) -> dict[str, int]:
 def order(moments: Sequence[dict[str, Any]], count: int) -> list[dict[str, Any]]:
     """`count` moments in the order to play them: the best first, the second best last, and between them the
     rest by rank, none after one from the same clip or one it looks like while another will do."""
-    from . import look
+    from .scouting import alike
 
     pool = list(moments)
     if len(pool) <= 2 or count <= 2:
@@ -80,7 +80,7 @@ def order(moments: Sequence[dict[str, Any]], count: int) -> list[dict[str, Any]]
     uses = {first["file"]: 1, last["file"]: 1}
     while len(middle) < count - 2 and rest:
         def clash(m: dict[str, Any], after: dict[str, Any]) -> int:
-            return (m["file"] == after["file"]) + (look.alike(m.get("signature"), after.get("signature")) >= ALIKE)
+            return (m["file"] == after["file"]) + (alike(m.get("signature"), after.get("signature")) >= ALIKE)
 
         # Of the better ones left, the best that does not clash with the shot before (nor, at the end of the
         # middle, the last), from a clip used least so far.
