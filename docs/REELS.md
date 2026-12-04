@@ -176,9 +176,10 @@ findings kept beside the reel in `REEL-scout/`), or a folder `media reel scout` 
    a smooth float. Footage made at 48 frames a second or more plays a smooth move or a lively moment at half
    speed. Frames are never blended.
 7. **The framing.** A picture already the reel's shape is shown whole. Otherwise the shot is looked at four
-   times a second for faces. When two or more people are spread wider than the reel's window in most of the
-   looks (a selfie of two, a group), any crop cuts someone off, so the whole frame is shown over a blur of
-   itself (`follow:fit`). Otherwise, when one face is seen in most of the looks, the frame is set on it as
+   times a second for faces. When two to five people close to the camera (faces at least 0.15 of the
+   picture's height) are spread wider than the reel's window in most of the looks (a selfie of two, a group
+   shot), any crop cuts someone off, so the whole frame is shown over a blur of itself (`follow:fit`); a
+   crowd behind is cropped into as any scene is. Otherwise, when one face is seen in most of the looks, the frame is set on it as
    `media shorts` frames a face (a third of the way down; zoomed in on a small face, though no closer than
    1.6x, since a reel wants the room as well as the person), and when the camera moves, the frame moves with
    the face, from where it was at the shot's start to where it is at its end. The face is followed from look
