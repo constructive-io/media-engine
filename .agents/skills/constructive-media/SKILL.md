@@ -487,6 +487,8 @@ media fillers talk.mp4 out/ --script out/script.txt  # the cut a person marked i
 media transcript talk.mp4 talk.conv               # the recording as a .conv: a line a turn (a long turn broken at about 20 s), placed in it
 media transcript talk.mp4 talk.conv --glossary names.txt --save-words talk.words.json   # names mended; the words kept too
 media transcript talk.conv mended.conv --glossary names.txt   # a script already written, mended without hearing it
+media hear-again talk.mp4 --model large-v3 --from 240 --to 300   # the words a second hearing writes differently, with when
+media hear-again talk.mp4 --with voices.wav --model large-v3      # the second hearing of a cleaner copy of the sound
 media captions talk.mp4 out.mp4 --save-words talk.words.json   # the words drawn on it as they are said
 media captions short.mp4 short-cap.mp4 --words talk.words.json --from 61 --to 105 --upper   # a stretch, in capitals
 media captions short.mp4 short-card.mp4 --words talk.words.json --style card --accent "#e4572e"   # words on a box
@@ -501,6 +503,17 @@ one loudness so the louder is not heard as the better, ten seconds in all at
 most. Name it for what to listen for (`--name`), so a folder of slices reads as
 a list of questions. Two recordings not on one clock take a time each:
 `--at 12 14.35`.
+
+**Words in doubt.** A word a recogniser is unsure of comes out differently when
+it is heard again. `media hear-again RECORDING` hears it (or a stretch,
+`--from`/`--to`) a second time, with a bigger model (`--model`), another
+recogniser (`--adapter`), or from a cleaner copy of the sound on the same clock
+(`--with`: a voice taken out from under music, a converted stem), and lists
+every place the two hearings write different words, with its time. The first
+hearing is the words file kept beside the recording, `--words FILE`, or heard
+there and then. Spelling, case, punctuation and how a number is written are not
+differences. Listen to each place and settle it: in the script, or in a
+glossary when a name keeps coming out wrong. Neither hearing is taken as right.
 
 **Fillers.** `media fillers` writes the cut, `edl.json`, `report.md` and
 `script.txt`. Edges are taken from the sound, a word running into a cut rings
