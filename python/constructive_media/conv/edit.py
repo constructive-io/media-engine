@@ -18,7 +18,9 @@ written. The rest says how each is cut and shown:
                         colour:, font:, upper:
     [names …]           how the name cards after it look: [name]'s options, no title
     [overlay FILE …]    a picture over the short from here, with at:, size:, for:, opacity:; [overlay off]
-    [look FILE]         a look: a file of [captions], [names] and [overlay] marks, read as if written here
+    [look FILE]         a look: a file of [captions], [names], [overlay] and [grade] marks, read as if written here
+    [grade …]           the picture's colour from here: log, lut:FILE, contrast:, saturation:, brightness:, warmth:;
+                        camera:LABEL for one camera of a take; [grade off]; a line's grade: off, log or a LUT
     [output …]          a size, size:WxH, loud:LUFS
 
 From a take (`[source take:NAME]`, several recordings of one moment on one timeline), what each line is seen and
@@ -60,7 +62,7 @@ EASES = ("linear", "in", "out", "in-out", "hold")
 #: Where an overlay sits on the picture, as well as `X/Y`, shares of its width and height.
 CORNERS = ("top-left", "top", "top-right", "left", "middle", "right", "bottom-left", "bottom", "bottom-right")
 #: The marks a look file holds.
-LOOK_MARKS = ("captions", "names", "overlay")
+LOOK_MARKS = ("captions", "names", "overlay", "grade")
 #: How the lines of a take are heard, as well as through one recording of it by its label: each through its
 #: speaker's own microphone, or the take's microphones mixed to follow whoever speaks.
 SOUNDS = ("best", "mix")
@@ -73,6 +75,11 @@ _KEY_KEYS = ("follow", "zoom", "x", "y", "offset", "ease")
 _CAPTION_KEYS = ("font", "size", "colour", "accent", "box", "upper", "at", "shade")
 _NAME_KEYS = ("for", "at", "accent", "colour", "box", "font", "upper")
 _OVERLAY_KEYS = ("at", "size", "for", "opacity")
+#: A grade's knobs, and the values each takes: 1 (or 0) leaves the picture as it is.
+GRADE_KNOBS = {"contrast": (0, 3), "saturation": (0, 3), "brightness": (-1, 1), "warmth": (-1, 1)}
+_GRADE_KEYS = ("lut", *GRADE_KNOBS, "camera")
+#: A LUT file, as a line's `grade:` names one.
+_LUT = re.compile(r".*\.cube\Z", re.IGNORECASE)
 _IN_NAME = {"%25": "%", "%5B": "[", "%5D": "]"}
 _ARROW = re.compile(r"→|->")
 _NUMBER = re.compile(r"\s*[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?\s*\Z")
@@ -636,6 +643,48 @@ def _sound(said: str, wrong: Wrong) -> dict[str, Any] | None:
     return None if sound is None else {"sound": sound.lower() if sound.lower() in SOUNDS else sound}
 
 
+def _grade(said: str, wrong: Wrong) -> dict[str, Any] | None:
+    out: dict[str, Any] = {}
+    given = _words(said)
+    for word in given:
+        found = _keyed(word)
+        if not found:
+            bare = word.lower()
+            if bare in ("log", "off") and bare not in out:
+                out[bare] = True
+            else:
+                wrong(f"`{word}` — a grade is `log`, `off`, `lut:FILE.cube`, or "
+                      + ", ".join(f"`{k}:`" for k in _GRADE_KEYS if k != "lut") + did_you_mean(bare, ("log", "off")))
+            continue
+        key, value = found
+        if key == "lut":
+            if not _file_name(value):
+                wrong("`lut:` needs a LUT file, e.g. `lut:looks/warm.cube`")
+            else:
+                out["lut"] = _file_name(value)
+        elif key == "camera":
+            if not _file_name(value):
+                wrong("`camera:` needs a recording of the take, e.g. `camera:CAM2`")
+            else:
+                out["camera"] = _file_name(value)
+        elif key in GRADE_KNOBS:
+            low, high = GRADE_KNOBS[key]
+            n = _number(value, low, high, key, wrong)
+            if n is not None:
+                out[key] = n
+        else:
+            wrong(f"`{key}:` isn't a grade option" + did_you_mean(key, _GRADE_KEYS)
+                  + " — use " + ", ".join(f"`{k}:`" for k in _GRADE_KEYS) + ", `log` or `off`")
+    if not given:
+        wrong("`[grade]` needs how, e.g. `[grade log]`, `[grade lut:looks/warm.cube]`, `[grade saturation:1.2]` or "
+              "`[grade off]`")
+        return None
+    if out.get("off") and any(k not in ("off", "camera") for k in out):
+        wrong("`[grade off]` ends the grade; it takes no other options than `camera:`")
+        return None
+    return out
+
+
 def _look(said: str, wrong: Wrong) -> dict[str, Any] | None:
     file = _file_name(said)
     if not file:
@@ -760,6 +809,8 @@ def _gather(scene: dict[str, Any], problem: Callable[[dict[str, Any], str], None
             take = "take" in item["data"]
         if item["type"] == "mark" and not take and item["kind"] in ("camera", "sound"):
             problem(item, needs_take(f"[{item['kind']} {item['data'].get('camera', item['data'].get('sound'))}]"))
+        if item["type"] == "mark" and not take and item["kind"] == "grade" and "camera" in item["data"]:
+            problem(item, needs_take(f"camera:{item['data']['camera']}"))
         if item["type"] == "line":
             o = item["overrides"]
             # A label on a line is one word, with `[`, `]` and `%` written as in `[source]`.
@@ -775,7 +826,17 @@ def _gather(scene: dict[str, Any], problem: Callable[[dict[str, Any], str], None
                     pattern = re.sub(r"\s+", ".", label)
                     problem(item, f"`{key}:{label}` — a label on a line is one word: quote it in a mark "
                                   f"(`[{key} \"{label}\"]`), or write a pattern that fits it (`{key}:{pattern}`)")
+            if isinstance(o.get("grade"), str):
+                if o["grade"].lower() in ("off", "log"):
+                    o["grade"] = o["grade"].lower()
+                elif _LUT.match(_file_name(o["grade"])):
+                    o["grade"] = _file_name(o["grade"])
+                else:
+                    problem(item, f"`grade:{o['grade']}` — a line's grade is `off`, `log` or a LUT file, e.g. "
+                                  "`grade:looks/warm.cube`")
             for segment in item["segments"]:
+                if segment["type"] == "mark" and segment["kind"] == "grade":
+                    problem(item, "a grade is set between lines (`[grade …]`) or on a line (`grade:`), not at a word")
                 if segment["type"] == "mark" and segment["kind"] in ("camera", "sound"):
                     problem(item, f"a {segment['kind']} is set between lines (`[{segment['kind']} …]`) or on a line "
                                   f"(`{segment['kind']}:…`), not at a word")
@@ -867,10 +928,10 @@ def edit() -> Plugin:
         name="edit",
         keys={"line": {"in": time(), "out": time(), "follow": text(), "zoom": text(), "x": text(), "y": text(),
                        "offset": text(), "ease": one_of(*EASES), "hold": number(0, 60), "camera": text(),
-                       "sound": text()},
+                       "sound": text(), "grade": text()},
               "character": {"mic": text()}},
         directives={"frame": _frame, "key": _key, "cut": lambda said, wrong: _joined(said, wrong, "cut"),
                     "join": _joined, "recipe": _recipe, "captions": _captions, "name": _name, "names": _names, "look": _look,
-                    "overlay": _overlay, "camera": _camera, "sound": _sound, "output": _output},
+                    "overlay": _overlay, "camera": _camera, "sound": _sound, "grade": _grade, "output": _output},
         finalize=_gather,
     )

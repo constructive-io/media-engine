@@ -169,6 +169,88 @@
           "overrides": {}
         }
       ]
+    },
+    {
+      "type": "mark",
+      "line": 19,
+      "kind": "grade",
+      "data": {
+        "log": true,
+        "saturation": 1.2,
+        "warmth": 0.1
+      }
+    },
+    {
+      "type": "mark",
+      "line": 20,
+      "kind": "source",
+      "data": {
+        "take": "panel-01"
+      }
+    },
+    {
+      "type": "mark",
+      "line": 21,
+      "kind": "grade",
+      "data": {
+        "lut": "looks/show 1.cube",
+        "contrast": 1.1,
+        "brightness": -0.05,
+        "camera": "WIDE"
+      }
+    },
+    {
+      "type": "mark",
+      "line": 22,
+      "kind": "grade",
+      "data": {
+        "off": true,
+        "camera": "TIGHT"
+      }
+    },
+    {
+      "type": "line",
+      "line": 23,
+      "speaker": "HOST",
+      "text": "Graded by hand.",
+      "overrides": {
+        "start": 780,
+        "end": 782,
+        "grade": "off"
+      },
+      "segments": [
+        {
+          "type": "text",
+          "text": "Graded by hand.",
+          "overrides": {}
+        }
+      ]
+    },
+    {
+      "type": "line",
+      "line": 24,
+      "speaker": "HOST",
+      "text": "Through a LUT.",
+      "overrides": {
+        "start": 782,
+        "end": 784,
+        "grade": "looks/warm.cube"
+      },
+      "segments": [
+        {
+          "type": "text",
+          "text": "Through a LUT.",
+          "overrides": {}
+        }
+      ]
+    },
+    {
+      "type": "mark",
+      "line": 25,
+      "kind": "grade",
+      "data": {
+        "off": true
+      }
     }
   ],
   "problems": [],

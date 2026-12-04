@@ -12,3 +12,11 @@ HOST[start:--1:00, end:4, camera:CAM 2]: Two words.
 HOST[start:3, end:4]: A <camera CAM3> word.
 [source talk.mp4]
 [sound best]
+[grade]
+[grade sepia]
+[grade contrast:9 lens:2]
+[grade off saturation:1.2]
+[grade log camera:WIDE]
+HOST[start:5, end:6, grade:warm]: Not a grade.
+[source take:panel-01]
+HOST[start:6, end:7]: A <grade log> word.

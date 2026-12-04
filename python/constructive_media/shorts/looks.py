@@ -105,6 +105,12 @@ def resolved(kind: str, data: dict[str, Any], written_in: Path, line: int, *, sc
                 raise LookError(f"{written_in.name}, line {line}: font:{data['font']}: no such font file "
                                 f"(looked for {font})")
         data["font"] = str(font)
+    if kind == "grade" and "lut" in data:
+        lut = _beside(written_in, data["lut"])
+        if not lut.is_file():
+            raise LookError(f"{written_in.name}, line {line}: [grade lut:{data['lut']}]: no such LUT file "
+                            f"(looked for {lut})")
+        data["lut"] = str(lut)
     if kind == "overlay" and "file" in data:
         picture = _beside(written_in, data["file"])
         if not picture.is_file():

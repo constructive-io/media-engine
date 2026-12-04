@@ -217,13 +217,33 @@ GUEST[start:1:26.81, end:1:34.21]: So I turned it on ...
 ```
 
 A look holds `[captions …]`, `[names …]` (how every name card after it looks: a name card's options,
-without the name) and `[overlay …]`, one to a line, with `#` comments. Its marks are read as if they
+without the name), `[overlay …]` and `[grade …]`, one to a line, with `#` comments. Its marks are read as if they
 were written where the `[look]` is, so what is written after it wins: `[captions chip]` changes the
 style and keeps the look's colours; `[name … at:upper]` moves one card; `[overlay off]` takes the logo
 off. A second show is a second look file, and its shorts differ by one line.
 
 A file named in a look (a font, a picture) is found from the look's folder; one named in a script, from
 the script's. When something in a look is wrong, the render says which file and which line.
+
+### Colour
+
+Cameras set to a log profile record a flat, grey picture, kept for grading later. `[grade log]` grades it
+for a phone: black and white taken in to where a log profile puts them, an S-curve, and the colour
+brought back. It is the engine's own curve, the same for every camera and no maker's LUT. For a show's own
+look, `[grade lut:looks/show.cube]` runs the picture through a `.cube` LUT. Then `contrast:` and
+`saturation:` (0 to 3, 1 leaves them), `brightness:` and `warmth:` (-1 to 1, 0 leaves them; warmth from blue
+to orange) adjust it by hand.
+
+```
+[look ../looks/show.look]                # [grade log saturation:1.1] can live in the look
+[grade off camera:SCREEN]                # a screen capture needs no grade
+HOST[start:12:04.5, end:12:09, grade:off]: This line as it was shot.
+```
+
+A later `[grade]` changes what it names and keeps the rest; `[grade off]` ends it. With `camera:LABEL` in
+a short from a take, it is that camera's grade, over the rest for its lines. A line's `grade:` is its own.
+The grade is made on each line's picture at the output's size, so it costs little. The render says which
+lines were graded, and how.
 
 ### A logo or a mark over the short
 
@@ -258,6 +278,10 @@ captions, over them and under the name cards.
 | a show's look, kept in one file | `[look ../looks/show.look]`; marks after it win |
 | how every name card after it looks | `[names for:3 at:0.07 accent:#e4572e]`: a name card's options, without the name |
 | a logo in a corner | `[overlay logo.png at:top-right size:0.12]`; `for:`, `opacity:`, `at:0.8/0.1`; `[overlay off]` takes it off |
+| footage shot flat (a log profile) | `[grade log]`: the engine's own curve, contrast and colour brought back |
+| a LUT | `[grade lut:looks/show.cube]`, a `.cube` file, found from the folder of the file it is written in |
+| colour by hand | `[grade contrast:1.1 saturation:1.2 brightness:0.03 warmth:0.2]`; 1 (or 0) leaves each as it is |
+| one camera of a take, or one line | `[grade log camera:WIDE]`, `[grade off camera:SCREEN]`; `grade:off`, `grade:log` or `grade:warm.cube` on a line |
 | the size and loudness | `[output 1:1 loud:-16]` |
 
 How it is made, in one pass of ffmpeg:
