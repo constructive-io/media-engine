@@ -252,6 +252,16 @@ class Cutting(unittest.TestCase):
         self.assertIn("moving with it", framed["why"])
         self.assertIsNone(cut.follow([(0.0, [(0.5, 0.5, 0.2)])] + [(k / 4, []) for k in range(1, 8)], 2.0))
 
+    def test_the_frame_does_not_jump_to_someone_else(self):
+        # One face on the left all along; someone on the right seen only now and then, and bigger when seen.
+        looks = [(k / 4, [(0.2, 0.4, 0.15)] + ([(0.8, 0.4, 0.2)] if k == 3 else [])) for k in range(8)]
+        face = cut.follow(looks, 2.0)
+        self.assertAlmostEqual(face["x"], face["x_to"])
+        self.assertIn(face["x"], (0.2, 0.8))
+        alone = [(k / 4, [(0.2 if k % 2 else 0.8, 0.4, 0.15)]) for k in range(8)]
+        followed = cut.follow(alone, 2.0)
+        self.assertAlmostEqual(followed["x"], followed["x_to"])
+
     def test_a_small_face_is_zoomed_in_to_but_not_too_far(self):
         framed = cut.placed({"x": 0.5, "y": 0.4, "h": 0.04}, (1920, 1080), cut.window((1920, 1080), (1080, 1920)))
         self.assertEqual(framed["zoom"], cut.CLOSEST)

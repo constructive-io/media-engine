@@ -273,6 +273,9 @@ def faces_in(file: str | Path, start: float, seconds: float, picture: tuple[int,
 
 #: A shot is framed on a face seen in at least this share of its looks.
 PRESENT = 0.4
+#: A face this far (across and down, shares of the picture) from where the followed one was a quarter of a
+#: second before is someone else.
+JUMP = 0.15
 
 
 def follow(looks: Sequence[tuple[float, Sequence[tuple[float, float, float]]]],
@@ -284,12 +287,26 @@ def follow(looks: Sequence[tuple[float, Sequence[tuple[float, float, float]]]],
     seen = [(t, faces) for t, faces in looks if faces]
     if not looks or len(seen) < PRESENT * len(looks):
         return None
-    _, first = max(seen, key=lambda look: max(f[2] for f in look[1]))
-    where = max(first, key=lambda f: f[2])
-    path = []
-    for t, faces in seen:
-        where = max(faces, key=lambda f: f[2] - 2.0 * abs(f[0] - where[0]) - abs(f[1] - where[1]))
-        path.append((t, *where))
+    # Each look's biggest face is tried as the one to follow: followed back and forth from there, from look to
+    # look the face nearest where it was, a look where none is near (it is hidden, or that was someone else)
+    # skipped. The one followed through the most looks is kept, the bigger when two tie.
+    def followed(k: int) -> list[tuple[float, float, float, float]]:
+        start = max(seen[k][1], key=lambda f: f[2])
+        path = [(seen[k][0], *start)]
+        for run in (seen[k + 1:], seen[:k][::-1]):
+            where = start
+            for t, faces in run:
+                near = min(faces, key=lambda f: abs(f[0] - where[0]) + abs(f[1] - where[1]))
+                if abs(near[0] - where[0]) + abs(near[1] - where[1]) <= JUMP:
+                    where = near
+                    path.append((t, *where))
+        return path
+
+    path = max((followed(k) for k in range(len(seen))),
+               key=lambda p: (len(p), sorted(f[3] for f in p)[len(p) // 2]))
+    if len(path) < PRESENT * len(looks):
+        return None
+    path.sort()
     times = [p[0] for p in path]
     x, x_to = _line(times, [p[1] for p in path], seconds)
     y, y_to = _line(times, [p[2] for p in path], seconds)
