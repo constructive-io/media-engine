@@ -838,10 +838,36 @@ media shorts talk.mp4 out/ --aspect original --longest 90
   In it (the conv skill's "Cut it" has the whole syntax): `in:`/`out:` trim a
   line; `zoom:1.3` holds, `zoom:1->1.3` pushes in, `offset:-0.5/0->0.5/0` pans;
   `<key zoom:1.25>` before a word moves there, `ease:hold` punches in;
-  `follow:GUEST` (by voice and mouth, when reframing is installed), `group`,
-  `centre`, `fit`; `[join dissolve for:0.4]` and the other joins; `[cut
+  `follow:GUEST` (by voice and mouth, when reframing is installed), `faces`,
+  `group`, `centre`, `fit`; `[join dissolve for:0.4]` and the other joins; `[cut
   lead:0.4]` for a J-cut, `trail:` for an L-cut; `[captions …]`, `[output …]`.
   Look at frames of the result at each key before calling it done.
+- **Edited recordings are framed shot by shot.** When a picked stretch has a
+  cut in it (an edited talk: slides, a wide shot, close-ups), or its one shot
+  has no face or only a small one, `media shorts` frames each shot on its own:
+  no face (a slide, a screen) is shown whole; a face under 11% of the frame's
+  height is zoomed in to 15% (at most 2.5x, and only as far as leaves 480
+  pixels of the recording: 2.25x on 1080 lines, 1.5x on 720); a big face is
+  held for the shot and moved to only if they walk out. With two people it
+  frames the one talking (mouth, or head and hands when a microphone hides the
+  mouth). A single camera with big faces is framed as before.
+- **The result is in the script, to edit.** The line is split at the cut
+  (between words) and each part says its framing in plain numbers, under a
+  `#` note saying why; the short is made from that script:
+
+  ```
+  # shot 1 of 2 (1:00.70-1:11.63): the whole picture (no face)
+  SPEAKER[start:1:00.70, end:1:11.63, follow:fit]: ...
+  # shot 2 of 2 (1:11.63-1:41.85): the one talking; its face 8% of the frame's height, so zoomed 1.9x
+  SPEAKER[start:1:11.63, end:1:41.85, follow:centre, zoom:1.9, offset:0.22/0.62]: ...
+  ```
+
+  Change `zoom:`/`offset:` (x and y from -1 to 1 across the room), or write
+  `follow:fit`, and render again. Read the notes: "who is talking could not be
+  told" means it took the bigger face, which may be the wrong person (move
+  `offset:` x to the other side). `follow:faces` and `follow:GUEST` do the
+  same shot by shot at render time, held within a shot; the render prints each
+  line's shots.
 - **Captions and name cards are in the script too**: `[captions card
   accent:#e4572e]` or `[captions chip]` (with `box:`, `upper`, `at:`, `shade:`,
   `font:`), and `[name Jo Example | Host for:3]` for who is talking (`accent:` its bar, `box:`

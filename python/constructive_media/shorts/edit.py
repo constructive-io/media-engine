@@ -25,10 +25,12 @@ How it is made, in one pass of ffmpeg:
   next key), each reached from the last with its ease. A key at a word is timed by when the word was said
   (see Words), or else by spreading the line's time over its letters. The frame is a window of the output's shape moved over the picture each frame (a
   `perspective` warp evaluated per frame, so moves are smooth to the sub-pixel). `follow` says where the
-  window's middle is: `faces` (the face path `media shorts` grades best), `group`, `centre`, `wide` and
-  `fit` (the whole picture over a blur of itself), or a character: their face, when the engine can tell
-  whose face is whose (`constructive_media.reframe`); otherwise the faces. `x` and `y` move the window from
-  there: by half its own size per unit when it follows someone, across the room it has when it doesn't.
+  window's middle is: `faces`, `group`, `centre`, `wide` and `fit` (the whole picture over a blur of
+  itself), or a character: their face, when the engine can tell whose face is whose
+  (`constructive_media.reframe`); otherwise the faces. `faces` and a character are framed shot by shot
+  (`shots`): cut where the recording cuts, each shot held on a face, zoomed in when it is small, or shown
+  whole when there is none. `x` and `y` move the window from there: by half its own size per unit when it
+  follows someone, across the room it has when it doesn't.
 - **Joins.** Cuts, and xfade's transitions for the rest: dissolve (`fade`), fade (`fadegrays`), dip
   (`fadeblack`, `fadewhite`), whip (`smoothleft`, `smoothright`), slide, wipe, zoom (`zoomin`), circle,
   radial, blur (`hblur`) and pixelize. A transition overlaps the two lines' pictures by its length.
@@ -482,6 +484,44 @@ def steps(points: Sequence[tuple[float, float]], t: str, default: float) -> str:
     return _choose([at for at, _ in kept[1:]], [f"{value:.6g}" for _, value in kept], t)
 
 
+#: How long the frame takes to ease to where it is set next inside a shot, in seconds (`shots.EASE`).
+EASE = 1.0
+
+
+def glide(points: Sequence[tuple[float, float, bool]], t: str, default: float, over: float = EASE) -> str:
+    """Values (from, value, eased) as an ffmpeg expression: each held from its time, jumped to (at a cut) or,
+    when eased, reached from the one before over `over` seconds (sooner when the next comes first)."""
+    pieces: list[tuple[float, str]] = []
+    before = None
+    for n, (at, value, eased) in enumerate(points):
+        following = points[n + 1][0] if n + 1 < len(points) else math.inf
+        if eased and before is not None and abs(value - before) > 1e-9 and following > at:
+            span = min(over, following - at)
+            p = f"clip(({t}-({at:.4f}))/{span:.4f}\\,0\\,1)"
+            pieces.append((at, f"({before:.6g}+({value - before:.6g})*(pow({p}\\,2)*(3-2*{p})))"))
+            if at + span < following:
+                pieces.append((at + span, f"{value:.6g}"))
+        elif not pieces or pieces[-1][1] != f"{value:.6g}":
+            pieces.append((at, f"{value:.6g}"))
+        before = value
+    if not pieces:
+        return f"{default:.6g}"
+    return _choose([at for at, _ in pieces[1:]], [body for _, body in pieces], t)
+
+
+def _within(points: Sequence[tuple[float, float, bool]], a: float, b: float) -> list[tuple[float, float, bool]]:
+    """The points from `a` to `b`: the one in effect at `a` moved to `a` (and not eased to), then those after."""
+    current = None
+    for point in points:
+        if point[0] <= a:
+            current = point
+    out = [(a, current[1], False)] if current is not None else []
+    out += [p for p in points if a < p[0] < b]
+    if out and current is None:
+        out[0] = (out[0][0], out[0][1], False)
+    return out
+
+
 # ------------------------------------------------------------------------------------------- framing
 
 
@@ -504,60 +544,123 @@ def follows(keys: Sequence[dict[str, Any]], clip: dict[str, Any]) -> list[tuple[
     return out or [(0.0, clip["seconds"], "faces")]
 
 
-def _paths(source: Path, clip: dict[str, Any], wanted: set[str], share: float, hold: float, finder: Any,
-           people: Callable[[], dict[str, list[Any]]], notes: list[str]) -> dict[str, tuple[float, list[float], list[float], list[bool]]]:
-    """For each way a clip is followed: how often it was looked at, and where the window's middle is at each
-    look (x and y, as shares of the picture) and whether no one is there."""
+def _paths(source: Path, clip: dict[str, Any], wanted: set[str], picture: tuple[int, int],
+           window: tuple[int, int], hold: float, finder: Any, people: Callable[[], dict[str, Any]],
+           notes: list[str], settings: Settings | None = None) -> dict[str, dict[str, Any]]:
+    """For each way a clip is followed, where the frame is set through it (`track`). `faces`, and a person by
+    name, are framed shot by shot (constructive_media.shorts.shots): the clip is cut where the recording cuts,
+    and each shot is set on a face and held, zoomed in when the face is small, or shown whole when there is
+    none. `group` keeps everyone in frame when they fit."""
     from . import LOOK_EVERY, _looked, framings
+    from . import shots as shooting
 
-    out: dict[str, tuple[float, list[float], list[float], list[bool]]] = {}
+    out: dict[str, dict[str, Any]] = {}
+    seconds = clip["seconds"]
+    found_edges: list[list[tuple[float, float]]] = []
+
+    def edges() -> list[tuple[float, float]]:
+        if not found_edges:
+            try:
+                at = shooting.cuts(source, clip["a"], seconds)
+            except ffmpeg.FfmpegError:
+                at = []
+            found_edges.append(shooting.edges(at, seconds))
+        return found_edges[0]
+
     for who in sorted(w for w in wanted if w not in ("faces", "group")):
         found = people().get(who, {}).get(clip["index"])
         if found:
-            out[who] = found
+            looks, tracks = found
+            out[who] = track(shooting.plan(looks, WHO_RATE, edges(), picture, window, subject=sorted(tracks),
+                                           hold=hold), clip["a"])
         else:
             notes.append(f"line {clip['line']}: {who} followed by the faces in the picture: "
                          + ("who is who needs the engine's reframing (constructive_media.reframe)"
                             if not people() else f"{who}'s face was not told from the others here"))
     rest = {w for w in wanted if w not in out}
-    if not rest:
-        return out
-    with tempfile.TemporaryDirectory(prefix="shorts-edit-") as work:
+    if rest - {"group"}:
         # A line of a word or two is looked at for a second, so there is a frame to find a face in.
         try:
-            looked = _looked(source, {"start": clip["a"], "end": max(clip["b"], clip["a"] + 1.0)}, finder, Path(work))
-        except ffmpeg.FfmpegError:
-            looked = []
-        settle = max(1, round(hold / LOOK_EVERY))
-        graded = {g["framing"]: g for g in framings(looked, share, settle=settle)} if looked else {}
-    for how in rest:
-        g = graded.get("group" if how == "group" else "face")
-        if not g:
-            out[how] = (LOOK_EVERY, [0.5], [0.5], [False])
-            continue
-        ys = []
-        for (_, faces, _), middle in zip(looked, g["middles"]):
-            near = min(faces, key=lambda f: abs(f.x + f.w / 2 - middle), default=None)
-            if near:
-                ys.append(near.y + near.h / 2)
-        steady = statistics.median(ys) if ys else 0.5
-        out[how] = (LOOK_EVERY, g["middles"], [steady] * len(g["middles"]), g["fitted"])
+            looks = shooting.look(source, clip["a"], max(seconds, 1.0), finder, settings=settings)
+            framed = track(shooting.plan(looks, shooting.RATE, edges(), picture, window, hold=hold), clip["a"])
+        except Exception as error:   # noqa: BLE001 - without numpy or Pillow, or a finder that fails: as before
+            notes.append(f"line {clip['line']}: framed on the faces as a whole, not shot by shot ({error})")
+            framed = None
+        for how in rest - {"group"}:
+            if framed is not None:
+                out[how] = framed
+    if "group" in rest or any(w not in out for w in wanted):
+        share = window[0] / picture[0]
+        with tempfile.TemporaryDirectory(prefix="shorts-edit-") as work:
+            try:
+                looked = _looked(source, {"start": clip["a"], "end": max(clip["b"], clip["a"] + 1.0)}, finder,
+                                 Path(work))
+            except ffmpeg.FfmpegError:
+                looked = []
+            settle = max(1, round(hold / LOOK_EVERY))
+            graded = {g["framing"]: g for g in framings(looked, share, settle=settle)} if looked else {}
+        for how in [w for w in wanted if w not in out]:
+            g = graded.get("group" if how == "group" else "face")
+            out[how] = _graded(g, looked)
     return out
+
+
+def _graded(g: dict[str, Any] | None, looked: Sequence[Any]) -> dict[str, Any]:
+    """A framing graded on the looks (`shorts.framings`) as what a clip's picture is made from."""
+    from . import LOOK_EVERY
+
+    if not g:
+        return {"x": [(0.0, 0.5, False)], "y": [(0.0, 0.5, False)], "zoom": [(0.0, 1.0)], "fit": [],
+                "raise": HEADROOM}
+    ys = []
+    for (_, faces, _), middle in zip(looked, g["middles"]):
+        near = min(faces, key=lambda f: abs(f.x + f.w / 2 - middle), default=None)
+        if near:
+            ys.append(near.y + near.h / 2)
+    steady = statistics.median(ys) if ys else 0.5
+    fit, start = [], None
+    for n, empty in enumerate([*g["fitted"], False]):
+        if empty and start is None:
+            start = n * LOOK_EVERY
+        elif not empty and start is not None:
+            fit.append((start, n * LOOK_EVERY))
+            start = None
+    return {"x": [(n * LOOK_EVERY, m, False) for n, m in enumerate(g["middles"])],
+            "y": [(0.0, steady, False)], "zoom": [(0.0, 1.0)], "fit": fit, "raise": HEADROOM}
+
+
+def track(planned: Sequence[Any], origin: float = 0.0) -> dict[str, Any]:
+    """Shots, framed (`shots.Shot`), as what a clip's picture is made from: where the frame is set, `x` and `y`
+    as (from, share of the picture, eased to or not); its zoom at each shot, (from, zoom); and where the whole
+    picture is shown, (from, to); in the clip's own seconds."""
+    x, y, zoom, fit = [], [], [], []
+    for shot in planned:
+        zoom.append((shot.start, shot.zoom))
+        if shot.how == "fit":
+            fit.append((shot.start, shot.end))
+            x.append((shot.start, 0.5, False))
+            y.append((shot.start, 0.5, False))
+            continue
+        for n, (at, px, py) in enumerate(shot.path):
+            x.append((max(at, shot.start), px, n > 0))
+            y.append((max(at, shot.start), py, n > 0))
+    from .shots import RAISE, told
+
+    return {"x": x, "y": y, "zoom": zoom, "fit": fit, "raise": RAISE, "shots": [s.told() for s in planned],
+            "told": told(planned, origin)}
 
 
 #: Looks a second when telling who is who: mouths are seen to move.
 WHO_RATE = 4.0
-#: A followed face moves the window when it is this share of the window's width from where the window is.
-DEAD_ZONE = 0.12
 
 
-def people(source: Path, made: dict[str, Any], share: float, progress: Callable[[str], None] | None = None,
-           finder: Any = None, settings: Settings | None = None
-           ) -> dict[str, dict[int, tuple[float, list[float], list[float], list[bool]]]]:
-    """Where each character's face is, clip by clip, when the engine can tell whose face is whose: faces are
-    followed across every line of the short, and each voice is matched to the face whose mouth moves while
-    it speaks (constructive_media.reframe), so someone can be followed while they listen. Empty when the
-    engine can't tell."""
+def people(source: Path, made: dict[str, Any], progress: Callable[[str], None] | None = None,
+           finder: Any = None, settings: Settings | None = None) -> dict[str, dict[int, tuple[list[Any], set[int]]]]:
+    """Who is who, clip by clip, when the engine can tell whose face is whose: faces are followed across every
+    line of the short, and each voice is matched to the face whose mouth moves while it speaks
+    (constructive_media.reframe), so someone can be followed while they listen. For each character, each clip
+    they are seen in: its looks (WHO_RATE a second) and which faces in them are theirs. Empty when the engine
+    can't tell."""
     import importlib
 
     try:
@@ -581,26 +684,13 @@ def people(source: Path, made: dict[str, Any], share: float, progress: Callable[
         voices = reframe._voices(looks, said, WHO_RATE)
     except Exception:
         return {}
-    out: dict[str, dict[int, Any]] = {}
+    out: dict[str, dict[int, tuple[list[Any], set[int]]]] = {}
     for who, tracks in voices.items():
         mine = set(tracks or ())
         for k, first, count in where:
-            xs, ys, last, held = [], [], None, None
-            for look in looks[first:first + count]:
-                # As reframe follows a speaker: of the faces matched to the voice, the biggest in view.
-                face = max((s for s in look if s.track in mine), key=lambda s: s.w * s.h, default=None)
-                last = face or last
-                if last is not None and (held is None or abs(last.cx - held) > DEAD_ZONE * share):
-                    held = last.cx          # the window stays put while they stay near its middle
-                xs.append(min(max(held, share / 2), 1 - share / 2) if held is not None else math.nan)
-                ys.append(last.y + last.h / 2 if last else math.nan)
-            seen_at = [n for n, x in enumerate(xs) if not math.isnan(x)]
-            if not seen_at:
-                continue
-            first_x, first_y = xs[seen_at[0]], ys[seen_at[0]]
-            xs = [first_x if math.isnan(x) else x for x in xs]
-            ys = [first_y if math.isnan(y) else y for y in ys]
-            out.setdefault(who, {})[k] = (1.0 / WHO_RATE, xs, ys, [False] * len(xs))
+            theirs = looks[first:first + count]
+            if any(getattr(s, "track", -1) in mine for look in theirs for s in look):
+                out.setdefault(who, {})[k] = (theirs, mine)
     return out
 
 
@@ -698,17 +788,17 @@ def render(script: str | Path, target: str | Path, *, video: str | Path | None =
         size = (width, height)
     fps = Fraction(shown.fps or 30).limit_denominator(1001)
     window = _window(width, height, size)
-    share = window[0] / width
     keys, clips = made["keys"], made["clips"]
     whom = {w for clip in clips for _, _, w in follows(keys, clip)}
     needs_faces = any(w not in ("centre", "wide", "fit") for w in whom)
     finder = finder if finder is not None or not needs_faces else _finder(settings)
     graph, inputs = [], []
+    framed: list[dict[str, Any]] = []
     known: dict[str, Any] = {}
 
     def who_is_who() -> dict[str, Any]:
         if "people" not in known:
-            known["people"] = people(source, made, share, progress, finder, settings)
+            known["people"] = people(source, made, progress, finder, settings)
         return known["people"]
 
     for k, clip in enumerate(clips):
@@ -721,7 +811,10 @@ def render(script: str | Path, target: str | Path, *, video: str | Path | None =
         inputs += ["-ss", f"{first:.3f}", "-t", f"{last - first:.3f}", "-i", source]
         spans = follows(keys, clip)
         wanted = {w for _, _, w in spans if w not in ("centre", "wide", "fit")}
-        paths = _paths(source, clip, wanted, share, clip["hold"], finder, who_is_who, notes) if wanted else {}
+        paths = (_paths(source, clip, wanted, (width, height), window, clip["hold"], finder, who_is_who, notes, settings)
+                 if wanted else {})
+        framed += [{"line": clip["line"], "follow": who, "shots": held["shots"], "told": held["told"]}
+                   for who, held in sorted(paths.items()) if "shots" in held]
         graph.append(_picture(k, clip, keys, spans, paths, clip["a"] - first, (width, height), window, size, fps))
         if shown.has_audio:
             graph.append(_sound(k, sound, sound["from"] - first))
@@ -762,7 +855,7 @@ def render(script: str | Path, target: str | Path, *, video: str | Path | None =
             "seconds": span, "lines": len(clips), "captions": made["captions"].get("style", "pop"),
             "timed_by": made["timed_by"], "names": len(made["names"]), "overlays": len(made["overlays"]),
             "looks": made["looks"],
-            "joins": [c["join"] for c in clips[1:]], "keys": len(keys), "notes": notes}
+            "joins": [c["join"] for c in clips[1:]], "keys": len(keys), "framed": framed, "notes": notes}
 
 
 def _picture(k: int, clip: dict[str, Any], keys: Sequence[dict[str, Any]], spans: Sequence[tuple[float, float, str]],
@@ -775,34 +868,32 @@ def _picture(k: int, clip: dict[str, Any], keys: Sequence[dict[str, Any]], spans
     zoom = expression(keys, "zoom", clip["at"], clip["seconds"], t)
     x = expression(keys, "x", clip["at"], clip["seconds"], t)
     y = expression(keys, "y", clip["at"], clip["seconds"], t)
-    middles, heights, following, fitted = [], [], [], []
+    middles, heights, following, fitted, zooms, lifts = [], [], [], [], [], []
     for a, b, who in spans:
-        if who in ("wide", "fit"):
-            fitted.append((a, b))
-            middles.append((a, 0.5))
-            heights.append((a, 0.5))
+        if who in ("wide", "fit", "centre"):
+            if who != "centre":
+                fitted.append((a, b))
+            middles.append((a, 0.5, False))
+            heights.append((a, 0.5, False))
             following.append((a, 0.0))
+            zooms.append((a, 1.0))
             continue
-        if who == "centre":
-            middles.append((a, 0.5))
-            heights.append((a, 0.5))
-            following.append((a, 0.0))
-            continue
-        every, xs, ys, gone = paths[who]
+        held = paths[who]
         following.append((a, 1.0))
-        for n, (mx, my, empty) in enumerate(zip(xs, ys, gone)):
-            at = n * every
-            if at + every <= a or at >= b:
-                continue
-            middles.append((max(at, a), mx))
-            heights.append((max(at, a), my))
-            if empty:
-                fitted.append((max(at, a), min(at + every, b)))
-    mx, my, f = steps(middles, t, 0.5), steps(heights, t, 0.5), steps(following, t, 0.0)
+        lifts.append((a, held.get("raise", HEADROOM)))
+        middles += _within(held["x"], a, b)
+        heights += _within(held["y"], a, b)
+        zooms += [(at, z) for at, z, _ in _within([(at, z, False) for at, z in held["zoom"]], a, b)]
+        fitted += [(max(fa, a), min(fb, b)) for fa, fb in held["fit"] if min(fb, b) > max(fa, a)]
+    mx, my, f = glide(middles, t, 0.5), glide(heights, t, 0.5), steps(following, t, 0.0)
+    closer, lift = steps(zooms, t, 1.0), steps(lifts, t, HEADROOM)
+    if closer != "1":
+        # A shot zoomed in on a small face: the script's own zoom is on top of it.
+        zoom = f"({zoom})*({closer})"
     cw, ch = window
     wr, hr = f"({cw}/({zoom}))", f"({ch}/({zoom}))"
     cx = (f"clip(({mx})*{width}+({x})*(({f})*{wr}/2+(1-({f}))*({width}-{wr})/2)\\,{wr}/2\\,{width}-{wr}/2)")
-    cy = (f"clip(({f})*(({my})*{height}+{HEADROOM}*{hr})+(1-({f}))*{height}/2"
+    cy = (f"clip(({f})*(({my})*{height}+({lift})*{hr})+(1-({f}))*{height}/2"
           f"+({y})*(({f})*{hr}/2+(1-({f}))*({height}-{hr})/2)"
           f"\\,{hr}/2\\,{height}-{hr}/2)")
     left, right = f"{cx}-{wr}/2", f"{cx}+{wr}/2"
@@ -968,9 +1059,16 @@ def _caption_track(made: dict[str, Any], size: tuple[int, int], work: Path, font
 
 def write(target: str | Path, *, video: str | Path, chosen: dict[str, Any], characters: dict[str, Any],
           aspect: str, size: tuple[int, int], loud: float, captions: bool, framing: str, note: str = "",
-          font: str | Path | None = None) -> Path:
+          font: str | Path | None = None, shots: Sequence[Any] | None = None, picture: tuple[int, int] | None = None,
+          window: tuple[float, float] | None = None, heard: Sequence[dict[str, Any]] | None = None) -> Path:
     """The script of a short `media shorts` made: its lines, framing, captions and output, to edit and make
-    again with `media shorts render`."""
+    again with `media shorts render`.
+
+    With `shots` (`shots.Shot`, in seconds from the short's start in the recording), the short was framed shot
+    by shot, and that is written out so it can be edited: a line is split where the recording cuts, and each
+    line says its own framing in plain numbers (`follow:fit`, or `follow:centre` with `zoom:` and `offset:`),
+    with a note above the first line of each shot saying why. `picture` and `window` are the recording's size
+    and the frame's, before any zoom; `heard` the recording's words, to split a line between them."""
     from ..conv.plugins import name_in_source
     from ..conv.written import _MARKUP, _clock
 
@@ -993,23 +1091,151 @@ def write(target: str | Path, *, video: str | Path, chosen: dict[str, Any], char
     out += ["---", f"[source {name_in_source(where)}]",
             f"[output {shape} size:{size[0]}x{size[1]} loud:{loud:g}]",
             ("[captions pop" + (f' font:"{Path(font).expanduser().resolve()}"' if font else "") + "]") if captions
-            else "[captions off]", f"[frame follow:{follow}]"]
+            else "[captions off]"]
+    if not shots:
+        out.append(f"[frame follow:{follow}]")
+    entries: list[dict[str, Any]] = []
     reached = -math.inf
     for line in sorted(chosen["lines"], key=lambda l: l["start"]):
         words = re.sub(r"\s+", " ", line["text"].translate(_MARKUP)).strip()
         if line["end"] <= reached:
-            out.append(f"# {line['who']}, said over the line before ({_clock(line['start'])}-{_clock(line['end'])}): {words}")
+            entries.append({"note": f"{line['who']}, said over the line before "
+                                    f"({_clock(line['start'])}-{_clock(line['end'])}): {words}"})
             continue
-        trim = f", in:{_clock(reached)}" if line["start"] < reached else ""
-        who = f", follow:{line['who']}" if speaking else ""
-        out.append(f"{line['who']}[start:{_clock(line['start'])}, end:{_clock(line['end'])}{trim}{who}]: {words}")
+        entries.append({"who": line["who"], "start": line["start"], "end": line["end"],
+                        "in": reached if line["start"] < reached else None, "words": words.split()})
         reached = max(reached, line["end"])
+    if shots:
+        origin = chosen["start"]
+        placed = [(origin + s.start, origin + s.end, s) for s in shots]
+        for _, at, _ in placed[:-1]:
+            _split(entries, at, heard)
+        entries = _framed(entries, placed, picture or (1920, 1080), window or (608, 1080))
+    for entry in entries:
+        if "note" in entry:
+            out.append(f"# {entry['note']}")
+            continue
+        trim = f", in:{_clock(entry['in'])}" if entry["in"] is not None else ""
+        how = f", follow:{entry['who']}" if speaking else entry.get("framing", "")
+        out.append(f"{entry['who']}[start:{_clock(entry['start'])}, end:{_clock(entry['end'])}{trim}{how}]: "
+                   + " ".join(entry["words"]))
     text = "\n".join(out) + "\n"
     # A script edited by hand is not written over: it is kept beside the new one.
     if target.is_file() and target.read_text(encoding="utf-8") != text:
         target.replace(target.with_name(target.stem + ".before.conv"))
     target.write_text(text, encoding="utf-8")
     return target
+
+
+def _played(entry: dict[str, Any]) -> float:
+    return entry["in"] if entry["in"] is not None else entry["start"]
+
+
+def _split(entries: list[dict[str, Any]], at: float, heard: Sequence[dict[str, Any]] | None) -> None:
+    """A cut in the recording at `at` (seconds in it), made a boundary between lines: a line it falls in is
+    split between the words either side of it. When it falls before a line's first word is half said, or after
+    its last, the line next to it is lengthened to meet it instead (or, at the short's start or end, the
+    silence before or after the line is trimmed), so no word is cut in two. Where none of that can be done,
+    the line is left whole."""
+    rows = [n for n, e in enumerate(entries) if "note" not in e]
+    for place, n in enumerate(rows):
+        row = entries[n]
+        before = entries[rows[place - 1]] if place else None
+        after = entries[rows[place + 1]] if place + 1 < len(rows) else None
+        start = _played(row)
+        if after is not None and after["in"] is None and row["end"] <= at <= after["start"] \
+                and after["start"] - row["end"] <= BRIDGE:
+            after["start"] = at          # a cut in a pause played through: the next line starts at it
+            return
+        if not start < at < row["end"]:
+            continue
+        said = timed(row["words"], row["start"], row["end"], heard)
+        first = sum(1 for a, b in said if (a + b) / 2 < at)
+        if 0 < first < len(row["words"]):
+            entries[n:n + 1] = [{**row, "end": at, "words": row["words"][:first]},
+                                {**row, "start": at, "in": None, "words": row["words"][first:]}]
+        elif first == 0 and row["in"] is None:
+            if before is not None and before["in"] is None and 0 <= start - before["end"] <= BRIDGE:
+                before["end"], row["start"] = at, at
+            elif before is None and said and at <= said[0][0]:
+                row["start"] = at
+        elif first == len(row["words"]) and row["in"] is None:
+            if after is not None and after["in"] is None and 0 <= after["start"] - row["end"] <= BRIDGE:
+                row["end"], after["start"] = at, at
+            elif after is None and said and at >= said[-1][1]:
+                row["end"] = at
+        return
+
+
+def _framed(entries: list[dict[str, Any]], placed: Sequence[tuple[float, float, Any]], picture: tuple[int, int],
+            window: tuple[float, float]) -> list[dict[str, Any]]:
+    """Each line given the framing of the shot it plays in, in plain numbers, with a note before the first
+    line of each shot."""
+    from . import shots as shooting
+    from ..conv.written import _clock
+
+    out, last = [], None
+    rows = [e for e in entries if "note" not in e]
+    for place, entry in enumerate(rows):
+        start = _played(entry)
+        following = rows[place + 1] if place + 1 < len(rows) else None
+        end = entry["end"]
+        if following is not None and following["in"] is None and 0 <= following["start"] - end <= BRIDGE:
+            end = following["start"]          # the pause played through is this line's picture too
+        number = max(range(len(placed)), key=lambda k: min(end, placed[k][1]) - max(start, placed[k][0]))
+        a, b, shot = placed[number]
+        if number != last:
+            entry["shot"] = (f"shot {number + 1} of {len(placed)} ({_clock(a)}-{_clock(b)}): "
+                             + (f"the whole picture ({shot.why or 'no face'})" if shot.how == "fit" else shot.why))
+            last = number
+        # A move in the pause played through after the line: the line is made to run to the next one, so the
+        # move can be written on it (a key falls within its line).
+        if any(entry["end"] < a - shot.start + at < end for at, _, _ in shot.path[1:]):
+            entry["end"] = end
+        entry["framing"] = _framing(shot, a, start, entry["end"] - start, picture, window, shooting)
+    # Notes about lines said over others stay where they were; each shot's note goes before its first line.
+    for entry in entries:
+        if "note" not in entry and "shot" in entry:
+            out.append({"note": entry.pop("shot")})
+        out.append(entry)
+    return out
+
+
+def _framing(shot: Any, origin: float, start: float, seconds: float, picture: tuple[int, int],
+             window: tuple[float, float], shooting: Any) -> str:
+    """A line's framing as written on it: `, follow:fit`, or `, follow:centre, zoom:Z, offset:X/Y`, with the
+    offset as keys at seconds into the line when the frame eases to someone who walked out of it."""
+    first = shooting.literal(shot, picture, window)
+    if first["follow"] == "fit":
+        return ", follow:fit"
+    keys = []
+    for at, x, y in shot.path:
+        place = shooting.literal(shot, picture, window, (at, x, y))
+        when = round(origin - shot.start + at - start, 2) if keys or at > shot.start else 0.0
+        when = 0.0 if when <= 0 else when
+        if keys and when <= 0:
+            keys = []
+        if keys and when + 0.05 > seconds:
+            break
+        if keys:
+            keys.append((when, keys[-1][1], keys[-1][2]))          # held until it moves ...
+            keys.append((round(min(when + EASE, seconds), 2), place["x"], place["y"]))   # ... then eased there
+        else:
+            keys.append((0.0, place["x"], place["y"]))
+    kept: list[tuple[float, float, float]] = []
+    for key in keys:
+        if not kept or key[0] > kept[-1][0]:
+            kept.append(key)
+    keys = kept
+    if len(keys) == 1:
+        offset = f"{_n(keys[0][1])}/{_n(keys[0][2])}"
+    else:
+        offset = " ".join(f"{_n(x)}/{_n(y)}@{_n(at)}" for at, x, y in keys)
+    return f", follow:centre, zoom:{_n(first['zoom'])}, offset:{offset}"
+
+
+def _n(value: float) -> str:
+    return f"{round(value, 2):g}"
 
 
 # ------------------------------------------------------------------------------------------- a small copy
