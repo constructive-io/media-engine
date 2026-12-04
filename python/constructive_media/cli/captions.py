@@ -32,13 +32,14 @@ def register(commands: Any) -> None:
                          help="the accent: the word being said, a card's block, a chip (default: yellow)")
     command.add_argument("--box", default="#FFFFFF", metavar="HEX", help="the box behind a card (default: white)")
     command.add_argument("--at", type=float, metavar="SHARE", help="where the captions' middle is, as a share of the "
-                         "height from the top (default: from --position; 0.70 for card and chip)")
+                         "height from the top; wins over --position (default: from --position, else lower, or 0.70 "
+                         "for card and chip)")
     command.add_argument("--shade", type=float, metavar="0-1", help="darken the bottom half of the picture behind the "
                          "captions this much (default: 0.65 for chip, none for the rest)")
     command.add_argument("--no-shade", dest="shade", action="store_const", const=0.0, help="no shade, even for chip")
     command.add_argument("--outline", default="#000000", metavar="HEX", help="the outline round them (default: black)")
-    command.add_argument("--position", choices=("lower", "middle", "upper"), default="lower",
-                         help="where on the picture (default: lower)")
+    command.add_argument("--position", choices=("lower", "middle", "upper"),
+                         help="where on the picture (default: lower; 0.70 of the height for card and chip)")
     command.add_argument("--max-words", type=int, default=3, help="words at a time, in pop (default: 3)")
     command.add_argument("--upper", action="store_true", default=None, help="in capitals (the default for card)")
     command.add_argument("--no-upper", dest="upper", action="store_false", help="as written, even on a card")

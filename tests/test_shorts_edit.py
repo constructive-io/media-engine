@@ -191,6 +191,24 @@ class Looks(unittest.TestCase):
         self.assertEqual(pieces[0], (0.0, 2.5, "So the database"))
         self.assertEqual(pieces[1], (2.5, 3.0, "grows."))
 
+    def test_a_word_between_words_heard_over_each_other_is_still_shown(self):
+        from constructive_media.shorts import edit
+
+        heard = [{"start": 1.0, "end": 1.5, "text": "alpha"}, {"start": 1.4, "end": 1.8, "text": "gamma"}]
+        said = edit.timed(["alpha", "beta", "gamma"], 0.5, 2.0, heard)
+        self.assertGreaterEqual(said[1][1] - said[1][0], edit.MIN_WORD - 1e-9)
+        self.assertTrue(said[0][0] <= said[1][0] <= said[2][0])
+        made = self.plan("[captions card]\nA[start:0.5, end:2]: alpha beta gamma\n", words=heard)
+        from constructive_media.shorts.edit import caption_words
+
+        self.assertIn("BETA", [c.lines[0][c.said[1]] for c in caption_words(made)])
+
+    def test_the_words_are_asked_for_the_recording_the_script_names(self):
+        asked = []
+        made = self.plan("A[start:1, end:2]: one\n", words=lambda recording: asked.append(recording) or None)
+        self.assertEqual([p.name for p in asked], ["talk.mp4"])
+        self.assertEqual(made["timed_by"], "letters")
+
     def test_a_key_at_a_word_falls_when_the_word_was_said(self):
         heard = [{"start": 0.0, "end": 0.1, "text": "a"}, {"start": 1.6, "end": 1.9, "text": "b"}]
         by_letters = self.plan("A[start:0, end:2]: a <key zoom:2> b\n")
@@ -483,7 +501,9 @@ class MadeWithLooks(unittest.TestCase):
         self.assertEqual(edit.words_file(self.root / "talk.mp4"), self.root / "talk.words.json")
         self.assertEqual(self.render(body)["timed_by"], "letters")
         hears = Hears()
-        told = self.render(body, transcribe=True, transcriber=hears)
+        with mock.patch.object(edit, "plan", wraps=edit.plan) as planned:
+            told = self.render(body, transcribe=True, transcriber=hears)
+        self.assertEqual(planned.call_count, 1)        # the script is read once: its words are its recording's
         self.assertEqual((told["timed_by"], hears.asked), ("words", 1))
         self.assertEqual([w["text"] for w in captions.load_words(self.root / "talk.words.json")],
                          ["hello", "there", "friend"])

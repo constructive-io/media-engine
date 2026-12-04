@@ -87,6 +87,8 @@ NAME_FOR = 3.0
 PAUSE = 0.6
 #: How long the last piece of a line stays after its last word, inside the line.
 HOLD = 0.35
+#: The least time a word not heard is given when the words heard either side of it leave none.
+MIN_WORD = 0.12
 #: Where a face sits in a window that follows it and is zoomed in: its middle this share of the window below
 #: the window's middle (a little above it, as a camera operator frames a head).
 HEADROOM = 0.1
@@ -102,11 +104,13 @@ class EditError(RuntimeError):
 
 
 def plan(script: str | Path, *, video: str | Path | None = None,
-         words: Sequence[dict[str, Any]] | None = None) -> dict[str, Any]:
+         words: Sequence[dict[str, Any]] | Callable[[Path], Sequence[dict[str, Any]] | None] | None = None
+         ) -> dict[str, Any]:
     """What a script asks for: the recording, the lines (clips) in order, how each joins the last, the keys
     on the short's timeline, the captions, the name cards and what is made. Times are worked out; nothing is
     made. `words` are the recording's words, with when each was said (`captions.words_of`): a line's words are
-    timed by them, else by its letters."""
+    timed by them, else by its letters. `words` may be a function of the recording that gives them, so they are
+    the words of the recording this script names, read with it."""
     from ..conv import ConvError, parse
 
     path = Path(script).expanduser()
@@ -167,6 +171,8 @@ def plan(script: str | Path, *, video: str | Path | None = None,
     if aspect is None and "width" in output:
         aspect = next((a for a, s in SIZES.items() if s[0] * output["height"] == s[1] * output["width"]), "custom")
     aspect = aspect or "9:16"
+    if callable(words):
+        words = words(recording)
     for clip in clips:
         clip["timed"] = timed(clip["words"], clip["start"], clip["end"], words)
     _bridge(clips)
@@ -272,7 +278,15 @@ def timed(words: Sequence[str], start: float, end: float,
         while j < len(words) and found[j] is None:
             j += 1
         low = found[k - 1][1] if k else start            # type: ignore[index]
-        high = max(found[j][0] if j < len(words) else end, low)  # type: ignore[index]
+        high = found[j][0] if j < len(words) else end    # type: ignore[index]
+        # Words heard over each other leave no room between them: the words between are given a little anyway,
+        # from inside their neighbours, so each is still shown.
+        room = MIN_WORD * (j - k)
+        if high - low < room:
+            floor = found[k - 1][0] if k else start                     # type: ignore[index]
+            ceiling = found[j][1] if j < len(words) else end            # type: ignore[index]
+            low = max(min(low, high - room), floor)
+            high = max(min(max(high, low + room), ceiling), low)
         letters = [len(w) + 1 for w in words[k:j]]
         at = low
         for n, count in enumerate(letters):
@@ -595,11 +609,13 @@ def render(script: str | Path, target: str | Path, *, video: str | Path | None =
     from . import _finder
 
     notes: list[str] = []
-    made = plan(script, video=video)
-    if words is not False and Path(made["video"]).is_file():
-        heard = _heard(Path(made["video"]), words, transcribe, transcriber, settings, progress, notes)
-        if heard:
-            made = plan(script, video=video, words=heard)
+    def hear(recording: Path) -> list[dict[str, Any]] | None:
+        if words is False or not recording.is_file():
+            return None
+        return _heard(recording, words, transcribe, transcriber, settings, progress, notes)
+
+    # One reading of the script: the words are those of the recording it names.
+    made = plan(script, video=video, words=hear)
     if not captions:
         made["captions"] = {"style": "off"}
     if font is not None:

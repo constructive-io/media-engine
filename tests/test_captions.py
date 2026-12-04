@@ -192,6 +192,11 @@ class Looks(unittest.TestCase):
         self.assertEqual(captions.look(1080, 1920, style="card", at="upper").at, 0.16)
         self.assertEqual(captions.look(1080, 1920, at=0.4).at, 0.4)         # pop goes where it is put too
         self.assertIsNone(captions.look(1080, 1920).at)
+        # A position asked for is kept by card and chip too; `at` wins over it.
+        self.assertEqual(captions.look(1080, 1920, style="card", position="upper").at, 0.16)
+        self.assertEqual(captions.look(1080, 1920, style="chip", position="middle").at, 0.50)
+        self.assertEqual(captions.look(1080, 1920, style="chip", position="middle", at=0.3).at, 0.3)
+        self.assertEqual(captions.look(1080, 1920, style="card", position="upper").position, "upper")
         for wrong in ({"style": "fancy"}, {"at": 1.5}, {"at": "side"}, {"shade": 2}, {"box": "white"}):
             with self.subTest(wrong=wrong), self.assertRaises(captions.CaptionError):
                 captions.look(1080, 1920, **wrong)

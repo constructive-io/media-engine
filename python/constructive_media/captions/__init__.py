@@ -249,12 +249,14 @@ class Look:
 
 
 def look(width: int, height: int, *, style: str = "pop", font: str | None = None, size: int | None = None,
-         colour: str | None = None, highlight: str = YELLOW, outline: str = OUTLINE, position: str = "lower",
+         colour: str | None = None, highlight: str = YELLOW, outline: str = OUTLINE, position: str | None = None,
          box: str = WHITE, at: float | str | None = None, shade: float | bool | None = None) -> Look:
-    """How the captions are drawn on a picture this size, from what was asked and good defaults."""
+    """How the captions are drawn on a picture this size, from what was asked and good defaults. Where they go:
+    `at` if given, else `position` if given, else the lower third (0.70) for `card` and `chip` and `lower` for
+    the rest."""
     if style not in STYLES:
         raise CaptionError(f"a style is {' or '.join(STYLES)}, not {style!r}")
-    if position not in POSITIONS:
+    if position is not None and position not in POSITIONS:
         raise CaptionError(f"a position is {', '.join(POSITIONS)}, not {position!r}")
     colour = colour or (INK if style == "card" else WHITE)
     for name, value in (("colour", colour), ("highlight", highlight), ("outline", outline), ("box", box)):
@@ -263,12 +265,17 @@ def look(width: int, height: int, *, style: str = "pop", font: str | None = None
     size = size or round(short * {"pop": 0.075, "lines": 0.048, "card": 0.10, "chip": 0.093}[style])
     if size < 6:
         raise CaptionError(f"size is a height in pixels, 6 or more, not {size}")
-    where = place(at) if at is not None else (LOWER_THIRD if style in ("card", "chip") else None)
+    if at is not None:
+        where: float | None = place(at)
+    elif position is not None:
+        where = PLACES[position]
+    else:
+        where = LOWER_THIRD if style in ("card", "chip") else None
     dark = (SHADE if style == "chip" else 0.0) if shade is None else (SHADE if shade is True else float(shade or 0))
     if not 0 <= dark <= 1:
         raise CaptionError(f"shade is 0 (none) to 1 (black at the bottom), not {shade}")
     return Look(font=find_font(font), size=size, colour=colour, highlight=highlight, outline=outline,
-                outline_width=max(2, round(size * (0.09 if style == "pop" else 0.07))), position=position,
+                outline_width=max(2, round(size * (0.09 if style == "pop" else 0.07))), position=position or "lower",
                 style=style, box=box, at=where, shade=dark)
 
 
@@ -560,7 +567,7 @@ def draw(caption: Caption, width: int, height: int, looks: Look) -> Any:
 
 def burn(video: str | Path, words: Sequence[dict[str, Any]], target: str | Path, *, style: str = "pop",
          start: float = 0.0, end: float | None = None, font: str | None = None, size: int | None = None,
-         colour: str | None = None, highlight: str = YELLOW, outline: str = OUTLINE, position: str = "lower",
+         colour: str | None = None, highlight: str = YELLOW, outline: str = OUTLINE, position: str | None = None,
          max_words: int = 3, max_chars: int | None = None, uppercase: bool | None = None,
          box: str = WHITE, at: float | str | None = None, shade: float | bool | None = None,
          ass: str | Path | None = None) -> dict[str, Any]:
