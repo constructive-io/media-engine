@@ -7,6 +7,14 @@ beats are then the times that best fit both, found by dynamic programming (Ellis
 programming", 2007): each beat falls where the sound rises, about one beat length after the one before. The
 first of each bar is the beat, of every four, under which the sound rises most.
 
+A look at the sound is 93 ms long, so where in it the beat lands is only known to a few hundredths of a second;
+a cut that far early is seen as early. So each beat is then found again in the samples themselves: where the
+sound's level, a millisecond at a time, rises most steeply within 80 ms of it. How far that lies from the beat,
+the middle over all the beats, is how far every beat is moved (`offset`), so the grid stays even.
+
+A drop is a beat where the music comes back in: the bar after it at least RISE times as loud as the bar
+before, and loud (`drops_of`). A reel opens two bars before one (`start_for`).
+
 Nothing here runs a model; it is arithmetic on the samples, with numpy.
 """
 
@@ -40,6 +48,8 @@ class Beats:
     strength: list[float] = field(default_factory=list)
     loud: list[float] = field(default_factory=list)
     seconds: float = 0.0
+    drops: list[float] = field(default_factory=list)
+    offset: float = 0.0     # how far the beats were moved onto where the sound itself rises, in seconds
 
     @property
     def period(self) -> float:
@@ -69,20 +79,92 @@ def track(samples: Any, rate: int = RATE) -> Beats:
     step = HOP / rate
     period = tempo_of(rise, step)
     picks = beats_of(rise, period)
-    times = [round(float(k * step), 4) for k in picks]
+    offset = onset_offset(samples, [k * step for k in picks], rate)
+    times = [round(float(k * step + offset), 4) for k in picks]
     near = [float(rise[max(0, k - 1): k + 2].max()) for k in picks]
     mean = float(np.mean(near)) if near else 1.0
     level = [float(loud[min(len(loud) - 1, k): min(len(loud), k + int(period))].mean()) if k < len(loud) else 0.0
              for k in picks]
     top = max(level) if level else 1.0
-    # The bar's first beat: of the four ways to count four, the one whose beats rise most.
-    if len(picks) >= 8:
+    loudness = [round(v / (top or 1.0), 3) for v in level]
+    strength = [round(n / (mean or 1.0), 3) for n in near]
+    drops = drops_of(times, loudness, strength)
+    # The bar's first beat: where the drops land, the music's own ones; else, of the four ways to count four,
+    # the one whose beats rise most.
+    if drops:
+        phases = [times.index(d) % 4 for d in drops]
+        phase = max(range(4), key=lambda p: (phases.count(p), -phases.index(p) if p in phases else 0))
+    elif len(picks) >= 8:
         phase = max(range(4), key=lambda p: sum(near[p::4]) / max(1, len(near[p::4])))
     else:
         phase = 0
-    return Beats(tempo=round(60.0 / (period * step), 2), times=times, downbeats=times[phase::4],
-                 strength=[round(n / (mean or 1.0), 3) for n in near], loud=[round(v / (top or 1.0), 3) for v in level],
-                 seconds=round(len(samples) / rate, 3))
+    return Beats(tempo=round(60.0 / (period * step), 2), times=times, downbeats=times[phase::4], strength=strength,
+                 loud=loudness, seconds=round(len(samples) / rate, 3), drops=drops, offset=round(offset, 4))
+
+
+#: How far from a beat (seconds) the sound's steepest rise is looked for, and the level's step (seconds).
+REACH, FINE = 0.08, 0.001
+
+
+def onset_offset(samples: Any, times: list[float], rate: int = RATE) -> float:
+    """How far, in seconds, the sound rises most steeply after the beats found (before, when negative): the
+    middle over the beats of where, within REACH of each, the level (FINE at a time, in decibels) climbs
+    fastest. Beats where nothing much rises are not counted."""
+    import numpy as np
+
+    size = max(1, int(round(FINE * rate)))
+    count = len(samples) // size
+    if count < 50 or not times:
+        return 0.0
+    power = (samples[: count * size].astype(np.float64) ** 2).reshape(count, size).mean(axis=1)
+    smooth = np.convolve(power, np.ones(5) / 5, mode="same")
+    level = 10.0 * np.log10(smooth + 1e-10)
+    climb = np.convolve(np.diff(level, prepend=level[:1]), np.ones(3) / 3, mode="same")
+    block = size / rate                 # a block's length in seconds: a whole number of samples, near FINE
+    reach = int(round(REACH / block))
+    found, steep = [], []
+    for t in times:
+        middle = int(round(t / block))
+        a, b = max(0, middle - reach), min(count, middle + reach + 1)
+        if b - a < reach:
+            continue
+        k = a + int(climb[a:b].argmax())
+        found.append(k * block - t)
+        steep.append(float(climb[k]))
+    if not found:
+        return 0.0
+    clear = sorted(steep)[len(steep) // 2]
+    kept = [f for f, s in zip(found, steep) if s >= clear] or found
+    return float(np.median(kept))
+
+
+#: A drop: the bar after a beat at least this many times as loud as the bar before it, and at least LOUD of
+#: the loudest the music gets (and the two bars after at least KEPT of it).
+RISE, LOUD, KEPT = 1.5, 0.6, 0.5
+
+
+def drops_of(times: list[float], loud: list[float], strength: list[float] | None = None) -> list[float]:
+    """The beats where the music comes back in: the four beats from there at least RISE times as loud as the
+    four before, at least LOUD of the loudest, and the eight from there at least KEPT. Of such beats within
+    a bar of each other, the one that both jumps most and lands hardest (its `strength`): a riser's last beat
+    gets loud too, but the kick comes back on the drop."""
+    found: list[tuple[int, float]] = []
+    for k in range(4, len(times) - 7):
+        before = sum(loud[k - 4: k]) / 4
+        after = sum(loud[k: k + 4]) / 4
+        kept = sum(loud[k: k + 8]) / 8
+        if after >= LOUD and kept >= KEPT and after >= RISE * max(before, 1e-6):
+            found.append((k, after / max(before, 1e-6) * (strength[k] if strength else 1.0)))
+    out: list[int] = []
+    for k, worth in found:
+        if out and k - out[-1] < 4:
+            if worth > dict(found)[out[-1]]:
+                out[-1] = k
+            continue
+        if out and k - out[-1] < 8:
+            continue
+        out.append(k)
+    return [times[k] for k in out]
 
 
 def envelope(samples: Any) -> tuple[Any, Any]:
@@ -175,17 +257,40 @@ def beats_of(rise: Any, period: float) -> list[int]:
     return picks[::-1]
 
 
-def start_for(beats: Beats, length: float) -> float:
-    """Where in the music a reel `length` seconds long should start: on the first beat of a bar, at the
-    earliest stretch that is near the loudest the music gets for that long (past a quiet opening)."""
+def start_for(beats: Beats, length: float, lead: int = 8) -> float:
+    """Where in the music a reel `length` seconds long should start: `lead` beats (two bars) before a drop,
+    the drop whose music is loudest for the reel's length, when the music has one with room enough before
+    and after it; else on the first beat of a bar, at the earliest stretch that is near the loudest the music
+    gets for that long (past a quiet opening)."""
     if not beats.downbeats:
         return 0.0
-    usable = [d for d in beats.downbeats if d + length <= beats.seconds + 0.5] or beats.downbeats[:1]
 
     def level(start: float) -> float:
         inside = [v for t, v in zip(beats.times, beats.loud) if start <= t < start + length]
         return sum(inside) / len(inside) if inside else 0.0
 
+    fitting = []
+    for drop in beats.drops:
+        k = beats.times.index(drop) if drop in beats.times else None
+        if k is None or k < lead:
+            continue
+        start = beats.times[k - lead]
+        if start + length <= beats.seconds + 0.5:
+            fitting.append((level(drop), start))
+    if fitting:
+        best = max(v for v, _ in fitting)
+        return next(start for v, start in fitting if v >= best * 0.97)
+    usable = [d for d in beats.downbeats if d + length <= beats.seconds + 0.5] or beats.downbeats[:1]
     levels = [(level(d), d) for d in usable]
     best = max(v for v, _ in levels)
     return next(d for v, d in levels if v >= best * 0.85)
+
+
+def drop_after(beats: Beats, start: float, within: int = 12) -> int | None:
+    """How many beats after `start` a drop comes, when one comes within `within` beats: the reel's opening
+    leads up to it."""
+    times = [t for t in beats.times if t >= start - 0.02]
+    for n, t in enumerate(times[: within + 1]):
+        if any(abs(t - d) < 0.02 for d in beats.drops):
+            return n
+    return None

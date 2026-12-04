@@ -96,6 +96,24 @@ class Looking(unittest.TestCase):
         self.assertGreater(scouting.alike(a.signature, b.signature), 0.95)
         self.assertLess(scouting.alike(a.signature, c.signature), scouting.alike(a.signature, b.signature))
 
+    def test_a_light_in_the_frame_a_tint_and_a_blank_picture_are_measured(self):
+        import numpy as np
+
+        from constructive_media.reel import look
+
+        room = np.full((90, 160, 3), 40, dtype=np.uint8)
+        room[40:46, 70:80] = 255                     # a spotlight's point in a dark room
+        lit = look.still(room)
+        self.assertGreater(lit.hot, 0.002)
+        self.assertEqual(look.still(np.full((90, 160, 3), 40, dtype=np.uint8)).hot, 0.0)
+        red = look.still(np.dstack([np.full((90, 160), v, dtype=np.uint8) for v in (200, 40, 40)]))
+        blue = look.still(np.dstack([np.full((90, 160), v, dtype=np.uint8) for v in (40, 40, 200)]))
+        self.assertGreater(red.rg, 100)
+        self.assertLess(blue.yb, -100)
+        # A flat, featureless frame (a back against the lens) is blank; a detailed one is not.
+        self.assertEqual(look.still(np.full((90, 160, 3), 70, dtype=np.uint8)).blank, 1.0)
+        self.assertLess(look.still(board(size=(90, 160), square=4)).blank, 0.1)
+
     def test_columns_show_where_the_interest_is(self):
         import numpy as np
 
@@ -160,7 +178,7 @@ class Grading(unittest.TestCase):
     def test_a_scene_with_no_one_in_it_can_still_be_a_subject(self):
         from constructive_media.reel import scouting
 
-        lit = [sample(k / 8, neon=0.2, bright=60.0, colour=70.0, detail=7.6, sharp=3.2) for k in range(24)]
+        lit = [sample(k / 8, neon=0.2, bright=60.0, colour=70.0, detail=7.6, sharp=3.2, hot=0.01) for k in range(24)]
         for k in range(0, 24, 4):
             lit[k]["faces"] = []
         against = {"sharp": [2.0, 2.5, 3.0], "colour": [20.0, 30.0, 40.0], "change": [0.01, 0.02, 0.03],
@@ -168,6 +186,7 @@ class Grading(unittest.TestCase):
         graded = scouting.grade(scouting.measure(lit), against)
         self.assertGreater(graded["grades"]["subject"], 0.6)
         self.assertIn("wide", graded["shows"])
+        self.assertIn("a light in the frame", graded["shows"])
 
     def test_a_shot_gives_its_best_moments_without_overlap(self):
         from constructive_media.reel import scouting
@@ -179,11 +198,127 @@ class Grading(unittest.TestCase):
             samples[k].update(sharp=1.0)
         clip = {"file": "a.mp4", "size": [1920, 1080], "fps": 30.0, "cuts": [], "samples": samples}
         found = scouting.scored([clip])
-        self.assertEqual(len(found), 4)   # one, and one more for each 8 s of a 30 s shot
-        self.assertTrue(all(a["end"] <= b["start"] or b["end"] <= a["start"] for a in found for b in found if a is not b))
-        best = max(found, key=lambda m: m["score"])
-        self.assertTrue(3.0 <= best["start"] <= 5.5)
-        self.assertTrue(all(not (19 < m["start"] < 24) for m in found))
+        kept = [m for m in found if not m["why_not"]]
+        left = [m for m in found if m["why_not"]]
+        self.assertTrue(2 <= len(kept) <= 1 + 30 // scouting.MORE_EVERY)
+        # Each moment is 1.5 to 5 s, in half-second steps, and no two overlap.
+        for m in kept:
+            self.assertTrue(scouting.SHORTEST - 1e-6 <= m["end"] - m["start"] <= scouting.LONGEST + 1e-6)
+            self.assertAlmostEqual((m["end"] - m["start"]) / scouting.STEP, round((m["end"] - m["start"]) / scouting.STEP))
+        self.assertTrue(all(a["end"] <= b["start"] or b["end"] <= a["start"] for a in kept for b in kept if a is not b))
+        best = max(kept, key=lambda m: m["score"])
+        self.assertTrue(2.5 <= best["start"] <= 4.0 and 7.5 <= best["end"] <= 8.5)
+        # The blurred stretch is in no moment kept, and is given as one left out, with why.
+        self.assertTrue(all(m["end"] <= 20.5 or m["start"] >= 23.5 for m in kept))
+        self.assertTrue(any("blurred" in m["why_not"] and m["start"] <= 21 and m["end"] >= 23 for m in left))
+
+    def test_a_moment_starts_once_a_whip_pan_has_settled(self):
+        from constructive_media.reel import scouting
+
+        samples = [sample(k / 8) for k in range(8 * 8)]
+        for k in range(8 * 2, 8 * 3):
+            samples[k].update(dx=0.3, sure=0.02)        # a whip pan from 2 to 3 s
+        clip = {"file": "a.mp4", "size": [1920, 1080], "fps": 30.0, "cuts": [], "samples": samples}
+        kept = [m for m in scouting.scored([clip]) if not m["why_not"]]
+        whip_end = max(m["end"] for m in scouting.scored([clip]) if "whip pan or lost picture" in m["why_not"])
+        for m in kept:
+            self.assertTrue(m["end"] <= 2.0 or m["start"] >= whip_end + scouting.STEP)
+
+    def test_camera_jerk_counts_against_a_shot_and_movement_in_a_still_frame_for_it(self):
+        from constructive_media.reel import scouting
+
+        against = {"change": [0.01, 0.02, 0.03, 0.04], "jerk": [0.0, 0.02, 0.05, 0.1]}
+        # People moving through a still frame: the camera holds, the picture changes.
+        through = [sample(k / 8, change=0.05) for k in range(12)]
+        graded = scouting.grade(scouting.measure(through), against)
+        self.assertIn("moving in a still frame", graded["shows"])
+        # The same change in the picture with the camera jolting about: not counted as life in the picture.
+        jolted = [sample(k / 8, change=0.05, dx=0.012 * (-1) ** k) for k in range(12)]
+        measured = scouting.measure(jolted)
+        self.assertGreater(measured["jerk"], 0.1)
+        worse = scouting.grade(measured, against)
+        self.assertLess(worse["grades"]["energy"], graded["grades"]["energy"])
+        self.assertLess(worse["grades"]["motion"], graded["grades"]["motion"])
+
+    def test_a_shot_is_graded_against_its_own_event(self):
+        from constructive_media.reel import scouting
+
+        stretch = scouting.measure([sample(k / 8, bright=50.0) for k in range(12)])
+        dark_party = {"bright": [20.0, 30.0, 40.0, 45.0]}
+        bright_beach = {"bright": [120.0, 140.0, 160.0, 180.0]}
+        at_party = scouting.grade(stretch, dark_party)
+        on_beach = scouting.grade(stretch, bright_beach)
+        self.assertGreater(at_party["grades"]["look"], on_beach["grades"]["look"])
+        self.assertNotIn("too dark", at_party["why_not"])
+        # Far darker than its own event, with no light in it: too dark for it.
+        self.assertIn("too dark", scouting.grade(scouting.measure([sample(k / 8, bright=40.0) for k in range(12)]),
+                                                bright_beach)["why_not"])
+
+    def test_light_changing_colour_while_the_camera_holds_counts(self):
+        from constructive_media.reel import scouting
+
+        against = {"recolour": [0.0, 1.0, 2.0, 5.0]}
+        shifting = [sample(k / 8, rg=10.0 * k, yb=-5.0 * k) for k in range(12)]
+        graded = scouting.grade(scouting.measure(shifting), against)
+        self.assertIn("colour changing", graded["shows"])
+        flat = scouting.grade(scouting.measure([sample(k / 8) for k in range(12)]), against)
+        self.assertGreater(graded["grades"]["light"], flat["grades"]["light"])
+        # The same change with the camera moving is not counted: it may be the camera's.
+        panned = [sample(k / 8, rg=10.0 * k, yb=-5.0 * k, dx=0.03) for k in range(12)]
+        self.assertNotIn("colour changing", scouting.grade(scouting.measure(panned), against)["shows"])
+
+    def test_a_face_toward_the_lens_counts_more(self):
+        from constructive_media.reel import scouting
+
+        def faced(toward):
+            samples = [sample(k / 8) for k in range(12)]
+            for k in range(0, 12, 4):
+                samples[k]["faces"] = [[0.5, 0.4, 0.2, toward, 0.0]]
+            return scouting.grade(scouting.measure(samples), {})
+
+        self.assertGreater(faced(1.0)["grades"]["subject"], faced(0.0)["grades"]["subject"])
+        self.assertIn("facing the lens", faced(1.0)["shows"])
+        # From landmarks: straight on, in profile, and on its side.
+        straight = scouting.facing((0.4, 0.4, 0.6, 0.4, 0.5, 0.5, 0.42, 0.6, 0.58, 0.6))
+        profile = scouting.facing((0.4, 0.4, 0.6, 0.4, 0.62, 0.5, 0.5, 0.6, 0.6, 0.6))
+        side = scouting.facing((0.5, 0.4, 0.5, 0.6, 0.45, 0.5, 0.4, 0.42, 0.4, 0.58))
+        self.assertGreater(straight[0], 0.9)
+        self.assertLess(profile[0], 0.2)
+        self.assertAlmostEqual(abs(side[1]), 90.0, delta=1.0)
+
+    def test_what_leaves_a_stretch_out(self):
+        from constructive_media.reel import scouting
+
+        # Something over the lens: much of the picture blank, and darker than the shot is.
+        covered = scouting.measure([sample(k / 8, blank=0.8, bright=30.0) for k in range(12)], around=110.0)
+        self.assertIn("something over the lens", scouting.grade(covered, {})["why_not"])
+        # Faces on their side: the phone was turned.
+        turned = [sample(k / 8) for k in range(12)]
+        for k in range(0, 12, 4):
+            turned[k]["faces"] = [[0.5, 0.5, 0.3, 0.9, 88.0]]
+        self.assertIn("the phone turned (faces on their side)",
+                      scouting.grade(scouting.measure(turned), {})["why_not"])
+        # Speech kept up through a long held shot is a talk: better as a short. A word or a laugh is not.
+        talk = dict(scouting.measure([sample(k / 8) for k in range(12)]), talky=0.9, shot_start=0.0, shot_end=60.0)
+        self.assertIn("someone talking (a short, not a reel)", scouting.grade(talk, {})["why_not"])
+        laugh = dict(talk, talky=0.4, shot_end=8.0)
+        graded = scouting.grade(laugh, {})
+        self.assertEqual(graded["why_not"], [])
+        self.assertIn("talking", graded["shows"])
+        self.assertLess(graded["score"], scouting.grade(dict(laugh, talky=0.0), {})["score"])
+
+    def test_slow_motion_is_let_shake_more(self):
+        from constructive_media.reel import scouting
+
+        shaking = [sample(k / 8, dx=0.06 * (-1) ** k) for k in range(24)]
+        clip = {"file": "a.mov", "size": [1080, 1920], "fps": 30.0, "made": 30.0, "cuts": [], "samples": shaking}
+        quick = scouting.steps(clip)
+        slow = scouting.steps(dict(clip, made=120.0))
+        self.assertEqual(scouting.slowed(dict(clip, made=120.0)), 0.5)
+        self.assertLess(slow[0]["shake"], quick[0]["shake"])
+        graded = [scouting.grade(s, {}) for s in (quick[1], slow[1])]
+        self.assertIn("shaking", graded[0]["why_not"])
+        self.assertNotIn("shaking", graded[1]["why_not"])
 
     def test_variety_is_weighed_in_the_ranking(self):
         from constructive_media.reel import scouting
@@ -247,6 +382,35 @@ class Beats(unittest.TestCase):
         self.assertAlmostEqual(beats.track(self.clicks(90)).tempo, 90, delta=3)
         self.assertAlmostEqual(beats.track(self.clicks(150)).tempo, 150, delta=4)
 
+    def test_the_beats_are_set_on_where_the_sound_rises(self):
+        import numpy as np
+
+        from constructive_media.reel import beats
+
+        # Clicks that start sharply 30 ms after each half second: found within a few ms of where they start.
+        rate = 22050
+        samples = np.zeros(20 * rate, dtype=np.float32)
+        for k in range(40):
+            at = int((k * 0.5 + 0.03) * rate)
+            samples[at:at + 300] += np.random.default_rng(k).normal(0, 0.5, 300).astype(np.float32) * np.exp(
+                -np.arange(300) / 80.0).astype(np.float32)
+        found = beats.track(samples)
+        misses = [min(abs(t - (k * 0.5 + 0.03)) for k in range(40)) for t in found.times]
+        self.assertLess(sorted(misses)[len(misses) // 2], 0.006)
+
+    def test_a_drop_is_where_the_music_comes_back_in(self):
+        from constructive_media.reel import beats
+
+        times = [k * 0.5 for k in range(64)]
+        loud = [0.9] * 16 + [0.25] * 8 + [0.95] * 40          # a breakdown of two bars, then it comes back
+        self.assertEqual(beats.drops_of(times, loud), [12.0])
+        found = beats.Beats(tempo=120, times=times, downbeats=times[::4], strength=[1.0] * 64, loud=loud,
+                            seconds=32.0, drops=[12.0])
+        # A reel opens two bars (eight beats) before the drop, and the drop comes eight beats in.
+        self.assertEqual(beats.start_for(found, 10.0), 8.0)
+        self.assertEqual(beats.drop_after(found, 8.0), 8)
+        self.assertIsNone(beats.drop_after(found, 14.0))
+
     def test_the_music_starts_past_a_quiet_opening(self):
         from constructive_media.reel import beats
 
@@ -256,11 +420,63 @@ class Beats(unittest.TestCase):
 
 
 class Cutting(unittest.TestCase):
-    def test_holds_are_whole_beats_from_half_a_second_to_two(self):
-        self.assertEqual(cut.holds(0.5), {"quick": 1, "plain": 2, "long": 4})
-        self.assertEqual(cut.holds(60 / 85), {"quick": 1, "plain": 1, "long": 2})
-        slow = cut.holds(60 / 160)
-        self.assertTrue(all(0.48 <= n * 60 / 160 <= 2.1 for n in slow.values()))
+    def test_holds_are_two_beats_four_on_the_best_eight_to_end(self):
+        self.assertEqual(cut.holds(0.5), {"plain": 2, "long": 4, "last": 8})
+        # At a fast tempo every hold doubles, so no cut is quicker than QUICKEST.
+        self.assertEqual(cut.holds(60 / 220), {"plain": 4, "long": 8, "last": 16})
+        # At a slow one the last shot is a bar, not two.
+        self.assertEqual(cut.holds(60 / 80)["last"], 4)
+
+    def test_a_reel_opens_before_the_drop_and_lands_its_best_shot_on_it(self):
+        from constructive_media.reel import beats
+
+        times = [round(k * 0.5, 3) for k in range(120)]
+        music = beats.Beats(tempo=120, times=times, downbeats=times[::4], strength=[1.0] * 120,
+                            loud=[0.3] * 24 + [1.0] * 96, seconds=60.0, drops=[12.0])
+
+        def moment(n, shows=()):
+            return {"file": f"/footage/{n}.mp4", "start": 1.0, "end": 5.0, "shot_start": 0.0, "shot_end": 10.0,
+                    "best": 3.0, "fps": 30.0, "size": [1080, 1920], "score": 0.9 - n * 0.004, "shows": list(shows),
+                    "why_not": [], "signature": None}
+
+        found = {"moments": [moment(0), moment(1), *(moment(n, ["wide"] if n in (5, 6) else []) for n in range(2, 30))]}
+        reel = cut.plan(found, "/music/bed.mp3", length=24.0, beats=music)
+        files = [Path(s.file).stem for s in reel.shots]
+        self.assertEqual(reel.music_from, 8.0)
+        # Two wide shots of four beats lead up to the drop; the best lands on it, the second best closes.
+        self.assertEqual(files[:3], ["5", "6", "0"])
+        self.assertEqual([round(s.seconds, 2) for s in reel.shots[:3]], [2.0, 2.0, 2.0])
+        self.assertEqual(files[-1], "1")
+        self.assertAlmostEqual(reel.shots[-1].seconds, 4.0)
+        self.assertEqual(reel.fade_out, cut.FADE_OUT)
+        middle = [round(s.seconds, 2) for s in reel.shots[3:-1]]
+        self.assertTrue(set(middle) <= {1.0, 2.0})
+        self.assertGreaterEqual(middle.count(1.0), middle.count(2.0))
+        self.assertIn("before the drop at 12.00 s", "\n".join(reel.header))
+
+    def test_slow_motion_footage_plays_at_half_speed_and_a_small_source_is_named(self):
+        moment = {"file": "a.mov", "start": 1.0, "end": 5.0, "shot_start": 0.0, "shot_end": 10.0, "best": 3.0,
+                  "fps": 30.0, "made": 120.0, "size": [1920, 1080], "score": 0.9, "shows": []}
+        shot = cut._place(moment, 2.0, script.Reel(), None)
+        self.assertEqual(shot.speed, 0.5)
+        self.assertAlmostEqual(shot.seconds, 2.0, delta=0.01)
+        self.assertIn("half speed", shot.note)
+        # A 1080-high landscape picture cropped to 9:16 at 1080x1920 is blown up 1.8 times.
+        self.assertGreater(shot.upscale, cut.UPSCALE)
+        self.assertIn("blown up 1.8x", shot.note)
+        self.assertEqual(cut._place(dict(moment, made=30.0), 2.0, script.Reel(), None).speed, 1.0)
+
+    def test_a_group_wider_than_the_frame_is_shown_whole(self):
+        picture = (1920, 1080)
+        held = cut.window(picture, (1080, 1920))
+        two = [(k / 4, [(0.25, 0.45, 0.3), (0.75, 0.45, 0.3)]) for k in range(8)]
+        self.assertTrue(cut.crowded(two, picture, held))
+        close = [(k / 4, [(0.45, 0.45, 0.2), (0.55, 0.45, 0.2)]) for k in range(8)]
+        crowd_near = [(k / 4, [(0.1 * n + 0.05, 0.45, 0.16) for n in range(9)]) for k in range(8)]
+        self.assertFalse(cut.crowded(crowd_near, picture, held))   # a packed tent: cropping into it is fine
+        self.assertFalse(cut.crowded(close, picture, held))
+        crowd = [(k / 4, [(0.1, 0.4, 0.1), (0.9, 0.4, 0.1)]) for k in range(8)]
+        self.assertFalse(cut.crowded(crowd, picture, held))     # people across the room: nobody to cut off
 
     def test_the_best_opens_a_strong_one_closes_and_alike_shots_are_kept_apart(self):
         def moment(name, file, signature):
@@ -332,6 +548,70 @@ class Cutting(unittest.TestCase):
         moment = {"columns": [0.1] * 18 + [1.0] * 6, "face_x": None}
         self.assertGreater(cut.across(moment, (1920, 1080), cut.window((1920, 1080), (1080, 1920))), 0.8)
         self.assertEqual(cut.across({"columns": [0.5] * 24}, (1080, 1920), (1080, 1920)), 0.0)
+
+
+class Light(unittest.TestCase):
+    def test_hdr_is_brought_down_to_ordinary_video(self):
+        from constructive_media.reel import hdr
+
+        for which in ("hlg", "pq"):
+            self.assertEqual(hdr.ordinary((0.0, 0.0, 0.0), which), (0.0, 0.0, 0.0))
+            greys = [hdr.ordinary((v, v, v), which)[1] for v in (0.1, 0.3, 0.5, 0.7, 0.9, 1.0)]
+            self.assertEqual(greys, sorted(greys))                  # brighter stays brighter
+            self.assertTrue(all(0.0 <= g <= 1.0 for g in greys))    # and never past white
+            self.assertGreater(greys[-1], 0.9)
+        # Its colours: BT.2020's red is redder than BT.709 can show, so it comes out as BT.709's own red.
+        red = hdr.ordinary((0.75, 0.0, 0.0), "hlg")
+        self.assertGreater(red[0], 0.5)
+        self.assertLess(max(red[1], red[2]), 0.05)
+        table = hdr.table("hlg", points=5).splitlines()
+        self.assertIn("LUT_3D_SIZE 5", table)
+        self.assertEqual(len([line for line in table if line[:1].isdigit()]), 125)
+        self.assertIn("lut3d", hdr.filters("hlg"))
+        self.assertEqual(hdr.filters(None), "")
+
+    @unittest.skipUnless(HAVE_FFMPEG and HAVE_NUMPY and HAVE_PIL, "ffmpeg, numpy and Pillow are needed")
+    def test_an_hdr_clip_is_known_and_made_into_ordinary_video(self):
+        from constructive_media.reel import hdr
+
+        with tempfile.TemporaryDirectory() as folder:
+            clip = Path(folder) / "hlg.mov"
+            ffmpeg.run(ffmpeg.FFMPEG, "-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i",
+                       "testsrc2=s=320x180:r=30:d=1", "-vf",
+                       "setparams=color_trc=arib-std-b67:color_primaries=bt2020:colorspace=bt2020nc",
+                       "-pix_fmt", "yuv420p10le", "-c:v", "libx264", clip)
+            self.assertEqual(hdr.kind(clip), "hlg")
+            self.assertIsNone(hdr.kind(make_clip(Path(folder) / "sdr.mp4", "testsrc2", seconds=1.0)))
+            reel = script.Reel(size=(180, 320), shots=[script.Shot(file=str(clip), start=0.0, end=0.5)])
+            made = cut.render(reel, Path(folder) / "reel.mp4")
+            self.assertTrue(Path(made["output"]).is_file())
+
+
+@unittest.skipUnless(HAVE_NUMPY, "numpy is needed")
+class Sound(unittest.TestCase):
+    def test_talk_is_told_from_music(self):
+        import numpy as np
+
+        from constructive_media.reel import sound
+
+        rate = sound.RATE
+        t = np.arange(8 * rate) / rate
+        # Speech-like: a voiced tone in the voice's band, in syllables four times a second, with gaps.
+        syllables = (np.sin(2 * np.pi * 4 * t) > 0.2).astype(np.float32)
+        voice = (0.4 * np.sin(2 * np.pi * 600 * t) + 0.2 * np.sin(2 * np.pi * 1200 * t)) * syllables
+        hum = 0.003 * np.random.default_rng(1).normal(size=t.size)
+        talk = sound.listen((voice + hum).astype(np.float32))
+        # Music-like: a steady chord with a low kick: no gaps, much of it below the voice's band.
+        chord = 0.2 * (np.sin(2 * np.pi * 110 * t) + np.sin(2 * np.pi * 165 * t) + np.sin(2 * np.pi * 220 * t))
+        kick = 0.6 * np.sin(2 * np.pi * 55 * t) * np.exp(-((t % 0.5) * 12))
+        music = sound.listen((chord + kick + hum).astype(np.float32))
+        middle = len(talk) // 2
+
+        def said(step):
+            return sound.speech(step["band"], step["gaps"], step["near"])
+
+        self.assertGreater(said(talk[middle]), 0.5)
+        self.assertLess(said(music[middle]), 0.1)
 
 
 class Scripts(unittest.TestCase):

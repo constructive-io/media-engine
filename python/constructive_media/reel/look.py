@@ -6,7 +6,9 @@ lit room from a dark one and a held camera from a shaking one, and fast enough t
 evening eight times a second.
 
 - `still`   the frame alone: how sharp, how bright, how much of it is crushed or blown, how colourful, how
-            much of it is warm low sun or neon, how much there is in it to look at, and where across it.
+            much of it is warm low sun or neon, how much there is in it to look at, and where across it; the
+            colour of its light, whether a light itself is in it, and how much of it is blank (a hand or a back
+            over the lens).
 - `step`    the frame against the one before: how far the whole picture slid (the camera moving), how
             sure that is, and how much changed once the slide is taken out (people moving).
 """
@@ -49,6 +51,10 @@ class Still:
     detail: float          # entropy of the brightness, in bits: under 5 a wall, a floor or a pocket
     columns: list[float] = field(default_factory=list)   # interest across the picture, left to right
     signature: Any = None  # a tiny grey copy and the colours, to tell two shots alike
+    rg: float = 0.0        # the colour of the light: red against green, its mean over the picture
+    yb: float = 0.0        # and yellow against blue
+    hot: float = 0.0       # share at the top of the scale in a channel: a lamp, a spotlight, a laser's source
+    blank: float = 0.0     # share of the picture in blocks with nothing in them: a back, a hand, a hat on the lens
 
 
 def still(rgb: np.ndarray) -> Still:
@@ -70,8 +76,24 @@ def still(rgb: np.ndarray) -> Still:
         bright=float(grey.mean()), contrast=float(grey.std()), dark=float((grey < DARK).mean()),
         clipped=pixels.clipped(grey), sharp=math.log10(pixels.sharpness(grey) + 1.0), colour=colour,
         warm=warm, neon=neon, detail=detail, columns=_columns(grey, saturation),
-        signature=_signature(grey, hue, saturation),
+        signature=_signature(grey, hue, saturation), rg=float(rg.mean()), yb=float(yb.mean()),
+        hot=float((rgb.max(axis=2) >= HOT).mean()), blank=_blank(grey),
     )
+
+
+#: A pixel this high in any channel (0-255) is a light itself, not something lit.
+HOT = 248
+#: The blocks a picture is cut into to find the blank ones, across and down; a block whose brightness spreads
+#: less than BLANK_SPREAD (0-255) has nothing in it.
+BLOCKS, BLANK_SPREAD = (12, 8), 6.0
+
+
+def _blank(grey: np.ndarray) -> float:
+    """The share of the picture in blocks with nothing in them: something close over the lens (a back, an arm,
+    a hat) is out of focus and flat."""
+    rows = np.array_split(grey, BLOCKS[1], axis=0)
+    flat = sum(int(float(block.std()) < BLANK_SPREAD) for row in rows for block in np.array_split(row, BLOCKS[0], axis=1))
+    return flat / (BLOCKS[0] * BLOCKS[1])
 
 
 def _columns(grey: np.ndarray, saturation: np.ndarray) -> list[float]:

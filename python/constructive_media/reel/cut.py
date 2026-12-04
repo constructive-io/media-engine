@@ -2,24 +2,29 @@
 
 `plan` lays the moments on the music's beats:
 
-- **Where in the music.** On the first beat of a bar, at the earliest stretch near the loudest the music gets
-  for the reel's length (`beats.start_for`), past a quiet opening; `music_from` says otherwise.
-- **How long each shot holds.** A whole number of beats, half a second to two: two-beat holds as a rule,
-  one-beat holds where the music is loud, the longest for a smooth move, and the last held to the end of a
-  bar near the length asked for, so the reel ends on a beat as the music fades.
+- **Where in the music.** Two bars before a drop (`beats.start_for`), the drop whose music is loudest for the
+  reel's length; with no drop, on the first beat of a bar at the earliest stretch near the loudest the music
+  gets; `music_from` says otherwise.
+- **How long each shot holds.** In beats (`holds`), the cuts counted in beats and turned into frames from the
+  beats' own times, so nothing drifts: the two bars before the drop in two shots of a bar's half each, the
+  best moment on the drop for four beats, then two-beat cuts as a rule, four on the best shots and a smooth
+  move (no more than one shot in three), and the last shot eight beats under a two-second fade.
 - **Which, in what order.** Only moments graded at least ENOUGH of the best (a reel short of them holds each
-  longer). The best moment first and the second best last. Between them the rest in rank
-  order, except that no shot follows one from the same clip, or one it looks like (`scouting.alike`), while
-  another will do.
-- **Where in each moment.** The stretch the hold needs, around the moment's sharpest frame, inside its shot.
-  Footage made at 48 frames a second or more plays a smooth move or a lively moment at half speed.
+  longer). Wide, calm scenes open (before the drop), the best moment lands on the drop and the second best
+  closes. Between them the rest by grade, a little held back for each time their clip is already in, and no
+  shot after one from the same clip, or one it looks like (`scouting.alike`), while another will do.
+- **Where in each moment.** The stretch the hold needs, inside the moment when it fits (around its sharpest
+  frame), else inside its shot. A clip made at 100 frames a second or more (a phone's slow motion) plays at
+  half speed; footage made at 48 or more plays a smooth move or a lively moment at half speed.
 - **The framing.** The frame is set the way `media shorts` frames a shot (`shorts.shots`): on a face big
-  enough, or zoomed in to a smaller one (at most CLOSEST); with no face, on the part of the picture with the
-  most in it (edges and colour), across.
+  enough, or zoomed in to a smaller one (at most CLOSEST), moving with it; with no face, on the part of the
+  picture with the most in it (edges and colour), across. When the faces in it are spread wider than the
+  reel's window (a selfie of two, a group), the whole frame is shown over a blur of itself (`fit`), since any
+  crop cuts someone off. A shot whose crop is blown up more than UPSCALE times is named in the advice.
 
 The plan is written as a script (`script`), which `render` makes into the film: each shot cut, framed and
-scaled in a pass of ffmpeg, the shots joined, and the music laid under them with its fades, as loud as a
-phone expects. No sound of the footage is kept.
+scaled in a pass of ffmpeg (an HDR clip brought down to ordinary video on the way, `hdr`), the shots joined,
+and the music laid under them with its fades, as loud as a phone expects. No sound of the footage is kept.
 """
 
 from __future__ import annotations
@@ -36,16 +41,22 @@ from .. import ffmpeg
 from . import beats as heard
 from .script import Reel, Shot, clock
 
-#: The shortest and longest a shot holds, in seconds.
-SHORTEST, LONGEST = 0.5, 2.1
+#: A cut is never quicker than this, in seconds: at a fast tempo the holds are doubled.
+QUICKEST = 0.6
 #: How close the frame goes in on a small face, at most: a reel wants the room as well as the person.
 CLOSEST = 1.6
-#: Footage made at this rate or more can play at half speed and stay smooth.
+#: Footage made at this rate or more can play a smooth move or a lively moment at half speed and stay smooth.
 SLOW_FROM = 48.0
 #: A moment graded under this share of the best is not used, unless that leaves fewer than FEWEST.
-ENOUGH, FEWEST = 0.7, 6
+ENOUGH, FEWEST = 0.75, 6
 #: Two pictures whose shapes differ by less than this share are the same shape: nothing is cropped.
 SAME_SHAPE = 0.04
+#: The fade out under the last shot, in seconds.
+FADE_OUT = 2.0
+#: A crop blown up more than this many times looks soft.
+UPSCALE = 1.5
+#: The shots used whose grades are in this top share hold long.
+BEST_SHARE = 0.25
 
 
 class ReelError(RuntimeError):
@@ -53,22 +64,20 @@ class ReelError(RuntimeError):
 
 
 def holds(period: float) -> dict[str, int]:
-    """How many beats a quick, an ordinary and a long hold are, at a beat `period` seconds long: whole
-    numbers of beats from SHORTEST to LONGEST seconds, nearest half a second, one second and two."""
-    allowed = [n for n in (1, 2, 4, 8) if SHORTEST - 0.02 <= n * period <= LONGEST]
-    if not allowed:
-        allowed = [max(1, round(1.0 / period))]
-
-    def nearest(seconds: float) -> int:
-        return min(allowed, key=lambda n: abs(n * period - seconds))
-
-    return {"quick": nearest(0.5), "plain": nearest(1.0), "long": nearest(2.0)}
+    """How many beats a cut (`plain`), a held shot (`long`: the opening, the drop, the best) and the last
+    shot (`last`) are, at a beat `period` seconds long: two, four and eight, doubled where two beats are
+    quicker than QUICKEST, and the last halved where eight beats are longer than five seconds."""
+    plain = 2 if 2 * period >= QUICKEST - 0.02 else 4
+    last = 4 * plain if 4 * plain * period <= 5.0 else 2 * plain
+    return {"plain": plain, "long": 2 * plain, "last": last}
 
 
-def order(moments: Sequence[dict[str, Any]], count: int) -> list[dict[str, Any]]:
-    """`count` moments in the order to play them: the best first, the best wide shot (`wide`: a scene with no
-    face close) second to set the place, the second best last, and between them the rest by rank, none after
-    one from the same clip or one it looks like while another will do."""
+def order(moments: Sequence[dict[str, Any]], count: int, intro: int = 0) -> list[dict[str, Any]]:
+    """`count` moments in the order to play them: `intro` wide, calm scenes first (they lead up to the drop),
+    then the best; with no intro, the best first and the best wide shot (`wide`: a scene with no face close)
+    second to set the place. The second best last, and between them the rest by grade, each held back
+    REUSE_COST for each time its clip is already in, none after one from the same clip or one it looks like
+    while another will do."""
     from .scouting import alike
 
     pool = list(moments)
@@ -78,30 +87,49 @@ def order(moments: Sequence[dict[str, Any]], count: int) -> list[dict[str, Any]]
     rest = pool[2:]
     middle: list[dict[str, Any]] = []
     uses = {first["file"]: 1, last["file"]: 1}
-    wide = next((m for m in rest[: max(2 * count, 8)] if "wide" in m.get("shows", ()) and m["file"] != first["file"]),
-                None)
-    if wide is not None and count > 3 and "wide" not in first.get("shows", ()):
-        middle.append(wide)
-        rest.remove(wide)
-        uses[wide["file"]] = uses.get(wide["file"], 0) + 1
+    opening: list[dict[str, Any]] = []
+    if intro and count > intro + 2:
+        def calm(m: dict[str, Any]) -> tuple[int, int, int]:
+            shows = m.get("shows", ())
+            return ("wide" not in shows, not any(s in shows for s in ("steady", "smooth move", "a light in the frame")),
+                    rest.index(m))
+        for _ in range(intro):
+            choices = [m for m in rest[: max(2 * count, 8)] if m["file"] != first["file"]
+                       and all(m["file"] != o["file"] for o in opening)] or rest[:1]
+            if not choices:
+                break
+            pick = min(choices, key=calm)
+            opening.append(pick)
+            rest.remove(pick)
+            uses[pick["file"]] = uses.get(pick["file"], 0) + 1
+    else:
+        wide = next((m for m in rest[: max(2 * count, 8)] if "wide" in m.get("shows", ()) and m["file"] != first["file"]),
+                    None)
+        if wide is not None and count > 3 and "wide" not in first.get("shows", ()):
+            middle.append(wide)
+            rest.remove(wide)
+            uses[wide["file"]] = uses.get(wide["file"], 0) + 1
     before = middle[-1] if middle else first
-    while len(middle) < count - 2 and rest:
+    while len(middle) < count - 2 - len(opening) and rest:
         def clash(m: dict[str, Any], after: dict[str, Any]) -> int:
             return (m["file"] == after["file"]) + (alike(m.get("signature"), after.get("signature")) >= ALIKE)
 
         # Of the better ones left, the best that does not clash with the shot before (nor, at the end of the
-        # middle, the last), from a clip used least so far.
-        closing = len(middle) == count - 3
+        # middle, the last), its grade held back a little for each time its clip is already in.
+        closing = len(middle) == count - 3 - len(opening)
         better = rest[: max(2 * count, 8)]
         best = min(better, key=lambda m: (clash(m, before) + (clash(m, last) if closing else 0),
-                                          uses.get(m["file"], 0), rest.index(m)))
+                                          -(m.get("score", 0.0) - REUSE_COST * uses.get(m["file"], 0)), rest.index(m)))
         middle.append(best)
         rest.remove(best)
         uses[best["file"]] = uses.get(best["file"], 0) + 1
         before = best
-    return [first, *middle, last]
+    return [*opening, first, *middle, last]
 
 
+#: How much a moment's grade is held back for each time its clip is already in the reel, when choosing: a
+#: strong second moment of a good clip beats a weak first one of another.
+REUSE_COST = 0.03
 #: Moments as alike as this look like the same shot (`scouting.ALIKE`).
 ALIKE = 0.72
 
@@ -126,48 +154,84 @@ def plan(found: dict[str, Any], music: str | Path, *, length: float = 30.0, aspe
         raise ReelError(f"{Path(music).name} has too few beats to cut on")
     start = heard.start_for(beats, length) if music_from is None else music_from
     times = [t - start for t in beats.times if t >= start - 0.02]
-    loud = [v for t, v in zip(beats.times, beats.loud) if t >= start - 0.02]
-    downbeats = {round(t - start, 3) for t in beats.downbeats if t >= start - 0.02}
     if len(times) < 4:
         raise ReelError(f"the music has too few beats after {start:.1f} s")
     times[0] = 0.0
     beat = holds(beats.period)
-    # How many shots: about one for each ordinary hold, the scout's best to the end of what it found.
-    wanted = max(3, min(len(moments), math.ceil(length / (beat["plain"] * beats.period)) + 2))
-    lined = order(moments, wanted)
-    # Too few moments to fill the length at ordinary holds: each holds longer.
-    sparse = len(lined) * beat["plain"] * beats.period < length
+    # The shots before the drop, when the music leads up to one: a bar's half each, filling it exactly.
+    lead = heard.drop_after(beats, start) or 0
+    intro = lead // beat["long"] if lead >= beat["long"] else 0
+    # How many shots: about one for each cut, the scout's best to the end of what it found.
+    cut_seconds = beat["plain"] * beats.period
+    wanted = max(3, min(len(moments), math.ceil(length / cut_seconds) + 2))
+    lined = order(moments, wanted, intro)
+    if len(lined) < intro + 3:
+        intro = 0
+        lined = order(moments, wanted)
+    # Too few moments to fill the length with ordinary cuts: each holds longer.
+    sparse = len(lined) * cut_seconds < length
+    graded = sorted((m["score"] for m in lined[intro:-1]), reverse=True)
+    strong = graded[max(0, math.ceil(len(graded) * BEST_SHARE) - 1)] if graded else 1.0
     size = SIZES[aspect]
-    reel = Reel(size=size, fps=fps, music=str(Path(music).expanduser().resolve()), music_from=round(start, 3))
+    reel = Reel(size=size, fps=fps, music=str(Path(music).expanduser().resolve()), music_from=round(start, 3),
+                fade_out=FADE_OUT)
     placed_moments: list[dict[str, Any]] = []
+    soft: list[str] = []
     at = 0          # the beat the next shot starts on
-    used = 0
+    held = cuts = 0  # after the drop, how many shots were held long and how many cut on two beats
     for k, m in enumerate(lined):
         last = k == len(lined) - 1
-        if not last and times[min(at, len(times) - 1)] >= length - LONGEST:
+        ending = at + beat["last"]
+        if not last and k > intro and (ending >= len(times) - 1 or times[ending] >= length - beats.period / 2):
             # Time for the ending: the last moment closes the reel.
             m, last = lined[-1], True
-        n = _beats_for(m, beat, loud[min(at, len(loud) - 1)], k, sparse)
-        if last:
-            n = _ending(times, downbeats, at, length, beats.period)
+        if k < intro:
+            n = lead - at if k == intro - 1 else beat["long"]
+            role = "before the drop"
+        elif last:
+            n = beat["last"]
+            role = "the last shot, under the fade"
+        elif k == intro:
+            n = beat["long"]
+            role = "on the drop" if intro else "the opening"
+        elif sparse or ((m["score"] >= strong or "smooth move" in m.get("shows", ())) and held * 3 <= cuts + held):
+            # Mostly two-beat cuts: a shot is held only while at most a third of those after the drop were.
+            n = beat["long"]
+            role = "held: one of the best" if m["score"] >= strong else "held"
+            held += 1
+        else:
+            n = beat["plain"]
+            role = ""
+            cuts += 1
         n = max(1, min(n, len(times) - 1 - at))
-        if n <= 0 or at >= len(times) - 1:
+        if at >= len(times) - 1:
             break
         seconds = times[at + n] - times[at]
         shot = _place(m, seconds, reel, finder)
-        shot.note = (f"{clock(times[at])} for {seconds:.2f} s ({n} beat{'s' if n != 1 else ''}): score {m['score']:.2f}"
+        if shot.upscale > UPSCALE:
+            soft.append(Path(m["file"]).name)
+        shot.note = (f"{clock(times[at])} for {seconds:.2f} s ({n} beat{'s' if n != 1 else ''}"
+                     f"{', ' + role if role else ''}): score {m['score']:.2f}"
                      f"{'; ' + ', '.join(m['shows']) if m.get('shows') else ''}{shot.note}")
         reel.shots.append(shot)
         placed_moments.append(m)
         say(f"  {len(reel.shots)}. {Path(m['file']).name} {clock(shot.start)} for {seconds:.2f} s")
         at += n
-        used += 1
         if last:
             break
-    reel.advice = advice(placed_moments, aspect)
+    words = [advice(placed_moments, aspect)]
+    if soft:
+        words.append(f"{len(soft)} shot{'s are' if len(soft) != 1 else ' is'} blown up more than {UPSCALE:g}x and will "
+                     f"look soft ({', '.join(sorted(set(soft))[:4])}{'…' if len(set(soft)) > 4 else ''}): footage "
+                     f"too small for the frame. follow:fit, or a wider --aspect, keeps it sharp.")
+    reel.advice = " ".join(w for w in words if w)
     _shorten(reel)
-    reel.header = [f"# A reel of {used} shots, {reel.seconds:.1f} s, cut on the beats of {Path(music).name} "
-                   f"({beats.tempo:g} beats a minute).", *([f"# {reel.advice}"] if reel.advice else []),
+    opened = (f"# It opens {lead} beats before the drop at {start + times[lead]:.2f} s in the music; " if intro and lead < len(times)
+              else "# ")
+    reel.header = [f"# A reel of {len(reel.shots)} shots, {reel.seconds:.1f} s, cut on the beats of {Path(music).name} "
+                   f"({beats.tempo:g} beats a minute).",
+                   f"{opened}the beats are set {beats.offset * 1000:+.0f} ms onto where the sound itself rises.",
+                   *([f"# {reel.advice}"] if reel.advice else []),
                    "# Change a line, then make it again: media reel render THIS.reel",
                    "# A shot: FILE IN-OUT follow:centre zoom:Z x:-1..1 y:-1..1 (or follow:fit) speed:S"]
     return reel
@@ -203,38 +267,14 @@ def _shorten(reel: Reel) -> None:
         shot.file = str(Path(shot.file).relative_to(common))
 
 
-def _beats_for(m: dict[str, Any], beat: dict[str, int], loud: float, k: int, sparse: bool = False) -> int:
-    """How many beats a moment holds: long for the opening, a smooth move, or when there are too few moments
-    to fill the reel otherwise; quick now and then where the music is loud; else ordinary."""
-    if k == 0 or sparse or "smooth move" in m.get("shows", ()):
-        return beat["long"]
-    if loud >= 0.85 and k % 3 == 2:
-        return beat["quick"]
-    return beat["plain"]
-
-
-def _ending(times: Sequence[float], downbeats: set[float], at: int, length: float, period: float) -> int:
-    """How many beats the last shot holds: to the first beat of a bar nearest `length`, at least a second
-    and a half (the music fades under it), at most a bar and a half."""
-    best, best_off = None, None
-    for n in range(1, len(times) - at):
-        end = times[at + n]
-        held = end - times[at]
-        if held > max(LONGEST, 1.5) * 2:
-            break
-        if held < 1.5:
-            continue
-        off = abs(end - length) - (0.3 if round(end, 3) in downbeats else 0.0)
-        if best_off is None or off < best_off:
-            best, best_off = n, off
-    return best or max(1, round(1.5 / period))
-
-
 def _place(m: dict[str, Any], seconds: float, reel: Reel, finder: Any) -> Shot:
-    """The stretch of a moment to play for `seconds`, around its sharpest frame and inside its shot, and how
-    it is framed."""
+    """The stretch of a moment to play for `seconds`, inside the moment when it fits (around its sharpest
+    frame), else inside its shot, at the speed its clip was made for, and how it is framed."""
+    from .scouting import SLOW_MADE
+
     fps = float(m.get("fps") or 0)
-    slow = fps >= SLOW_FROM and any(s in m.get("shows", ()) for s in ("smooth move", "lively"))
+    made = float(m.get("made") or fps)
+    slow = made >= SLOW_MADE or (fps >= SLOW_FROM and any(s in m.get("shows", ()) for s in ("smooth move", "lively")))
     speed = 0.5 if slow else 1.0
     span = seconds * speed
     low, high = m.get("shot_start", m["start"]), m.get("shot_end", m["end"])
@@ -242,13 +282,21 @@ def _place(m: dict[str, Any], seconds: float, reel: Reel, finder: Any) -> Shot:
         # A shot shorter than its hold is slowed to fill it, so the cut after it stays on the beat.
         speed = max(0.1, (high - low) / seconds)
         span = min(seconds * speed, high - low)
+    if m["end"] - m["start"] >= span:
+        low, high = m["start"], m["end"]
     centre = m.get("best", (m["start"] + m["end"]) / 2)
     start = max(low, min(centre - span / 2, high - span))
     shot = Shot(file=m["file"], start=round(start, 3), end=round(start + span, 3), speed=round(speed, 3))
     framed = frame(m, shot, reel.size, finder)
     shot.follow, shot.zoom, shot.x, shot.y = framed["follow"], framed["zoom"], framed["x"], framed["y"]
     shot.x_to, shot.y_to = framed.get("x_to"), framed.get("y_to")
-    shot.note = f"; {framed['why']}" if framed.get("why") else ""
+    shot.upscale = framed.get("upscale", 1.0)
+    why = [framed["why"]] if framed.get("why") else []
+    if made >= SLOW_MADE and speed == 0.5:
+        why.append(f"half speed: made at {made:g} frames a second")
+    if shot.upscale > UPSCALE:
+        why.append(f"blown up {shot.upscale:.1f}x")
+    shot.note = f"; {'; '.join(why)}" if why else ""
     return shot
 
 
@@ -263,22 +311,53 @@ def window(picture: tuple[int, int], size: tuple[int, int]) -> tuple[float, floa
 
 
 def frame(m: dict[str, Any], shot: Shot, size: tuple[int, int], finder: Any) -> dict[str, Any]:
-    """How a shot is framed for the reel's shape: on the face it can make out (`faces_in`, `follow`), and
-    otherwise across on what there is most to look at (`across`). A picture already of the reel's shape is
-    shown whole."""
+    """How a shot is framed for the reel's shape: the whole picture over a blur of itself when the faces in it
+    are spread wider than the reel's window (`crowded`); else on the face it can make out (`faces_in`,
+    `follow`), and otherwise across on what there is most to look at (`across`). A picture already of the
+    reel's shape is shown whole. `upscale` is how many times the crop is blown up."""
     picture = (int(m["size"][0]), int(m["size"][1]))
     held = window(picture, size)
     if abs(picture[0] / picture[1] - size[0] / size[1]) <= SAME_SHAPE * size[0] / size[1]:
-        return {"follow": "centre", "zoom": 1.0, "x": 0.0, "y": 0.0, "why": ""}
+        return {"follow": "centre", "zoom": 1.0, "x": 0.0, "y": 0.0, "why": "", "upscale": size[1] / held[1]}
     if finder is not None:
         try:
             seen = faces_in(m["file"], shot.start, shot.end - shot.start, picture, finder)
         except (ffmpeg.FfmpegError, OSError):
             seen = []
+        if crowded(seen, picture, held):
+            return {"follow": "fit", "zoom": 1.0, "x": 0.0, "y": 0.0, "upscale": size[0] / picture[0],
+                    "why": "the whole frame over a blur: any crop would cut someone off"}
         followed = follow(seen, shot.end - shot.start)
         if followed is not None:
-            return placed(followed, picture, held)
-    return {"follow": "centre", "zoom": 1.0, "x": across(m, picture, held), "y": 0.0, "why": "framed on what is in it"}
+            framed = placed(followed, picture, held)
+            framed["upscale"] = size[1] / (held[1] / framed["zoom"])
+            return framed
+    return {"follow": "centre", "zoom": 1.0, "x": across(m, picture, held), "y": 0.0, "why": "framed on what is in it",
+            "upscale": size[1] / held[1]}
+
+
+#: A face this tall (a share of the picture's height) is someone close to the camera, in a selfie or a group
+#: shot, not the crowd behind; more than GROUP_MOST of them is a crowd, which a crop may cut into.
+GROUP_FACE, GROUP_MOST = 0.15, 5
+
+
+def crowded(looks: Sequence[tuple[float, Sequence[tuple[Any, ...]]]], picture: tuple[int, int],
+            held: tuple[float, float]) -> bool:
+    """Whether two to GROUP_MOST people close to the camera are spread wider than the reel's window (`held`, at
+    zoom 1) in most of the looks: a selfie of two, a group shot. A crowd behind does not count. Each face is
+    taken as two thirds as wide as tall, and a little room kept either side of it."""
+    share = held[0] / picture[0]
+    across = picture[1] / picture[0]     # a share of the height, as a share of the width
+    together = spread = 0
+    for _, faces in looks:
+        near = [f for f in faces if f[2] >= GROUP_FACE]
+        if not 2 <= len(near) <= GROUP_MOST:
+            continue
+        together += 1
+        left = min(f[0] - f[2] * across * 0.6 for f in near)
+        right = max(f[0] + f[2] * across * 0.6 for f in near)
+        spread += right - left > share
+    return bool(looks) and together >= PRESENT * len(looks) and spread * 2 >= together
 
 
 #: Frames looked at a second for faces, when framing a shot.
@@ -505,16 +584,20 @@ def _shot(source: Path, shot: Shot, reel: Reel, frames: int, target: Path) -> No
     """One shot, cut, framed, scaled and timed to `frames` frames of the reel."""
     from .scouting import shown_size
 
+    from . import hdr
+
     probe = ffmpeg.probe(source)
     if probe is None or not probe.width:
         raise ReelError(f"{source.name} is not a video that can be read")
     picture = shown_size(source, probe)
+    # An HDR clip brought down to ordinary video first, as it was looked at when scouted.
+    tone = hdr.filters(hdr.kind(source))
     width, height = reel.size
     speed = f"setpts=(PTS-STARTPTS)/{shot.speed:g}," if shot.speed != 1 else "setpts=PTS-STARTPTS,"
     # A shot that runs out before its beat (its clip ends) holds its last frame, so the next cut stays on the beat.
     timed = f"{speed}fps={reel.fps:g},tpad=stop_mode=clone:stop=-1"
     if shot.follow == "fit":
-        graph = (f"[0:v]{timed},split=2[a][b];"
+        graph = (f"[0:v]{timed},{tone}split=2[a][b];"
                  f"[a]scale={width}:{height}:force_original_aspect_ratio=increase,crop={width}:{height},"
                  f"boxblur=24:2[blur];[b]scale={width}:{height}:force_original_aspect_ratio=decrease[whole];"
                  f"[blur][whole]overlay=(W-w)/2:(H-h)/2,{SDR}[out]")
@@ -527,7 +610,7 @@ def _shot(source: Path, shot: Shot, reel: Reel, frames: int, target: Path) -> No
         across = _slide(left, (picture[0] - wide) / 2 * (1 + shot.x_to) if shot.x_to is not None else left, shot.seconds)
         down = _slide(top, (picture[1] - tall) / 2 * (1 + shot.y_to) if shot.y_to is not None else top, shot.seconds)
         crop = f"crop={_even(wide)}:{_even(tall)}:{across}:{down}"
-        graph = f"[0:v]{timed},{crop},scale={width}:{height}:flags=lanczos,{SDR}[out]"
+        graph = f"[0:v]{timed},{tone}{crop},scale={width}:{height}:flags=lanczos,{SDR}[out]"
     span = (frames / reel.fps) * shot.speed
     ffmpeg.run(ffmpeg.FFMPEG, "-hide_banner", "-loglevel", "error", "-y", "-ss", f"{shot.start:.3f}",
                "-t", f"{span + 1.0:.3f}", "-i", source, "-filter_complex", graph, "-map", "[out]", "-an",
