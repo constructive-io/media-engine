@@ -77,6 +77,20 @@ class TimelineTest(unittest.TestCase):
         self.assertNotIn("shown", lines[1])
         self.assertIn("line.shown || line.text", (PAGE / "stage.js").read_text())
 
+    def test_a_clean_timeline_draws_nothing_of_the_speakers_whatever_the_script_asks(self):
+        manifest = make_render(self.folder / "out")
+        self.assertFalse(timeline.build(manifest, self.folder / "usual")["clean"])
+        made = timeline.build(manifest, self.folder / "clean", clean=True)
+        self.assertEqual((made["speakers"], made["clean"]), ([{"t": 0.0, "show": []}], True))
+        self.assertEqual(json.loads((self.folder / "clean" / "timeline.json").read_text()), made)
+        # Everything else is as it was: the lines and their names are still there for a page to read.
+        self.assertEqual([line["name"] for line in made["lines"] if "name" in line], ["Ada Marsh"])
+        self.assertEqual(len(made["slides"]), 2)
+
+    def test_the_player_draws_nothing_of_the_speakers_on_a_clean_timeline(self):
+        player = (PAGE / "stage.js").read_text()
+        self.assertIn("if (timeline.clean) return [];", player)
+
     def test_the_sound_is_found_from_its_own_path(self):
         make_render(self.folder / "out")
         self.assertEqual(timeline.read(self.folder / "out" / "scene.wav")["label"], "scene")
@@ -380,6 +394,18 @@ class FilmTest(unittest.TestCase):
         self.assertFalse(red(0.6))    # before the clip, the page
         self.assertTrue(red(1.45))    # the clip, from 1.2 to 1.7
         self.assertFalse(red(2.4))    # and the page again
+
+    def test_a_clean_film_is_filmed_from_a_clean_timeline(self):
+        manifest = make_render(self.folder / "out")
+        report = film.film(manifest, self.folder / "clean.mp4", size=(320, 180), fps=25, clean=True,
+                           keep=self.folder / "kept", browser=StandIn(self.pictures))
+        self.assertTrue(report["clean"])
+        made = json.loads((self.folder / "kept" / "stage" / "timeline.json").read_text())
+        self.assertEqual((made["speakers"], made["clean"]), ([{"t": 0.0, "show": []}], True))
+        self.assertAlmostEqual(ffmpeg.probe(self.folder / "clean.mp4").duration_s, 3.0, delta=0.1)
+        report = film.stills(manifest, self.folder / "stills", at=["1"], size=(320, 180), clean=True,
+                             browser=StandIn(self.pictures))
+        self.assertEqual(len(report["stills"]), 1)
 
     def test_what_the_page_raised_is_told(self):
         told = []
