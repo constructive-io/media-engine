@@ -493,9 +493,12 @@ def _name_words(said: str) -> list[tuple[str, bool]]:
             quote = ch
             quoted = quoted or not buf
             started = True
-        elif ch.isspace():
+        elif ch.isspace() or ch == "|":
+            # A bar outside quotes is a word of its own, so a quote may open right after it.
             if started:
                 out.append((buf, quoted))
+            if ch == "|":
+                out.append(("|", False))
             buf, quoted, started = "", False, False
         else:
             buf += ch
