@@ -296,3 +296,73 @@ def to_output(t: float, cuts: Sequence[Cut]) -> float:
     """Where a moment of the recording lands in the cut."""
     removed = sum(min(c.end, t) - c.start for c in cuts if c.start < t)
     return t - removed
+
+
+#: The shortest a shot may be, in seconds: a stretch kept between two joins that is shorter shows as a flash.
+SHORTEST_SHOT = 1.0
+
+
+def shot_lengths(cuts: Sequence[Cut], total: float) -> dict:
+    """How many joins the cuts make, and how long the shortest stretch kept between them (or beside the clip's
+    start or end) is."""
+    spans = kept(cuts, total)
+    joins = sum(1 for c in cuts if 0.0 < c.start and c.end < total)
+    lengths = [b - a for a, b in spans] if cuts else []
+    return {"joins": joins, "shortest": round(min(lengths), 3) if lengths else None,
+            "under_a_second": sum(1 for n in lengths if n < 1.0)}
+
+
+def steady(cuts: list[Cut], tokens: Sequence[Token], total: float, shortest: float = SHORTEST_SHOT, *,
+           keep=lambda cut: False, join: bool = True, room: Sequence[tuple[float, float]] = (),
+           loud=lambda a, b: False, stuck: set | None = None) -> list[dict]:
+    """Every shot at least `shortest` seconds long, the cuts changed in place; what was changed, in order.
+
+    A stretch kept between two cuts with nothing said in it (a breath between two ums) is cut out with them, as
+    one cut (`join`), and so is the clip's first or last moment beside a cut. Not when it is the room (`room`:
+    laughter or applause kept, as (start, end)) or something can be heard in it (`loud(start, end)`): what
+    nobody said may still be worth hearing. Otherwise a short shot is joined to the one beside it by putting
+    back the shorter of the cuts either side: a short filler left in is better than a flash in the picture. A
+    cut `keep` says must stay (asked for by name or in the script) is never put back; a shot it leaves short is
+    told once, however often this is run with the same `stuck`."""
+    changed: list[dict] = []
+    stuck = set() if stuck is None else stuck
+    eps = 1e-6
+    while True:
+        order = sorted(cuts, key=lambda c: c.start)
+        short = [(b - a, a, b) for a, b in kept(order, total)
+                 if b - a < shortest and (round(a, 4), round(b, 4)) not in stuck]
+        if not order or not short:
+            return changed
+        _, a, b = min(short)
+        # The cuts either side: the last to end where the shot starts, the first to start where it ends; none at
+        # the clip's own start or end.
+        before = max((c for c in order if c.end <= a + eps), key=lambda c: c.end, default=None) if a > eps else None
+        after = min((c for c in order if c.start >= b - eps), key=lambda c: c.start, default=None) \
+            if b < total - eps else None
+        said = [t for t in tokens if a < (t.start + t.end) / 2 < b]
+        heard = any(x < b and a < y for x, y in room) or loud(a, b)
+        what = {"at": round(a, 3), "shot": round(b - a, 3)}
+        if not said and not heard and join and (before is not None or after is not None):
+            if before is not None and after is not None:
+                before.end, before.edits = after.end, before.edits + after.edits
+                before.word_after, before.voiced = after.word_after, after.voiced
+                before.crossfade = max(before.crossfade, after.crossfade)
+                before.notes.append(f"joined with the next cut: the {b - a:.2f}s between them held no word")
+                cuts.remove(after)
+                changed.append({**what, "how": "cut with the cuts either side: nothing is said in it"})
+            elif before is not None:
+                before.end = total
+                changed.append({**what, "how": "cut with the cut before: the clip's last moment, nothing said"})
+            else:
+                after.start = 0.0
+                changed.append({**what, "how": "cut with the cut after: the clip's first moment, nothing said"})
+            continue
+        sides = [c for c in (before, after) if c is not None and not keep(c)]
+        if not sides:
+            stuck.add((round(a, 4), round(b, 4)))
+            changed.append({**what, "how": "left short: the cuts either side were asked for"})
+            continue
+        back = min(sides, key=lambda c: c.length)
+        cuts.remove(back)
+        changed.append({**what, "how": f"put back the {back.length:.2f}s cut {'before' if back is before else 'after'} it",
+                        "put_back": {"start": round(back.start, 3), "end": round(back.end, 3)}, "edits": list(back.edits)})

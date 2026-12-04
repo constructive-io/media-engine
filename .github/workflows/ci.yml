@@ -249,8 +249,24 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
 
+      # GitHub's apt mirror has hung for the job's whole 20 minutes. Each try gives the index 60 s and the install
+      # 120 s (a stalled connection gives up in 30 s), and mending a half-done install 20 s, with 10 s between
+      # tries: three tries are at most 10.5 min, inside the step's 11, which leaves the tests their usual 10 or so
+      # of the job's 20 when the first try works. Ubuntu's own package, as before.
       - name: Install ffmpeg
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+        timeout-minutes: 11
+        run: |
+          apt="apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30"
+          for try in 1 2 3; do
+            if sudo timeout 60 $apt update && sudo timeout 120 $apt install -y --no-install-recommends ffmpeg; then
+              ffmpeg -version | head -n 1
+              exit 0
+            fi
+            echo "try $try did not finish; trying again"
+            sudo timeout 20 dpkg --configure -a || true
+            sleep 10
+          done
+          exit 1
 
       # `media film` is tested with a real browser, so there has to be one.
       - name: Find the browser

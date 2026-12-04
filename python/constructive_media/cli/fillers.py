@@ -25,6 +25,10 @@ def register(commands: Any) -> None:
     command.add_argument("--picture", choices=("auto", "punch", "cut", "dissolve"), default="auto",
                          help="how the picture joins: auto (a 3-frame dissolve; a cut where the camera moved), "
                               "punch (a jump becomes a punch-in on the speaker), cut, or dissolve")
+    command.add_argument("--shortest-shot", type=float, default=1.0, metavar="SECONDS",
+                         help="the shortest a shot may be between two joins (default: 1.0; 0 for any): a shorter "
+                              "one is cut with its neighbours when nothing is said in it, else the shorter cut "
+                              "beside it is put back, so a short filler stays rather than a flash in the picture")
     command.add_argument("--punch-zoom", type=float, default=1.15, help="how much closer a punch-in is (default: 1.15)")
     command.add_argument("--model", default="large-v3-turbo", help="the whisper.cpp model")
     command.add_argument("--dry-run", action="store_true", help="the EDL and the report, nothing rendered")
@@ -67,6 +71,7 @@ def run_fillers(arguments: argparse.Namespace) -> int:
         run(arguments.clip, arguments.out, level=arguments.level, gap=arguments.gap, crossfade=arguments.crossfade,
             picture=arguments.picture, punch_zoom=arguments.punch_zoom, model=arguments.model,
             dry_run=arguments.dry_run, script_file=arguments.script, apply=arguments.apply,
+            shortest_shot=arguments.shortest_shot,
             remove=arguments.remove + _lines(arguments.remove_file), say=lambda line: print(line, flush=True))
     except (RuntimeError, OSError, ValueError, KeyError, TypeError) as error:  # a plan or script not as written
         print(f"media fillers: {error}", file=sys.stderr)

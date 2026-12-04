@@ -39,10 +39,14 @@ class Picks(unittest.TestCase):
         from constructive_media import shorts
 
         chosen = shorts.pick(TALK, 2, shortest=10, longest=35)
-        self.assertEqual(chosen[0]["start"], 6.2)
+        # The question that opens the exchange, inside the line that holds it: a sentence, not a line, starts it.
+        asked = next(s for s in shorts.sentences(TALK) if s["text"].startswith("Why does"))
+        self.assertAlmostEqual(chosen[0]["start"], asked["start"], places=2)
+        self.assertGreater(asked["start"], 6.2)
         self.assertTrue(any("change" in w for w in chosen[0]["why"]))
         self.assertTrue(any("question" in w for w in chosen[0]["why"]))
-        self.assertEqual(chosen[0]["title"], "Quillstore was built at Halden in the eighties")
+        self.assertEqual(chosen[0]["title"], "Why does that still matter")
+        self.assertEqual(chosen[0]["lines"][0]["text"], "Why does that still matter?")
         for a in chosen:
             for b in chosen:
                 if a is not b:
@@ -70,6 +74,138 @@ class Picks(unittest.TestCase):
         self.assertTrue(all(len(p[2].split()) <= 4 for p in pieces))
         self.assertTrue(all(a[1] <= b[0] + 1e-6 for a, b in zip(pieces, pieces[1:])))
         self.assertAlmostEqual(pieces[-1][1], chosen["end"] - chosen["start"], delta=0.5)
+
+
+# A transcriber's turns split in the middle of a sentence: "...moved out to Brindle" / "for work. When was that?"
+SPLIT = [
+    line("HOST", 0.0, 5.0, "So then you spent five years at Halden and then you moved out to Brindle"),
+    line("GUEST", 5.0, 11.0, "for work. When was that? About ten years ago. Oh, nice."),
+    line("HOST", 11.5, 14.0, "So you were there during the tail end of the old wave,"),
+    line("GUEST", 14.0, 30.0, "right... Yes, I was. I was building ledgers for shipping firms. We never had a test "
+                              "suite, and it failed often."),
+    line("HOST", 30.5, 34.0, "How did you go from that to starting Quillstore?"),
+    line("GUEST", 34.5, 50.0, "We did not plan to start a database company. We had to build one to do what we do, "
+                              "and it worked."),
+]
+
+# Something said as not for everyone, a word from the host in the middle of it, then a new subject.
+OFF = [
+    line("HOST", 0.0, 10.0, "Tell me about the new storage engine. How fast is it?"),
+    line("GUEST", 10.5, 25.0, "It is quick. A little secret, we don't talk about this publicly, but the index is a "
+                              "plain ledger file."),
+    line("HOST", 25.2, 26.0, "Oh, wow."),
+    line("GUEST", 26.2, 40.0, "We tuned the search by hand. We also built our own cache into it."),
+    line("HOST", 41.0, 52.0, "Let us talk about the team. How many people work on Quillstore today?"),
+    line("GUEST", 52.5, 65.0, "About twenty people work on it now, and most of them came from Halden."),
+]
+
+
+def heard(lines):
+    """Each line's words as a recogniser hears them: evenly over the line, a little inside its edges."""
+    out = []
+    for l in lines:
+        words = l["text"].split()
+        step = (l["end"] - l["start"] - 0.4) / len(words)
+        out += [{"start": round(l["start"] + 0.2 + k * step, 3), "end": round(l["start"] + 0.2 + (k + 0.8) * step, 3),
+                 "text": w} for k, w in enumerate(words)]
+    return out
+
+
+class Sentences(unittest.TestCase):
+    def test_a_sentence_split_between_lines_is_read_whole(self):
+        from constructive_media import shorts
+
+        found = [s["text"] for s in shorts.sentences(SPLIT)]
+        self.assertIn("So then you spent five years at Halden and then you moved out to Brindle for work.", found)
+        self.assertFalse(any(s.startswith("for work") for s in found))
+
+    def test_picks_start_and_end_on_sentences_not_lines(self):
+        from constructive_media import shorts
+
+        found = shorts.sentences(SPLIT)
+        starts = {round(s["start"], 3) for s in found}
+        ends = {round(s["end"], 3) for s in found}
+        picked = shorts.pick(SPLIT, 3, shortest=8, longest=20)
+        self.assertTrue(picked)
+        for chosen in picked:
+            self.assertIn(round(chosen["start"], 3), starts)
+            self.assertIn(round(chosen["end"], 3), ends)
+            self.assertTrue(chosen["lines"][0]["text"][0].isupper(), chosen["lines"][0]["text"])
+            last = max(chosen["lines"], key=lambda l: l["end"])["text"]
+            self.assertTrue(last.endswith((".", "?", "!")), last)
+
+    def test_a_monologue_is_cut_on_its_sentences(self):
+        from constructive_media import shorts
+
+        talk = [line("GUEST", 0.0, 30.0, "Quillstore began as a ledger for one shipping firm. It grew into a database. "
+                                         "Then it grew a cache. Then it grew a search index. Nobody planned any of it.")]
+        found = shorts.sentences(talk)
+        picked = shorts.pick(talk, 1, shortest=5, longest=12)[0]
+        self.assertLess(picked["end"] - picked["start"], 12.01)
+        self.assertIn(picked["start"], [round(s["start"], 3) for s in found])
+        self.assertIn(picked["end"], [round(s["end"], 3) for s in found])
+        self.assertLess(picked["end"], 30.0)
+        self.assertTrue(any(picked["lines"][0]["text"].startswith(s["text"]) for s in found))
+        self.assertTrue(picked["lines"][-1]["text"].endswith("."))
+
+    def test_a_reply_does_not_open_a_short_when_the_question_is_just_before(self):
+        from constructive_media import shorts
+
+        talk = [line("HOST", 0.0, 4.0, "Did Quillstore ever ship on time?"),
+                line("GUEST", 4.5, 5.0, "Yeah."),
+                line("GUEST", 5.2, 9.0, "Yeah, twice, but only just."),
+                line("GUEST", 9.2, 20.0, "The first version never had a test suite, and it failed often.")]
+        found = shorts.sentences(talk)
+        self.assertEqual([shorts.opens(found, k) for k in range(len(found))], [True, False, False, True])
+        self.assertEqual(shorts.pick(talk, 1, shortest=10, longest=25)[0]["start"], 0.0)
+
+    def test_with_the_words_heard_a_short_is_cut_on_them_with_a_moment_of_room(self):
+        from constructive_media import shorts
+
+        words = heard(SPLIT)
+        chosen = shorts.pick(SPLIT, 1, shortest=8, longest=20, heard=words)[0]
+        first = next(w for w in words if w["text"] == chosen["lines"][0]["text"].split()[0]
+                     and abs(w["start"] - chosen["start"]) <= shorts.LEAD + 1e-6)
+        self.assertAlmostEqual(chosen["start"], max(first["start"] - shorts.LEAD, 0.0), places=3)
+        last = max(chosen["lines"], key=lambda l: l["end"])
+        spoken = next(w for w in words if abs(w["end"] - last["end"]) < 1e-6)
+        following = [w["start"] for w in words if w["start"] > spoken["end"]]
+        self.assertAlmostEqual(chosen["end"], min(spoken["end"] + shorts.TAIL, min(following, default=99.0)),
+                               places=3)
+
+
+class OffTheRecord(unittest.TestCase):
+    def test_what_is_said_off_the_record_is_never_picked_and_is_told(self):
+        from constructive_media import shorts
+
+        secret = shorts.off_record(shorts.sentences(OFF))
+        self.assertEqual(len(secret), 1)
+        self.assertEqual(secret[0]["phrase"], "don't talk about this publicly")
+        # From the sentence before, by the same person, on past the host's "Oh, wow." to the new subject.
+        self.assertEqual(secret[0]["start"], 10.5)
+        self.assertEqual(secret[0]["end"], 40.0)
+        left_out = []
+        picked = shorts.pick(OFF, 3, shortest=10, longest=30, left_out=left_out)
+        self.assertTrue(picked)
+        for chosen in picked:
+            self.assertFalse(chosen["start"] < 40.0 and 10.5 < chosen["end"], chosen)
+        self.assertEqual(len(left_out), 1)
+        self.assertIn("off the record", left_out[0]["why"])
+        self.assertIn("don't talk about this publicly", left_out[0]["why"])
+
+    def test_render_warns_of_a_line_said_off_the_record(self):
+        from constructive_media import shorts
+
+        with tempfile.TemporaryDirectory() as folder:
+            script = Path(folder) / "short-01.conv"
+            script.write_text("@characters\nGUEST: { persona: guest }\nHOST: { persona: host }\n---\n"
+                              "[source talk.mp4]\n[output 9:16]\n"
+                              "GUEST[start:7.00, end:9.00]: This is off the record, okay?\n"
+                              "HOST[start:9.50, end:11.00]: Thanks for coming.\n")
+            notes = shorts.off_record_notes(script)
+        self.assertEqual(len(notes), 1)
+        self.assertIn("GUEST at 0:07.0", notes[0])
+        self.assertIn("off the record", notes[0])
 
 
 @unittest.skipUnless(HAVE_PIL, "Pillow is needed")
@@ -207,7 +343,7 @@ class Made(unittest.TestCase):
         from constructive_media import ffmpeg, shorts
 
         finder = Finder()
-        told = shorts.make(self.video, self.root / "out", script=self.script, count=2, shortest=10, longest=20,
+        told = shorts.make(self.video, self.root / "out", script=self.script, count=2, shortest=10, longest=25,
                            finder=finder)
         self.assertEqual(len(told["shorts"]), 2)
         first = told["shorts"][0]
@@ -265,6 +401,32 @@ class Made(unittest.TestCase):
         short = told["shorts"][0]
         self.assertTrue(short["framed"].startswith("face"), short["framed"])
         self.assertNotIn("speaker", [g["framing"] for g in short["framings"]])
+
+    def test_what_was_left_out_off_the_record_is_told_and_the_words_beside_the_recording_are_used(self):
+        from constructive_media import captions, shorts
+        from constructive_media.shorts import edit
+
+        script = self.root / "off.conv"
+        script.write_text("@characters\nHOST: { persona: host }\nGUEST: { persona: guest }\n---\n[source talk.mp4]\n"
+                          + "\n".join(f"{l['who']}[start:{l['start']:.2f}, end:{l['end']:.2f}]: {l['text']}"
+                                      for l in OFF) + "\n")
+        captions.save_words(heard(OFF), edit.words_file(self.video))
+        said = []
+        told = shorts.make(self.video, self.root / "off", script=script, count=2, shortest=10, longest=30,
+                           finder=Finder(), captions=False, progress=said.append)
+        # What was left out is told once, by the command line from what is returned, not again on the way.
+        self.assertFalse([line for line in said if line.startswith("left out")])
+        self.assertTrue(told["edges"].startswith("sentences, by the words heard"), told["edges"])
+        self.assertEqual(len(told["off_record"]), 1)
+        self.assertTrue(told["left_out"])
+        for short in told["shorts"]:
+            self.assertFalse(short["start"] < told["off_record"][0]["end"]
+                             and told["off_record"][0]["start"] < short["end"])
+        written = json.loads((self.root / "off" / "shorts.json").read_text())
+        self.assertEqual(written["left_out"], told["left_out"])
+        index = (self.root / "off" / "index.md").read_text()
+        self.assertIn("## Left out", index)
+        self.assertIn("## Off the record", index)
 
     def test_original_size_and_what_cannot_be_made(self):
         from constructive_media import ffmpeg, shorts

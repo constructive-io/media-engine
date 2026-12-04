@@ -19,6 +19,8 @@ def register(commands: Any) -> None:
     command.add_argument("output", help="where to write it: an .mp4, .mov or .m4v")
     command.add_argument("--words", metavar="FILE", help="a words file (from --save-words) instead of transcribing")
     command.add_argument("--save-words", metavar="FILE", help="keep the words heard here, to caption again quickly")
+    command.add_argument("--glossary", metavar="FILE", help="names misheard, one a line (`heard => written`, or a "
+                         "name alone to listen for), mended in the words, as `media transcript --glossary`")
     command.add_argument("--style", choices=("pop", "lines", "card", "chip"), default="pop",
                          help="pop (default), lines, card (capitals on a box, an accent block behind) or chip (the "
                               "word being said on a chip of the accent colour)")
@@ -57,7 +59,19 @@ def run_captions(arguments: argparse.Namespace) -> None:
         kept = Path(arguments.save_words).expanduser().resolve()
         if kept in (Path(arguments.video).expanduser().resolve(), Path(arguments.output).expanduser().resolve()):
             raise captions.CaptionError(f"{arguments.save_words} is a video here: keep the words somewhere else")
-    words = captions.load_words(arguments.words) if arguments.words else captions.words_of(arguments.video)
+    glossary = None
+    if arguments.glossary:
+        from ..transcription.glossary import GlossaryError, read
+
+        try:
+            glossary = read(arguments.glossary)
+        except GlossaryError as error:
+            raise captions.CaptionError(f"--glossary {error}") from None
+    if arguments.words:
+        words = captions.load_words(arguments.words)
+        words = glossary.mend_words(words) if glossary is not None else words
+    else:
+        words = captions.words_of(arguments.video, glossary=glossary)
     if arguments.save_words:
         captions.save_words(words, arguments.save_words)
     told = captions.burn(arguments.video, words, arguments.output, style=arguments.style, start=arguments.start,

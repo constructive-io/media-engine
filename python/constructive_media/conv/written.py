@@ -86,7 +86,8 @@ def script(recording: str | Path, said: Sequence[Turn], offers: dict[str, Sequen
 def write(
     recording: str | Path, target: str | Path, *, voices: int | None = None, transcriber: Any = None,
     embedder: Any = None, library: Any = None, settings: Any = None, language: str = "en",
-    by_word: bool = True, word_settings: dict[str, float] | None = None,
+    by_word: bool = True, word_settings: dict[str, float] | None = None, glossary: Any = None,
+    words: str | Path | None = None,
 ) -> dict[str, Any]:
     """Transcribe `recording`, find its voices, and write the script to `target`.
 
@@ -95,6 +96,10 @@ def write(
 
     `library` is the voice library's rows to offer from (`speakers.library.known`); by
     default they are worked out, and a library that cannot be read offers nobody.
+
+    `glossary` (`transcription.glossary`) gives the recogniser names to listen for and mends
+    the names it mishears. `words` is a file to keep every word heard in, with when it was
+    said, as `media captions --save-words` keeps them.
     """
     from ..speakers import embedder as default_embedder
     from ..speakers import library as voice_library
@@ -104,7 +109,16 @@ def write(
 
     recording, target = Path(recording), Path(target)
     listens = transcriber if transcriber is not None else default_transcriber(settings=settings)
-    segments = [segment for segment in listens.transcribe(recording, language=language) if segment.text.strip()]
+    if glossary is not None and glossary.prompt:
+        from ..transcription import echoes
+
+        heard = listens.transcribe(recording, language=language, prompt=glossary.prompt)
+        heard = [segment for segment in heard if not echoes(segment.text, glossary.prompt)]
+    else:
+        heard = listens.transcribe(recording, language=language)
+    if glossary is not None:
+        heard = glossary.mend_segments(heard)
+    segments = [segment for segment in heard if segment.text.strip()]
     hears = embedder if embedder is not None else default_embedder(settings=settings)
     spans = found.lay([(segment.start, segment.end) for segment in segments])
     sounds = found.cuts(recording, [(start, end) for _, start, end in spans[0] + spans[1]])
@@ -129,6 +143,10 @@ def write(
     parse(text, source=str(target))  # what is written always reads back
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(text, encoding="utf-8")
+    if words is not None:
+        from ..captions import save_words, words_in
+
+        save_words(words_in(segments), words)
     return {"output": str(target), "lines": len(said), "voices": len(telling.voices),
             "unknown": sum(turn.who == "UNKNOWN" for turn in said),
             "offers": {who: [(offer.who, offer.alike) for offer in offered] for who, offered in offers.items() if offered}}
