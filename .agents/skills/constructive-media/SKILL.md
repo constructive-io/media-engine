@@ -844,7 +844,8 @@ media shorts talk.mp4 out/ --aspect original --longest 90
   Look at frames of the result at each key before calling it done.
 - **Captions and name cards are in the script too**: `[captions card
   accent:#e4572e]` or `[captions chip]` (with `box:`, `upper`, `at:`, `shade:`,
-  `font:`), and `[name Jo Example | Host for:3]` for who is talking. Put a show's
+  `font:`), and `[name Jo Example | Host for:3]` for who is talking (`accent:` its bar, `box:`
+  the bar set off behind it, `colour:` its words). Put a show's
   colours there, not in the engine. Captions are timed by when each word was
   said when the recording has a words file beside it (`talk.words.json`);
   `media shorts render … --transcribe` makes it once. The render says which.
