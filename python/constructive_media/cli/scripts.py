@@ -58,6 +58,34 @@ def register(commands: Any) -> None:
     command.set_defaults(run=run_transcript)
 
     command = commands.add_parser(
+        "hear-again", help="hear a recording a second time and list the words the two hearings disagree on",
+        description="Hear a recording, or a stretch of it, a second time: with a bigger model (--model), "
+                    "another recogniser (--adapter), or from a cleaner copy of the sound on the same clock "
+                    "(--with, such as a voice taken out from under the music). The first hearing is the "
+                    "words file given, or the one kept beside the recording (RECORDING.words.json), or "
+                    "heard now. Every place the two write different words is listed with its time, to be "
+                    "listened to: a name, a number, a word swallowed. Spelling, case, punctuation and how a "
+                    "number is written are not differences.",
+    )
+    command.add_argument("recording", help="a sound or video file")
+    command.add_argument("--model", metavar="NAME",
+                         help="the model that hears it the second time, such as large-v3 (a bigger one is slower and surer)")
+    command.add_argument("--adapter", metavar="NAME", help="the recogniser that hears it the second time")
+    command.add_argument("--with", dest="other", metavar="FILE",
+                         help="hear this the second time in place of the recording: a cleaner copy of its sound, "
+                              "on the same clock")
+    command.add_argument("--words", metavar="FILE", help="the first hearing, a words file (default: RECORDING.words.json "
+                         "beside the recording, or heard now)")
+    command.add_argument("--from", dest="start", type=float, metavar="SECONDS", help="where the stretch starts")
+    command.add_argument("--to", dest="end", type=float, metavar="SECONDS", help="where it ends")
+    command.add_argument("--glossary", metavar="FILE", help="names to listen for and mend, as `media transcript` "
+                         "takes them; given to both hearings")
+    command.add_argument("--language", default="en", help="the language spoken (default: en)")
+    command.add_argument("--save-words", metavar="FILE", help="keep the words of the second hearing here")
+    command.add_argument("--json", action="store_true", help="print the two hearings' differences as JSON")
+    command.set_defaults(run=run_hear_again)
+
+    command = commands.add_parser(
         "write", help="have a text model write a script as a persona writes, or as several talking together",
         description="Write a .conv script about something, in the manner of a persona whose prose a library "
                     "holds (media library prose): the text model is told who they are and how they write, "
@@ -313,6 +341,72 @@ def run_transcript(arguments: argparse.Namespace) -> int:
     if arguments.save_words:
         print(f"  the words heard are kept in {arguments.save_words}")
     return 0
+
+
+def run_hear_again(arguments: argparse.Namespace) -> int:
+    from pathlib import Path
+
+    from .. import captions
+    from ..transcription import TranscriptionError, again
+    from ..transcription import glossary as names
+
+    recording = Path(arguments.recording)
+    other = Path(arguments.other) if arguments.other else None
+    for given in (recording, other):
+        if given is not None and not given.is_file():
+            print(f"media: {given}: no such file", file=sys.stderr)
+            return 2
+    if not (arguments.model or arguments.adapter or other):
+        print("media: say what hears it the second time: --model NAME (a bigger model), --adapter NAME, or "
+              "--with FILE (a cleaner copy of the sound)", file=sys.stderr)
+        return 2
+    try:
+        again.check_range(arguments.start, arguments.end)
+        glossary = names.read(arguments.glossary) if arguments.glossary else None
+    except (TranscriptionError, names.GlossaryError) as error:
+        print(f"media: {error}", file=sys.stderr)
+        return 2
+    kept = Path(arguments.words) if arguments.words else recording.with_name(recording.stem + ".words.json")
+    if arguments.words or kept.is_file():
+        try:
+            first = again.within(captions.load_words(kept), arguments.start, arguments.end)
+        except captions.CaptionError as error:
+            print(f"media: {error}", file=sys.stderr)
+            return 2
+        if glossary is not None:
+            first = glossary.mend_words(first)
+        told_first = f"{kept.name}, kept before"
+    else:
+        if not arguments.json:
+            print(f"  hearing {recording.name} the first time")
+        first = again.heard(recording, start=arguments.start, end=arguments.end, language=arguments.language,
+                            glossary=glossary)
+        told_first = "heard now"
+    hears = again.another(arguments.adapter, model=arguments.model)
+    if not arguments.json:
+        print(f"  hearing {(other or recording).name} again with {hears.name} {hears.model}")
+    second = again.heard(other or recording, transcriber=hears, start=arguments.start, end=arguments.end,
+                         language=arguments.language, glossary=glossary)
+    if arguments.save_words:
+        captions.save_words(second, arguments.save_words)
+    places = again.compare(first, second)
+    if arguments.json:
+        print(json.dumps({"first": {"words": len(first), "from": told_first},
+                          "second": {"words": len(second), "file": str((other or recording).resolve()),
+                                     "adapter": hears.name, "model": hears.model},
+                          "from": arguments.start, "to": arguments.end, "disagree": places}, indent=2))
+        return 0
+    for place in places:
+        print(f"  {_clock(place['start'])}-{_clock(place['end'])}  first: {place['first'] or '(nothing)'}"
+              f"  |  second: {place['second'] or '(nothing)'}")
+    print(f"{len(places)} place{'' if len(places) == 1 else 's'} the two hearings disagree on; "
+          f"{len(first)} words heard first ({told_first}), {len(second)} the second time")
+    return 0
+
+
+def _clock(seconds: float) -> str:
+    minutes, rest = divmod(max(0.0, seconds), 60)
+    return f"{int(minutes)}:{rest:05.2f}"
 
 
 def _mend(given: str, output: str, glossary: Any) -> int:
