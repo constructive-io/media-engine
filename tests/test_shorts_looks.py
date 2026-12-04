@@ -112,6 +112,19 @@ class LookFiles(Folder):
                 with self.assertRaisesRegex(edit.EditError, said):
                     self.plan("[look ../looks/show.look]\n" + line)
 
+    def test_a_font_given_for_the_captions_takes_the_place_of_a_missing_one(self):
+        from constructive_media.shorts import edit
+
+        body = "[captions card font:fonts/None.ttf]\n[name Jo]\nA[start:1, end:3]: one two\n"
+        with self.assertRaisesRegex(edit.EditError, r"short\.conv, line 6: font:fonts/None\.ttf: no such font file"):
+            self.plan(body)
+        given = self.root / "Given.ttf"
+        given.write_bytes(b"made up")
+        made = edit.plan(self.script(body), font=given)
+        self.assertEqual(made["captions"]["font"], str(given))
+        with self.assertRaisesRegex(edit.EditError, r"line 6: font:fonts/None\.ttf"):    # a name card's is its own
+            edit.plan(self.script("[names font:fonts/None.ttf]\nA[start:1, end:3]: one two\n"), font=given)
+
     def test_a_script_finds_its_own_files_from_its_folder(self):
         from constructive_media.shorts import edit
 
@@ -245,6 +258,34 @@ class Made(Folder):
 
         self.assertEqual(ffmpeg.probe(one.with_name("one.small.mp4")).width, 540)
         self.assertIn("1 of 3 shorts failed", err)
+
+    def test_json_stays_json_when_one_fails(self):
+        import json
+
+        from .test_cli import run
+
+        one = self.script("[output 1:1 size:240x240]\n[captions off]\n[frame centre]\nA[start:1, end:2]: one\n",
+                          "shorts/one.conv")
+        broken = self.script("[look ../looks/none.look]\nA[start:1, end:2]: one\n", "shorts/broken.conv")
+        status, out, err = run("shorts", "render", str(one), str(broken), "--json")
+        self.assertEqual(status, 1, err)
+        told = json.loads(out)
+        self.assertEqual(told[0]["output"], str(one.with_suffix(".mp4")))
+        self.assertIn("no such file", told[1]["error"])
+        self.assertIn(f"{broken}: failed:", err)
+
+    def test_shorts_that_would_be_written_over_each_other_are_refused_before_any_is_made(self):
+        from .test_cli import run
+
+        body = "[output 1:1 size:240x240]\n[captions off]\n[frame centre]\nA[start:1, end:2]: one\n"
+        one, two = self.script(body, "shorts/one.conv"), self.script(body, "shorts/two.conv")
+        out = self.root / "out"
+        status, _, err = run("shorts", "render", str(one), f"{out}.small.mp4", str(two), f"{out}.mp4", "--preview")
+        self.assertNotEqual(status, 0)
+        self.assertIn("would both be written to", err)
+        self.assertEqual(list(self.root.glob("*.mp4")), [])
+        status, _, err = run("shorts", "render", str(one), f"{out}.mp4", str(two), f"{out}.mp4")
+        self.assertIn("would both be written to", err)
 
     def test_a_folder_of_scripts_and_a_named_target(self):
         from .test_cli import run

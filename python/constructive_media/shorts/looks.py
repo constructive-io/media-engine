@@ -26,9 +26,11 @@ class LookError(ValueError):
     """A look, or a file named in a script's marks, could not be read."""
 
 
-def expand(items: list[dict[str, Any]], script: Path) -> tuple[list[dict[str, Any]], list[str]]:
+def expand(items: list[dict[str, Any]], script: Path, *, captions_font: bool = True
+           ) -> tuple[list[dict[str, Any]], list[str]]:
     """A script's items with each `[look]` replaced by the look's marks, and every file named in a `font:` or an
-    overlay found from the folder of the file it is written in. Also the looks read, in order."""
+    overlay found from the folder of the file it is written in. Also the looks read, in order. Without
+    `captions_font` (another font is given for the captions), a `[captions]` font is left as written."""
     from ..conv.edit import LOOK_MARKS
 
     out: list[dict[str, Any]] = []
@@ -39,12 +41,13 @@ def expand(items: list[dict[str, Any]], script: Path) -> tuple[list[dict[str, An
             if not look.is_file():
                 raise LookError(f"{script.name}, line {item['line']}: [look {item['data']['file']}]: no such file "
                                 f"(looked for {look})")
-            for mark in _marks(look, LOOK_MARKS):
+            for mark in _marks(look, LOOK_MARKS, captions_font):
                 out.append(mark)
             read.append(str(look))
             continue
         if item["type"] == "mark":
-            out.append({**item, "data": resolved(item["kind"], item["data"], script, item["line"], script=True)})
+            out.append({**item, "data": resolved(item["kind"], item["data"], script, item["line"], script=True,
+                                                 captions_font=captions_font)})
             continue
         if item["type"] == "line" and any(s["type"] == "mark" for s in item.get("segments", ())):
             segments = [{**s, "data": resolved(s["kind"], s["data"], script, item["line"], script=True)}
@@ -56,7 +59,7 @@ def expand(items: list[dict[str, Any]], script: Path) -> tuple[list[dict[str, An
     return out, read
 
 
-def _marks(look: Path, allowed: tuple[str, ...]) -> list[dict[str, Any]]:
+def _marks(look: Path, allowed: tuple[str, ...], captions_font: bool = True) -> list[dict[str, Any]]:
     """A look file's marks, its paths found from its folder."""
     from ..conv import ConvError, parse
 
@@ -74,7 +77,8 @@ def _marks(look: Path, allowed: tuple[str, ...]) -> list[dict[str, Any]]:
         if item["kind"] not in allowed:
             raise LookError(f"{look.name}, line {item['line']}: [{item['kind']}] doesn't go in a look, which holds "
                             f"{', '.join(f'[{k}]' for k in allowed)}; put it in the script")
-        marks.append({**item, "data": resolved(item["kind"], item["data"], look, item["line"])})
+        marks.append({**item, "data": resolved(item["kind"], item["data"], look, item["line"],
+                                               captions_font=captions_font)})
     return marks
 
 
@@ -84,11 +88,13 @@ def _beside(written_in: Path, named: str) -> Path:
     return path if path.is_absolute() else (written_in.parent / path).resolve()
 
 
-def resolved(kind: str, data: dict[str, Any], written_in: Path, line: int, *, script: bool = False) -> dict[str, Any]:
+def resolved(kind: str, data: dict[str, Any], written_in: Path, line: int, *, script: bool = False,
+             captions_font: bool = True) -> dict[str, Any]:
     """A mark's data with the files it names found from the folder of the file it is written in. A script's font
     file not found there is looked for from the working folder, as it was before."""
     data = dict(data)
-    if kind in ("captions", "name", "names") and isinstance(data.get("font"), str) and _is_file_name(data["font"]):
+    fonts = ("captions", "name", "names") if captions_font else ("name", "names")
+    if kind in fonts and isinstance(data.get("font"), str) and _is_file_name(data["font"]):
         font = _beside(written_in, data["font"])
         if not font.is_file():
             # A script written before fonts were read from its folder may name one from the working folder.

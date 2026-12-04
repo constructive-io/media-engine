@@ -78,6 +78,7 @@ def run_render(arguments: argparse.Namespace) -> int:
     from ..shorts import edit
 
     jobs = _jobs([arguments.folder, *arguments.more])
+    _apart(jobs, arguments.preview, edit)
     if len(jobs) == 1:
         script, target = jobs[0]
         told = _render(script, target, arguments, edit)
@@ -94,7 +95,7 @@ def run_render(arguments: argparse.Namespace) -> int:
             failed += 1
             made.append({"script": str(script), "error": str(error)})
             first, _, rest = str(error).partition("\n")
-            print(f"{script}: failed: {first}")
+            print(f"{script}: failed: {first}", file=sys.stderr if arguments.json else sys.stdout)
             if rest.strip():
                 print(rest.rstrip(), file=sys.stderr)
             continue
@@ -135,6 +136,20 @@ def _jobs(named: list[str]) -> list[tuple[Path, Path]]:
         else:
             jobs.append((path, None))
     return [(script, target if target is not None else script.with_suffix(".mp4")) for script, target in jobs]
+
+
+def _apart(jobs: list[tuple[Path, Path]], preview: bool, edit: Any) -> None:
+    """Refuse, before making any, shorts that would be written over each other: two to one file, or a small copy
+    where another short goes."""
+    from ..shorts import ShortsError
+
+    seen: dict[Path, Path] = {}
+    for script, target in jobs:
+        for path in (target, edit.preview_of(target)) if preview else (target,):
+            where = path.resolve()
+            if where in seen:
+                raise ShortsError(f"{script} and {seen[where]} would both be written to {path}: name another video")
+            seen[where] = script
 
 
 def _render(script: Path, target: Path, arguments: argparse.Namespace, edit: Any) -> dict[str, Any]:

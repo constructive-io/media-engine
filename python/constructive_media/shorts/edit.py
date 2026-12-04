@@ -114,8 +114,8 @@ class EditError(RuntimeError):
 
 
 def plan(script: str | Path, *, video: str | Path | None = None,
-         words: Sequence[dict[str, Any]] | Callable[[Path], Sequence[dict[str, Any]] | None] | None = None
-         ) -> dict[str, Any]:
+         words: Sequence[dict[str, Any]] | Callable[[Path], Sequence[dict[str, Any]] | None] | None = None,
+         font: str | Path | None = None) -> dict[str, Any]:
     """What a script asks for: the recording, the lines (clips) in order, how each joins the last, the keys
     on the short's timeline, the captions, the name cards and what is made. Times are worked out; nothing is
     made. `words` are the recording's words, with when each was said (`captions.words_of`): a line's words are
@@ -133,7 +133,7 @@ def plan(script: str | Path, *, video: str | Path | None = None,
     from .looks import LookError, expand
 
     try:
-        items, looked = expand(scene["items"], path)
+        items, looked = expand(scene["items"], path, captions_font=font is None)
     except LookError as error:
         raise EditError(str(error)) from None
     source, output, captions = None, {}, {"style": "pop"}
@@ -210,6 +210,8 @@ def plan(script: str | Path, *, video: str | Path | None = None,
     shown = [{**data, "from": clips[index]["at"] if index < len(clips) else end} for index, data in names]
     shown += [{**data, "from": round(word_time(clip, word), 4)} for clip in clips for word, data in clip["names"]]
     laid = _overlaid(clips, overlays, end)
+    if font is not None:
+        captions["font"] = str(font)                        # in place of the script's or its look's
     return {"script": str(path), "video": str(recording), "characters": list(scene["characters"]),
             "aspect": aspect, "size": (output["width"], output["height"]) if "width" in output else None,
             "loud": float(output.get("loud", -14.0)), "captions": captions, "clips": clips, "keys": keys,
@@ -671,7 +673,7 @@ def render(script: str | Path, target: str | Path, *, video: str | Path | None =
         return _heard(recording, words, transcribe, transcriber, settings, progress, notes)
 
     # One reading of the script: the words are those of the recording it names.
-    made = plan(script, video=video, words=hear)
+    made = plan(script, video=video, words=hear, font=font)
     if not captions:
         made["captions"] = {"style": "off"}
     if font is not None:
@@ -1014,10 +1016,16 @@ def write(target: str | Path, *, video: str | Path, chosen: dict[str, Any], char
 PREVIEW_WIDTH = 540
 
 
-def preview(video: str | Path, *, width: int = PREVIEW_WIDTH) -> Path:
-    """A small copy of a short beside it, `width` wide (X.small.mp4 for X.mp4): quick to send and to look at."""
+def preview_of(video: str | Path) -> Path:
+    """Where a short's small copy goes: X.small.mp4 beside X.mp4."""
     video = Path(video).expanduser()
-    target = video.with_name(f"{video.stem}.small.mp4")
+    return video.with_name(f"{video.stem}.small.mp4")
+
+
+def preview(video: str | Path, *, width: int = PREVIEW_WIDTH) -> Path:
+    """A small copy of a short beside it, `width` wide (`preview_of`): quick to send and to look at."""
+    video = Path(video).expanduser()
+    target = preview_of(video)
     part = target.with_name(f".{target.stem}.part.mp4")
     try:
         ffmpeg.run(ffmpeg.FFMPEG, "-hide_banner", "-loglevel", "error", "-y", "-i", video,
