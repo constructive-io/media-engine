@@ -1,0 +1,22 @@
+[
+  {
+    "line": 2,
+    "text": "HOST:  { persona: host, face: back }",
+    "message": "`face:back` — a moment the face is seen (seconds or m:ss), where it sits (left, middle, right), both (`face: 4:22 left`), or a still of it (`face: faces/jo.jpg`)"
+  },
+  {
+    "line": 3,
+    "text": "GUEST: { persona: guest, face: 4:22 left right }",
+    "message": "`face:4:22 left right` — a moment the face is seen (seconds or m:ss), where it sits (left, middle, right), both (`face: 4:22 left`), or a still of it (`face: faces/jo.jpg`)"
+  },
+  {
+    "line": 4,
+    "text": "OTHER: { persona: other, face: faces/jo.gif }",
+    "message": "`face:faces/jo.gif` — a moment the face is seen (seconds or m:ss), where it sits (left, middle, right), both (`face: 4:22 left`), or a still of it (`face: faces/jo.jpg`)"
+  },
+  {
+    "line": 5,
+    "text": "JO:    { persona: jo, face: -3 }",
+    "message": "`face:-3` — a moment the face is seen (seconds or m:ss), where it sits (left, middle, right), both (`face: 4:22 left`), or a still of it (`face: faces/jo.jpg`)"
+  }
+]

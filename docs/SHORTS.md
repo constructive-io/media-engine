@@ -132,6 +132,48 @@ Change a number, or write `follow:fit` on a line, and make it again.
 recording cuts, and each shot framed by these rules. A `zoom:` written on such a line is on top of the
 shot's own.
 
+### Following one person by their face
+
+Following someone by name needs the engine to tell whose face is whose. Matching voices to moving mouths fails
+where a microphone hides the mouth, where two sit close, or where the camera is handheld across a room: the
+listener is framed, or a face in the audience. So a script can say which face is a character's, with `face:`:
+
+```
+@characters
+HOST:  { persona: host, face: right }          # the one on the right, in a shot that shows them all
+GUEST: { persona: guest, face: 4:22 middle }   # the one in the middle at 4:22
+JO:    { persona: jo, face: 52 }               # the face seen at 52 s (the biggest, when there are several)
+SAM:   { persona: sam, face: faces/sam.jpg }   # the face like this still, found from the script's folder
+---
+[source ../panel.mp4]
+GUEST[start:4:24.29, end:4:53.63, follow:GUEST]: ...
+```
+
+- **Who they are.** The finder puts each face into numbers (`media faces`'s SFace), close for one person and apart
+  for two. Their face, from `face:`, is the reference; the faces most like it in their lines (a cosine of 0.5 or
+  more) are averaged into it, so their face at that distance and in that light is learned.
+- **Where they are.** A look is sure of them where its face most like them is that like them. Between two sure looks
+  up to 4 s apart, or within 1.5 s of one, their face is the one nearest where they were going, about as big, and
+  still a little like them (a turned head, a face far away). A stranger across the room is not taken for them.
+- **Found at the recording's own size.** Their lines are looked at twice a second at the recording's own width,
+  up to 3840: a face across a stage in 4K is 3-5% of the picture's height, and is missed in a smaller copy.
+- **Followed as they move.** Each shot is on them and nobody else, zoomed in until their face is 15% of the frame
+  (up to 4x on a big recording, while 480 pixels of it are left along the frame's long side), and the frame follows
+  them look by look in straight lines, as a camera operator follows someone through a handheld shot.
+- **Not in view.** Where they are not seen for 2 s or more (the camera turned to the room), the whole picture is shown
+  over a blur, not a stranger. Where their face is cut by the picture's own side (a close-up of someone across the
+  table), the shot goes to someone it can show whole, or the whole picture.
+
+The render says, for each line, in how many looks they were seen. A `face:` that finds no face (no face at that
+moment, a still with none, a seat with no shot of two or more people) is said in the notes, and they are followed as
+before.
+
+### Never half a face
+
+Framed shot by shot, a face beside the one the frame is on is never left cut at the frame's edge: the frame moves
+by the least that takes it out of the frame, or else into it, while the face it is on stays whole. Where neither
+can be done, as when the recording itself cuts the face at its side, it stays.
+
 ## What is written
 
 | File | What it is |
@@ -321,6 +363,7 @@ captions, over them and under the name cards.
 | move at a word | `<key zoom:1.25>` before the word; `ease:hold` (or `<frame zoom:1.6>`) is a punch-in |
 | move at a time | `zoom:1@0 1.3@2.5 1.1@4`, seconds into the line |
 | follow someone else | `follow:GUEST`, `follow:faces`, `group`, `centre`, `wide`, `fit`; `<key follow:HOST>` at a word cuts to them |
+| say which face is theirs | `GUEST: { persona: guest, face: middle }` in `@characters`: a seat, a moment (`52`, `4:22 left`), or a still (`faces/guest.jpg`) |
 | frame a shot yourself | `follow:centre, zoom:2, offset:0.2/0.6`: x and y say where in the room the frame sits, from -1 to 1 |
 | join two lines | `[join dissolve for:0.4]`, `dip:white`, `whip:left`, `slide:up`, `wipe:right`, `zoom`, `circle:open`, `radial`, `blur`, `pixelize` |
 | hear the next line first, or this one over the next | `[cut lead:0.4]` (a J-cut), `[cut trail:0.4]` (an L-cut); on any join |
@@ -363,7 +406,7 @@ How it is made, in one pass of ffmpeg:
   reached with its ease (`in-out` unless said). A key at a word falls when the word is said (above). The window is moved over the picture every frame (a `perspective` warp), so moves
   are smooth. `x` and `y` move the window by half its size per unit from whoever it follows, or across
   the room it has when it follows `centre`.
-- **Following someone by name** needs the engine to tell whose face is whose: each voice matched to
+- **Following someone by name** with `face:` on the character is by likeness to that face ([above](#following-one-person-by-their-face)). Without it, it needs the engine to tell whose face is whose: each voice matched to
   the face whose mouth moves while it speaks, across all the lines of the short, so a listener can be
   followed too. That is `media reframe`'s matching; without it, a name is followed by the faces, and
   the render says so. Either way the frame is held for each shot ([Shot by shot](#shot-by-shot)), so it

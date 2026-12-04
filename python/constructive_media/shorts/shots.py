@@ -20,6 +20,11 @@ biggest; others about as
 big that fit in the frame with it are kept in. A move at a cut costs nothing, since the picture changes
 there anyway; a move inside a shot is what an operator avoids.
 
+A face beside the one the frame is on is never left cut at the frame's edge: the frame moves by the least that
+takes it out, or else in (`_clear`). Following one person told by likeness (`only`, see `likeness`), nobody else is
+framed on: where they are out of view the whole picture is shown, and each shot follows them look by look, as a
+handheld camera is followed, rather than held.
+
 `frame` does all of it for a stretch of a recording; `plan` does the framing for faces already found, so it
 is the same for `media shorts` (which writes what it chose into the short's script) and for
 `follow:faces` in `media shorts render` (which chooses as it renders).
@@ -69,6 +74,18 @@ STIRRING = 1.5
 ALONGSIDE = 0.6
 #: The shortest shot: a cut sooner than this after the last is part of the same shot (a flash, a dissolve).
 SHORTEST = 0.5
+#: A face caught at the frame's edge is moved out of it, or into it, with this share of the picture to spare.
+CLEAR = 0.015
+#: Following one person by their face (`face:` on a character): how far in the frame may go on a big recording
+#: (4K: a face across a stage is 3-5% of the picture's height), while LEAST_WINDOW pixels are left ...
+MOST_ZOOM_FOLLOWED = 4.0
+#: ... and the stretch they are out of view for (the camera turned to the room) before the whole picture is shown.
+AWAY = 2.0
+#: How far, in shares of the picture's width or height, the place of a face followed continuously must move
+#: before the frame follows it: less is a hand's tremor, not a move.
+STILL = 0.01
+#: A face this near the picture's own side is cut by it: no frame shows it whole.
+SIDE = 0.005
 
 
 @dataclass
@@ -87,6 +104,8 @@ class Shot:
     path: list[tuple[float, float, float]] = field(default_factory=list)
     face: float = 0.0
     why: str = ""
+    #: Followed continuously, look by look (a handheld camera, a person on the move), rather than held.
+    flow: bool = False
 
     def told(self) -> dict[str, Any]:
         return {"start": round(float(self.start), 3), "end": round(float(self.end), 3), "how": self.how,
@@ -95,10 +114,10 @@ class Shot:
                 "face": round(float(self.face), 4), "why": self.why}
 
 
-def most_zoom(window: tuple[float, float]) -> float:
-    """How far in the frame may zoom: MOST_ZOOM, and no further than leaves LEAST_WINDOW pixels of the
+def most_zoom(window: tuple[float, float], most: float = MOST_ZOOM) -> float:
+    """How far in the frame may zoom: `most` (MOST_ZOOM), and no further than leaves LEAST_WINDOW pixels of the
     recording along its long side."""
-    return max(1.0, min(MOST_ZOOM, max(window) / LEAST_WINDOW))
+    return max(1.0, min(most, max(window) / LEAST_WINDOW))
 
 
 def cuts(source: str | Path, first: float, seconds: float) -> list[float]:
@@ -131,9 +150,10 @@ def edges(cut_at: Sequence[float], seconds: float) -> list[tuple[float, float]]:
 
 
 def look(source: str | Path, first: float, seconds: float, finder: Any, *, rate: float = RATE,
-         settings: Settings | None = None) -> list[list[Any]]:
+         settings: Settings | None = None, look_width: int | None = None) -> list[list[Any]]:
     """The faces in frames pulled `rate` times a second from a stretch, each told from the others (a track)
-    and with how much its mouth moved since that face's last look (`reframe`'s)."""
+    and with how much its mouth moved since that face's last look (`reframe`'s). Frames are looked at `look_width`
+    (LOOK_WIDTH) wide at most: a small face in a big picture is only found at its full size."""
     if finder is None:
         return [[] for _ in range(max(1, int(seconds * rate)))]
     from PIL import Image
@@ -147,7 +167,7 @@ def look(source: str | Path, first: float, seconds: float, finder: Any, *, rate:
     from . import _shown_size
 
     width, height = _shown_size(Path(source), shown)
-    look_w = min(width, LOOK_WIDTH)
+    look_w = min(width, LOOK_WIDTH if look_width is None else look_width)
     look_h = max(2, round(look_w * height / width / 2) * 2)
     looks, before = [], None
     with tempfile.TemporaryDirectory(prefix="shots-") as work:
@@ -198,20 +218,76 @@ def _stir(grey: Any, before: Any, face: Any) -> float:
 
 def plan(looks: Sequence[Sequence[Any]], rate: float, shots: Sequence[tuple[float, float]],
          picture: tuple[int, int], window: tuple[float, float], *, subject: Sequence[int] | None = None,
-         hold: float = 1.0, talker: bool = True) -> list[Shot]:
+         hold: float = 1.0, talker: bool = True, only: str | None = None) -> list[Shot]:
     """Each shot framed from the faces in its looks (look k at k / rate seconds). `window` is the frame's size
     in the picture's pixels before any zoom. With `subject` (tracks), those faces are followed where they are
     seen; elsewhere, as without. Without `talker`, a shot of several faces is on the biggest, not the one
-    talking."""
-    reach = most_zoom(window)
+    talking.
+
+    With `only` (whose face `subject` is, told by likeness), nobody else is framed on: a shot, or a stretch of
+    AWAY seconds or more inside one, where they are not seen is the whole picture ("not in view"), and the frame
+    may go as far in as MOST_ZOOM_FOLLOWED where the recording is big enough."""
+    reach = most_zoom(window, MOST_ZOOM_FOLLOWED if only else MOST_ZOOM)
     settle = max(1, round(hold * rate))
+    if only and subject:
+        shots = _away(looks, rate, shots, set(subject))
     out = []
-    for start, end in shots:
+    for start, end, away in ((*shot, False) if len(shot) == 2 else shot for shot in shots):
         mine = [(k / rate, look) for k, look in enumerate(looks) if start <= k / rate < end]
         if not mine and looks:
             middle = min(len(looks) - 1, max(0, int((start + end) / 2 * rate)))
             mine = [(start, looks[middle])]
-        out.append(_one(start, end, mine, picture, window, reach, settle, subject, talker))
+        theirs = [s for _, look in mine for s in look if getattr(s, "track", -1) in (subject or ())]
+        if only and (away or not theirs):
+            out.append(Shot(start, end, "fit", why=f"{only} not in view"))
+            continue
+        if only and sum(_at_side(s) for s in theirs) * 2 > len(theirs):
+            # Their face is cut by the picture's own side, as in a close-up of someone across the table: no frame
+            # shows it whole, so the shot is on a face it can show whole, or else the whole picture.
+            whole = [(at, [s for s in look if not _at_side(s) and getattr(s, "track", -1) not in subject])
+                     for at, look in mine]
+            shot = _one(start, end, whole, picture, window, most_zoom(window), settle, None, talker)
+            shot.why = f"{only}'s face is cut by the picture's side; " + (shot.why or "the whole picture")
+            out.append(shot)
+            continue
+        out.append(_one(start, end, mine, picture, window, reach, settle, subject, talker, flow=bool(only)))
+    return out
+
+
+def _at_side(seen: Any) -> bool:
+    """Whether a face is cut by the picture's own left or right side."""
+    return seen.x < SIDE or seen.x + seen.w > 1 - SIDE
+
+
+def _away(looks: Sequence[Sequence[Any]], rate: float, shots: Sequence[tuple[float, float]],
+          subject: set[int]) -> list[tuple[float, float, bool]]:
+    """Shots cut again where the one followed is out of view for AWAY seconds or more, each said to be away or not."""
+    out: list[tuple[float, float, bool]] = []
+    for start, end in shots:
+        marks = [(k / rate, any(getattr(s, "track", -1) in subject for s in look))
+                 for k, look in enumerate(looks) if start <= k / rate < end]
+        pieces: list[list[Any]] = []
+        for at, there in marks:
+            if pieces and pieces[-1][2] == (not there):
+                pieces[-1][1] = at + 1 / rate
+            else:
+                pieces.append([at, at + 1 / rate, not there])
+        # Out of view only for a moment (a head turned, a face missed) is still in view.
+        kept: list[list[Any]] = []
+        for piece in pieces:
+            if piece[2] and piece[1] - piece[0] < AWAY and len(pieces) > 1:
+                piece[2] = False
+            if kept and kept[-1][2] == piece[2]:
+                kept[-1][1] = piece[1]
+            else:
+                kept.append(piece)
+        if not kept:
+            out.append((start, end, False))
+            continue
+        kept[0][0], kept[-1][1] = start, end
+        for a, b in zip(kept, kept[1:]):
+            a[1] = b[0]
+        out += [(a, b, away) for a, b, away in kept if b > a]
     return out
 
 
@@ -222,7 +298,9 @@ def _size(seen: Any, picture: tuple[int, int], window: tuple[float, float]) -> f
 
 def _one(start: float, end: float, mine: Sequence[tuple[float, Sequence[Any]]], picture: tuple[int, int],
          window: tuple[float, float], reach: float, settle: int, subject: Sequence[int] | None,
-         talker: bool = True) -> Shot:
+         talker: bool = True, flow: bool = False) -> Shot:
+    """One shot framed. With `flow`, the one followed (`subject`) is followed look by look, as a camera operator
+    follows someone through a handheld shot, rather than held until they leave the frame."""
     usable = [(at, [s for s in look if _size(s, picture, window) * reach >= LEAST_FACE]) for at, look in mine]
     seen = sum(1 for _, faces in usable if faces)
     if not mine or seen < PRESENT * len(mine):
@@ -262,13 +340,52 @@ def _one(start: float, end: float, mine: Sequence[tuple[float, Sequence[Any]]], 
             left, right = min(s.x for s in here), max(s.x + s.w for s in here)
             lead = max((s for s in here if getattr(s, "track", -1) in chosen), key=lambda s: s.h, default=here[0])
             centres.append((at, (left + right) / 2, lead.y + lead.h / 2, (right - left) / 2, lead.h / 2))
+    if flow:
+        path = _flowing(centres, half_w, half_h)
+        return Shot(start, end, how, zoom, [(max(at, start) if n == 0 else at, x, y) for n, (at, x, y) in enumerate(path)]
+                    or [(start, 0.5, 0.5)], size, why + ("; its face " + f"{size:.0%} of the frame's height, so zoomed "
+                                                        f"{zoom:g}x" if zoom > 1.0 else "") + ", followed as it moves",
+                    flow=True)
     path = _held(centres, half_w, half_h, settle)
+    # Anyone else whose face the frame would cut at its edge is moved out of it, or into it.
+    beside = [_box(tracks[t]) for t in tracks if t not in group and len(tracks[t]) >= PRESENT * len(mine)]
+    kept = [_box(tracks[t]) for t in group]
+    path = [(at, _clear(x, half_w, kept, beside), y) for at, x, y in path]
     if len(group) > 1:
         why += f", with {len(group) - 1} more beside"
     if zoom > 1.0:
         why += f"; its face {size:.0%} of the frame's height, so zoomed {zoom:g}x"
     return Shot(start, end, how, zoom, [(max(at, start) if n == 0 else at, x, y) for n, (at, x, y) in enumerate(path)]
                 or [(start, 0.5, 0.5)], size, why)
+
+
+def _box(pairs: Sequence[tuple[float, Any]]) -> tuple[float, float]:
+    """Where a face is across a shot, left to right, as shares of the picture's width: the middle of its looks."""
+    return (float(statistics.median(s.x for _, s in pairs)), float(statistics.median(s.x + s.w for _, s in pairs)))
+
+
+def _clear(x: float, half_w: float, kept: Sequence[tuple[float, float]], beside: Sequence[tuple[float, float]]) -> float:
+    """Where the frame's middle goes so that no face is cut at its edge: a face `beside` the ones it is on (`kept`)
+    that the frame would cut in two is moved out of it, or else into it, by the least that keeps those it is on
+    whole inside. Where neither can be done, it stays."""
+    if half_w >= 0.499:
+        return x
+    left = min((a for a, _ in kept), default=x)
+    right = max((b for _, b in kept), default=x)
+    for _ in range(3):
+        cut = [(a, b) for a, b in beside if a < x - half_w < b or a < x + half_w < b]
+        if not cut:
+            break
+        a, b = cut[0]
+        moves = [b + CLEAR - (x - half_w), a - CLEAR - (x + half_w)]          # out of it, past its edge
+        moves += [a - CLEAR - (x - half_w), b + CLEAR - (x + half_w)]         # into it, with room
+        fits = [m for m in moves if half_w <= x + m <= 1 - half_w
+                and left >= x + m - half_w + CLEAR and right <= x + m + half_w - CLEAR
+                and not any(c < x + m - half_w < d or c < x + m + half_w < d for c, d in beside if (c, d) != (a, b))]
+        if not fits:
+            break
+        x += min(fits, key=abs)
+    return x
 
 
 def _talker(tracks: dict[int, list[tuple[float, Any]]]) -> int | None:
@@ -301,6 +418,22 @@ def _main(tracks: dict[int, list[tuple[float, Any]]], looks: int, talker: bool =
         return talking, "the one talking"
     return (max(present, key=lambda t: statistics.median(s.h for _, s in present[t])),
             "the biggest face (who is talking could not be told)")
+
+
+def _flowing(centres: Sequence[tuple[float, float, float, float, float]], half_w: float,
+             half_h: float) -> list[tuple[float, float, float]]:
+    """Where the frame is set through a shot followed look by look: the middle of the three looks around each (so
+    a face found off for a look does not jolt it), kept inside the picture, and a new place only when it has moved
+    STILL or more."""
+    out: list[tuple[float, float, float]] = []
+    for n, (at, _, _, _, _) in enumerate(centres):
+        near = centres[max(0, n - 1):n + 2]
+        x = min(max(float(statistics.median(c[1] for c in near)), half_w), 1 - half_w)
+        y = float(statistics.median(c[2] for c in near))
+        if out and abs(x - out[-1][1]) < STILL and abs(y - out[-1][2]) < STILL:
+            continue
+        out.append((at, x, y))
+    return out
 
 
 def _held(centres: Sequence[tuple[float, float, float, float, float]], half_w: float, half_h: float,

@@ -35,6 +35,8 @@ heard through:
                         timeline (cleaned voices, a stem), its own sound DB under it; `[sound best]` its own again
     sound:…             on a line: its sound
     mic:LABEL           on a character: the microphone they wore
+    face:…              on a character: how to tell their face from the others, to follow them: a moment
+                        (`52.5`), a seat (`left`, `middle`, `right`), both (`4:22 left`), or a still (`jo.jpg`)
 
 A placed line's keys are gathered on it as `keys`: `{property, value, at, ease}`, `at` being
 `{"word": N}`, `{"seconds": S}` or `{"end": True}`. Every message matches the reference parser's.
@@ -69,6 +71,10 @@ LOOK_MARKS = ("captions", "names", "overlay", "grade")
 #: How the lines of a take are heard, as well as through one recording of it by its label: each through its
 #: speaker's own microphone, or the take's microphones mixed to follow whoever speaks.
 SOUNDS = ("best", "mix")
+#: Where a character sits, left to right, as a wide shot of them all shows it: how their `face:` may be told.
+SEATS = ("left", "middle", "right")
+#: A still of a face, as a character's `face:` names one.
+_STILL = re.compile(r".*\.(jpe?g|png|webp)\Z", re.IGNORECASE)
 #: The camera a renderer chooses, which is what a take's lines are seen through until a camera is named.
 AUTO = "auto"
 
@@ -627,6 +633,25 @@ def _file_name(said: str) -> str:
     return re.sub(r"%(25|5B|5D)", lambda m: _IN_NAME["%" + m[1].upper()], said.strip(), flags=re.IGNORECASE)
 
 
+def face_of(said: str) -> dict[str, Any] | str:
+    """A character's `face:`: a moment in the recording it is seen at (`52`, `1:02.5`), where it sits in a wide shot
+    of them all (`left`, `middle`, `right`), a moment and a seat (`4:22 left`: the face on the left then), or a still
+    of it (`faces/jo.jpg`, written as in `[source]`). A message instead, when it is none of them."""
+    parts = said.strip().split()
+    seat = parts[-1].lower() if parts and len(parts) <= 2 and parts[-1].lower() in SEATS else None
+    when = parts[:-1] if seat is not None else parts
+    if len(when) == 1 and re.match(r"[\d:.]+\Z", when[0]):
+        at = _seconds(when[0])
+        if math.isfinite(at) and at >= 0:
+            return {"at": _whole(at)} if seat is None else {"at": _whole(at), "seat": seat}
+    if not when and seat is not None:
+        return {"seat": seat}
+    if seat is None and _STILL.match(_file_name(said)):
+        return {"file": _file_name(said)}
+    return (f"`face:{said.strip()}` — a moment the face is seen (seconds or m:ss), where it sits ({', '.join(SEATS)}), "
+            "both (`face: 4:22 left`), or a still of it (`face: faces/jo.jpg`)")
+
+
 def _one_recording(mark: str, said: str, example: str, wrong: Wrong) -> str | None:
     """The one recording a `[camera]` or `[sound]` names, or None after saying what is wrong."""
     given = _words(said)
@@ -829,6 +854,16 @@ def _gather(scene: dict[str, Any], problem: Callable[[dict[str, Any], str], None
     for character in scene["characters"].values():
         if isinstance(character.get("mic"), str):
             character["mic"] = _file_name(character["mic"])
+    # A character's face, to tell it from the others by: a moment it is seen, where it sits, both, or a still.
+    for name, character in scene["characters"].items():
+        if not isinstance(character.get("face"), str):
+            continue
+        face = face_of(character["face"])
+        if isinstance(face, str):
+            line = scene.get("index", {}).get("character", {}).get(name, {}).get("line", 1)
+            problem({"type": "mark", "line": line, "kind": "face", "data": {}}, face)
+        else:
+            character["face"] = face
     for item in scene["items"]:
         if item["type"] == "mark" and item["kind"] == "source":
             take = "take" in item["data"]
@@ -963,7 +998,7 @@ def edit() -> Plugin:
         keys={"line": {"in": time(), "out": time(), "follow": text(), "zoom": text(), "x": text(), "y": text(),
                        "offset": text(), "ease": one_of(*EASES), "hold": number(0, 60), "camera": text(),
                        "sound": text(), "grade": text()},
-              "character": {"mic": text()}},
+              "character": {"mic": text(), "face": text()}},
         directives={"frame": _frame, "key": _key, "cut": lambda said, wrong: _joined(said, wrong, "cut"),
                     "join": _joined, "recipe": _recipe, "captions": _captions, "name": _name, "names": _names, "look": _look,
                     "overlay": _overlay, "camera": _camera, "sound": _sound, "grade": _grade, "output": _output},

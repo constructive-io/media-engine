@@ -1,0 +1,12 @@
+# Three people at a table: each told from the others by a face.
+@characters
+HOST:  { persona: host, face: left }
+GUEST: { persona: guest, face: 4:22 middle }
+OTHER: { persona: other, face: 52.5 }
+JO:    { persona: jo, face: faces/jo example.JPG }
+---
+[source panel.mp4]
+[output 9:16]
+[frame follow:faces]
+HOST[start:12:04.5, end:12:09, follow:GUEST]: So what changed?
+GUEST[start:12:09.2, end:12:21]: We stopped shipping on Fridays.

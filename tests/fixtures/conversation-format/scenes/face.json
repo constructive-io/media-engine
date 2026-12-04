@@ -1,0 +1,129 @@
+{
+  "characters": {
+    "HOST": {
+      "persona": "host",
+      "face": {
+        "seat": "left"
+      }
+    },
+    "GUEST": {
+      "persona": "guest",
+      "face": {
+        "at": 262,
+        "seat": "middle"
+      }
+    },
+    "OTHER": {
+      "persona": "other",
+      "face": {
+        "at": 52.5
+      }
+    },
+    "JO": {
+      "persona": "jo",
+      "face": {
+        "file": "faces/jo example.JPG"
+      }
+    }
+  },
+  "sounds": {},
+  "tracks": {},
+  "items": [
+    {
+      "type": "mark",
+      "line": 8,
+      "kind": "source",
+      "data": {
+        "file": "panel.mp4"
+      }
+    },
+    {
+      "type": "mark",
+      "line": 9,
+      "kind": "output",
+      "data": {
+        "aspect": "9:16"
+      }
+    },
+    {
+      "type": "mark",
+      "line": 10,
+      "kind": "frame",
+      "data": {
+        "follow": "faces"
+      }
+    },
+    {
+      "type": "line",
+      "line": 11,
+      "speaker": "HOST",
+      "text": "So what changed?",
+      "overrides": {
+        "start": 724.5,
+        "end": 729
+      },
+      "segments": [
+        {
+          "type": "text",
+          "text": "So what changed?",
+          "overrides": {}
+        }
+      ],
+      "keys": [
+        {
+          "property": "follow",
+          "value": "GUEST",
+          "at": {
+            "seconds": 0
+          },
+          "ease": "hold"
+        }
+      ]
+    },
+    {
+      "type": "line",
+      "line": 12,
+      "speaker": "GUEST",
+      "text": "We stopped shipping on Fridays.",
+      "overrides": {
+        "start": 729.2,
+        "end": 741
+      },
+      "segments": [
+        {
+          "type": "text",
+          "text": "We stopped shipping on Fridays.",
+          "overrides": {}
+        }
+      ]
+    }
+  ],
+  "problems": [],
+  "index": {
+    "character": {
+      "HOST": {
+        "line": 3
+      },
+      "GUEST": {
+        "line": 4
+      },
+      "OTHER": {
+        "line": 5
+      },
+      "JO": {
+        "line": 6
+      }
+    },
+    "sound": {},
+    "track": {},
+    "speaker": {
+      "HOST": {
+        "line": 11
+      },
+      "GUEST": {
+        "line": 12
+      }
+    },
+    "file": {}
+  }
+}
