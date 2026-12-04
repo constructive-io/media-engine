@@ -218,5 +218,15 @@
     "line": 41,
     "text": "[name A for:0 colr:#000000 accent:blue]",
     "message": "`accent:blue` — a colour is six hex digits, e.g. `#01a1ff`"
+  },
+  {
+    "line": 42,
+    "text": "[name Note: draft]",
+    "message": "`Note:` — a word with a colon is a name card option; quote text that has one, e.g. `[name \"Note: draft\"]`"
+  },
+  {
+    "line": 43,
+    "text": "[name Jo for:]",
+    "message": "`for:` — a word with a colon is a name card option; quote text that has one, e.g. `[name \"Note: draft\"]`"
   }
 ]

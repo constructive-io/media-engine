@@ -474,7 +474,9 @@ def _captions(said: str, wrong: Wrong) -> dict[str, Any]:
 
 
 def _name_words(said: str) -> list[tuple[str, bool]]:
-    """A name card's words, split on spaces outside quotes, each with whether it was quoted (then it is text)."""
+    """A name card's words, split on spaces outside quotes, each with whether it was quoted (then it is text). A
+    quote opens only at the start of a word or after an option's colon (`font:"Inter Black"`), so an apostrophe
+    inside a name (`O'Connor`) is kept as it is."""
     out: list[tuple[str, bool]] = []
     buf, quote, quoted, started = "", None, False, False
     for ch in said:
@@ -483,7 +485,7 @@ def _name_words(said: str) -> list[tuple[str, bool]]:
                 quote = None
             else:
                 buf += ch
-        elif ch in "\"'":
+        elif ch in "\"'" and (not buf or buf.endswith(":")):
             quote = ch
             quoted = quoted or not buf
             started = True
@@ -501,11 +503,23 @@ def _name_words(said: str) -> list[tuple[str, bool]]:
 
 def _name(said: str, wrong: Wrong) -> dict[str, Any] | None:
     out: dict[str, Any] = {}
-    text: list[str] = []
+    # The title and the subtitle: a bar outside quotes parts them; a quoted word is kept whole.
+    parts: list[list[str]] = [[]]
     for word, quoted in _name_words(said):
         found = None if quoted else re.match(r"([a-z]+):(.+)\Z", word)
+        if not found and not quoted and ":" in word:
+            wrong(f"`{word}` — a word with a colon is a name card option; quote text that has one, "
+                  "e.g. `[name \"Note: draft\"]`")
+            continue
         if not found:
-            text.append(word)
+            if quoted:
+                parts[-1].append(word)
+            else:
+                for i, piece in enumerate(word.split("|")):
+                    if i:
+                        parts.append([])
+                    if piece:
+                        parts[-1].append(piece)
             continue
         key, value = found[1], found[2]
         if key == "for":
@@ -531,15 +545,14 @@ def _name(said: str, wrong: Wrong) -> dict[str, Any] | None:
         else:
             wrong(f"`{key}:` isn't a name card option" + did_you_mean(key, _NAME_KEYS)
                   + " — use " + ", ".join(f"`{k}:`" for k in _NAME_KEYS))
-    parts = [p.strip() for p in " ".join(text).split("|")]
-    if len(parts) > 2:
+    title, subtitle, *more = [" ".join(p).strip() for p in parts] + [""]
+    if more[:-1]:
         wrong("a name card is a title and one subtitle: `[name TITLE | SUBTITLE]`")
         return None
-    if not parts[0]:
+    if not title:
         wrong("`[name]` needs a title, e.g. `[name Jo Example | Host for:3]`")
         return None
-    out = {"title": parts[0], **({"subtitle": parts[1]} if len(parts) == 2 and parts[1] else {}), **out}
-    return out
+    return {"title": title, **({"subtitle": subtitle} if subtitle else {}), **out}
 
 
 def _output(said: str, wrong: Wrong) -> dict[str, Any]:

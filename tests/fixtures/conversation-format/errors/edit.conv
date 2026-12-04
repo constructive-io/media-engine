@@ -39,3 +39,5 @@ HOST[start:10, end:20, zoom:1@0@2]: A key with two times.
 [name for:2]
 [name A | B | C]
 [name A for:0 colr:#000000 accent:blue]
+[name Note: draft]
+[name Jo for:]

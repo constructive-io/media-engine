@@ -559,6 +559,26 @@
         "at": "lower",
         "colour": "#fafafa"
       }
+    },
+    {
+      "type": "mark",
+      "line": 29,
+      "kind": "name",
+      "data": {
+        "title": "Jo O'Connor",
+        "subtitle": "Host",
+        "for": 3
+      }
+    },
+    {
+      "type": "mark",
+      "line": 30,
+      "kind": "name",
+      "data": {
+        "title": "Ready | Set",
+        "subtitle": "Go",
+        "font": "Inter Black"
+      }
     }
   ],
   "problems": [],
