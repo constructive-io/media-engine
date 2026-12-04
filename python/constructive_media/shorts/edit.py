@@ -296,14 +296,15 @@ def timed(words: Sequence[str], start: float, end: float,
             found[k + n] = (at, at + step)
             at += step
         k = j
-    # Each word starts a moment after the one before, however the words were heard (two at one time, one inside
-    # another), so a caption a word never ends as it starts.
-    for k in range(1, len(words) if near else 0):
-        a, b = found[k]                                                 # type: ignore[misc]
-        earliest = found[k - 1][0] + NEXT_WORD                          # type: ignore[index]
-        if a < earliest:
-            a = min(earliest, end)
-            found[k] = (a, max(b, min(a + NEXT_WORD, end)))
+    if near:
+        # Each word starts a moment after the one before and a moment before the line ends, however the words were
+        # heard (two at one time, one inside another, all at the very end), so each has a caption of its own.
+        starts = [a for a, _ in found]                                  # type: ignore[misc]
+        for k in range(1, len(starts)):
+            starts[k] = max(starts[k], starts[k - 1] + NEXT_WORD)
+        for k in reversed(range(len(starts))):
+            starts[k] = max(min(starts[k], (starts[k + 1] if k + 1 < len(starts) else end) - NEXT_WORD), start)
+        found = [(a, min(max(b, a + NEXT_WORD), end)) for a, (_, b) in zip(starts, found)]  # type: ignore[misc]
     return found  # type: ignore[return-value]
 
 

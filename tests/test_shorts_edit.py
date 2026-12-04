@@ -209,6 +209,13 @@ class Looks(unittest.TestCase):
         made = self.plan("[captions card]\nA[start:0.5, end:2]: alpha correctedword omega\n", words=same)
         shown = [c.lines[0][c.said[1]] for c in caption_words(made)]
         self.assertEqual(shown, ["ALPHA", "CORRECTEDWORD", "OMEGA"])
+        # ... and all at the very end of the line: each still has time before it ends.
+        late = [{"start": 1.98, "end": 2.02, "text": "alpha"}, {"start": 1.98, "end": 2.02, "text": "omega"}]
+        said = edit.timed(["alpha", "correctedword", "omega"], 0.5, 2.0, late)
+        self.assertTrue(all(a < b <= 2.0 for a, b in said), said)
+        self.assertTrue(all(b[0] >= a[0] + edit.NEXT_WORD - 1e-9 for a, b in zip(said, said[1:])), said)
+        made = self.plan("[captions card]\nA[start:0.5, end:2]: alpha correctedword omega\n", words=late)
+        self.assertEqual([c.lines[0][c.said[1]] for c in caption_words(made)], ["ALPHA", "CORRECTEDWORD", "OMEGA"])
 
     def test_the_words_are_asked_for_the_recording_the_script_names(self):
         asked = []
