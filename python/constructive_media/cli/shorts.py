@@ -38,9 +38,10 @@ def register(commands: argparse._SubParsersAction) -> None:
     command.add_argument("--no-speaker", dest="speaker", action="store_false",
                          help="do not try following whoever is talking (media reframe) as a framing")
     command.add_argument("--font", metavar="FILE", help="a .ttf or .otf for the captions")
-    command.add_argument("--words", metavar="FILE", help="with `render`: the recording's words, with when each was "
-                         "said (as `media captions --save-words` keeps them), to time the captions by; by default "
-                         "RECORDING.words.json beside the recording, when there is one")
+    command.add_argument("--words", metavar="FILE", help="the recording's words, with when each was said (as "
+                         "`media captions --save-words` keeps them): picks start and end on the edges of sentences "
+                         "by them, and `render` times the captions by them; by default RECORDING.words.json beside "
+                         "the recording, when there is one")
     command.add_argument("--transcribe", action="store_true", help="with `render`: with no words file, hear the "
                          "recording once for its words and keep them beside it as RECORDING.words.json")
     command.add_argument("--loud", type=float, default=-14.0, metavar="LUFS", help="how loud, in LUFS (-14)")
@@ -62,13 +63,15 @@ def run_shorts(arguments: argparse.Namespace) -> int | None:
     told = shorts.make(arguments.video, arguments.folder, script=arguments.script, count=arguments.count,
                        aspect=arguments.aspect, shortest=arguments.shortest, longest=arguments.longest,
                        captions=arguments.captions, speaker=arguments.speaker, font=arguments.font, loud=arguments.loud,
-                       progress=lambda line: print(line, file=sys.stderr))
+                       words=arguments.words, progress=lambda line: print(line, file=sys.stderr))
     if arguments.json:
         print(json.dumps(told, indent=2, ensure_ascii=False))
         return
     for number, short in enumerate(told["shorts"], start=1):
         print(f"{number}. {short['file']} ({short['seconds']:.0f} s): {short['title']}")
         print(f"   {'; '.join(short['why'])}")
+    for dropped in told["left_out"]:
+        print(f"left out {dropped['start']:.0f}-{dropped['end']:.0f} s ({dropped['title']}): {dropped['why']}")
     print(f"{told['folder']}/index.md says what each is and why")
 
 
@@ -153,7 +156,7 @@ def _apart(jobs: list[tuple[Path, Path]], preview: bool, edit: Any) -> None:
 
 
 def _render(script: Path, target: Path, arguments: argparse.Namespace, edit: Any) -> dict[str, Any]:
-    from ..shorts import ShortsError
+    from ..shorts import ShortsError, off_record_notes
 
     try:
         told = edit.render(script, target, video=arguments.recording, font=arguments.font,
@@ -163,6 +166,7 @@ def _render(script: Path, target: Path, arguments: argparse.Namespace, edit: Any
             told["preview"] = str(edit.preview(told["output"]))
     except edit.EditError as error:
         raise ShortsError(str(error)) from None
+    told["notes"] = off_record_notes(script) + told["notes"]
     return told
 
 

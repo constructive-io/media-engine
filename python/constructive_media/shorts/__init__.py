@@ -7,7 +7,10 @@ The fast way, and the cheap one: no model is asked anything. The script of the r
 `media transcript` writes, made once and kept beside the shorts) says who said what and when, and
 the picks come from what can be counted in it:
 
-- a stretch of whole lines, between `shortest` and `longest` seconds, that is not a run of silence;
+- a stretch of whole sentences, between `shortest` and `longest` seconds, that is not a run of silence: read
+  across the script's lines, which a transcriber often splits mid-sentence, and cut on the words heard when the
+  recording's words file is beside it; never opening on a reply ("Yeah.") or an answer to a question just asked;
+- nothing said off the record ("we don't talk about this publicly", `constructive_media.offrecord`);
 - talk going back and forth between people, and questions asked;
 - an opening that starts a thought ("The first version shipped in...") rather than continues one ("And so...");
 - words that carry a claim: numbers, firsts, "never", "actually", "the problem";
@@ -72,30 +75,199 @@ def lines_of(script: str | Path) -> list[dict[str, Any]]:
     return sorted(placed_lines(script), key=lambda line: line["start"])
 
 
-def windows(lines: Sequence[dict[str, Any]], shortest: float, longest: float) -> list[list[dict[str, Any]]]:
-    """Every run of whole lines that lasts from `shortest` to `longest` seconds, starting where a sentence does."""
-    found = []
-    for first in range(len(lines)):
-        if not _starts(lines, first):
+#: Words that answer rather than say something: a stretch does not open on a sentence of nothing else.
+REPLIES = {"yeah", "yes", "yep", "yup", "no", "nope", "okay", "ok", "right", "sure", "exactly", "totally", "true",
+           "absolutely", "definitely", "indeed", "alright", "mm", "mhm", "hmm", "uh", "um", "oh", "ah", "wow", "nice",
+           "cool", "great", "awesome", "so", "well", "and", "but", "huh", "really", "correct", "interesting"}
+#: Words that point back to what was just said: a short question with one in it does not open a stretch.
+BACK = {"that", "this", "it", "those", "these", "then", "so", "there", "really"}
+#: What comes this soon after a question, in seconds, is its answer: a stretch opens on the question instead.
+ANSWER_WITHIN = 3.0
+#: A sentence this short, or one opening on a reply, just after a question answers it.
+ANSWER_WORDS = 4
+#: A line that ends with no full stop still ends its sentence when the next is this long after it, in seconds,
+#: or half as long and starting with a capital.
+LINE_PAUSE = 2.0
+#: With the words heard, room kept before a stretch's first word and after its last, at most, in seconds.
+LEAD, TAIL = 0.1, 0.3
+#: How long after the words that flag it something off the record may run on, at most, in seconds.
+OFF_RECORD_LONGEST = 90.0
+
+
+def sentences(lines: Sequence[dict[str, Any]], heard: Sequence[dict[str, Any]] | None = None) -> list[dict[str, Any]]:
+    """The sentences of a script's lines, in order, whatever the lines' edges: a line the transcriber split in the
+    middle of a sentence, or one holding the end of one sentence and the start of the next, is read as said.
+
+    Each word is timed by the words heard (`captions.words_of`, matched to the line's as `media shorts render`
+    does) when there are some, else by its share of the line's letters. Each sentence is `{start, end, text, who,
+    words}`, `words` being `(line, start, end, word)`; `who` says most of it."""
+    from .edit import timed
+
+    heard = sorted(heard or (), key=lambda w: w["start"])
+    starts = [w["start"] for w in heard]
+    units: list[tuple[int, float, float, str]] = []
+    from bisect import bisect_left, bisect_right
+
+    for n, line in enumerate(lines):
+        words = line["text"].split()
+        if not words:
             continue
-        latest = 0.0
-        for last in range(first, len(lines)):
-            # The end is the latest any of its lines ends: lines spoken over each other can end out of order.
-            latest = max(latest, lines[last]["end"])
-            span = latest - lines[first]["start"]
-            if span > longest:
-                break
-            if span >= shortest:
-                found.append(list(lines[first:last + 1]))
+        near = heard[bisect_left(starts, line["start"] - 30.0):bisect_right(starts, line["end"] + 1.0)]
+        for word, (a, b) in zip(words, timed(words, line["start"], line["end"], near)):
+            units.append((n, a, b, word))
+    found, current = [], []
+    for k, unit in enumerate(units):
+        current.append(unit)
+        following = units[k + 1] if k + 1 < len(units) else None
+        if following is None or _ends(unit, following, lines):
+            found.append(_sentence(current, lines))
+            current = []
     return found
 
 
-def _starts(lines: Sequence[dict[str, Any]], at: int) -> bool:
-    """A line that starts a sentence: a capital first letter, after a line that ended one (or none)."""
-    text = lines[at]["text"].lstrip()
-    if not text or not text[0].isupper():
+def _ends(unit: tuple[int, float, float, str], following: tuple[int, float, float, str],
+          lines: Sequence[dict[str, Any]]) -> bool:
+    """Whether a sentence ends at a word, given the word after it."""
+    from ..transcription import _ends_sentence
+
+    if _ends_sentence(unit[3], following[3]):
+        return True
+    if following[0] == unit[0]:
         return False
-    return at == 0 or lines[at - 1]["text"].rstrip().endswith((".", "!", "?"))
+    # The last word of a line: a full stop ends the sentence, whatever the next line starts with.
+    if unit[3].rstrip().rstrip("\"'”’)").endswith((".", "!", "?", "…")):
+        return True
+    if unit[3].rstrip().endswith((",", ";", ":", "-")):
+        return False
+    # The last word of a line with no full stop: a sentence goes on into the next line unless there is a pause.
+    pause = following[1] - unit[2]
+    return pause >= LINE_PAUSE or (pause >= LINE_PAUSE / 2 and following[3][:1].isupper())
+
+
+def _sentence(units: Sequence[tuple[int, float, float, str]], lines: Sequence[dict[str, Any]]) -> dict[str, Any]:
+    said: dict[str, int] = {}
+    for n, *_ in units:
+        said[lines[n]["who"]] = said.get(lines[n]["who"], 0) + 1
+    return {"start": units[0][1], "end": max(u[2] for u in units), "text": " ".join(u[3] for u in units),
+            "who": max(said, key=lambda who: said[who]), "words": list(units)}
+
+
+def _bare_words(text: str) -> list[str]:
+    return re.findall(r"[a-z0-9']+", text.lower().replace("\u2019", "'"))
+
+
+def opens(found: Sequence[dict[str, Any]], at: int) -> bool:
+    """Whether a stretch may open on sentence `at`: one that starts with a capital, is more than a reply ("Yeah.",
+    "Billions, yeah.") or a question that points back ("When was that?"), and does not answer a question asked
+    just before it ("Yeah, twice." after "Did it ship on time?")."""
+    text = found[at]["text"].lstrip("\"'“‘(- ")
+    if not text or not (text[0].isupper() or text[0].isdigit()):
+        return False
+    words = _bare_words(text)
+    if not words or (len(words) <= 3 and any(w in REPLIES for w in words)):
+        return False
+    # A short question that points back ("When was that?", "Really?") follows on from what was just said.
+    if len(words) <= 3 and text.rstrip().endswith("?") and any(w in BACK for w in words):
+        return False
+    if len(words) > ANSWER_WORDS and words[0] not in REPLIES:
+        return True
+    # Back past any bare replies ("Yeah." "Yeah, twice."), to see whether a question was asked just before.
+    k = at - 1
+    while k >= 0 and found[k + 1]["start"] - found[k]["end"] < ANSWER_WITHIN:
+        if found[k]["text"].rstrip().rstrip("\"'”’)").endswith("?"):
+            return False
+        said = _bare_words(found[k]["text"])
+        if len(said) > ANSWER_WORDS and said[0] not in REPLIES:
+            break
+        k -= 1
+    return True
+
+
+def off_record(found: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Stretches said as not for everyone (`constructive_media.offrecord`): from the sentence the words are said
+    in (and the one before, when the same person said it), on through what that person says after, past a word or
+    two from anyone else, until someone else says more or there is a pause; and at least to the next sentence."""
+    from .. import offrecord
+
+    out = []
+    for k, sentence in enumerate(found):
+        said = offrecord.found(sentence["text"])
+        if not said:
+            continue
+        first = k
+        if k and found[k - 1]["who"] == sentence["who"] and sentence["start"] - found[k - 1]["end"] < LINE_PAUSE:
+            first = k - 1
+        last = min(k + 1, len(found) - 1)
+        for m in range(k + 1, len(found)):
+            later = found[m]
+            if later["start"] - found[m - 1]["end"] > LINE_PAUSE or later["start"] - sentence["end"] > OFF_RECORD_LONGEST:
+                break
+            if later["who"] != sentence["who"] and len(_bare_words(later["text"])) > ANSWER_WORDS:
+                break
+            if later["who"] == sentence["who"]:
+                last = max(last, m)
+        out.append({"start": round(found[first]["start"], 2),
+                    "end": round(max(s["end"] for s in found[first:last + 1]), 2),
+                    "phrase": said[0].phrase, "said": said[0].text, "text": sentence["text"]})
+    return out
+
+
+def off_record_notes(script: str | Path) -> list[str]:
+    """A warning for each line of a script that says what follows is not for everyone ("off the record", "we
+    don't talk about this publicly": `constructive_media.offrecord`), for `media shorts render`, which makes the
+    short all the same: a person decides."""
+    from .. import offrecord
+
+    try:
+        lines = lines_of(script)
+    except Exception:  # noqa: BLE001 - a script that does not read is told of by the render itself
+        return []
+    return [f"warning: {line['who']} at {_clock(line['start'])} says \"{said.text}\": what follows may be off the "
+            "record" for line in lines for said in offrecord.found(line["text"])]
+
+
+def windows(lines: Sequence[dict[str, Any]], shortest: float, longest: float,
+            heard: Sequence[dict[str, Any]] | None = None) -> list[list[dict[str, Any]]]:
+    """Every run of whole sentences that lasts from `shortest` to `longest` seconds and may open where it does
+    (`opens`), as the pieces of lines it holds."""
+    found = sentences(lines, heard)
+    return [_pieces(found, first, last, lines) for first, last in _runs(found, shortest, longest)]
+
+
+def _runs(found: Sequence[dict[str, Any]], shortest: float, longest: float) -> list[tuple[int, int]]:
+    out = []
+    for first in range(len(found)):
+        if not opens(found, first):
+            continue
+        latest = 0.0
+        for last in range(first, len(found)):
+            # The end is the latest any of its sentences ends: lines spoken over each other can end out of order.
+            latest = max(latest, found[last]["end"])
+            span = latest - found[first]["start"]
+            if span > longest:
+                break
+            if span >= shortest:
+                out.append((first, last))
+    return out
+
+
+def _pieces(found: Sequence[dict[str, Any]], first: int, last: int,
+            lines: Sequence[dict[str, Any]], also: Sequence[int] = ()) -> list[dict[str, Any]]:
+    """The sentences `first` to `last` (and those in `also`) as pieces of the lines they were said in, in time
+    order: who, start, end, text."""
+    out: list[dict[str, Any]] = []
+    for k in sorted({*range(first, last + 1), *also}):
+        sentence = found[k]
+        for n, a, b, word in sentence["words"]:
+            if out and out[-1]["line"] == n:
+                out[-1]["end"] = max(out[-1]["end"], b)
+                out[-1]["text"] += " " + word
+            else:
+                out.append({"who": lines[n]["who"], "start": a, "end": b, "text": word, "line": n})
+    for piece in out:
+        piece["start"], piece["end"] = round(piece["start"], 3), round(piece["end"], 3)
+        del piece["line"]
+    return sorted(out, key=lambda piece: piece["start"])
 
 
 def score(window: Sequence[dict[str, Any]], *, aim: float) -> tuple[float, list[str]]:
@@ -131,27 +303,69 @@ def score(window: Sequence[dict[str, Any]], *, aim: float) -> tuple[float, list[
     if any(line["who"].upper().startswith("UNKNOWN") for line in window):
         said -= 0.5
     said -= abs(span - aim) / aim
-    if window[-1]["text"].rstrip().endswith((".", "!", "?")):
+    # The last thing said, in time: lines spoken over each other end out of order.
+    ending = max(window, key=lambda line: line["end"])["text"].rstrip().rstrip("\"'”’)")
+    if ending.endswith((".", "!")) and not ending.endswith(".."):
         said += 0.3
         why.append("ends on a full stop")
+    elif ending.endswith("?"):
+        said -= 0.3      # a question left hanging
     return round(said, 3), why
 
 
-def pick(lines: Sequence[dict[str, Any]], count: int, *, shortest: float, longest: float) -> list[dict[str, Any]]:
-    """The `count` best stretches that do not overlap, best first."""
+def pick(lines: Sequence[dict[str, Any]], count: int, *, shortest: float, longest: float,
+         heard: Sequence[dict[str, Any]] | None = None, left_out: list[dict[str, Any]] | None = None
+         ) -> list[dict[str, Any]]:
+    """The `count` best stretches of whole sentences that do not overlap, best first. `heard` are the recording's
+    words with when each was said (`captions.words_of`), to find the sentences' edges by; without them each line's
+    time is spread over its letters. No stretch holds anything said off the record (`off_record`); the best
+    stretch left out for it, each time, is added to `left_out`, with why."""
     aim = (shortest + longest) / 2
-    ranked = sorted(((score(w, aim=aim), w) for w in windows(lines, shortest, longest)), key=lambda s: -s[0][0])
+    found = sentences(lines, heard)
+    secret = off_record(found)
+    runs = [(first, last, _pieces(found, first, last, lines)) for first, last in _runs(found, shortest, longest)]
+    ranked = sorted(((score(window, aim=aim), first, last, window) for first, last, window in runs),
+                    key=lambda s: -s[0][0])
     chosen: list[dict[str, Any]] = []
-    for (said, why), window in ranked:
-        start, end = window[0]["start"], max(line["end"] for line in window)
+    told: set[int] = set()
+    for (said, why), first, last, window in ranked:
+        start, end = found[first]["start"], max(s["end"] for s in found[first:last + 1])
         if any(start < c["end"] and c["start"] < end for c in chosen):
             continue
-        chosen.append({"start": round(start, 2), "end": round(end, 2), "score": said, "why": why,
-                       "speakers": sorted({line["who"] for line in window}), "lines": list(window),
+        hidden = [n for n, s in enumerate(secret) if start < s["end"] and s["start"] < end]
+        if hidden:
+            for n in hidden:
+                if n not in told and left_out is not None:
+                    left_out.append({"start": round(start, 2), "end": round(end, 2), "score": said,
+                                     "title": _title(window[0]["text"]),
+                                     "why": f"off the record: \"{secret[n]['said']}\" at {_clock(secret[n]['start'])} "
+                                            f"(left out {_clock(secret[n]['start'])}-{_clock(secret[n]['end'])})"})
+                told.add(n)
+            continue
+        if heard:
+            start, end = _room(found, first, last, start, end)
+        # Everything said inside the stretch, someone speaking over it too, not only its own sentences.
+        inside = [k for k in range(max(0, first - 20), min(len(found), last + 21))
+                  if k < first or k > last
+                  if found[k]["start"] >= start - 1e-6 and found[k]["end"] <= end + 1e-6]
+        pieces = _pieces(found, first, last, lines, inside)
+        chosen.append({"start": round(start, 3), "end": round(end, 3), "score": said, "why": why,
+                       "speakers": sorted({line["who"] for line in pieces}), "lines": pieces,
                        "title": _title(window[0]["text"])})
         if len(chosen) == count:
             break
     return chosen
+
+
+def _room(found: Sequence[dict[str, Any]], first: int, last: int, start: float, end: float) -> tuple[float, float]:
+    """A stretch timed by the words heard, with a moment of room either side (LEAD, TAIL), never into a word."""
+    before = [s["words"][-1][2] for s in found[max(0, first - 3):first] if s["words"][-1][2] <= start]
+    after = [s["words"][0][1] for s in found[last + 1:last + 4] if s["words"][0][1] >= end]
+    return max(start - LEAD, max(before, default=0.0), 0.0), min(end + TAIL, min(after, default=end + TAIL))
+
+
+def _clock(seconds: float) -> str:
+    return f"{int(seconds // 60)}:{seconds % 60:04.1f}"
 
 
 def _title(text: str) -> str:
@@ -165,10 +379,13 @@ def make(
     video: str | Path, folder: str | Path, *, script: str | Path | None = None, count: int = 3, aspect: str = "9:16",
     shortest: float = 25.0, longest: float = 60.0, captions: bool = True, font: str | Path | None = None,
     loud: float = LOUD, finder: Any = None, speaker: bool = True, settings: Settings | None = None,
-    progress: Callable[[str], None] | None = None,
+    progress: Callable[[str], None] | None = None, words: Any = None,
 ) -> dict[str, Any]:
     """Make `count` shorts from `video` into `folder`, and say what was made. With `speaker`, following
-    whoever is talking (`constructive_media.reframe`) is one of the framings tried."""
+    whoever is talking (`constructive_media.reframe`) is one of the framings tried. `words` are the recording's
+    words with when each was said, to cut on the edges of sentences by: a list (`captions.words_of`), a words
+    file, or False for none; by default the words file beside the recording (`edit.words_file`), when there is
+    one. Without them, each line's time is spread over its letters."""
     source, out = Path(video).expanduser(), Path(folder).expanduser()
     if not source.is_file():
         raise ShortsError(f"{source}: no such video")
@@ -190,9 +407,15 @@ def make(
             written.write(source, script, settings=settings)
     lines = lines_of(script)
     characters = _characters(script)
-    picks = pick(lines, count, shortest=shortest, longest=longest)
+    heard, kept = _words(source, words)
+    left_out: list[dict[str, Any]] = []
+    picks = pick(lines, count, shortest=shortest, longest=longest, heard=heard, left_out=left_out)
+    for dropped in left_out:
+        if progress:
+            progress(f"left out {dropped['start']:.1f}-{dropped['end']:.1f} s ({dropped['title']}): {dropped['why']}")
     if not picks:
-        raise ShortsError(f"no stretch of whole lines lasts {shortest:g} to {longest:g} s in {Path(script).name}")
+        raise ShortsError(f"no stretch of whole sentences lasts {shortest:g} to {longest:g} s in {Path(script).name}"
+                          + (" and holds nothing said off the record" if left_out else ""))
     shown_w, shown_h = _shown_size(source, shown)
     size = ASPECTS[aspect] or (shown_w // 2 * 2, shown_h // 2 * 2)
     finder = finder if finder is not None or aspect == "original" else _finder(settings)
@@ -237,10 +460,31 @@ def make(
                      "script": str(written),
                      "text": " ".join(line["text"] for line in chosen["lines"])})
     told = {"video": str(source), "script": str(script), "folder": str(out), "aspect": aspect, "size": list(size),
-            "picked_by": "counting (no model)", "shorts": made}
+            "picked_by": "counting (no model)", "edges": "sentences, by the words heard" + (f" ({kept})" if kept else "")
+            if heard else "sentences, each line's time spread over its letters", "shorts": made,
+            "off_record": off_record(sentences(lines, heard)), "left_out": left_out}
     (out / "shorts.json").write_text(json.dumps(told, indent=2, ensure_ascii=False), encoding="utf-8")
     (out / "index.md").write_text(_index(told), encoding="utf-8")
     return told
+
+
+def _words(source: Path, words: Any) -> tuple[list[dict[str, Any]] | None, str | None]:
+    """The recording's words, with when each was said, and the file they came from: given, from a words file, or
+    from the one beside the recording; none with False, or when there is no file."""
+    from .. import captions as said
+    from .edit import words_file
+
+    if words is False:
+        return None, None
+    if isinstance(words, (list, tuple)):
+        return list(words), None
+    held = Path(words).expanduser() if words is not None else words_file(source)
+    if words is None and not held.is_file():
+        return None, None
+    try:
+        return said.load_words(held), held.name
+    except said.CaptionError as error:
+        raise ShortsError(str(error)) from None
 
 
 def _characters(script: str | Path) -> dict[str, Any]:
@@ -802,12 +1046,21 @@ def _index(told: dict[str, Any]) -> str:
     out = [f"# Shorts from {Path(told['video']).name}", "",
            f"{len(told['shorts'])} shorts at {told['aspect']} ({told['size'][0]}x{told['size'][1]}), picked by "
            f"{told['picked_by']}.", ""]
+    minutes = _clock
     for number, short in enumerate(told["shorts"], start=1):
-        minutes = lambda s: f"{int(s // 60)}:{s % 60:04.1f}"  # noqa: E731
         out += [f"## {number}. {short['title']}", "",
                 f"- **File:** `{Path(short['file']).name}` ({short['seconds']:.0f} s, from "
                 f"{minutes(short['start'])} to {minutes(short['end'])})",
                 f"- **Why:** {'; '.join(short['why'])}",
                 f"- **Speakers:** {', '.join(short['speakers'])}; framed {short['framed']}", "",
                 f"> {short['text']}", ""]
+    if told.get("left_out"):
+        out += ["## Left out", "", "Stretches that would have been picked, and why they were not:", ""]
+        out += [f"- {minutes(d['start'])} to {minutes(d['end'])}, \"{d['title']}\": {d['why']}" for d in told["left_out"]]
+        out.append("")
+    if told.get("off_record"):
+        out += ["## Off the record", "", "Said as not for everyone; no short holds these (see `constructive_media.offrecord`):",
+                ""]
+        out += [f"- {minutes(o['start'])} to {minutes(o['end'])}: \"{o['said']}\", in \"{o['text']}\"" for o in told["off_record"]]
+        out.append("")
     return "\n".join(out)

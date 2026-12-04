@@ -7,6 +7,7 @@ media shorts talk.mp4 out/                                   # three 25–60 s s
 media shorts talk.mp4 out/ --count 5 --longest 45
 media shorts talk.mp4 out/ --aspect original --longest 90     # the picture as it is
 media shorts talk.mp4 out/ --script talk.conv                # a script you have already, or have corrected
+media shorts talk.mp4 out/ --words talk.words.json           # cut on sentences by when each word was said
 ```
 
 ## The fast way
@@ -16,9 +17,24 @@ media shorts talk.mp4 out/ --script talk.conv                # a script you have
 
 1. **The script.** `media transcript` writes who said what and when; the first run makes it and
    keeps it as `script.conv` in the folder, so later runs start at once. A script you have corrected
-   by hand (`--script`) is used as it is.
-2. **The picks.** Every run of whole lines between `--shortest` and `--longest` seconds that starts
-   where a sentence does is scored by what can be counted in it:
+   by hand (`--script`) is used as it is. Names the recogniser mishears are mended with a glossary
+   (`media transcript talk.mp4 talk.conv --glossary names.txt`, or a script already written: `media
+   transcript talk.conv mended.conv --glossary names.txt`).
+2. **The sentences.** A transcriber's lines do not always end where a sentence does: two people's turns
+   are often split in the middle of one ("...moved out to the city" / "for work. When was that?"). So the
+   lines are read as sentences, across their edges, and a short starts where a sentence starts and ends
+   where one ends, in a monologue as in a conversation. With the recording's words (a words file
+   beside it, `talk.words.json` for `talk.mp4`, or `--words FILE`; `media transcript --save-words` and
+   `media captions --save-words` keep one), each word is placed where it was said and the short is cut
+   on them, with a moment of room (0.1 s before the first word, up to 0.3 s after the last, never into
+   another word). Without them, each line's time is spread over its letters. `shorts.json` says which
+   (`edges`).
+
+   A short does not open on a reply ("Yeah.", "Okay.", "Billions, yeah."), on a short question that
+   points back ("When was that?", "Really?"), or on an answer to a question asked just before it: the
+   stretch that opens on the question is a candidate instead.
+3. **The picks.** Every run of whole sentences between `--shortest` and `--longest` seconds that may
+   open where it does is scored by what can be counted in it:
 
    | Counts for | Counts against |
    | --- | --- |
@@ -26,11 +42,23 @@ media shorts talk.mp4 out/ --script talk.conv                # a script you have
    | questions asked | silences of more than two seconds |
    | an opening that starts a thought | a voice no one has put a name to |
    | words that carry a claim: numbers, firsts, "never", "actually", "the problem" | being far from the middle length |
-   | a lively pace (2.2 to 3.8 words a second) | |
+   | a lively pace (2.2 to 3.8 words a second) | ending on a question, left hanging |
    | ending on a full stop | |
 
    The best that do not overlap are kept, and each says why it was picked.
-3. **The framing.** For 9:16, 1:1 or 4:5, the stretch is first cut where the recording cuts, and the
+4. **Off the record.** Nothing said as not for everyone is picked. The words looked for are a short
+   list (`constructive_media/offrecord.py`): "off the record"; "we don't talk about this publicly" (or
+   "in public"); "between us" (not "between us and them"), "between you and me"; "don't share this"
+   (post, repeat, quote); "not public yet", "hasn't been announced"; "keep this quiet" (to yourself,
+   under wraps); "under NDA", "under embargo"; "this is confidential", "strictly confidential". They
+   are matched as whole words, in any case, "do not" as "don't". What is left out runs from the
+   sentence they are said in (and the one before, when the same person said it) on through what that
+   person says next, past a word or two from anyone else ("Oh, wow."), until someone else says more or
+   there is a pause of two seconds; at least to the next sentence, at most 90 s. `shorts.json` lists
+   these (`off_record`) and the best stretch each one cost (`left_out`, with why), and `index.md` has
+   them under "Left out" and "Off the record". The list cannot know what is secret: read the shorts
+   before they are shared. `media shorts render` and `media fillers` warn of the same words.
+5. **The framing.** For 9:16, 1:1 or 4:5, the stretch is first cut where the recording cuts, and the
    faces in it found (the faces slot): once a second, and four times a second where that is not enough.
    When the recording cuts inside the stretch (an edited talk: slides, a wide shot of the stage,
    close-ups), or its one shot has no face or only a small one, each shot is framed on its own: see
@@ -59,10 +87,10 @@ media shorts talk.mp4 out/ --script talk.conv                # a script you have
    of the others: framing the person talking is worth a little in whole-face counts, which do not see
    who is talking. `--no-speaker` leaves it out, for speed: it looks at the stretch six times a
    second.
-4. **The captions.** Each line in pieces of a few words, timed by their share of the line, drawn as
+6. **The captions.** Each line in pieces of a few words, timed by their share of the line, drawn as
    pictures by Pillow and laid over the picture, since an ffmpeg built without libass draws no
    text. `--font` takes a .ttf or .otf; `--no-captions` leaves them off.
-5. **The sound.** Made as loud as a phone expects: -14 LUFS (`--loud`).
+7. **The sound.** Made as loud as a phone expects: -14 LUFS (`--loud`).
 
 Each short is one pass of ffmpeg.
 
@@ -112,7 +140,7 @@ shot's own.
 | `short-01-<title>.jpg` … | a still from it |
 | `short-01-<title>.framings.png` … | each framing tried, on the same frames, with its grade (not for a short framed shot by shot: its script says why) |
 | `short-01-<title>.conv` … | its script: edit it and make the short again (below) |
-| `shorts.json` | every short: where in the recording it came from, its title, its score and why, who speaks, how it was framed (and each shot, when framed shot by shot), its words |
+| `shorts.json` | every short: where in the recording it came from, its title, its score and why, who speaks, how it was framed (and each shot, when framed shot by shot), its words; how its edges were found; what was said off the record and the stretches left out for it |
 | `index.md` | the same, to read |
 | `script.conv` | the recording's script, when it was made here |
 
@@ -244,6 +272,8 @@ How it is made, in one pass of ffmpeg:
   in the script is still timed; one that doesn't match is placed between its neighbours. Without them,
   a line's time is spread over its letters, which drifts on a long line, and a line whose text is cut
   short in the script times its words wrongly: keep the whole line's words. The render says which.
+- **Off the record.** A line that says "off the record", "we don't talk about this publicly" and the
+  like (the list above) is warned of when the short is made; it is made all the same.
 - **Captions** are drawn as pictures by Pillow and laid over in the same pass, with the shade under
   them, and the overlays and the name cards over them. `card` and `chip` show up to three words (18 letters) at a time
   and change picture as each word is said; `pop` and `lines` show pieces of three and eight words.
