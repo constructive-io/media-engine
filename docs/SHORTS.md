@@ -367,6 +367,7 @@ captions, over them and under the name cards.
 | frame a shot yourself | `follow:centre, zoom:2, offset:0.2/0.6`: x and y say where in the room the frame sits, from -1 to 1 |
 | join two lines | `[join dissolve for:0.4]`, `dip:white`, `whip:left`, `slide:up`, `wipe:right`, `zoom`, `circle:open`, `radial`, `blur`, `pixelize` |
 | hear the next line first, or this one over the next | `[cut lead:0.4]` (a J-cut), `[cut trail:0.4]` (an L-cut); on any join |
+| open on a slide, not on its fade-in | `[cut settle]` (any join): the next line holds its first settled frame until its picture stops changing; `settle:0.6` for a set time; `settle:auto`, `no` or seconds on a line, which wins (the first line has no join before it) |
 | captions | `[captions pop]`, `lines`, `card`, `chip`, `off`; `font:`, `size:`, `colour:`, `accent:` (or `highlight:`) |
 | words on a box | `[captions card accent:#e4572e]`: capitals on a white box (`box:#f4f1ea` for another), a block of the accent set off behind it, the word being said in the accent |
 | the said word on a chip | `[captions chip accent:#2a6fdb]`: white words with a soft shadow, the word being said on a rounded chip; the bottom of the picture is shaded behind them (`shade:no` for none, `shade:0.4` for less) |
@@ -431,6 +432,14 @@ How it is made, in one pass of ffmpeg:
   does not jump while they sway.
   A short framed by following whoever is talking is written that way: each line `follow:` its own
   speaker.
+- **Settling.** A film made of slides fades into each slide as a line starts, so a short that opens or cuts
+  on that line shows the slide before it dissolving away. `[cut settle]` (or `settle` on any join, or
+  `settle:auto` on a line) holds the line's first settled frame from its start until then: its first second is
+  looked at small and grey thirty times a second, and the frame after the last change bigger than the
+  picture's steady change (three times it, and at least a little) is the settled one. It is held, and the
+  picture runs on from there; the line's sound and its captions play as they are, since they are laid on
+  apart. `settle:0.6` holds for a set time instead; a hold is never more than half the line. The render says
+  how long each line was held: on a narrated film's slides, a third of a second to half a second.
 - **Joins** are xfade's transitions; a transition overlaps the two pictures by its length. **The
   sound** is laid out apart from the picture: each line's sound runs to the middle of its join, moved
   by `lead:` or `trail:`, with a crossfade.

@@ -1,0 +1,12 @@
+@characters
+HOST: { persona: host }
+---
+[source film.mp4]
+HOST[start:1, end:4]: One.
+[cut settle:5]
+HOST[start:10, end:14]: Held too long.
+[join dissolve settle:soon]
+HOST[start:20, end:24]: Not a time.
+[cut hold:1]
+HOST[start:30, end:34, settle:later]: Not a settle.
+HOST[start:40, end:44, settle:0]: No time at all.

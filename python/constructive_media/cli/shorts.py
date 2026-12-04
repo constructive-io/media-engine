@@ -221,6 +221,7 @@ def _say(told: dict[str, Any], *, notes: bool) -> None:
                      f"; look {', '.join(Path(look).name for look in told['looks'])}" if told.get("looks") else "",
                      f"; from {len(told['videos'])} recordings" if len(told.get("videos") or []) > 1 else "",
                      f"; {grade_said(told)}",
+                     f"; {len(told['settled'])} held to settle" if told.get("settled") else "",
                      f"; small copy {Path(told['preview']).name}" if told.get("preview") else ""])
     print(f"{told['output']} ({told['seconds']:.1f} s, {told['size'][0]}x{told['size'][1]}): {told['lines']} lines, "
           f"{told['keys']} keys; joins: {joins}{extra}")
@@ -238,6 +239,8 @@ def _say(told: dict[str, Any], *, notes: bool) -> None:
     for graded in told.get("graded", []):
         print(f"  line {graded['line']} graded: " + ", ".join(k if v is True else f"{k} {v}" for k, v in graded.items()
                                                              if k != "line"))
+    for settled in told.get("settled", []):
+        print(f"  line {settled['line']}: its first settled frame held {settled['held']:g} s ({settled['how']})")
     for framed in told.get("framed", []):
         print(f"  line {framed['line']} ({framed['follow']}), shot by shot: {framed['told']}")
     for note in told["notes"]:
