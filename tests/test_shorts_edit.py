@@ -202,6 +202,13 @@ class Looks(unittest.TestCase):
         from constructive_media.shorts.edit import caption_words
 
         self.assertIn("BETA", [c.lines[0][c.said[1]] for c in caption_words(made)])
+        # Two words heard at one time: each word still starts after the one before, and is shown.
+        same = [{"start": 1.0, "end": 1.5, "text": "alpha"}, {"start": 1.0, "end": 1.8, "text": "omega"}]
+        said = edit.timed(["alpha", "correctedword", "omega"], 0.5, 2.0, same)
+        self.assertTrue(all(b[0] >= a[0] + edit.NEXT_WORD - 1e-9 for a, b in zip(said, said[1:])), said)
+        made = self.plan("[captions card]\nA[start:0.5, end:2]: alpha correctedword omega\n", words=same)
+        shown = [c.lines[0][c.said[1]] for c in caption_words(made)]
+        self.assertEqual(shown, ["ALPHA", "CORRECTEDWORD", "OMEGA"])
 
     def test_the_words_are_asked_for_the_recording_the_script_names(self):
         asked = []

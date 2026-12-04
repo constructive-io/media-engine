@@ -89,6 +89,8 @@ PAUSE = 0.6
 HOLD = 0.35
 #: The least time a word not heard is given when the words heard either side of it leave none.
 MIN_WORD = 0.12
+#: The least time between the starts of two words heard, so each has a caption of its own.
+NEXT_WORD = 0.03
 #: Where a face sits in a window that follows it and is zoomed in: its middle this share of the window below
 #: the window's middle (a little above it, as a camera operator frames a head).
 HEADROOM = 0.1
@@ -294,6 +296,14 @@ def timed(words: Sequence[str], start: float, end: float,
             found[k + n] = (at, at + step)
             at += step
         k = j
+    # Each word starts a moment after the one before, however the words were heard (two at one time, one inside
+    # another), so a caption a word never ends as it starts.
+    for k in range(1, len(words) if near else 0):
+        a, b = found[k]                                                 # type: ignore[misc]
+        earliest = found[k - 1][0] + NEXT_WORD                          # type: ignore[index]
+        if a < earliest:
+            a = min(earliest, end)
+            found[k] = (a, max(b, min(a + NEXT_WORD, end)))
     return found  # type: ignore[return-value]
 
 
