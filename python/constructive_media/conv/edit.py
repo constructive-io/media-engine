@@ -476,15 +476,19 @@ def _captions(said: str, wrong: Wrong) -> dict[str, Any]:
 def _name_words(said: str) -> list[tuple[str, bool]]:
     """A name card's words, split on spaces outside quotes, each with whether it was quoted (then it is text). A
     quote opens only at the start of a word or after an option's colon (`font:"Inter Black"`), so an apostrophe
-    inside a name (`O'Connor`) is kept as it is."""
+    inside a name (`O'Connor`) is kept as it is. A quoted word ends at its closing quote."""
     out: list[tuple[str, bool]] = []
     buf, quote, quoted, started = "", None, False, False
     for ch in said:
         if quote:
-            if ch == quote:
-                quote = None
-            else:
+            if ch != quote:
                 buf += ch
+                continue
+            quote = None
+            # A quoted word ends at its closing quote: what follows (`"A | B"|C`) is a word of its own.
+            if quoted:
+                out.append((buf, True))
+                buf, quoted, started = "", False, False
         elif ch in "\"'" and (not buf or buf.endswith(":")):
             quote = ch
             quoted = quoted or not buf

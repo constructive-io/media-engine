@@ -579,6 +579,15 @@
         "subtitle": "Go",
         "font": "Inter Black"
       }
+    },
+    {
+      "type": "mark",
+      "line": 31,
+      "kind": "name",
+      "data": {
+        "title": "Ready | Set",
+        "subtitle": "Go"
+      }
     }
   ],
   "problems": [],
