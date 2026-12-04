@@ -611,8 +611,14 @@ Beside `out/scene.flac` are kept:
 ```
 out/scene.lines/line_001.wav    every line as it was said
 out/scene.stems/dialogue.wav    each track on its own, with --stems
+out/scene.words.json            every word, with when it was said, as the script spells it
 out/scene.manifest.json         each line's seed, takes and verdict, and where everything landed
 ```
+
+The words are timed by what was heard when each line was checked, so a render
+is never heard again to be captioned: `scene.words.json` is the words file
+`media captions --words` and `media shorts` read, and each word in it says its
+line and who said it.
 
 A line no take of which passed is kept in the scene, marked `needs_review` in
 the manifest and put in `media_audio.review_queue` for a person to listen to.

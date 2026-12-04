@@ -157,8 +157,12 @@ media say scene.conv out/scene.flac --stems
 out/scene.flac                  the mix, at -16 LUFS
 out/scene.lines/line_001.wav    every line as it was said
 out/scene.stems/dialogue.wav    each track on its own, with --stems
+out/scene.words.json            every word with when it was said, spelt as the script spells it
 out/scene.manifest.json         each line's seed, takes and verdict, and where everything landed
 ```
+
+The words file is timed by the listening each line already had, so a render or
+its film is never put through Whisper again to be captioned or cut into shorts.
 
 Each line is said, listened back to with Whisper, compared with its words, and
 said again with another seed until a take passes. The first render downloads
@@ -249,7 +253,10 @@ media stage out/talk.flac --page examples/talk              # the same page in y
 media print examples/talk out/talk.pdf                      # the page as a PDF; --pictures for a deck whose glows and gradients print wrong
 ```
 
-Without `--page` the built-in page is filmed: whoever speaks, their words and
+Beside the film go `out/talk.words.json` (the render's words, on the film's
+clock) and `out/talk.script.json` (every line and slide with when it falls),
+so `media shorts out/talk.mp4` finds the words it cuts by without hearing the
+film. Without `--page` the built-in page is filmed: whoever speaks, their words and
 a waveform. Filming is in real time, a minute for a minute, and needs a Chrome
 or Chromium that is already installed
 (`CONSTRUCTIVE_MEDIA_MODEL_BROWSER` names one that is not found by itself).

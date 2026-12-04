@@ -61,6 +61,52 @@ class Words(unittest.TestCase):
                 captions.words_of(Path(folder) / "none.wav", transcriber=Transcriber())
 
 
+class Written(unittest.TestCase):
+    """Words heard, spelt as the script spells them."""
+
+    def heard(self, *spoken):
+        return [{"start": round(0.5 * k, 3), "end": round(0.5 * k + 0.4, 3), "text": word}
+                for k, word in enumerate(spoken)]
+
+    def test_words_heard_as_written_keep_their_times_and_take_the_scripts_spelling(self):
+        from constructive_media.captions import as_written
+
+        timed = as_written(self.heard("the", "lantern", "is", "lit"), "The lantern is lit.")
+        self.assertEqual([w["text"] for w in timed], ["The", "lantern", "is", "lit."])
+        self.assertEqual([(w["start"], w["end"]) for w in timed], [(0.0, 0.4), (0.5, 0.9), (1.0, 1.4), (1.5, 1.9)])
+
+    def test_a_word_heard_another_way_shares_the_time_of_what_was_heard_for_it(self):
+        from constructive_media.captions import as_written
+
+        timed = as_written(self.heard("our", "c", "v", "s", "s", "score", "fell", "nineteen", "x"),
+                           "Our CVSS score fell 19x.")
+        self.assertEqual([w["text"] for w in timed], ["Our", "CVSS", "score", "fell", "19x."])
+        self.assertEqual((timed[1]["start"], timed[1]["end"]), (0.5, 2.4))      # all four letters
+        self.assertEqual((timed[4]["start"], timed[4]["end"]), (3.5, 4.4))      # both words
+
+    def test_a_word_not_heard_goes_with_the_one_before_and_a_word_not_written_is_dropped(self):
+        from constructive_media.captions import as_written
+
+        timed = as_written(self.heard("mind", "step", "um"), "Mind the step.")
+        self.assertEqual([w["text"] for w in timed], ["Mind", "the", "step."])
+        self.assertEqual(timed[0]["start"], 0.0)
+        self.assertEqual(timed[1]["end"], 0.4)                 # "the" shares the time of "mind"
+        self.assertLess(timed[0]["end"], timed[1]["end"])
+        self.assertEqual((timed[2]["start"], timed[2]["end"]), (0.5, 0.9))
+        # At the start, a word not heard goes with the one after it.
+        timed = as_written(self.heard("lantern"), "The lantern.")
+        self.assertEqual([(w["text"], w["start"]) for w in timed][0], ("The", 0.0))
+        self.assertEqual(timed[-1]["end"], 0.4)
+
+    def test_nothing_heard_spreads_the_words_over_the_line_or_gives_none(self):
+        from constructive_media.captions import as_written
+
+        timed = as_written([], "Go now", seconds=1.2)
+        self.assertEqual([(w["text"], w["start"], w["end"]) for w in timed], [("Go", 0.0, 0.48), ("now", 0.48, 1.2)])   # by their letters
+        self.assertEqual(as_written([], "Go now"), [])
+        self.assertEqual(as_written(self.heard("go"), "   "), [])
+
+
 class When(unittest.TestCase):
     def test_pop_shows_a_few_words_with_the_one_being_said(self):
         from constructive_media import captions

@@ -6,7 +6,7 @@ that into pictures: a page follows the recording, a browser with no window is
 watched while it does, and the pictures are laid under the sound.
 
 ```sh
-media say  talk.conv out/talk.flac           # the sound, and out/talk.manifest.json
+media say  talk.conv out/talk.flac           # the sound, out/talk.manifest.json and out/talk.words.json
 media film out/talk.flac out/talk.mp4        # a video of the built-in page
 media film out/talk.flac out/talk.mp4 --page deck  # a video of your own page
 media still out/talk.flac out/stills --page deck   # pictures of the page at moments of the talk, in seconds
@@ -15,7 +15,15 @@ media print deck out/talk.pdf                # the page as a PDF
 media print deck out/talk.pdf --pictures     # the same, each page a picture of the screen
 ```
 
-The film is as long as the sound, to the frame. Filming is in real time: a
+The film is as long as the sound, to the frame. Beside `out/talk.mp4` go two
+files on its clock, to cut shorts from it by without hearing it again:
+
+```
+out/talk.words.json    every word said, with when: the render's own words file, kept by `media say`
+out/talk.script.json   the film, its words file, and every line and slide with when each falls
+```
+
+Filming is in real time: a
 recording of a minute takes a minute to film. [A still](#looking-before-filming)
 does not, so a page is looked at with those while it is being made, and filmed
 when it is right.

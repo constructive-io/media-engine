@@ -19,7 +19,12 @@ Beside the output, and named after it:
 
     night.lines/line_001.wav   every line as it was said
     night.stems/<track>.wav    each track on its own, when asked for
+    night.words.json           every word said, with when: the words file `media captions --save-words`
+                               writes and `media shorts` reads, as the script writes them
     night.manifest.json        what was said, with which seed, how it was judged, and where it all landed
+
+Every line is listened back to as it is said, to check it; what was heard
+times its words, so a render is never heard again to be captioned.
 
 Before anything is said the script is held against this machine: every sound
 it plays must be a file that is there with sound in it, and everybody who
@@ -49,7 +54,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from .. import conv, db, ffmpeg
+from .. import captions, conv, db, ffmpeg
 from .. import effects as effects_slot
 from ..effects import Effects
 from ..ffmpeg import FfmpegError
@@ -350,6 +355,7 @@ def render(
 
     base = target.with_suffix("")
     kept, manifest = Path(f"{base}.lines"), Path(f"{base}.manifest.json")
+    words_file = Path(f"{base}.words.json")
     kept.mkdir(parents=True, exist_ok=True)
     spoken = [item for item in scene["items"] if item["type"] == "line" and _text(item)]
     chosen = _only(only, {_persona(scene, item["speaker"]) for item in spoken}, len(spoken))
@@ -379,6 +385,7 @@ def render(
 
     old = before.get("speech") or {}
     reused = any(record.get("reused") for record in walk.records)
+    captions.save_words(words(walk.records), words_file)
     report = {
         "label": label or target.stem,
         "script": str(script.resolve()),
@@ -398,6 +405,7 @@ def render(
         "needs_review": sum(record["status"] == lines.NEEDS_REVIEW for record in walk.records),
         "lines": walk.records,
         "marks": walk.marks,
+        "words": str(words_file.resolve()),
         "sound": dict(done.report, sounds=placed, left_out=sorted({*found.left_out, *missing}),
                       from_prompts={name: str(path) for name, path in sorted(found.made.items())}),
         # The stems add up to the mix as it was before it was brought to its loudness.
@@ -405,6 +413,23 @@ def render(
     }
     manifest.write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     return report
+
+
+def words(said: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Every word of a render's lines, with when it was said: seconds from the start of the render.
+
+    A line's words are written as the script writes them, timed by what was
+    heard when the line was listened back to (`captions.as_written`). Each
+    word says which line it is in and who said it.
+    """
+    found: list[dict[str, Any]] = []
+    for one in said:
+        at, seconds = float(one["at"]), float(one["seconds"])
+        for word in captions.as_written(one.get("words") or [], one.get("text") or "", seconds=seconds):
+            found.append({"start": round(at + min(word["start"], seconds), 3),
+                          "end": round(at + min(word["end"], seconds), 3), "text": word["text"],
+                          "line": one["line"], "speaker": one["speaker"]})
+    return found
 
 
 def finish(mixed: str | Path, target: str | Path, *, loudness: float | None = LOUDNESS,
@@ -624,6 +649,8 @@ class _Walk:
             found = self._say(item, number, persona, character, file)
             found.update(line=number, script_line=item["line"], speaker=speaker, persona=persona, text=text)
         found.update(said_as=given, asked=wanted)
+        if "words" not in found:
+            found["words"] = self._heard(file)    # kept from a render made before words were kept
         sound = pcm.read(file, rate=self.mixer.rate)
         # An echo or a room goes on after the words do, and rings under whatever comes next.
         seconds = max(0.0, len(sound) / self.mixer.rate - float(found.get("rings") or 0.0))
@@ -671,6 +698,16 @@ class _Walk:
         self.said(f"  [{number:03d}] {persona}: kept as it was")
         return dict(old, reused=True)
 
+    def _heard(self, file: Path) -> list[dict[str, Any]]:
+        """The words heard in a line already said, listened to once more."""
+        if self.transcriber is None:
+            self.transcriber = transcription_adapter(settings=self.settings)
+        try:
+            return captions.words_in(self.transcriber.transcribe(file))
+        except Exception as error:  # noqa: BLE001 - a line's words are spread over it rather than stop the render
+            self.said(f"  {file.name} could not be heard again for its words ({lines._said(error)})")
+            return []
+
     def _say(self, item: dict[str, Any], number: int, persona: str, character: dict[str, Any], file: Path) -> dict[str, Any]:
         asked = item["overrides"]
         if self.transcriber is None:
@@ -712,6 +749,8 @@ class _Walk:
             "piece_effects": list(said.effects) or None, "rings": round(rings, 3),
             "repeat": {"first": round(take.repeat.first_s, 3), "second": round(take.repeat.second_s, 3),
                        "similarity": round(take.repeat.similarity, 3)} if take.repeat else None,
+            # What was heard when it was listened back to, from the start of the line's file.
+            "words": list(take.words) if take.path is not None else [],
         }
 
     def _speaker(self, engine: str | None) -> Synthesizer:

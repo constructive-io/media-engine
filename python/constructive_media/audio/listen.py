@@ -10,7 +10,7 @@ Sound is one channel of floats from -1 to 1, with its rate.
 from __future__ import annotations
 
 import math
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -18,6 +18,8 @@ from typing import Any
 LISTENING_RATE = 16_000
 
 TEXT = "text"
+#: Seconds two pieces of speech are faded across each other where `join` meets them.
+CROSSFADE = 0.03
 
 
 @dataclass(frozen=True)
@@ -147,7 +149,20 @@ def start_level(samples: Any, rate: int, *, head: float = 0.02) -> float:
     return 20 * math.log10(max(float(first.max()), 1e-9) / float(loud.max()))
 
 
-def join(pieces: Iterable[tuple[str, Any]], rate: int, *, crossfade: float = 0.03) -> Any:
+def starts(pieces: Sequence[tuple[str, Any]], rate: int, *, crossfade: float = CROSSFADE) -> list[float]:
+    """Where each piece starts once `join` has put them end to end, in seconds."""
+    placed: list[float] = []
+    before, length = None, 0
+    for kind, samples in pieces:
+        size = len(samples)
+        over = min(int(rate * crossfade), length, size) if before == kind == TEXT else 0
+        placed.append((length - over) / rate)
+        length += size - over
+        before = kind
+    return placed
+
+
+def join(pieces: Iterable[tuple[str, Any]], rate: int, *, crossfade: float = CROSSFADE) -> Any:
     """Pieces of one line put end to end.
 
     Each piece is `(kind, samples)`. Where speech meets speech the two are

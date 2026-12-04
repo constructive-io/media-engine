@@ -49,6 +49,7 @@ writes them as an Advanced SubStation file, for an editing program.
 
 from __future__ import annotations
 
+import difflib
 import json
 import re
 import shutil
@@ -136,6 +137,70 @@ def words_in(segments: Any) -> list[dict[str, Any]]:
                 continue
             words.append({"start": round(float(word.start), 3), "end": round(float(word.end), 3), "text": text})
     return words
+
+
+def as_written(words: Sequence[dict[str, Any]], text: str, *, seconds: float | None = None) -> list[dict[str, Any]]:
+    """The words of `text`, as it is written, timed by `words` heard when it was said.
+
+    A recogniser spells a word its own way ("C V S S" for CVSS, "nineteen x"
+    for 19x) and may miss one or add one. The words heard and the words
+    written are lined up; a word written and heard keeps the time it was heard
+    at, a run of words written one way and heard another shares the time of
+    what was heard for it, and a word written and not heard shares the time of
+    the word before it. Nothing heard at all, and `seconds` given, spreads the
+    words over that time. Each word keeps any other keys the heard word had.
+    """
+    written = text.split()
+    if not written:
+        return []
+    heard = [dict(word) for word in words if str(word.get("text", "")).strip()]
+    if not heard:
+        if not seconds or seconds <= 0:
+            return []
+        return _spread(written, 0.0, float(seconds), {})
+    blocks: list[tuple[int, int, int, int]] = []
+    matcher = difflib.SequenceMatcher(None, [_bare(w["text"]) for w in heard], [_bare(w) for w in written],
+                                      autojunk=False)
+    for kind, i1, i2, j1, j2 in matcher.get_opcodes():
+        if kind == "equal":
+            blocks += [(i1 + k, i1 + k + 1, j1 + k, j1 + k + 1) for k in range(i2 - i1)]
+        else:
+            blocks.append((i1, i2, j1, j2))
+    # Words written and never heard go with the block before them, or after them at the start.
+    joined: list[tuple[int, int, int, int]] = []
+    for block in blocks:
+        if block[0] == block[1] and joined:
+            i1, i2, j1, _ = joined[-1]
+            joined[-1] = (i1, i2, j1, block[3])
+        else:
+            joined.append(block)
+    if joined and joined[0][0] == joined[0][1] and len(joined) > 1:
+        _, _, j1, _ = joined.pop(0)
+        i1, i2, _, j2 = joined[0]
+        joined[0] = (i1, i2, j1, j2)
+    timed: list[dict[str, Any]] = []
+    for i1, i2, j1, j2 in joined:
+        if j1 == j2 or i1 == i2:
+            continue   # heard and not written: a recogniser's extra word, or nothing to time it by
+        first, last = heard[i1], heard[i2 - 1]
+        rest = {key: value for key, value in first.items() if key not in ("start", "end", "text")}
+        timed += _spread(written[j1:j2], float(first["start"]), float(last["end"]), rest)
+    return timed
+
+
+def _bare(word: str) -> str:
+    return re.sub(r"[^\w]", "", word.lower())
+
+
+def _spread(words: Sequence[str], start: float, end: float, rest: dict[str, Any]) -> list[dict[str, Any]]:
+    """Words sharing the time from `start` to `end`, each as long as its letters."""
+    sizes = [max(1, len(_bare(word))) for word in words]
+    whole, at, spread = sum(sizes), start, []
+    for word, size in zip(words, sizes):
+        until = at + (end - start) * size / whole
+        spread.append({**rest, "start": round(at, 3), "end": round(max(until, at + 0.001), 3), "text": word})
+        at = until
+    return spread
 
 
 def save_words(words: Sequence[dict[str, Any]], path: str | Path) -> Path:

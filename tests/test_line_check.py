@@ -305,6 +305,15 @@ class Joining(unittest.TestCase):
         self.assertFalse(whole[self.RATE:self.RATE + 4800].any())
         self.assertEqual(float(whole[self.RATE - 1]), 1.0)
 
+    def test_where_each_piece_starts_once_joined(self):
+        first, quiet = np.ones(self.RATE, dtype=np.float32), np.zeros(4800, dtype=np.float32)
+        pieces = [("text", first), ("text", first), ("break", quiet), ("text", first)]
+        starts = listen.starts(pieces, self.RATE)
+        over = int(self.RATE * listen.CROSSFADE) / self.RATE
+        for found, wanted in zip(starts, [0.0, 1.0 - over, 2.0 - over, 2.2 - over], strict=True):
+            self.assertAlmostEqual(found, wanted)
+        self.assertAlmostEqual(len(listen.join(pieces, self.RATE)) / self.RATE, 3.2 - over)
+
     def test_one_piece_is_itself_and_none_is_an_error(self):
         piece = voice(0.5, self.RATE)
         self.assertTrue(np.array_equal(listen.join([("text", piece)], self.RATE), piece))
