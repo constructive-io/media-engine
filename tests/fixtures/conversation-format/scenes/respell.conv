@@ -1,0 +1,8 @@
+# A word as it is shown, and as it is said: {written|said}.
+@characters
+ALICE: { persona: alice }
+---
+ALICE: Our {CVSS|C V S S} score fell {19x|nineteen times}.
+ALICE: It was 1.5{M|} keys, {|um} really. <slide a> Then {AWS|A W S} <slide b>.
+ALICE: {whisper: quiet} and {CVSS|C V S S} <0.3> again.
+ALICE: Not one: {a|b|c} and {|} stay words.

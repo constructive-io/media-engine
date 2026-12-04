@@ -330,6 +330,9 @@ def joined(segments: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
             # `cost <slide a>, and` is "cost, and": nothing is put before a comma.
             between = "" if piece["text"][:1] in _CLOSES else " "
             kept[-1] = dict(last, text=f"{last['text']}{between}{piece['text']}")
+            if "shown" in last or "shown" in piece:
+                ahead = piece.get("shown") or piece["text"]
+                kept[-1]["shown"] = f"{last.get('shown') or last['text']}{'' if ahead[:1] in _CLOSES else ' '}{ahead}"
         else:
             kept.append(piece)
         marked = False

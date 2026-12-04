@@ -85,7 +85,8 @@
   // A line as captions: pieces short enough to read, each with its share of the line's time.
   function captions(line) {
     var pieces = [], held = '';
-    String(line.text || '').split(/\s+/).forEach(function (word) {
+    // As it is written on the screen: `shown` when the script respells it to be said.
+    String(line.shown || line.text || '').split(/\s+/).forEach(function (word) {
       if (held && (held + ' ' + word).length > CAPTION) { pieces.push(held); held = word; }
       else held = held ? held + ' ' + word : word;
       if (/[.!?…]["')\]]?$/.test(word) && held.length > CAPTION / 2) { pieces.push(held); held = ''; }

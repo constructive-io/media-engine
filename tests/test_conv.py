@@ -129,6 +129,32 @@ class Lines(unittest.TestCase):
         self.assertEqual(self.segments("{firm: we need to talk}."),
                          [{"type": "text", "text": "we need to talk.", "overrides": {"emotion": "firm"}}])
 
+    def test_a_word_is_said_one_way_and_shown_another(self):
+        self.assertEqual(self.segments("Our {CVSS|C V S S} score fell {19x|nineteen times}."), [
+            {"type": "text", "text": "Our C V S S score fell nineteen times.", "overrides": {},
+             "shown": "Our CVSS score fell 19x."}])
+        # Shown and not said, said and not shown; a piece said as it is shown has no `shown`.
+        self.assertEqual(self.segments("It was 1.5{M|} keys, {|um} really. <slide a> Then {whisper: quiet}."), [
+            {"type": "text", "text": "It was 1.5 keys, um really.", "overrides": {}, "shown": "It was 1.5M keys, really."},
+            {"type": "mark", "kind": "slide", "data": {"id": "a", "step": 0}},
+            {"type": "text", "text": "Then", "overrides": {}},
+            {"type": "text", "text": "quiet.", "overrides": {"emotion": "whisper"}},
+        ])
+        # Punctuation folded onto a respelt piece goes on both.
+        self.assertEqual(self.segments("{firm: talk} {AWS|A W S} <slide a>.")[1],
+                         {"type": "text", "text": "A W S.", "overrides": {}, "shown": "AWS."})
+        # What is not a respelling stays words: three sides, nothing either side, and a span's own text.
+        for words in ("plain {a|b|c} here", "plain {|} here"):
+            self.assertEqual(self.segments(words), [{"type": "text", "text": words, "overrides": {}}])
+
+    def test_a_line_as_shown_and_as_said(self):
+        scene = parse(HEAD + "ADA: Our {CVSS|C V S S} score <slide a> fell {19x|nineteen times}.\n")
+        segments = scene["items"][0]["segments"]
+        self.assertEqual(conv.shown(segments), "Our CVSS score fell 19x.")
+        self.assertEqual(conv.said(segments), "Our C V S S score fell nineteen times.")
+        self.assertEqual(conv.respelt("{CVSS|C V S S} it"), ("C V S S it", "CVSS it"))
+        self.assertEqual(conv.respelt("no bars here"), ("no bars here", "no bars here"))
+
     def test_breaks_spans_and_sounds_come_out_in_order(self):
         self.assertEqual(self.segments("{whisper, reverb:cathedral: come here} <sfx GLASS vol:0.5> so <0.4> {seed:7: now}"), [
             {"type": "text", "text": "come here", "overrides": {"reverb": "cathedral", "emotion": "whisper"}},

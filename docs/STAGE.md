@@ -254,7 +254,9 @@ faces/ada.png       a picture for a persona, when there is one
 ```
 
 A line's `loudness` is how loud it was, `rate` times a second from where the
-line starts, from 0 to `top`.
+line starts, from 0 to `top`. A line written one way and said another
+(`{CVSS|C V S S}`) has `shown` beside `text`: what it says on the screen, which
+the player's captions show.
 
 ## A page that is not built on the player
 

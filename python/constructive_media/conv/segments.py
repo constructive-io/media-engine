@@ -4,6 +4,13 @@
     ADA: I hear you, {excited: but this changes everything!}
     ADA: {whisper, reverb:cathedral: come here} <sfx DOOR> {firm: we need to talk}.
     ADA: Three things matter. <slide reasons step:1> The first is time.
+    ADA: Our {CVSS|C V S S} score fell {19x|nineteen times}.
+
+`{written|said}` is a word as it is written on the screen and as it is said:
+the line is said with "C V S S" and shown with "CVSS". Either side may be
+empty: `1.5{M|}` is shown as "1.5M" and said "1.5", and `{|um}` is said and
+never shown. A text piece carries what is said as its `text`, and what is
+shown as `shown` when the two differ.
 """
 
 from __future__ import annotations
@@ -28,6 +35,25 @@ _MARKER = (
 )
 
 
+#: `{written|said}`: how a word is shown, and how it is said.
+_RESPELT = re.compile(r"\{([^{}|]*)\|([^{}|]*)\}")
+
+
+def respelt(text: str) -> tuple[str, str]:
+    """A piece of a line as it is said, and as it is shown: `{CVSS|C V S S}` is "C V S S", and "CVSS"."""
+    if "|" not in text:
+        return text, text
+
+    def side(which: int) -> str:
+        def one(match: re.Match[str]) -> str:
+            if not match[1].strip() and not match[2].strip():
+                return match[0]          # `{|}` stands for nothing, and stays words
+            return match[which].strip()
+        return " ".join(_RESPELT.sub(one, text).split())
+
+    return side(2), side(1)
+
+
 @lru_cache(maxsize=None)
 def _markers(marks: tuple[str, ...]) -> re.Pattern[str]:
     """What is looked for in a line: the markers, and `<name …>` for each directive in `marks`."""
@@ -46,6 +72,14 @@ class Piece:
     kind: str = ""
     # The settings as written: a span's (`whisper, reverb:hall`), a sound's, or what a mark's directive is given.
     raw: str = ""
+    # A text piece as it is shown, when that is not as it is said (`{CVSS|C V S S}`).
+    shown: str | None = None
+
+
+def _said(text: str, raw: str = "") -> Piece:
+    """A text piece, said as its respellings say and shown as they are written."""
+    said, shown = respelt(text)
+    return Piece("text", text=said, raw=raw, shown=shown if shown != said else None)
 
 
 def pieces(text: str, marks: Sequence[str] = ()) -> list[Piece]:
@@ -63,7 +97,7 @@ def pieces(text: str, marks: Sequence[str] = ()) -> list[Piece]:
         any_marker = True
         before = text[at:match.start()].strip()
         if before:
-            found.append(Piece("text", text=before))
+            found.append(_said(before))
         long, short, sound, playing, settings, words, mark, given = match.groups()
         if long is not None or short is not None:
             found.append(Piece("break", seconds=number(long if long is not None else short), raw=match[0]))
@@ -72,14 +106,24 @@ def pieces(text: str, marks: Sequence[str] = ()) -> list[Piece]:
         elif mark:
             found.append(Piece("mark", kind=mark, raw=(given or "").strip()))
         elif words is not None and words.strip():
-            found.append(Piece("text", text=words.strip(), raw=settings))
+            found.append(_said(words.strip(), settings))
         at = match.end()
     if not any_marker:
-        return [Piece("text", text=text)]
+        return [_said(text)]
     rest = text[at:].strip()
     if rest:
-        found.append(Piece("text", text=rest))
-    return _folded(found) or [Piece("text", text=text)]
+        found.append(_said(rest))
+    return _folded(found) or [_said(text)]
+
+
+def shown(segments: Sequence[dict]) -> str:
+    """A line as it is shown: its text pieces, each as it is written on the screen, one after another."""
+    return " ".join(piece.get("shown") or piece["text"] for piece in segments if piece.get("type") == "text").strip()
+
+
+def said(segments: Sequence[dict]) -> str:
+    """A line as it is said: its text pieces, each as it is said, one after another."""
+    return " ".join(piece["text"] for piece in segments if piece.get("type") == "text").strip()
 
 
 def _spoken(text: str) -> bool:
@@ -97,7 +141,8 @@ def _folded(found: list[Piece]) -> list[Piece]:
             at -= 1
         if piece.type == "text" and at >= 0 and kept[at].type == "text" and not _spoken(piece.text):
             last = kept[at]
-            kept[at] = Piece("text", text=last.text + piece.text, raw=last.raw)
+            shown = (last.shown or last.text) + (piece.shown or piece.text) if last.shown or piece.shown else None
+            kept[at] = Piece("text", text=last.text + piece.text, raw=last.raw, shown=shown)
         else:
             kept.append(piece)
     return kept

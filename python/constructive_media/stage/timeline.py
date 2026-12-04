@@ -29,6 +29,8 @@ served from anywhere or copied into a site.
 
 A line's `loudness` is how loud it was, `rate` times a second from where the
 line starts, from 0 to `top`. It is what a waveform or a talking face moves to.
+A line respelt to be said (`{CVSS|C V S S}`) has `shown` beside its `text`:
+the line as it is written on the screen, which is what captions show.
 """
 
 from __future__ import annotations
@@ -101,7 +103,7 @@ def build(manifest: str | Path | dict[str, Any], folder: str | Path, *, size: tu
         if mark["kind"] != "line":
             continue
         line = {key: mark[key] for key in ("t", "seconds", "line", "speaker", "persona", "track", "text",
-                                           "name", "title") if key in mark}
+                                           "shown", "name", "title") if key in mark}
         heard = _envelope(files.get(mark["line"]), float(mark["seconds"]))
         if heard is None:
             said(f"  line {mark['line']} is not on disk, so nothing moves to its voice")
