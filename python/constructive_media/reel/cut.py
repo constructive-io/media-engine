@@ -11,8 +11,8 @@
   move (no more than one shot in three), and the last shot eight beats under a two-second fade.
 - **Which, in what order.** Only moments graded at least ENOUGH of the best (a reel short of them holds each
   longer). Wide, calm scenes open (before the drop), the best moment lands on the drop and the second best
-  closes. Between them the rest in rank order, except that no shot follows one from the same clip, or one it
-  looks like (`scouting.alike`), while another will do.
+  closes. Between them the rest by grade, a little held back for each time their clip is already in, and no
+  shot after one from the same clip, or one it looks like (`scouting.alike`), while another will do.
 - **Where in each moment.** The stretch the hold needs, inside the moment when it fits (around its sharpest
   frame), else inside its shot. A clip made at 100 frames a second or more (a phone's slow motion) plays at
   half speed; footage made at 48 or more plays a smooth move or a lively moment at half speed.
@@ -48,7 +48,7 @@ CLOSEST = 1.6
 #: Footage made at this rate or more can play a smooth move or a lively moment at half speed and stay smooth.
 SLOW_FROM = 48.0
 #: A moment graded under this share of the best is not used, unless that leaves fewer than FEWEST.
-ENOUGH, FEWEST = 0.7, 6
+ENOUGH, FEWEST = 0.75, 6
 #: Two pictures whose shapes differ by less than this share are the same shape: nothing is cropped.
 SAME_SHAPE = 0.04
 #: The fade out under the last shot, in seconds.
@@ -75,8 +75,9 @@ def holds(period: float) -> dict[str, int]:
 def order(moments: Sequence[dict[str, Any]], count: int, intro: int = 0) -> list[dict[str, Any]]:
     """`count` moments in the order to play them: `intro` wide, calm scenes first (they lead up to the drop),
     then the best; with no intro, the best first and the best wide shot (`wide`: a scene with no face close)
-    second to set the place. The second best last, and between them the rest by rank, none after one from the
-    same clip or one it looks like while another will do."""
+    second to set the place. The second best last, and between them the rest by grade, each held back
+    REUSE_COST for each time its clip is already in, none after one from the same clip or one it looks like
+    while another will do."""
     from .scouting import alike
 
     pool = list(moments)
@@ -114,11 +115,11 @@ def order(moments: Sequence[dict[str, Any]], count: int, intro: int = 0) -> list
             return (m["file"] == after["file"]) + (alike(m.get("signature"), after.get("signature")) >= ALIKE)
 
         # Of the better ones left, the best that does not clash with the shot before (nor, at the end of the
-        # middle, the last), from a clip used least so far.
+        # middle, the last), its grade held back a little for each time its clip is already in.
         closing = len(middle) == count - 3 - len(opening)
         better = rest[: max(2 * count, 8)]
         best = min(better, key=lambda m: (clash(m, before) + (clash(m, last) if closing else 0),
-                                          uses.get(m["file"], 0), rest.index(m)))
+                                          -(m.get("score", 0.0) - REUSE_COST * uses.get(m["file"], 0)), rest.index(m)))
         middle.append(best)
         rest.remove(best)
         uses[best["file"]] = uses.get(best["file"], 0) + 1
@@ -126,6 +127,9 @@ def order(moments: Sequence[dict[str, Any]], count: int, intro: int = 0) -> list
     return [*opening, first, *middle, last]
 
 
+#: How much a moment's grade is held back for each time its clip is already in the reel, when choosing: a
+#: strong second moment of a good clip beats a weak first one of another.
+REUSE_COST = 0.03
 #: Moments as alike as this look like the same shot (`scouting.ALIKE`).
 ALIKE = 0.72
 

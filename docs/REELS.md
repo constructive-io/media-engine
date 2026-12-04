@@ -163,12 +163,13 @@ findings kept beside the reel in `REEL-scout/`), or a folder `media reel scout` 
    best shots and smooth moves, no more than one shot in three. The last shot holds eight beats while the
    music fades out under it for two seconds. At a fast tempo (two beats quicker than 0.6 s) every hold
    doubles; at a slow one the last shot is a bar.
-5. **Which, in what order.** Only moments graded at least 0.7 of the best are used (at least six): a
+5. **Which, in what order.** Only moments graded at least 0.75 of the best are used (at least six): a
    folder short of good moments makes a reel whose shots hold longer, not one padded with weak ones. Wide,
    calm scenes open before the drop, the best moment lands on it, and the second best closes. Between them
-   the rest in rank order, except that no shot follows one from the same clip, or one it looks like, while
-   another will do, and a clip used less so far goes first. With no drop, the best opens and the best `wide`
-   scene comes second to set the place.
+   the rest by grade, each held back 0.03 for every time its clip is already in the reel (a strong second
+   moment of a good clip beats a weak first one of another), and no shot follows one from the same clip, or
+   one it looks like, while another will do. With no drop, the best opens and the best `wide` scene comes
+   second to set the place.
 6. **Where in each moment.** The stretch the hold needs, inside the moment when it fits, around its sharpest
    frame, else inside its shot. A clip made at 100 frames a second or more (a phone's slow motion; its file
    says so even when its frames come about thirty a second) plays at half speed, where a shaking hand becomes

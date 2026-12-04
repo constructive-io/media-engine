@@ -436,7 +436,7 @@ class Cutting(unittest.TestCase):
 
         def moment(n, shows=()):
             return {"file": f"/footage/{n}.mp4", "start": 1.0, "end": 5.0, "shot_start": 0.0, "shot_end": 10.0,
-                    "best": 3.0, "fps": 30.0, "size": [1080, 1920], "score": 0.9 - n * 0.01, "shows": list(shows),
+                    "best": 3.0, "fps": 30.0, "size": [1080, 1920], "score": 0.9 - n * 0.004, "shows": list(shows),
                     "why_not": [], "signature": None}
 
         found = {"moments": [moment(0), moment(1), *(moment(n, ["wide"] if n in (5, 6) else []) for n in range(2, 30))]}
