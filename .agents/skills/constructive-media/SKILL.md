@@ -261,6 +261,7 @@ There is a deck in [`examples/talk`](../../../examples/talk).
 media say   examples/talk/talk.conv out/talk.flac
 media still out/talk.flac out/stills --page examples/talk --sheet  # a picture of every beat, in seconds; --at pricing:2+0.4 for one moment
 media film  out/talk.flac out/talk.mp4 --page examples/talk  # 1920x1080 at 30 a second, unless --size and --fps say; --bitrate 1M for a file a third the size
+media film  out/talk.flac out/talk-clean.mp4 --page examples/talk --clean  # no faces, names or captions drawn: the film to cut shorts from
 media stage out/talk.flac --page examples/talk              # the same page in your browser, to scrub through
 media print examples/talk out/talk.pdf                      # the page as a PDF; --pictures for a deck whose glows and gradients print wrong
 ```

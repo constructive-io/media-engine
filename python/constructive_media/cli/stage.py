@@ -29,6 +29,10 @@ def register(commands: Any) -> None:
                          help="bits a second for the video, such as 2M or 800k (default: about 8M at 1920x1080, "
                               "which keeps small text sharp; a quarter of it is a quarter of the file)")
     command.add_argument("--keep", metavar="FOLDER", help="leave the timeline, the frames and the clips here")
+    command.add_argument("--clean", action="store_true",
+                         help="draw nothing of the speakers over the page: no faces, names, waveform or captions, "
+                              "whatever the script's [speakers …] asks. A film to cut shorts from, which put on "
+                              "captions of their own; film it beside the usual one, such as out/talk-clean.mp4")
     command.set_defaults(run=run_film)
 
     command = commands.add_parser(
@@ -49,6 +53,8 @@ def register(commands: Any) -> None:
     command.add_argument("--size", default="1920x1080", metavar="WxH", help="how big a picture is (default: 1920x1080)")
     command.add_argument("--sheet", action="store_true",
                          help="also lay the pictures four to a sheet, as sheet_01.jpg and on, to look at many at once")
+    command.add_argument("--clean", action="store_true",
+                         help="draw nothing of the speakers over the page, as `media film --clean` films it")
     command.add_argument("--json", action="store_true", help="print what was made as JSON")
     command.set_defaults(run=run_still)
 
@@ -111,9 +117,10 @@ def run_film(arguments: argparse.Namespace) -> int | None:
         return 2
     report = film.film(arguments.manifest, arguments.output, page=arguments.page, url=arguments.url, size=size,
                        fps=arguments.fps, faces=arguments.faces, more_faces=libraries.faces(), keep=arguments.keep,
-                       bitrate=arguments.bitrate, tell=print)
+                       bitrate=arguments.bitrate, clean=arguments.clean, tell=print)
     print(f"{report['seconds']:.1f} seconds, {report['slides']} slides, {report['clips']} clips, "
-          f"{report['frames']} pictures, {report['bytes'] / 1_000_000:.1f} MB: {arguments.output}")
+          f"{report['frames']} pictures, {report['bytes'] / 1_000_000:.1f} MB"
+          f"{', nothing of the speakers drawn' if arguments.clean else ''}: {arguments.output}")
     if report["words"]:
         print(f"  its words and script, to cut shorts by: {Path(report['words']).name}, {Path(report['script']).name}")
     else:
@@ -133,7 +140,7 @@ def run_still(arguments: argparse.Namespace) -> int | None:
         return 2
     report = film.stills(arguments.manifest, arguments.folder, at=arguments.at, page=arguments.page,
                          url=arguments.url, size=size, faces=arguments.faces, more_faces=libraries.faces(),
-                         sheets=arguments.sheet)
+                         sheets=arguments.sheet, clean=arguments.clean)
     if arguments.json:
         import json
 

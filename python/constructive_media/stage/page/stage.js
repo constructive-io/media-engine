@@ -213,6 +213,7 @@
     }
 
     function showAt(t) {
+      if (timeline.clean) return [];   // filmed clean, to cut shorts from: nothing of the speakers is drawn
       var found = null;
       for (var i = 0; i < timeline.speakers.length; i++) {
         if (timeline.speakers[i].t <= t + 1e-3) found = timeline.speakers[i].show; else break;

@@ -19,6 +19,7 @@ served from anywhere or copied into a site.
       "seconds": 42.5,
       "slides":   [{"t": 0.0, "id": "title", "step": 0}],
       "speakers": [{"t": 0.0, "show": ["faces", "captions"]}],
+      "clean":    false,
       "clips":    [{"t": 12.0, "seconds": 4.0, "src": "clips/clip_01.mp4", "sound": "DEMO"}],
       "lines":    [{"t": 0.4, "seconds": 2.1, "line": 1, "speaker": "ADA", "persona": "ada",
                     "track": "dialogue", "text": "…", "name": "Ada", "title": "Engineer",
@@ -31,6 +32,11 @@ A line's `loudness` is how loud it was, `rate` times a second from where the
 line starts, from 0 to `top`. It is what a waveform or a talking face moves to.
 A line respelt to be said (`{CVSS|C V S S}`) has `shown` beside its `text`:
 the line as it is written on the screen, which is what captions show.
+
+A `clean` timeline is for a picture with nothing of the speakers drawn over
+it, to cut shorts from: its one `speakers` entry shows nothing from the start,
+whatever the script asked for, and a page that draws its own name cards draws
+none.
 """
 
 from __future__ import annotations
@@ -75,12 +81,13 @@ def read(manifest: str | Path) -> dict[str, Any]:
 
 def build(manifest: str | Path | dict[str, Any], folder: str | Path, *, size: tuple[int, int] = (1920, 1080),
           fps: int = 30, faces: str | Path | None = None, more_faces: Mapping[str, str | Path] | None = None,
-          tell: Callable[[str], None] | None = None) -> dict[str, Any]:
+          clean: bool = False, tell: Callable[[str], None] | None = None) -> dict[str, Any]:
     """Write the timeline of a render, and all it names, into `folder`. Returns the timeline.
 
     `size` and `fps` are what the clips are cut to. `faces` is a folder of
     pictures named for personas, such as `ada.png`. `more_faces` are pictures
-    by persona, for whoever has none in that folder.
+    by persona, for whoever has none in that folder. `clean` draws nothing of
+    the speakers over the page, whatever the script's `[speakers …]` asks.
     """
     report = manifest if isinstance(manifest, dict) else read(manifest)
     said = tell or (lambda message: None)
@@ -120,8 +127,9 @@ def build(manifest: str | Path | dict[str, Any], folder: str | Path, *, size: tu
         "seconds": float(report["seconds"]),
         "slides": [{"t": mark["t"], "id": mark["id"], "step": int(mark.get("step") or 0)}
                    for mark in marks if mark["kind"] == "slide" and mark.get("id")],
-        "speakers": [{"t": mark["t"], "show": list(mark.get("show") or [])}
-                     for mark in marks if mark["kind"] == "speakers"],
+        "speakers": [{"t": 0.0, "show": []}] if clean else
+                    [{"t": mark["t"], "show": list(mark.get("show") or [])} for mark in marks if mark["kind"] == "speakers"],
+        "clean": clean,
         "clips": clips,
         "lines": lines,
         "faces": _faces(faces, more_faces or {}, {line["persona"] for line in lines}, folder),

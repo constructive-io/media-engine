@@ -9,6 +9,7 @@ watched while it does, and the pictures are laid under the sound.
 media say  talk.conv out/talk.flac           # the sound, out/talk.manifest.json and out/talk.words.json
 media film out/talk.flac out/talk.mp4        # a video of the built-in page
 media film out/talk.flac out/talk.mp4 --page deck  # a video of your own page
+media film out/talk.flac out/talk-clean.mp4 --page deck --clean  # the same with nothing of the speakers drawn, to cut shorts from
 media still out/talk.flac out/stills --page deck   # pictures of the page at moments of the talk, in seconds
 media stage out/talk.flac --page deck        # the same page in your browser, with the sound, to scrub through
 media print deck out/talk.pdf                # the page as a PDF
@@ -27,6 +28,13 @@ Filming is in real time: a
 recording of a minute takes a minute to film. [A still](#looking-before-filming)
 does not, so a page is looked at with those while it is being made, and filmed
 when it is right.
+
+A film is drawn over with whoever speaks, as the script's `[speakers …]` asks:
+faces, a name on a lower third, a waveform, captions. A short cut from it puts
+on captions of its own, and a name card burned into the picture is in the way.
+`--clean` films the page with none of it, whatever the script asks, so film one
+of each when shorts are to be cut: `talk.mp4` to watch, `talk-clean.mp4` to cut
+from. `media still --clean` shows the same pages.
 
 A film at 1920 by 1080 is written at up to 8 Mbit a second, which keeps small
 text sharp: a minute of slides comes to thirty megabytes or so. `--bitrate 1M`
@@ -244,6 +252,7 @@ faces/ada.png       a picture for a persona, when there is one
   "seconds": 42.5,
   "slides":   [{"t": 0.0, "id": "title", "step": 0}],
   "speakers": [{"t": 0.0, "show": ["faces", "captions"]}],
+  "clean":    false,
   "clips":    [{"t": 12.0, "seconds": 4.0, "src": "clips/clip_01.mp4", "sound": "DEMO"}],
   "lines":    [{"t": 0.4, "seconds": 2.1, "line": 1, "speaker": "ADA", "persona": "ada",
                 "track": "dialogue", "text": "…", "name": "Ada Marsh", "title": "Keeper",
@@ -256,7 +265,9 @@ faces/ada.png       a picture for a persona, when there is one
 A line's `loudness` is how loud it was, `rate` times a second from where the
 line starts, from 0 to `top`. A line written one way and said another
 (`{CVSS|C V S S}`) has `shown` beside `text`: what it says on the screen, which
-the player's captions show.
+the player's captions show. A `clean` timeline (`--clean`) has one `speakers`
+entry that shows nothing from the start; a page that draws its own name cards
+or captions draws none when `clean` is true.
 
 ## A page that is not built on the player
 

@@ -44,7 +44,7 @@ def film(manifest: str | Path, target: str | Path, *, page: str | Path | None = 
          size: tuple[int, int] = SIZE, fps: int = FPS, faces: str | Path | None = None,
          more_faces: Mapping[str, str | Path] | None = None, keep: str | Path | None = None,
          browser: Browser | None = None, settings: Settings | None = None,
-         bitrate: str | int | None = None,
+         bitrate: str | int | None = None, clean: bool = False,
          tell: Callable[[str], None] | None = None) -> dict[str, Any]:
     """Film the page that follows a render, and write it to `target`.
 
@@ -56,7 +56,8 @@ def film(manifest: str | Path, target: str | Path, *, page: str | Path | None = 
     `keep` is a folder to leave the timeline, the frames and the clips in;
     otherwise they are thrown away. `bitrate` is the bits a second the video
     is written at, as `2M` or a number; without it, enough to keep small text
-    sharp at this size.
+    sharp at this size. `clean` films the page with nothing of the speakers
+    drawn over it (no faces, names, waveform or captions), to cut shorts from.
     """
     rate = timeline.bitrate(size, fps) if bitrate is None else timeline.bits(bitrate)
     if size[0] % 2 or size[1] % 2 or min(size) < 16:
@@ -72,7 +73,8 @@ def film(manifest: str | Path, target: str | Path, *, page: str | Path | None = 
     scratch = Path(keep) if keep is not None else Path(tempfile.mkdtemp(prefix="stage-"))
     try:
         staged = scratch / "stage"
-        made = timeline.build(report, staged, size=size, fps=fps, faces=faces, more_faces=more_faces, tell=tell)
+        made = timeline.build(report, staged, size=size, fps=fps, faces=faces, more_faces=more_faces, clean=clean,
+                              tell=tell)
         watcher = browser or browser_slot.browser(settings=settings)
         with serve.Stage(staged, page=page) as stage:
             said(f"  filming {made['seconds']:.1f} seconds, as they pass")
@@ -91,7 +93,7 @@ def film(manifest: str | Path, target: str | Path, *, page: str | Path | None = 
         "output": str(target.resolve()), "seconds": made["seconds"], "size": list(size), "fps": fps,
         "frames": shown, "clips": len(made["clips"]), "slides": len(made["slides"]), "lines": len(made["lines"]),
         "encoder": encoder, "bitrate": rate, "bytes": target.stat().st_size, "notes": filmed.notes,
-        "page": url or str(page or "built in"), "words": words, "script": script,
+        "page": url or str(page or "built in"), "words": words, "script": script, "clean": clean,
     }
 
 
@@ -166,7 +168,7 @@ def stills(manifest: str | Path, folder: str | Path, *, at: Sequence[str | float
            page: str | Path | None = None, url: str | None = None, size: tuple[int, int] = SIZE,
            faces: str | Path | None = None, more_faces: Mapping[str, str | Path] | None = None,
            sheets: bool = False, browser: Browser | None = None, settings: Settings | None = None,
-           tell: Callable[[str], None] | None = None) -> dict[str, Any]:
+           clean: bool = False, tell: Callable[[str], None] | None = None) -> dict[str, Any]:
     """Write a picture of the page at each of the moments `at` into `folder`, without filming it.
 
     The page, the faces and the size are as `film` takes them, and `at` is as
@@ -179,7 +181,8 @@ def stills(manifest: str | Path, folder: str | Path, *, at: Sequence[str | float
     The folder holds the pictures of the last asking: the ones an earlier
     asking wrote there are removed, and nothing else in it is touched. With
     `sheets` the pictures are also laid four to a sheet, at half their size,
-    as `sheet_01.jpg` and on, for looking at many at once.
+    as `sheet_01.jpg` and on, for looking at many at once. `clean` is as
+    `film` takes it.
     """
     if page is not None and url is not None:
         raise StageError("a picture is of one page: give a folder or an address, not both")
@@ -190,7 +193,8 @@ def stills(manifest: str | Path, folder: str | Path, *, at: Sequence[str | float
         faces = beside if beside.is_dir() else None
     scratch = Path(tempfile.mkdtemp(prefix="stage-"))
     try:
-        made = timeline.build(report, scratch / "stage", size=size, fps=FPS, faces=faces, more_faces=more_faces)
+        made = timeline.build(report, scratch / "stage", size=size, fps=FPS, faces=faces, more_faces=more_faces,
+                              clean=clean)
         asked = moments(made, at)
         wanted = [(when, folder / f"{number:03d}_{when:06.2f}s_{_named(beat)}.png")
                   for number, (when, beat) in enumerate(asked, start=1)]
