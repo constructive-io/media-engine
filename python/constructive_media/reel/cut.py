@@ -7,7 +7,8 @@
 - **How long each shot holds.** A whole number of beats, half a second to two: two-beat holds as a rule,
   one-beat holds where the music is loud, the longest for a smooth move, and the last held to the end of a
   bar near the length asked for, so the reel ends on a beat as the music fades.
-- **Which, in what order.** The best moment first and the second best last. Between them the rest in rank
+- **Which, in what order.** Only moments graded at least ENOUGH of the best (a reel short of them holds each
+  longer). The best moment first and the second best last. Between them the rest in rank
   order, except that no shot follows one from the same clip, or one it looks like (`look.alike`), while
   another will do.
 - **Where in each moment.** The stretch the hold needs, around the moment's sharpest frame, inside its shot.
@@ -41,6 +42,8 @@ SHORTEST, LONGEST = 0.5, 2.1
 CLOSEST = 1.6
 #: Footage made at this rate or more can play at half speed and stay smooth.
 SLOW_FROM = 48.0
+#: A moment graded under this share of the best is not used, unless that leaves fewer than FEWEST.
+ENOUGH, FEWEST = 0.7, 6
 #: Two pictures whose shapes differ by less than this share are the same shape: nothing is cropped.
 SAME_SHAPE = 0.04
 
@@ -107,6 +110,10 @@ def plan(found: dict[str, Any], music: str | Path, *, length: float = 30.0, aspe
     moments = [m for m in found["moments"] if not m.get("why_not")]
     if not moments:
         raise ReelError("the scout found no moment worth using")
+    # Only the good ones: a reel short of moments holds each longer rather than reach for weak ones.
+    best = max(m["score"] for m in moments)
+    good = [m for m in moments if m["score"] >= ENOUGH * best]
+    moments = good if len(good) >= FEWEST else moments[:FEWEST]
     beats = beats or heard.find(music)
     if len(beats.times) < 4:
         raise ReelError(f"{Path(music).name} has too few beats to cut on")
@@ -426,7 +433,7 @@ def render(reel: Reel, target: str | Path, *, beside: str | Path | None = None, 
                      "-map", "0:v", "-map", "[a]", "-c:a", "aac", "-b:a", "192k", "-ar", "48000"]
         else:
             args += ["-map", "0:v"]
-        ffmpeg.run(ffmpeg.FFMPEG, "-hide_banner", "-loglevel", "error", "-y", *args, "-c:v", "copy",
+        ffmpeg.run(ffmpeg.FFMPEG, "-hide_banner", "-loglevel", "error", "-y", *args, *WHOLE, "-r", f"{reel.fps:g}",
                    "-t", f"{seconds:.3f}", "-movflags", "+faststart", target)
         made = {"output": str(target), "seconds": round(seconds, 3), "shots": len(parts),
                 "size": list(reel.size)}
@@ -440,9 +447,13 @@ def render(reel: Reel, target: str | Path, *, beside: str | Path | None = None, 
         shutil.rmtree(work, ignore_errors=True)
 
 
-#: How a shot is encoded before the shots are joined: near lossless, since it is encoded once more by whoever
-#: shares it.
-PART = ("-c:v", "libx264", "-preset", "fast", "-crf", "16", "-pix_fmt", "yuv420p")
+#: How a shot is encoded before the shots are joined (near lossless), and the reel once they are. Every shot
+#: is written as ordinary video (BT.709), whatever its clip was: shots from a phone's HDR clips and a camera's
+#: joined as they come do not play as one film.
+PART = ("-c:v", "libx264", "-preset", "fast", "-crf", "14", "-pix_fmt", "yuv420p",
+        "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709")
+WHOLE = ("-c:v", "libx264", "-preset", "medium", "-crf", "18", "-pix_fmt", "yuv420p",
+         "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709")
 
 
 def _shot(source: Path, shot: Shot, reel: Reel, frames: int, target: Path) -> None:
@@ -461,7 +472,7 @@ def _shot(source: Path, shot: Shot, reel: Reel, frames: int, target: Path) -> No
         graph = (f"[0:v]{timed},split=2[a][b];"
                  f"[a]scale={width}:{height}:force_original_aspect_ratio=increase,crop={width}:{height},"
                  f"boxblur=24:2[blur];[b]scale={width}:{height}:force_original_aspect_ratio=decrease[whole];"
-                 f"[blur][whole]overlay=(W-w)/2:(H-h)/2,setsar=1,format=yuv420p[out]")
+                 f"[blur][whole]overlay=(W-w)/2:(H-h)/2,{SDR}[out]")
     else:
         wide, tall = window(picture, reel.size)
         wide, tall = wide / shot.zoom, tall / shot.zoom
@@ -471,7 +482,7 @@ def _shot(source: Path, shot: Shot, reel: Reel, frames: int, target: Path) -> No
         across = _slide(left, (picture[0] - wide) / 2 * (1 + shot.x_to) if shot.x_to is not None else left, shot.seconds)
         down = _slide(top, (picture[1] - tall) / 2 * (1 + shot.y_to) if shot.y_to is not None else top, shot.seconds)
         crop = f"crop={_even(wide)}:{_even(tall)}:{across}:{down}"
-        graph = f"[0:v]{timed},{crop},scale={width}:{height}:flags=lanczos,setsar=1,format=yuv420p[out]"
+        graph = f"[0:v]{timed},{crop},scale={width}:{height}:flags=lanczos,{SDR}[out]"
     span = (frames / reel.fps) * shot.speed
     ffmpeg.run(ffmpeg.FFMPEG, "-hide_banner", "-loglevel", "error", "-y", "-ss", f"{shot.start:.3f}",
                "-t", f"{span + 1.0:.3f}", "-i", source, "-filter_complex", graph, "-map", "[out]", "-an",
@@ -483,6 +494,10 @@ def _slide(first: float, last: float, seconds: float) -> str:
     if abs(last - first) < 1:
         return str(int(first))
     return f"'{first:.1f}+({last - first:.1f})*min(t/{max(seconds, 0.01):.3f}\\,1)'"
+
+
+#: The end of every shot's filters: square pixels, and BT.709's matrix whatever the clip's.
+SDR = "scale=out_color_matrix=bt709:out_range=tv,setsar=1,format=yuv420p"
 
 
 def _even(value: float) -> int:

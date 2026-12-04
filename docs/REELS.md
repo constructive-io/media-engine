@@ -82,7 +82,9 @@ findings kept beside the reel in `REEL-scout/`), or a folder `media reel scout` 
    a bar for the opening shot and for a smooth move, one beat now and then where the music is loud. The
    last shot holds to the first beat of a bar nearest `--length` (30 s), at least a second and a half, while
    the music fades out under it.
-4. **Which, in what order.** The best moment opens and the second best closes. Between them the rest in rank
+4. **Which, in what order.** Only moments graded at least 0.7 of the best are used (at least six): a
+   folder short of good moments makes a reel whose shots hold longer, not one padded with weak ones. The
+   best moment opens and the second best closes. Between them the rest in rank
    order, except that no shot follows one from the same clip, or one it looks like, while another will do,
    and a clip used less so far goes first.
 5. **Where in each moment.** The stretch the hold needs, around the moment's sharpest frame, inside its
