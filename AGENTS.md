@@ -19,6 +19,14 @@ PostgreSQL. `packages/` holds the schema modules (`media-core`, `media-video`,
 - **No content.** No model weights, voices, audio, images or footage, and no binaries.
 - **Nothing personal or local.** No real people, project names, machine paths or
   credentials in code, comments, tests, docs or commit messages. Tests use made-up data.
+- **Local first.** Every feature runs on this machine with no network. A model is reached
+  through its slot, and the one used by default is local: a hosted model is used only when
+  the settings or a run's flags name it, never because it is there. With no model set, a
+  command still works, on what can be counted, and says so in a line; a model that fails or
+  answers nothing usable falls back the same way and never fails the run. A frontier model
+  may step in by choice: through the same slot settings, or as an outside agent that reads
+  what the engine prints (`media shorts sentences`) and writes the `.conv` it makes. No
+  vendor's code or SDK is added for it.
 - **Modules depend on `media-core`, never on each other.**
 - The Python engine (`python/constructive_media`) needs only its database driver. The
   database, every model and every effect is reached through an adapter

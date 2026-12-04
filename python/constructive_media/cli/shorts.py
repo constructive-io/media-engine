@@ -20,10 +20,12 @@ def register(commands: argparse._SubParsersAction) -> None:
                     "loud as a phone expects, in one pass of ffmpeg. As in `media shorts talk.mp4 out/ --count 3`.",
     )
     command.add_argument("video", help="the recording to cut from; `take:NAME`, a take's cameras and microphones "
-                         "(as `media takes` lists them); `render`, to make a short from its script; or `frame`, to "
-                         "write a short's framing into its script, shot by shot")
+                         "(as `media takes` lists them); `render`, to make a short from its script; `frame`, to "
+                         "write a short's framing into its script, shot by shot; or `sentences`, to print the "
+                         "numbered sentences an editor chooses from")
     command.add_argument("folder", help="where the shorts, shorts.json and index.md go; with `render`, a short's "
-                         ".conv, or a folder of them; with `frame`, a short's .conv")
+                         ".conv, or a folder of them; with `frame`, a short's .conv; with `sentences`, the "
+                         "recording or `take:NAME`")
     command.add_argument("more", nargs="*", metavar="target", help="with `render`: the video to write, as in "
                          "`media shorts render short-01.conv short-01.mp4`; or more scripts and folders, each made "
                          "beside its script (short-01.conv makes short-01.mp4)")
@@ -53,6 +55,19 @@ def register(commands: argparse._SubParsersAction) -> None:
                          "540 wide, beside it as SHORT.small.mp4, to send to a phone")
     command.add_argument("--all", dest="every", action="store_true", help="with `frame`: frame the lines framed by "
                          "hand too (their zoom:, offset:, follow:)")
+    command.add_argument("--from", dest="start", type=float, metavar="SECONDS", help="pick only from what is "
+                         "said after this (take time, for a take)")
+    command.add_argument("--to", dest="end", type=float, metavar="SECONDS", help="pick only from what is said "
+                         "before this")
+    command.add_argument("--no-model", dest="model", action="store_false", help="pick by counting, even with a "
+                         "text model set (by default the text model, when one is set, chooses each short's sentences)")
+    command.add_argument("--text-model", metavar="NAME", help="this run's editor: the text model to ask, in place "
+                         "of CONSTRUCTIVE_MEDIA_MODEL_TEXT")
+    command.add_argument("--text-url", metavar="URL", help="where it is, in place of CONSTRUCTIVE_MEDIA_URL_TEXT: "
+                         "any server that speaks the chat-completions API, a hosted one only when named")
+    command.add_argument("--spans", metavar="NUMBERS", help="the shorts, chosen by number from `media shorts "
+                         "sentences` (with the same --from and --to) in place of asking a model: `12-15,3-4; 40-48` "
+                         "is two shorts, the first opening on sentences 12 to 15 and cut to 3 to 4")
     command.add_argument("--json", action="store_true", help="print the whole report as JSON")
     command.set_defaults(run=run_shorts)
 
@@ -64,10 +79,14 @@ def run_shorts(arguments: argparse.Namespace) -> int | None:
         return run_render(arguments)
     if arguments.video == "frame":
         return run_frame(arguments)
+    if arguments.video == "sentences":
+        return run_sentences(arguments)
     if arguments.more:
         raise shorts.ShortsError("media shorts takes a recording and a folder; to make a short from its script, "
                                  "`media shorts render SHORT.conv OUT.mp4`")
 
+    editor = _editor(arguments)
+    picking = {"editor": editor, "spans": arguments.spans, "start": arguments.start, "end": arguments.end}
     if arguments.video.lower().startswith("take:"):
         from ..shorts import cameras
 
@@ -78,12 +97,13 @@ def run_shorts(arguments: argparse.Namespace) -> int | None:
                             count=arguments.count, aspect=arguments.aspect, shortest=arguments.shortest,
                             longest=arguments.longest, captions=arguments.captions, font=arguments.font,
                             loud=arguments.loud, shortest_shot=arguments.shortest_shot,
-                            progress=lambda line: print(line, file=sys.stderr))
+                            progress=lambda line: print(line, file=sys.stderr), **picking)
     else:
         told = shorts.make(arguments.video, arguments.folder, script=arguments.script, count=arguments.count,
                            aspect=arguments.aspect, shortest=arguments.shortest, longest=arguments.longest,
                            captions=arguments.captions, speaker=arguments.speaker, font=arguments.font,
-                           loud=arguments.loud, words=arguments.words, progress=lambda line: print(line, file=sys.stderr))
+                           loud=arguments.loud, words=arguments.words, progress=lambda line: print(line, file=sys.stderr),
+                           **picking)
     if arguments.json:
         print(json.dumps(told, indent=2, ensure_ascii=False))
         return
@@ -99,6 +119,86 @@ def run_shorts(arguments: argparse.Namespace) -> int | None:
     for dropped in told["left_out"]:
         print(f"left out {dropped['start']:.0f}-{dropped['end']:.0f} s ({dropped['title']}): {dropped['why']}")
     print(f"{told['folder']}/index.md says what each is and why")
+
+
+def _editor(arguments: argparse.Namespace) -> Any:
+    """The editor this run asks: the text model set, or the one named for this run; none with --no-model or
+    --spans, or when none is set, which is said in one line. The picks are then counted."""
+    from ..shorts import ShortsError, editor
+
+    if arguments.spans is not None:
+        if arguments.text_model or arguments.text_url:
+            raise ShortsError("--spans are the shorts chosen by number; no model is asked as well")
+        return None
+    if not arguments.model:
+        if arguments.text_model or arguments.text_url:
+            raise ShortsError("--no-model picks by counting; --text-model and --text-url name a model to ask")
+        print("picking by counting (--no-model)", file=sys.stderr)
+        return None
+    found, why = editor.writer(arguments.text_model, arguments.text_url)
+    if found is None:
+        print(f"no text model to edit with, picking by counting: {why}", file=sys.stderr)
+        return None
+    print(f"editing with {found.model} {editor.where(found)} (--no-model to pick by counting)", file=sys.stderr)
+    return found
+
+
+def run_sentences(arguments: argparse.Namespace) -> int:
+    """`media shorts sentences take:NAME` (or a recording, with its --script): the numbered sentences an editor
+    chooses each short from, with when each was said and who said it, and the head of a short's script, so any
+    editor (an agent, a person, a program) can write a short as a `.conv` for `media shorts render`."""
+    from .. import shorts
+    from ..shorts import editor
+
+    if arguments.more:
+        raise shorts.ShortsError("media shorts sentences takes one recording or take:NAME")
+    named = arguments.folder
+    if named.lower().startswith("take:"):
+        from ..shorts import cameras
+
+        take = named[5:].strip()
+        shot = cameras.loaded(take)
+        _, cast, lines, heard = cameras.spoken(shot, arguments.script)
+        name = cameras.character_name
+        head = ["@characters", *(f"{who}: {{ persona: {c['persona']} }}" for who, c in sorted(cast.items())), "---",
+                f"[source take:{take}]", "[sound best]"]
+        source = f"take:{take}"
+    else:
+        source = str(Path(named).expanduser())
+        if arguments.script is None:
+            raise shorts.ShortsError(f"{named}: say its script with --script (as `media transcript` writes it, or "
+                                     "the script.conv `media shorts` kept)")
+        lines = shorts.lines_of(arguments.script)
+        heard, _ = shorts._words(Path(source), arguments.words)
+        name = lambda who: who  # noqa: E731
+        head = ["@characters", *(f"{who}: {{ persona: {who.lower()} }}" for who in sorted({l["who"] for l in lines})),
+                "---", f"[source {source}]"]
+    head += [f"[output {arguments.aspect} loud:{arguments.loud:g}]", "[captions pop]", "[frame follow:faces]"]
+    lines, heard = shorts.within(lines, heard or None, arguments.start, arguments.end)
+    found = shorts.sentences(lines, heard)
+    secret = shorts.off_record(found)
+    shown = editor.numbered(found, secret)
+    for sentence in shown:
+        sentence["who"] = name(sentence["who"])
+        sentence["words"] = [{"start": round(a, 2), "end": round(b, 2), "text": w}
+                             for _, a, b, w in found[sentence["at"]]["words"]] if heard else []
+    withheld = [{"start": o["start"], "end": o["end"], "said": o["said"]} for o in secret]
+    if arguments.json:
+        print(editor.as_json(shown, source=source, head=head, withheld=withheld))
+        return 0
+    from ..conv.written import _clock
+
+    print(f"# {len(shown)} sentences of {source}; a short is one to three spans of them, [cut] between, opening "
+          "on a hook. Write it as a .conv that starts as below, a line for each sentence as WHO[start:, end:]: "
+          "its words, and make it with `media shorts render SHORT.conv`; or give the numbers to `media shorts "
+          f"{source} OUT/ --spans 12-15,3-4`.")
+    for o in withheld:
+        print(f"# off the record, not shown: {_clock(o['start'])}-{_clock(o['end'])} (\"{o['said']}\")")
+    print("\n".join(f"#   {line}" for line in head))
+    for s in shown:
+        print(f"[{s['n']}] {s['who']}[start:{_clock(s['start'])}, end:{_clock(s['end'])}]: {s['text']}"
+              + ("" if s["opens"] else "   # no opening"))
+    return 0
 
 
 def run_render(arguments: argparse.Namespace) -> int:

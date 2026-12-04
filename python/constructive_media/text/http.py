@@ -35,7 +35,7 @@ from collections.abc import Iterator, Sequence
 from typing import Any
 
 from ..servers import Server
-from . import TextError
+from . import Spent, TextError
 
 
 class _Server(Server):
@@ -66,7 +66,7 @@ class ChatServer(_Server):
         return written
 
     def _spent(self, allowed: Any) -> TextError:
-        return TextError(
+        return Spent(
             f"{self.model} used all {allowed} tokens it was allowed and answered nothing. "
             "A model that thinks before it answers has to be told not to, in whatever way its server "
             f"takes that, or allowed enough for both. Set {self._extra_variable} to "

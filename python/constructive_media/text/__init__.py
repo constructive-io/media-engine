@@ -30,6 +30,10 @@ class TextError(RuntimeError):
     """A text model could not be reached, or did not answer."""
 
 
+class Spent(TextError):
+    """A text model used every token it was allowed, thinking, and answered nothing: asked less at once, it may."""
+
+
 @runtime_checkable
 class Writer(Protocol):
     """Something that reads a prompt and writes an answer.

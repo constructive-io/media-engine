@@ -1842,7 +1842,11 @@ def write(target: str | Path, *, video: str | Path, chosen: dict[str, Any], char
     by shot, and that is written out so it can be edited: a line is split where the recording cuts, and each
     line says its own framing in plain numbers (`follow:fit`, or `follow:centre` with `zoom:` and `offset:`),
     with a note above the first line of each shot saying why. `picture` and `window` are the recording's size
-    and the frame's, before any zoom; `heard` the recording's words, to split a line between them."""
+    and the frame's, before any zoom; `heard` the recording's words, to split a line between them.
+
+    A short stitched from spans (`chosen["spans"]`, as `editor` chooses them) is written span by span, in the
+    order chosen, `[cut]` between them, each span's lines in time order; its framing is the script's `[frame]`.
+    `chosen["told"]` are notes for its head, such as what an editor changed of what it chose."""
     from ..conv.plugins import name_in_source
     from ..conv.written import _MARKUP, _clock
 
@@ -1856,6 +1860,7 @@ def write(target: str | Path, *, video: str | Path, chosen: dict[str, Any], char
     out = [f"# {chosen['title']}: a short cut from {Path(video).name} by `media shorts`."]
     if note:
         out.append(f"# {note}")
+    out += [f"# {told}" for told in chosen.get("told") or ()]
     out += [f"# Edit it and make it again: media shorts render {target.name} {target.with_suffix('.mp4').name}",
             "@characters"]
     for who in sorted(said):
@@ -1866,33 +1871,42 @@ def write(target: str | Path, *, video: str | Path, chosen: dict[str, Any], char
             f"[output {shape} size:{size[0]}x{size[1]} loud:{loud:g}]",
             ("[captions pop" + (f' font:"{Path(font).expanduser().resolve()}"' if font else "") + "]") if captions
             else "[captions off]"]
-    if not shots:
+    if not shots or len(chosen.get("spans") or ()) > 1:
         out.append(f"[frame follow:{follow}]")
-    entries: list[dict[str, Any]] = []
-    reached = -math.inf
-    for line in sorted(chosen["lines"], key=lambda l: l["start"]):
-        words = re.sub(r"\s+", " ", line["text"].translate(_MARKUP)).strip()
-        if line["end"] <= reached:
-            entries.append({"note": f"{line['who']}, said over the line before "
-                                    f"({_clock(line['start'])}-{_clock(line['end'])}): {words}"})
-            continue
-        entries.append({"who": line["who"], "start": line["start"], "end": line["end"],
-                        "in": reached if line["start"] < reached else None, "words": words.split()})
-        reached = max(reached, line["end"])
-    if shots:
-        origin = chosen["start"]
-        placed = [(origin + s.start, origin + s.end, s) for s in shots]
-        for _, at, _ in placed[:-1]:
-            _split(entries, at, heard)
-        entries = _framed(entries, placed, picture or (1920, 1080), window or (608, 1080))
-    for entry in entries:
-        if "note" in entry:
-            out.append(f"# {entry['note']}")
-            continue
-        trim = f", in:{_clock(entry['in'])}" if entry["in"] is not None else ""
-        how = f", follow:{entry['who']}" if speaking else entry.get("framing", "")
-        out.append(f"{entry['who']}[start:{_clock(entry['start'])}, end:{_clock(entry['end'])}{trim}{how}]: "
-                   + " ".join(entry["words"]))
+    # A short stitched from spans (`editor`): each span's lines in time order, the spans in the order chosen,
+    # `[cut]` between them.
+    spans = chosen.get("spans") or [{"lines": chosen["lines"]}]
+    for number, span in enumerate(spans, start=1):
+        if len(spans) > 1:
+            if number > 1:
+                out.append("[cut]")
+            out.append(f"# span {number} of {len(spans)}: {_clock(span['start'])}-{_clock(span['end'])}"
+                       + (f", sentences {span['first']}-{span['last']}" if "first" in span else ""))
+        entries: list[dict[str, Any]] = []
+        reached = -math.inf
+        for line in sorted(span["lines"], key=lambda l: l["start"]):
+            words = re.sub(r"\s+", " ", line["text"].translate(_MARKUP)).strip()
+            if line["end"] <= reached:
+                entries.append({"note": f"{line['who']}, said over the line before "
+                                        f"({_clock(line['start'])}-{_clock(line['end'])}): {words}"})
+                continue
+            entries.append({"who": line["who"], "start": line["start"], "end": line["end"],
+                            "in": reached if line["start"] < reached else None, "words": words.split()})
+            reached = max(reached, line["end"])
+        if shots and len(spans) == 1:
+            origin = chosen["start"]
+            placed = [(origin + s.start, origin + s.end, s) for s in shots]
+            for _, at, _ in placed[:-1]:
+                _split(entries, at, heard)
+            entries = _framed(entries, placed, picture or (1920, 1080), window or (608, 1080))
+        for entry in entries:
+            if "note" in entry:
+                out.append(f"# {entry['note']}")
+                continue
+            trim = f", in:{_clock(entry['in'])}" if entry["in"] is not None else ""
+            how = f", follow:{entry['who']}" if speaking else entry.get("framing", "")
+            out.append(f"{entry['who']}[start:{_clock(entry['start'])}, end:{_clock(entry['end'])}{trim}{how}]: "
+                       + " ".join(entry["words"]))
     text = "\n".join(out) + "\n"
     # A script edited by hand is not written over: it is kept beside the new one.
     if target.is_file() and target.read_text(encoding="utf-8") != text:

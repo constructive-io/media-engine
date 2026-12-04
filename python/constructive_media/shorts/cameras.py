@@ -310,6 +310,7 @@ def write(target: Path, *, take: str, chosen: dict[str, Any], cast: dict[str, di
     out = [f"# {chosen['title']}: a short cut from take {take} by `media shorts`."]
     if note:
         out.append(f"# {note}")
+    out += [f"# {told}" for told in chosen.get("told") or ()]
     out += [f"# Edit it and make it again: media shorts render {target.name} {target.with_suffix('.mp4').name}",
             "@characters"]
     for name in sorted(said):
@@ -319,7 +320,15 @@ def write(target: Path, *, take: str, chosen: dict[str, Any], cast: dict[str, di
     out += ["---", f"[source take:{take}]", f"[output {aspect} size:{size[0]}x{size[1]} loud:{loud:g}]",
             ("[captions pop" + (f' font:"{Path(font).expanduser().resolve()}"' if font else "") + "]") if captions
             else "[captions off]", "[frame follow:faces]"]
-    for line, (camera, camera_why), (sound, sound_why) in zip(chosen["lines"], seen, heard):
+    # A short stitched from spans (`editor`): the spans in the order chosen, `[cut]` between them.
+    spans = chosen.get("spans") or [chosen]
+    starts = {sum(len(span["lines"]) for span in spans[:k]): k for k in range(len(spans))} if len(spans) > 1 else {}
+    for k, (line, (camera, camera_why), (sound, sound_why)) in enumerate(zip(chosen["lines"], seen, heard)):
+        if k in starts:
+            span = spans[starts[k]]
+            out += ["[cut]"] if starts[k] else []
+            out.append(f"# span {starts[k] + 1} of {len(spans)}: {_time(span['start'])}-{_time(span['end'])}"
+                       + (f", sentences {span['first']}-{span['last']}" if "first" in span else ""))
         words = re.sub(r"\s+", " ", line["text"].translate(_MARKUP)).strip()
         out.append(f"# {camera}: {camera_why}; heard through {sound}: {sound_why}")
         out.append(f"{character_name(line['who'])}[start:{_time(line['start'])}, end:{_time(line['end'])}, "
@@ -373,17 +382,48 @@ def script(target: Path, take: str, lines: Sequence[dict[str, Any]], cast: dict[
     return target
 
 
+def loaded(take: str, shoot: Shoot | None = None) -> Shoot:
+    """Take `take`, given or read from the engine's database, with a camera placed on its timeline."""
+    from . import ShortsError
+
+    try:
+        shot = shoot if shoot is not None else Shoot.load(take)
+    except ShootError as error:
+        raise ShortsError(str(error)) from None
+    if not shot.cameras:
+        raise ShortsError(f"take {take} has no camera placed on its timeline; `media takes {take}` shows it")
+    return shot
+
+
+def spoken(shot: Shoot, script_file: str | Path | None = None,
+           said: Callable[[Recording], Sequence[dict[str, Any]] | None] = segments
+           ) -> tuple[list[dict[str, Any]], dict[str, dict[str, str]], list[dict[str, Any]], list[dict[str, Any]]]:
+    """What was said in a take, once (`transcript`); its characters (`characters`); the lines to pick from, from
+    `script_file` when one is given (the take's script, corrected by hand) or else from what was said; and the
+    words heard, in take time."""
+    from . import lines_of
+
+    said_once = transcript(shot, said)
+    cast = characters(said_once, shot)
+    lines = lines_of(script_file) if script_file is not None else \
+        [{k: line[k] for k in ("who", "start", "end", "text")} for line in said_once]
+    heard_words = sorted((w for line in said_once for w in line["words"]), key=lambda w: w["start"])
+    return said_once, cast, lines, heard_words
+
+
 def make(take: str, folder: str | Path, *, script_file: str | Path | None = None, count: int = 3,
          aspect: str = "9:16", shortest: float = 25.0, longest: float = 60.0, captions: bool = True,
          font: str | Path | None = None, loud: float = -14.0, finder: Any = None, shortest_shot: float = SHORTEST_SHOT,
          settings: Any = None, progress: Callable[[str], None] | None = None, shoot: Shoot | None = None,
-         said: Callable[[Recording], Sequence[dict[str, Any]] | None] = segments) -> dict[str, Any]:
+         said: Callable[[Recording], Sequence[dict[str, Any]] | None] = segments, editor: Any = None,
+         spans: str | None = None, start: float | None = None, end: float | None = None) -> dict[str, Any]:
     """Make `count` shorts from take `take` into `folder`, and say what was made: picked from what was said, once
     (`transcript`, kept as script.conv), each line seen through the camera that shows it best and heard through its
     speaker's microphone. `shoot` is the take, read from the engine's database unless given; `said` gives each
-    recording's transcript."""
-    from . import ASPECTS, ShortsError, _finder, _index, _shown_size, lines_of, off_record, pick, sentences
-    from . import edit
+    recording's transcript. `editor`, `spans`, `start` and `end` are as `shorts.make` takes them: a text model
+    that chooses each short's sentences, shorts chosen by number, and the stretch to pick from, in take time."""
+    from . import ASPECTS, ShortsError, _finder, _index, _shown_size, _spans_told, off_record, sentences, within
+    from . import edit, editor as editing
     from . import shoot as shooting
     from .. import ffmpeg
 
@@ -393,26 +433,19 @@ def make(take: str, folder: str | Path, *, script_file: str | Path | None = None
                           f"not {aspect}")
     if count <= 0 or shortest <= 0 or longest < shortest:
         raise ShortsError("count is above 0, and the longest is no shorter than the shortest")
-    try:
-        shot = shoot if shoot is not None else Shoot.load(take)
-    except ShootError as error:
-        raise ShortsError(str(error)) from None
-    if not shot.cameras:
-        raise ShortsError(f"take {take} has no camera placed on its timeline; `media takes {take}` shows it")
+    shot = loaded(take, shoot)
     out.mkdir(parents=True, exist_ok=True)
     if progress:
         progress(f"reading what was said in take {take}, once: each line from the microphone that heard it loudest")
-    said_once = transcript(shot, said)
-    cast = characters(said_once, shot)
-    if script_file is not None:
-        lines = lines_of(script_file)
-        kept = script_file
-    else:
-        lines = [{k: line[k] for k in ("who", "start", "end", "text")} for line in said_once]
-        kept = script(out / "script.conv", take, said_once, cast)
-    heard_words = sorted((w for line in said_once for w in line["words"]), key=lambda w: w["start"])
+    said_once, cast, lines, heard_words = spoken(shot, script_file, said)
+    kept = script_file if script_file is not None else script(out / "script.conv", take, said_once, cast)
+    lines, heard_words = within(lines, heard_words, start, end)
     left_out: list[dict[str, Any]] = []
-    picks = pick(lines, count, shortest=shortest, longest=longest, heard=heard_words or None, left_out=left_out)
+    picks, how = editing.choose(lines, count, shortest=shortest, longest=longest, heard=heard_words or None,
+                                left_out=left_out, by=editor, spans=spans, name=character_name, progress=progress)
+    for note in how["notes"]:
+        if progress:
+            progress(note)
     if not picks:
         raise ShortsError(f"no stretch of whole sentences that a camera saw lasts {shortest:g} to {longest:g} s in "
                           f"take {take}" + (" and holds nothing said off the record" if left_out else ""))
@@ -431,7 +464,9 @@ def make(take: str, folder: str | Path, *, script_file: str | Path | None = None
         for line in chosen["lines"]:
             line["who"] = by_name.get(character_name(line["who"]), {}).get("who", line["who"])
         try:
-            seen = cameras_for(shot, chosen["lines"], finder, share, shortest_shot, progress)
+            # Each span its own cameras, held within it: a `[cut]` between spans is a cut anyway.
+            seen = [c for span in (chosen.get("spans") or [chosen])
+                    for c in cameras_for(shot, span["lines"], finder, share, shortest_shot, progress)]
             heard = []
             people = {character_name(n["who"]): {"persona": n["persona"], **({"mic": n["mic"]} if n.get("mic") else {})}
                       for n in cast.values()}
@@ -456,7 +491,8 @@ def make(take: str, folder: str | Path, *, script_file: str | Path | None = None
                    still)
         cameras = sorted({c for c, _ in seen})
         made.append({"file": str(target), "still": str(still), "title": chosen["title"], "start": chosen["start"],
-                     "end": chosen["end"], "seconds": round(chosen["end"] - chosen["start"], 2),
+                     "end": chosen["end"], "seconds": chosen.get("seconds", round(chosen["end"] - chosen["start"], 2)),
+                     **_spans_told(chosen),
                      "score": chosen["score"], "why": chosen["why"], "speakers": chosen["speakers"],
                      "framed": f"from {', '.join(cameras)}, a camera for each line", "framings": [],
                      "lines": [{"who": character_name(line["who"]), "start": line["start"], "camera": c,
@@ -465,7 +501,8 @@ def make(take: str, folder: str | Path, *, script_file: str | Path | None = None
                      "heard": told.get("heard", []), "notes": told["notes"], "script": str(written),
                      "text": " ".join(line["text"] for line in chosen["lines"])})
     told = {"take": take, "video": f"take:{take}", "script": str(kept), "folder": str(out), "aspect": aspect,
-            "size": list(size), "picked_by": "counting (no model)",
+            "size": list(size), "picked_by": how["picked_by"],
+            "editor": {k: v for k, v in how.items() if k != "picked_by"},
             "edges": "sentences, by the words heard" if heard_words else "sentences, each line's time spread over its letters",
             "shorts": made, "off_record": off_record(sentences(lines, heard_words or None)), "left_out": left_out}
     (out / "shorts.json").write_text(json.dumps(told, indent=2, ensure_ascii=False), encoding="utf-8")
