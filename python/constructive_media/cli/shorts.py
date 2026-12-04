@@ -204,6 +204,7 @@ def _say(told: dict[str, Any], *, notes: bool) -> None:
     extra = "".join([f"; captions {told['captions']} timed by {told['timed_by']}" if not notes and told["captions"] != "off" else "",
                      f"; {told['overlays']} overlay" + ("s" if told["overlays"] != 1 else "") if told.get("overlays") else "",
                      f"; look {', '.join(Path(look).name for look in told['looks'])}" if told.get("looks") else "",
+                     f"; from {len(told['videos'])} recordings" if len(told.get("videos") or []) > 1 else "",
                      f"; small copy {Path(told['preview']).name}" if told.get("preview") else ""])
     print(f"{told['output']} ({told['seconds']:.1f} s, {told['size'][0]}x{told['size'][1]}): {told['lines']} lines, "
           f"{told['keys']} keys; joins: {joins}{extra}")
