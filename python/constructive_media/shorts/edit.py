@@ -291,9 +291,10 @@ def plan(script: str | Path, *, video: str | Path | None = None,
         captions["font"] = str(font)                        # in place of the script's or its look's
     timed_by = "words" if words or any(clip.get("words_from") for clip in clips) else "letters"
     videos = list(dict.fromkeys(str(clip["recording"]) for clip in clips if clip.get("recording") is not None))
+    faces = {name: c["face"] for name, c in scene["characters"].items() if isinstance(c.get("face"), dict)}
     return {"script": str(path), "video": str(recording) if recording is not None else None, "videos": videos,
             "take": take,
-            "shoot": shot, "notes": notes, "characters": list(scene["characters"]),
+            "shoot": shot, "notes": notes, "characters": list(scene["characters"]), "faces": faces,
             "aspect": aspect, "size": (output["width"], output["height"]) if "width" in output else None,
             "loud": float(output.get("loud", -14.0)), "captions": captions, "clips": clips, "keys": keys,
             "names": sorted(shown, key=lambda n: n["from"]), "overlays": laid, "looks": looked,
@@ -690,13 +691,24 @@ def steps(points: Sequence[tuple[float, float]], t: str, default: float) -> str:
 EASE = 1.0
 
 
-def glide(points: Sequence[tuple[float, float, bool]], t: str, default: float, over: float = EASE) -> str:
+def glide(points: Sequence[tuple[float, float, Any]], t: str, default: float, over: float = EASE) -> str:
     """Values (from, value, eased) as an ffmpeg expression: each held from its time, jumped to (at a cut) or,
-    when eased, reached from the one before over `over` seconds (sooner when the next comes first)."""
+    when eased, reached from the one before over `over` seconds (sooner when the next comes first). Eased
+    `"linear"`, a value is reached in a straight line over the time since the one before: a frame following
+    someone look by look moves steadily, not in starts and stops."""
     pieces: list[tuple[float, str]] = []
-    before = None
+    before, since = None, None
     for n, (at, value, eased) in enumerate(points):
         following = points[n + 1][0] if n + 1 < len(points) else math.inf
+        if eased == "linear" and before is not None and since is not None and abs(value - before) > 1e-9 and at > since:
+            # From the last place, at its time, to this one at this time.
+            p = f"clip(({t}-({since:.4f}))/{at - since:.4f}\\,0\\,1)"
+            if pieces and pieces[-1][0] >= since:
+                pieces.pop()
+            pieces.append((since, f"({before:.6g}+({value - before:.6g})*{p})"))
+            pieces.append((at, f"{value:.6g}"))
+            before, since = value, at
+            continue
         if eased and before is not None and abs(value - before) > 1e-9 and following > at:
             span = min(over, following - at)
             p = f"clip(({t}-({at:.4f}))/{span:.4f}\\,0\\,1)"
@@ -705,7 +717,7 @@ def glide(points: Sequence[tuple[float, float, bool]], t: str, default: float, o
                 pieces.append((at + span, f"{value:.6g}"))
         elif not pieces or pieces[-1][1] != f"{value:.6g}":
             pieces.append((at, f"{value:.6g}"))
-        before = value
+        before, since = value, at
     if not pieces:
         return f"{default:.6g}"
     return _choose([at for at, _ in pieces[1:]], [body for _, body in pieces], t)
@@ -748,12 +760,16 @@ def follows(keys: Sequence[dict[str, Any]], clip: dict[str, Any]) -> list[tuple[
 
 def _paths(source: Path, clip: dict[str, Any], wanted: set[str], picture: tuple[int, int],
            window: tuple[int, int], hold: float, finder: Any, people: Callable[[], dict[str, Any]],
-           notes: list[str], settings: Settings | None = None) -> dict[str, dict[str, Any]]:
+           notes: list[str], settings: Settings | None = None,
+           liked: Callable[[str], list[Any] | None] | None = None) -> dict[str, dict[str, Any]]:
     """For each way a clip is followed, where the frame is set through it (`track`). `faces`, and a person by
     name, are framed shot by shot (constructive_media.shorts.shots): the clip is cut where the recording cuts,
     and each shot is set on a face and held, zoomed in when the face is small, or shown whole when there is
-    none. `group` keeps everyone in frame when they fit."""
+    none. `group` keeps everyone in frame when they fit. A character whose face the script gives (`face:`) is
+    told by likeness to it (`liked`, the looks with their faces marked; `likeness`), and nobody else is framed
+    on for them."""
     from . import LOOK_EVERY, _looked, framings
+    from . import likeness
     from . import shots as shooting
 
     out: dict[str, dict[str, Any]] = {}
@@ -770,6 +786,11 @@ def _paths(source: Path, clip: dict[str, Any], wanted: set[str], picture: tuple[
         return found_edges[0]
 
     for who in sorted(w for w in wanted if w not in ("faces", "group")):
+        looks = liked(who) if liked is not None else None
+        if looks is not None:
+            out[who] = track(shooting.plan(looks, likeness.RATE, edges(), picture, window, subject=[likeness.SUBJECT],
+                                           hold=hold, only=who), clip.get("told_at", clip["a"]))
+            continue
         found = people().get(who, {}).get(clip["index"])
         if found:
             looks, tracks = found
@@ -844,9 +865,11 @@ def track(planned: Sequence[Any], origin: float = 0.0) -> dict[str, Any]:
             x.append((shot.start, 0.5, False))
             y.append((shot.start, 0.5, False))
             continue
+        # Followed look by look, each place is reached in a straight line by the next; held, it is eased to.
+        moved = "linear" if getattr(shot, "flow", False) else True
         for n, (at, px, py) in enumerate(shot.path):
-            x.append((max(at, shot.start), px, n > 0))
-            y.append((max(at, shot.start), py, n > 0))
+            x.append((max(at, shot.start), px, moved if n > 0 else False))
+            y.append((max(at, shot.start), py, moved if n > 0 else False))
     from .shots import RAISE, told
 
     return {"x": x, "y": y, "zoom": zoom, "fit": fit, "raise": RAISE, "shots": [s.told() for s in planned],
@@ -1062,6 +1085,52 @@ def render(script: str | Path, target: str | Path, *, video: str | Path | None =
             return known[file]
         return told
 
+    faces_of = made.get("faces") or {}
+    liked_looks: dict[int, list[Any]] = {}
+    references: dict[str, Any] = {}
+
+    def liked(clip: dict[str, Any]) -> Callable[[str], list[Any] | None]:
+        """The looks at a clip with the followed character's faces marked, for a character with `face:`."""
+        from . import likeness
+        from . import shots as shooting
+
+        def looks_of(c: dict[str, Any]) -> list[Any]:
+            if c["index"] not in liked_looks:
+                if progress:
+                    progress(f"line {c['line']}: looking for faces at the recording's own size")
+                mine = own(c, c["seen"]["offset"])
+                liked_looks[c["index"]] = shooting.look(c["seen"]["file"], mine["a"], max(c["seconds"], 1.0), finder,
+                                                        rate=likeness.RATE, settings=settings,
+                                                        look_width=likeness.FULL_WIDTH)
+            return liked_looks[c["index"]]
+
+        def told(who: str) -> list[Any] | None:
+            if who not in faces_of or finder is None:
+                return None
+            if who not in references:
+                face = faces_of[who]
+                followed = [c for c in clips if any(w == who for _, _, w in follows(keys, c))] or [clip]
+                first = followed[0]["seen"]
+                try:
+                    found = likeness.reference(
+                        {**face, "at": face["at"] - first["offset"]} if "at" in face else face, finder=finder,
+                        recording=first["file"], script=Path(made["script"]),
+                        # A seat alone is told from the shots that show them all: in any line of the recording.
+                        looks=[look for c in clips if c["seen"]["file"] == first["file"] for look in looks_of(c)]
+                        if set(face) == {"seat"} else ())
+                    # Their face as it is in these lines (its distance, its light), learned from where it is sure.
+                    references[who] = likeness.learn(found, [look for c in followed for look in looks_of(c)])
+                except (likeness.LikenessError, ffmpeg.FfmpegError) as error:
+                    notes.append(f"{who}: their face was not found ({error}); followed by the faces in the picture")
+                    references[who] = None
+            if references[who] is None:
+                return None
+            looks = looks_of(clip)
+            seen = likeness.mark(looks, references[who], likeness.RATE)
+            notes.append(f"line {clip['line']}: {who} told by likeness to their face, seen in {seen} of {len(looks)} looks")
+            return looks
+        return told
+
     with tempfile.TemporaryDirectory(prefix="shorts-edit-") as work:
         sounds = _sounds(made, Path(work), notes, progress)
         for k, clip in enumerate(clips):
@@ -1083,7 +1152,7 @@ def render(script: str | Path, target: str | Path, *, video: str | Path | None =
             spans = follows(keys, clip)
             wanted = {w for _, _, w in spans if w not in ("centre", "wide", "fit")}
             paths = (_paths(file, mine, wanted, (width, height), window, clip["hold"], finder,
-                            who_is_who(file, offset), notes, settings) if wanted else {})
+                            who_is_who(file, offset), notes, settings, liked(clip)) if wanted else {})
             framed += [{"line": clip["line"], "follow": who, "shots": held["shots"], "told": held["told"]}
                        for who, held in sorted(paths.items()) if "shots" in held]
             grade = grade_of(clip, clip["seen"]["recording"], shot)

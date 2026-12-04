@@ -1019,6 +1019,14 @@ media shorts talk.mp4 out/ --aspect original --longest 90
   evened with the others (the render says by how much). Framing keys carry
   across lines, so give each recording's first line its own framing
   (`follow:faces, zoom:1`). Each recording's words file sits beside it.
+- **Follow one person by their face**, not by voice, whenever more than one
+  face is in the picture or the camera is handheld: `GUEST: { persona: guest,
+  face: middle }` (their seat in a shot that shows them all), `face: 4:22 left`,
+  `face: 52` (the biggest face then) or `face: faces/guest.jpg` (a still), and
+  `follow:GUEST` on their lines. The render says in how many looks each line
+  found them; a low count means a wrong `face:`. Where they are out of view the
+  whole picture is shown; check a still there. Don't hand-write per-second
+  `zoom`/`offset` keys from your own face tracking.
 - **Colour**: footage that looks grey and washed out was shot in a log
   profile: `[grade log]` (the engine's own curve) fixes it; `[grade
   lut:looks/show.cube]` for a show's LUT; `contrast:`, `saturation:` (1 is as

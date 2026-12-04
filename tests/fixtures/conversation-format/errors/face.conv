@@ -1,0 +1,8 @@
+@characters
+HOST:  { persona: host, face: back }
+GUEST: { persona: guest, face: 4:22 left right }
+OTHER: { persona: other, face: faces/jo.gif }
+JO:    { persona: jo, face: -3 }
+---
+[source panel.mp4]
+HOST[start:1, end:2]: Hi.
