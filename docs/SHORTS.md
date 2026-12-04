@@ -313,7 +313,50 @@ media wear panel-01 LAV1 "Jo Example" --new       # who wore which microphone
 media wear panel-01 LAV2 "Sam Example" --new
 ```
 
-Then a script whose `[source]` is the take. Its times are in take time: the clock of the take's primary,
+Then let `media shorts` pick and cut them:
+
+```sh
+media shorts take:panel-01 out/ --count 3                 # 9:16, each line through its best camera and microphone
+media shorts take:panel-01 out/ --shortest-shot 3         # hold each camera at least 3 s
+media shorts take:panel-01 out/ --script out/script.conv  # pick again from a script you have corrected
+```
+
+- **What was said, once.** Every recording with sound has its own transcript, and each hears everyone, so
+  the same sentence is written down three times. Each line is kept from the microphone that heard it
+  loudest against its own loud level; a stretch no microphone won clearly is filled from the other
+  transcripts, microphones first, then cameras. Who said it is whom `media microphones` (or a person)
+  named for it, else the wearer of the microphone that won it, else the voice `media diarize` heard.
+  Only lines some camera saw are kept. That is `out/script.conv`, `[source take:panel-01]`, each line
+  with the microphone it was written from; correct it and pick again with `--script`.
+- **The picks** are made from it as from one recording: whole sentences, never anything said off the
+  record (see [The fast way](#the-fast-way)).
+- **The camera for each line.** Each camera rolling through a picked line is looked at every half second
+  and graded by the same grader that frames one recording: how well a frame of the short's shape holds
+  the faces in it. Someone talking at length (their run of lines lasts 3 s or more, nobody else speaking
+  within a second) goes to the camera that frames a face tightest and best; quick back and forth, or
+  two talking at once, to the one that sees the most people. A camera is held at least
+  `--shortest-shot` seconds (2), and is not cut to for less.
+- **The script says why.** Each short's `.conv` has every line's `camera:` and `sound:`, under a note:
+
+  ```
+  @characters
+  JO_EXAMPLE: { persona: jo-example, mic: LAV1 }
+  SAM_EXAMPLE: { persona: sam-example, mic: LAV2 }
+  ---
+  [source take:panel-01]
+  [output 9:16 size:1080x1920 loud:-14]
+  [captions pop]
+  [frame follow:faces]
+  # TIGHT: tight on JO_EXAMPLE talking alone: a face 31% of the picture's height; heard through LAV1: JO_EXAMPLE's mic:
+  JO_EXAMPLE[start:12:04.50, end:12:11.20, camera:TIGHT, sound:LAV1]: So the first thing we changed ...
+  # WIDE: wide: the talk goes back and forth, 3 faces in frame; heard through LAV2: SAM_EXAMPLE's mic:
+  SAM_EXAMPLE[start:12:11.40, end:12:12.10, camera:WIDE, sound:LAV2]: On Fridays?
+  ```
+
+  Change a `camera:` or a `sound:` and make it again with `media shorts render`. A line's label is one
+  word: a label with a space is written with `.` in its place, a pattern that fits it.
+
+Or write the script yourself. Its `[source]` is the take. Its times are in take time: the clock of the take's primary,
 which `media takes` shows first (a moment before the primary started is before zero: `start:-62.5`).
 
 ```
