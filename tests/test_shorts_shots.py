@@ -95,6 +95,14 @@ class Plans(unittest.TestCase):
         shot = self.plan(stirring)[0]
         self.assertAlmostEqual(shot.path[0][1], 0.7, delta=0.01)
         self.assertEqual(shot.why, "the one talking")
+        # The first look of a shot is the cut, not anyone moving: it does not say who is talking.
+        cut = [[seen(0.3, h=0.21, track=0, mouth=0.5), seen(0.7, h=0.2, track=1, mouth=0.5)] for _ in range(6)]
+        cut[0][1].stir, cut[0][0].stir = 90.0, 3.0
+        for quiet, other in cut[1:]:
+            quiet.stir, other.stir = 3.0, 3.0
+        self.assertIn("the biggest face", self.plan(cut, shots=((0.0, 1.5),))[0].why)
+        # Not asked to follow whoever talks: the biggest.
+        self.assertAlmostEqual(self.plan(looks, talker=False)[0].path[0][1], 0.3, delta=0.01)
         followed = self.plan(looks, subject=[0])[0]
         self.assertAlmostEqual(followed.path[0][1], 0.3, delta=0.01)          # a person by name, talking or not
 
@@ -201,6 +209,12 @@ class Writing(unittest.TestCase):
         xs = [(k["value"], k["at"], k["ease"]) for k in made["keys"] if k["property"] == "x"]
         self.assertEqual(xs, [(-0.59, 0.0, "hold"), (-0.59, 4.0, "in-out"), (0.59, 5.0, "in-out")])
 
+    def test_a_move_in_a_pause_played_through_is_kept(self):
+        planned = self.shots((0.0, 10.0, "face", 1.0, [(0.0, 0.3, 0.3), (3.0, 0.7, 0.3)], 0.2, "the only face"))
+        text, made = self.write(chosen(("A", 10.0, 12.0, "Here."), ("A", 15.0, 20.0, "There.")), planned)
+        self.assertIn("A[start:10.00, end:15.00, follow:centre, zoom:1, offset:-0.59/0@0 -0.59/0@3 0.59/0@4]", text)
+        self.assertEqual([(c["a"], c["b"]) for c in made["clips"]], [(10.0, 15.0), (15.0, 20.0)])
+
     def test_a_line_said_over_another_stays_a_note(self):
         planned = self.shots((0.0, 3.0, "fit"), (3.0, 12.0, "fit"))
         text, made = self.write(chosen(("A", 10.0, 16.0, "One two three four."), ("B", 11.0, 12.0, "Yes."),
@@ -277,6 +291,19 @@ class Made(unittest.TestCase):
         middle, seen = self.where(told["output"], 3.0)                      # the stage: zoomed in on the face
         self.assertAlmostEqual(seen, 405 / 1280 / 1.5, delta=0.03)          # 720 lines bear 1.5x
         self.assertAlmostEqual(middle, 0.65, delta=0.03)
+
+    def test_without_what_framing_shot_by_shot_needs_the_faces_are_framed_as_before(self):
+        from constructive_media.shorts import shots as shooting
+
+        def missing(*_, **__):
+            raise ImportError("No module named 'numpy'")
+
+        with mock.patch.object(shooting, "look", missing):
+            told = self.render("[output 9:16 size:360x640]\n[captions off]\n[frame follow:faces]\n"
+                               "A[start:5, end:7]: one two\n", finder=ByColour(h=0.2))
+        self.assertIn("not shot by shot", told["notes"][0])
+        middle, _ = self.where(told["output"], 1.0)
+        self.assertAlmostEqual(middle, 0.69, delta=0.05)                     # on the face, as before
 
     def test_a_person_followed_by_name_is_held_through_a_shot(self):
         # Their face sways from look to look, well inside the frame: the frame stays put.

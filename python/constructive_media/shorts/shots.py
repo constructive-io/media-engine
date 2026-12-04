@@ -134,6 +134,8 @@ def look(source: str | Path, first: float, seconds: float, finder: Any, *, rate:
          settings: Settings | None = None) -> list[list[Any]]:
     """The faces in frames pulled `rate` times a second from a stretch, each told from the others (a track)
     and with how much its mouth moved since that face's last look (`reframe`'s)."""
+    if finder is None:
+        return [[] for _ in range(max(1, int(seconds * rate)))]
     from PIL import Image
 
     from .. import reframe
@@ -147,8 +149,6 @@ def look(source: str | Path, first: float, seconds: float, finder: Any, *, rate:
     width, height = _shown_size(Path(source), shown)
     look_w = min(width, LOOK_WIDTH)
     look_h = max(2, round(look_w * height / width / 2) * 2)
-    if finder is None:
-        return [[] for _ in range(max(1, int(seconds * rate)))]
     looks, before = [], None
     with tempfile.TemporaryDirectory(prefix="shots-") as work:
         for index, raw in enumerate(ffmpeg.frames(source, fps=rate, size=(look_w, look_h), start_s=first,
@@ -175,6 +175,13 @@ def look(source: str | Path, first: float, seconds: float, finder: Any, *, rate:
             before = grey
     reframe._tracks(looks)
     reframe._mouths(looks)
+    known: set[int] = set()
+    for faces in looks:
+        for one in faces:
+            # A face's first look has nothing to compare its mouth with: it says nothing of who is talking.
+            if one.track not in known:
+                one.patch = None
+                known.add(one.track)
     return looks
 
 
@@ -191,10 +198,11 @@ def _stir(grey: Any, before: Any, face: Any) -> float:
 
 def plan(looks: Sequence[Sequence[Any]], rate: float, shots: Sequence[tuple[float, float]],
          picture: tuple[int, int], window: tuple[float, float], *, subject: Sequence[int] | None = None,
-         hold: float = 1.0) -> list[Shot]:
+         hold: float = 1.0, talker: bool = True) -> list[Shot]:
     """Each shot framed from the faces in its looks (look k at k / rate seconds). `window` is the frame's size
     in the picture's pixels before any zoom. With `subject` (tracks), those faces are followed where they are
-    seen; elsewhere, as without."""
+    seen; elsewhere, as without. Without `talker`, a shot of several faces is on the biggest, not the one
+    talking."""
     reach = most_zoom(window)
     settle = max(1, round(hold * rate))
     out = []
@@ -203,7 +211,7 @@ def plan(looks: Sequence[Sequence[Any]], rate: float, shots: Sequence[tuple[floa
         if not mine and looks:
             middle = min(len(looks) - 1, max(0, int((start + end) / 2 * rate)))
             mine = [(start, looks[middle])]
-        out.append(_one(start, end, mine, picture, window, reach, settle, subject))
+        out.append(_one(start, end, mine, picture, window, reach, settle, subject, talker))
     return out
 
 
@@ -213,7 +221,8 @@ def _size(seen: Any, picture: tuple[int, int], window: tuple[float, float]) -> f
 
 
 def _one(start: float, end: float, mine: Sequence[tuple[float, Sequence[Any]]], picture: tuple[int, int],
-         window: tuple[float, float], reach: float, settle: int, subject: Sequence[int] | None) -> Shot:
+         window: tuple[float, float], reach: float, settle: int, subject: Sequence[int] | None,
+         talker: bool = True) -> Shot:
     usable = [(at, [s for s in look if _size(s, picture, window) * reach >= LEAST_FACE]) for at, look in mine]
     seen = sum(1 for _, faces in usable if faces)
     if not mine or seen < PRESENT * len(mine):
@@ -227,7 +236,7 @@ def _one(start: float, end: float, mine: Sequence[tuple[float, Sequence[Any]]], 
     if wanted:
         chosen, why = wanted, "the one followed"
     else:
-        main, why = _main(tracks, len(mine))
+        main, why = _main(tracks, len(mine), talker)
         chosen = [main]
     follow = sorted((pair for t in chosen for pair in tracks[t]), key=lambda pair: pair[0])
     size = float(statistics.median(_size(s, picture, window) for _, s in follow))
@@ -265,6 +274,9 @@ def _one(start: float, end: float, mine: Sequence[tuple[float, Sequence[Any]]], 
 def _talker(tracks: dict[int, list[tuple[float, Any]]]) -> int | None:
     """The one talking, when it can be told: the face whose mouth moves clearly the most, or else the one
     whose head and shoulders move clearly the most (STIRRING times the next)."""
+    # The first look of a shot compares it with the shot before: a cut, not someone moving.
+    first = min((at for pairs in tracks.values() for at, _ in pairs), default=0.0)
+    tracks = {t: [(at, s) for at, s in pairs if at > first] for t, pairs in tracks.items()}
     for measure, lead in ((lambda s: getattr(s, "mouth", 0.0) if getattr(s, "patch", None) is not None else None,
                            TALKING),
                           (lambda s: getattr(s, "stir", None), STIRRING)):
@@ -279,12 +291,12 @@ def _talker(tracks: dict[int, list[tuple[float, Any]]]) -> int | None:
     return None
 
 
-def _main(tracks: dict[int, list[tuple[float, Any]]], looks: int) -> tuple[int, str]:
+def _main(tracks: dict[int, list[tuple[float, Any]]], looks: int, talker: bool = True) -> tuple[int, str]:
     """Whom a shot is on, and why: the face talking, else the biggest of those seen in much of it."""
     present = {t: pairs for t, pairs in tracks.items() if len(pairs) >= PRESENT * looks} or tracks
     if len(present) == 1:
         return next(iter(present)), "the only face"
-    talking = _talker(present)
+    talking = _talker(present) if talker else None
     if talking is not None:
         return talking, "the one talking"
     return (max(present, key=lambda t: statistics.median(s.h for _, s in present[t])),
@@ -332,12 +344,20 @@ def _held(centres: Sequence[tuple[float, float, float, float, float]], half_w: f
 
 def frame(source: str | Path, first: float, seconds: float, *, picture: tuple[int, int],
           window: tuple[float, float], finder: Any, settings: Settings | None = None,
-          hold: float = 1.0) -> list[Shot]:
+          hold: float = 1.0, talker: bool = True, glance: bool = False) -> list[Shot]:
     """The shots of a stretch of a recording, each framed: where it cuts, the faces in it, and what each
-    shot is framed on."""
+    shot is framed on. With `glance`, a stretch with no cut is first looked at once a second, and when that
+    finds one face big enough, that is the answer (a single `face` shot, roughly placed): enough to know that
+    one framing fits it all, for a fraction of the looking."""
     cut_at = cuts(source, first, seconds)
+    shots = edges(cut_at, seconds)
+    if glance and len(shots) == 1:
+        rough = plan(look(source, first, seconds, finder, rate=1.0, settings=settings), 1.0, shots, picture,
+                     window, hold=hold, talker=False)
+        if rough[0].how in ("face", "fit"):
+            return rough
     looks = look(source, first, seconds, finder, settings=settings)
-    return plan(looks, RATE, edges(cut_at, seconds), picture, window, hold=hold)
+    return plan(looks, RATE, shots, picture, window, hold=hold, talker=talker)
 
 
 def literal(shot: Shot, picture: tuple[int, int], window: tuple[float, float],

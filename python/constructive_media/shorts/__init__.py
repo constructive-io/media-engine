@@ -205,7 +205,7 @@ def make(
         from . import edit
 
         note = f"picked for: {'; '.join(chosen['why'][:4])}"
-        planned = _shots(source, shown, chosen, aspect, finder, settings) if finder is not None else None
+        planned = _shots(source, shown, chosen, aspect, finder, settings, speaker) if finder is not None else None
         if planned is not None:
             # Shot by shot: the script says each shot's framing, and the short is made from the script.
             if progress:
@@ -263,7 +263,7 @@ def _finder(settings: Settings | None) -> Any:
 
 
 def _shots(source: Path, shown: Any, chosen: dict[str, Any], aspect: str, finder: Any,
-           settings: Settings | None) -> list[shots.Shot] | None:
+           settings: Settings | None, speaker: bool = True) -> list[shots.Shot] | None:
     """The stretch framed shot by shot (`shots`), when that is what it wants: when the recording cuts inside
     it, or its one shot has no face to frame on or one too small. None when one framing for the whole stretch
     does (a single shot of faces big enough: then the framings below are graded), or for the whole picture."""
@@ -275,8 +275,8 @@ def _shots(source: Path, shown: Any, chosen: dict[str, Any], aspect: str, finder
     window = edit._window(width, height, ASPECTS[aspect])
     try:
         planned = shots.frame(source, chosen["start"], chosen["end"] - chosen["start"], picture=(width, height),
-                              window=window, finder=finder, settings=settings)
-    except (ffmpeg.FfmpegError, ImportError, OSError):
+                              window=window, finder=finder, settings=settings, talker=speaker, glance=True)
+    except Exception:   # noqa: BLE001 - framing shot by shot is a refinement: without it, the framings below
         return None
     if not planned or (len(planned) == 1 and planned[0].how == "face"):
         return None

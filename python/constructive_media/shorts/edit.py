@@ -582,12 +582,14 @@ def _paths(source: Path, clip: dict[str, Any], wanted: set[str], picture: tuple[
         # A line of a word or two is looked at for a second, so there is a frame to find a face in.
         try:
             looks = shooting.look(source, clip["a"], max(seconds, 1.0), finder, settings=settings)
-        except ffmpeg.FfmpegError:
-            looks = []
-        framed = track(shooting.plan(looks, shooting.RATE, edges(), picture, window, hold=hold), clip["a"])
+            framed = track(shooting.plan(looks, shooting.RATE, edges(), picture, window, hold=hold), clip["a"])
+        except Exception as error:   # noqa: BLE001 - without numpy or Pillow, or a finder that fails: as before
+            notes.append(f"line {clip['line']}: framed on the faces as a whole, not shot by shot ({error})")
+            framed = None
         for how in rest - {"group"}:
-            out[how] = framed
-    if "group" in rest:
+            if framed is not None:
+                out[how] = framed
+    if "group" in rest or any(w not in out for w in wanted):
         share = window[0] / picture[0]
         with tempfile.TemporaryDirectory(prefix="shorts-edit-") as work:
             try:
@@ -596,27 +598,35 @@ def _paths(source: Path, clip: dict[str, Any], wanted: set[str], picture: tuple[
             except ffmpeg.FfmpegError:
                 looked = []
             settle = max(1, round(hold / LOOK_EVERY))
-            g = {g["framing"]: g for g in framings(looked, share, settle=settle)}.get("group") if looked else None
-        if not g:
-            out["group"] = {"x": [(0.0, 0.5, False)], "y": [(0.0, 0.5, False)], "zoom": [(0.0, 1.0)], "fit": [],
-                            "raise": HEADROOM}
-        else:
-            ys = []
-            for (_, faces, _), middle in zip(looked, g["middles"]):
-                near = min(faces, key=lambda f: abs(f.x + f.w / 2 - middle), default=None)
-                if near:
-                    ys.append(near.y + near.h / 2)
-            steady = statistics.median(ys) if ys else 0.5
-            fit, start = [], None
-            for n, empty in enumerate([*g["fitted"], False]):
-                if empty and start is None:
-                    start = n * LOOK_EVERY
-                elif not empty and start is not None:
-                    fit.append((start, n * LOOK_EVERY))
-                    start = None
-            out["group"] = {"x": [(n * LOOK_EVERY, m, False) for n, m in enumerate(g["middles"])],
-                            "y": [(0.0, steady, False)], "zoom": [(0.0, 1.0)], "fit": fit, "raise": HEADROOM}
+            graded = {g["framing"]: g for g in framings(looked, share, settle=settle)} if looked else {}
+        for how in [w for w in wanted if w not in out]:
+            g = graded.get("group" if how == "group" else "face")
+            out[how] = _graded(g, looked)
     return out
+
+
+def _graded(g: dict[str, Any] | None, looked: Sequence[Any]) -> dict[str, Any]:
+    """A framing graded on the looks (`shorts.framings`) as what a clip's picture is made from."""
+    from . import LOOK_EVERY
+
+    if not g:
+        return {"x": [(0.0, 0.5, False)], "y": [(0.0, 0.5, False)], "zoom": [(0.0, 1.0)], "fit": [],
+                "raise": HEADROOM}
+    ys = []
+    for (_, faces, _), middle in zip(looked, g["middles"]):
+        near = min(faces, key=lambda f: abs(f.x + f.w / 2 - middle), default=None)
+        if near:
+            ys.append(near.y + near.h / 2)
+    steady = statistics.median(ys) if ys else 0.5
+    fit, start = [], None
+    for n, empty in enumerate([*g["fitted"], False]):
+        if empty and start is None:
+            start = n * LOOK_EVERY
+        elif not empty and start is not None:
+            fit.append((start, n * LOOK_EVERY))
+            start = None
+    return {"x": [(n * LOOK_EVERY, m, False) for n, m in enumerate(g["middles"])],
+            "y": [(0.0, steady, False)], "zoom": [(0.0, 1.0)], "fit": fit, "raise": HEADROOM}
 
 
 def track(planned: Sequence[Any], origin: float = 0.0) -> dict[str, Any]:
@@ -1178,6 +1188,10 @@ def _framed(entries: list[dict[str, Any]], placed: Sequence[tuple[float, float, 
             entry["shot"] = (f"shot {number + 1} of {len(placed)} ({_clock(a)}-{_clock(b)}): "
                              + (f"the whole picture ({shot.why or 'no face'})" if shot.how == "fit" else shot.why))
             last = number
+        # A move in the pause played through after the line: the line is made to run to the next one, so the
+        # move can be written on it (a key falls within its line).
+        if any(entry["end"] < a - shot.start + at < end for at, _, _ in shot.path[1:]):
+            entry["end"] = end
         entry["framing"] = _framing(shot, a, start, entry["end"] - start, picture, window, shooting)
     # Notes about lines said over others stay where they were; each shot's note goes before its first line.
     for entry in entries:
