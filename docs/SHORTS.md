@@ -31,10 +31,11 @@ media shorts talk.mp4 out/ --script talk.conv                # a script you have
 
    The best that do not overlap are kept, and each says why it was picked.
 3. **The framing.** For 9:16, 1:1 or 4:5, the stretch is first cut where the recording cuts, and the
-   faces in it found (the faces slot), four looks a second. When the recording cuts inside the stretch
-   (an edited talk: slides, a wide shot of the stage, close-ups), or its one shot has no face or only a
-   small one, each shot is framed on its own: see [Shot by shot](#shot-by-shot). Otherwise frames are
-   pulled twice a second and four framings are tried and graded on every one of them:
+   faces in it found (the faces slot): once a second, and four times a second where that is not enough.
+   When the recording cuts inside the stretch (an edited talk: slides, a wide shot of the stage,
+   close-ups), or its one shot has no face or only a small one, each shot is framed on its own: see
+   [Shot by shot](#shot-by-shot). Otherwise frames are pulled twice a second and four framings are tried
+   and graded on every one of them:
 
    | Framing | What it does |
    | --- | --- |
@@ -43,6 +44,7 @@ media shorts talk.mp4 out/ --script talk.conv                # a script you have
    | `middle` | the middle, held still |
    | `fit` | the whole picture, fitted inside the frame over a blur of itself |
    | `speaker` | follows whoever is talking: `media reframe` matches each voice in the script to the face whose mouth moves while it speaks, and eases the frame to them (see [Reframing](./ADAPTERS.md#reframing)) |
+   | shot by shot | taken instead of grading the others when the recording cuts inside the stretch, or its one shot has no face or only a small one: each shot shown whole, zoomed in to its small face, or held on its face ([Shot by shot](#shot-by-shot)), and written into the short's script |
 
    A frame scores for every whole face in it and more when the biggest is whole; a face cut by the
    edge counts against it, and an empty frame is nothing. Every move costs a little, but a move at a
