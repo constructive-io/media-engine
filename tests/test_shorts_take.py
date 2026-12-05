@@ -123,7 +123,7 @@ class Choosing(unittest.TestCase):
             plan("HOST[start:1, end:2]: one\n", shoot(), video="talk.mp4")
 
     @unittest.skipUnless(HAVE_NUMPY, "numpy is needed")
-    def test_a_microphone_by_mic_then_wear_then_loudest_then_the_cameras_own(self):
+    def test_a_microphone_by_mic_then_wear_then_loudest_then_the_nearest(self):
         levels = {"LAV1": loud_between(9.0, 10.0), "LAV2": loud_between(3.0, 4.5)}
         made = shoot(levels=lambda r: levels.get(r.label))
         by_mic = HEAD.replace("{ persona: jo-host }", "{ persona: jo-host, mic: LAV2 }")
@@ -133,7 +133,9 @@ class Choosing(unittest.TestCase):
         self.assertEqual(heard("HOST[start:5, end:6]: one\n"), [("LAV1", "worn by HOST")])
         unworn = shoot(levels=lambda r: levels.get(r.label), wearers=False)
         self.assertEqual(heard("HOST[start:4, end:5]: one\n", made=unworn), [("LAV2", "heard it loudest, by 30 dB")])
-        self.assertEqual(heard("HOST[start:6, end:7]: one\n", made=unworn), [("CAM1", "the camera's own sound")])
+        # Neither heard it clearly: a microphone all the same, the one that heard it best, never the camera's own.
+        self.assertEqual(heard("HOST[start:6, end:7]: one\n", made=unworn),
+                         [("LAV2", "the nearest microphone: none heard it clearly loudest")])
         close = {"LAV1": loud_between(0.5, 1.5), "LAV2": loud_between(0.5, 1.5)}
         close["LAV1"][700:800] = 0.2                    # take 6-7, each against its own loud level of 0.3
         close["LAV2"][550:650] = 0.25
@@ -149,9 +151,96 @@ class Choosing(unittest.TestCase):
         made = plan("GUEST[start:0, end:0.4]: one\nGUEST[start:2, end:3, sound:CAM2]: two\n"
                     "[sound CAM1]\nHOST[start:3, end:4]: three\n", shoot(), head)
         heard = [(c["heard"]["recording"].label, c["heard"]["why"]) for c in made["clips"]]
-        self.assertEqual(heard, [("CAM1", "the camera's own sound"), ("LAV2", "GUEST's mic:"), ("CAM1", "named")])
+        # Before GUEST's mic began, HOST's is nearer than a camera: it is heard through that.
+        self.assertEqual(heard, [("LAV1", "the one microphone recording then"), ("LAV2", "GUEST's mic:"),
+                                 ("CAM1", "named")])
         self.assertIn("line 9: GUEST's mic LAV2 was not recording at 0:00.0-0:00.4", made["notes"])
         self.assertIn("line 10: CAM2 was not recording at 0:02.0-0:03.0", made["notes"])
+        # A camera named while a microphone was recording is heard as asked, and warned of.
+        self.assertTrue(any(n.startswith("warning: line 12: heard through the camera's own sound (CAM1, named), "
+                                         "though LAV1, LAV2 was recording then") for n in made["notes"]), made["notes"])
+
+    def test_a_line_no_microphone_was_recording_is_the_cameras_and_warned_of(self):
+        from dataclasses import replace
+
+        from constructive_media.shorts.shoot import Shoot
+
+        # Two files of one worn microphone with a gap between them, as a recorder that starts a new file leaves.
+        first = second = replace(recordings()[3], wearer=())
+        gapped = Shoot("panel-01", [*[r for r in recordings() if r.picture],
+                                    replace(first, label="LAV2-A", seconds=3.0),
+                                    replace(second, label="LAV2-B", offset=5.0, seconds=4.0)])
+        made = plan("GUEST[start:1, end:2]: one\nGUEST[start:4, end:4.5]: two\n", gapped)
+        heard = [(c["heard"]["recording"].label, c["heard"]["why"]) for c in made["clips"]]
+        self.assertEqual(heard, [("LAV2-A", "the take's one unworn microphone"), ("CAM1", "the camera's own sound")])
+        self.assertEqual([n for n in made["notes"] if n.startswith("warning")],
+                         ["warning: line 10: heard through the camera's own sound (CAM1): no microphone of take "
+                          "panel-01 could be heard at 0:04.0-0:04.5 (none was recording then)"])
+        # Named in the script as it was written, the camera is heard as asked, and warned of all the same.
+        named = plan("GUEST[start:4, end:4.5, sound:CAM1]: two\n", gapped)
+        self.assertIn("warning: line 9: heard through the camera's own sound (CAM1, named), though take panel-01 has "
+                      "microphones (none heard then)", named["notes"])
+        # A take with no microphone at all is heard through its camera as it always was, with nothing to warn of.
+        bare = Shoot("panel-01", [r for r in recordings() if r.picture])
+        made = plan("GUEST[start:4, end:4.5]: two\n", bare)
+        self.assertEqual(made["clips"][0]["heard"]["why"], "the camera's own sound")
+        self.assertFalse([n for n in made["notes"] if n.startswith("warning")])
+
+    def test_a_microphone_that_is_not_to_be_had_refuses_the_cameras_sound_unless_allowed(self):
+        from dataclasses import replace
+
+        from constructive_media.shorts.edit import EditError
+        from constructive_media.shorts.shoot import Shoot
+
+        cameras = [r for r in recordings() if r.picture]
+        board = Shoot("panel-01", [*cameras, replace(recordings()[2], wearer=(), role="board", here=False)])
+        self.assertEqual(board.microphones, [])
+        self.assertEqual([r.label for r in board.away], ["LAV1"])
+        self.assertIn("LAV1 kept only in the cloud", board.wanting())
+        with self.assertRaisesRegex(EditError, "would be heard through the camera's own sound, and its microphone "
+                                               "LAV1 kept only in the cloud"):
+            plan("HOST[start:5, end:6]: one\n", board)
+        allowed = replace(board, camera_sound="allow")
+        made = plan("HOST[start:5, end:6]: one\n", allowed)
+        self.assertEqual(made["clips"][0]["heard"]["why"], "the camera's own sound")
+        self.assertIn("(LAV1 kept only in the cloud)", " ".join(made["notes"]))
+        # A microphone `media sync` has not placed: its time is not known, so a line no other covers is refused.
+        unplaced = Shoot("panel-01", cameras, unplaced=("LAV9",), unplaced_microphones=("LAV9",))
+        self.assertIn("`media sync panel-01` places them", unplaced.wanting())
+        with self.assertRaisesRegex(EditError, "its microphone LAV9 not placed on its timeline"):
+            plan("HOST[start:5, end:6]: one\n", unplaced)
+        # A placed microphone recording then is heard, whatever else is not to be had.
+        covered = Shoot("panel-01", [*cameras, recordings()[3]], unplaced=("LAV9",), unplaced_microphones=("LAV9",))
+        self.assertEqual(plan("GUEST[start:5, end:6]: one\n", covered)["clips"][0]["heard"]["recording"].label,
+                         "LAV2")
+
+    @unittest.skipUnless(HAVE_NUMPY, "numpy is needed")
+    def test_a_line_too_short_to_measure_is_measured_with_what_is_around_it(self):
+        levels = {"LAV1": loud_between(9.0, 10.0), "LAV2": loud_between(3.0, 4.5)}
+        made = shoot(levels=lambda r: levels.get(r.label), wearers=False)
+        clip = plan("HOST[start:4.0, end:4.1]: Yes.\n", made)["clips"][0]       # LAV2's own 3.5-3.6
+        self.assertEqual((clip["heard"]["recording"].label, clip["heard"]["why"]),
+                         ("LAV2", "heard it loudest, by 30 dB"))
+
+    def test_a_script_from_one_cameras_file_is_moved_into_its_take(self):
+        from constructive_media.shorts.shoot import as_take
+
+        made = shoot()
+        text = ("# A short.\n@characters\nHOST: { persona: host }\n---\n[source /made/up/cam2.mp4]\n"
+                "[output 9:16]\n[frame follow:faces]\nHOST[start:1.5, end:3]: One.\n[cut]\n"
+                "HOST[start:1:01, end:1:02.5, in:1:01.2]: Two.\n")
+        moved = as_take(text, made, made.find("CAM2"))
+        self.assertIn("[source take:panel-01]\n[output 9:16]", moved)
+        self.assertIn("HOST[start:5.50, end:7.00, camera:CAM2]: One.", moved)
+        self.assertIn("HOST[start:1:05.00, end:1:06.50, in:1:05.20, camera:CAM2]: Two.", moved)
+        self.assertTrue(moved.startswith("# A short.\n# Cut from take panel-01: CAM2 is a camera of it, +4.00 s"))
+        # A script that says what it is heard through, names another file for a line, or has two source marks is
+        # left as it was written.
+        self.assertIsNone(as_take(text.replace("[output 9:16]", "[output 9:16]\n[sound room.wav]"), made,
+                                  made.find("CAM2")))
+        self.assertIsNone(as_take(text.replace("in:1:01.2", "source:/made/up/cam2.mp4"), made, made.find("CAM2")))
+        self.assertIsNone(as_take(text.replace("[cut]", "[cut]\n[source /made/up/cam2.mp4]"), made,
+                                  made.find("CAM2")))
 
     def test_words_are_the_heard_recordings_moved_into_take_time(self):
         said = {"LAV1": [{"start": 6.0, "end": 6.4, "text": "hello"}, {"start": 6.6, "end": 7.0, "text": "there"}],

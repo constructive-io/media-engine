@@ -292,8 +292,23 @@ def _show(take: Any) -> None:
     from ..takes import sync
 
     print(f"{take.name}" + (f"  ({take.project})" if take.project else ""))
-    for placement in sync.verify(takes.members(take.id), {}):
+    placements = sync.verify(takes.members(take.id), {})
+    for placement in placements:
         print(f"  {_line(placement, checked=False)}")
+    # A microphone left unplaced is never heard: a short falls back to a camera's own sound, or refuses the line. A
+    # microphone is one by its role, or because somebody wore it (`media wear`), as a short counts one.
+    from .. import db
+    from ..shorts.shoot import MICROPHONES
+
+    cur = db.cursor()
+    cur.execute("SELECT asset_id FROM media.take_assets WHERE take_id = %s AND persona_id IS NOT NULL", (take.id,))
+    worn = {str(asset_id) for (asset_id,) in cur.fetchall()}
+    unheard = [p.member.label for p in placements
+               if not p.member.is_primary and not p.placed and p.member.has_audio
+               and (p.member.role in MICROPHONES or str(p.member.asset_id) in worn)]
+    if unheard:
+        print(f"warning: {', '.join(unheard)} {'is' if len(unheard) == 1 else 'are'} not placed, so not heard in a "
+              f"cut from {take.name}; `media sync {take.name}` places {'it' if len(unheard) == 1 else 'them'}")
 
 
 def run_overlap(arguments: argparse.Namespace) -> int:
