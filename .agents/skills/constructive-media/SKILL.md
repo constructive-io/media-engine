@@ -1445,6 +1445,15 @@ Two things this renderer asks of a script:
 `media status` shows where things are kept; `media adapters` shows every slot and
 what fills it; `media <command> --help` describes every command.
 
+When the disk fills, `media tidy` shows what the engine's temporary folders and
+work caches hold, and what can go; `media tidy --yes` gives it back. Every
+temporary folder is `PID-WHAT-…` in one scratch folder and goes when its command
+ends; a killed command's is swept by the next command once its process is gone.
+`proxies` and `frames` in the work folder are trimmed to a cap each (20 GB), the
+database rows that name them cleared first. Sound copies, renders and what a
+model made are never trimmed. Look before you run it with `--yes` for somebody:
+a render going on in another terminal is safe, its folders are in use.
+
 ## Settings
 
 Environment variables, all starting `CONSTRUCTIVE_MEDIA_`:
@@ -1456,6 +1465,9 @@ Environment variables, all starting `CONSTRUCTIVE_MEDIA_`:
 | `DEVICE` | `auto`, `cpu`, `mps` or `cuda` |
 | `ADAPTER_<SLOT>` | Which adapter fills a slot, such as `ADAPTER_EFFECTS=ffmpeg` |
 | `MODEL_<SLOT>`, `URL_<SLOT>`, `KEY_<SLOT>`, `EXTRA_<SLOT>` | The model, server, key and extra request fields for a slot |
+| `SCRATCH_DIR` | Where temporary folders are made: `constructive-media` in the system's temporary folder unless you say. Put it on a bigger disk for long renders |
+| `SCRATCH_KEEP` | `on` leaves every temporary folder in place to look into, until `media tidy --yes` |
+| `WORK_CAP_GB`, `WORK_CAP_<KIND>_GB` | How big `proxies` and `frames` in the work folder may grow, `20` unless you say; `off` for no cap |
 
 Never print or commit a key. Say where it is kept, not what it is.
 

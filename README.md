@@ -581,6 +581,28 @@ included, and then the pictures and sound in the work folder that nothing on
 record accounts for. Those are what to look at before clearing a folder out.
 It deletes nothing.
 
+`media tidy` shows where the space went: the temporary folders, and each
+folder of the work folder with its size. Every temporary folder the engine
+makes is in one place (`constructive-media` in the system's temporary folder,
+or `CONSTRUCTIVE_MEDIA_SCRATCH_DIR`) and named `PID-WHAT-…` for the process
+that made it. It is removed when its command is done, fails, or is stopped
+with Ctrl-C, `kill` or a closed terminal; one a command killed outright left
+(`kill -9`, the machine going down) is removed by the next command, once an
+hour at most, when its process has been gone ten minutes. Two folders of the
+work folder are caches with a cap each, 20 GB unless
+`CONSTRUCTIVE_MEDIA_WORK_CAP_GB` (or `CONSTRUCTIVE_MEDIA_WORK_CAP_PROXIES_GB`
+for one) says otherwise, `off` for none: `proxies`, the small copies of
+videos analysis reads, and `frames`, the sample frames of shots. Past the cap
+the least lately used go, the database rows that name them cleared first, so a
+video whose proxy went is read itself from then on; `media ingest` keeps the
+proxies to their cap as it goes. The rest is kept, and `media tidy` says why:
+a recording's sound copy (`sound`) is what is heard once the recording is let
+go to the cloud, and renders and what a model made are recorded as assets.
+`media tidy --yes` removes what ended commands left and trims each cache to
+its cap, and says how much it gave back; `--json` prints the same as JSON.
+`CONSTRUCTIVE_MEDIA_SCRATCH_KEEP=on` leaves every temporary folder where it
+is, to look into, until `media tidy --yes`.
+
 `media train` teaches the picture model a face, a thing or a manner from
 fifteen to forty photographs, and `media generate image ... --like NAME` makes
 a picture with what it learned; [docs/ADAPTERS.md](./docs/ADAPTERS.md#pictures-and-video)

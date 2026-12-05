@@ -31,7 +31,6 @@ own setting, `CONSTRUCTIVE_MEDIA_EXTRA_VOICE_CONVERSION`, or `converter_options`
 from __future__ import annotations
 
 import json
-import tempfile
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -41,6 +40,7 @@ from .. import ffmpeg
 from ..settings import Settings
 from ..speech import SpeechError, StoredVoices, Voices
 from . import pcm
+from .. import scratch
 
 RATE = 48_000
 #: The name the stems together are written under, which no character's may be.
@@ -173,7 +173,7 @@ def replace_dialogue(
     originals = {one.character: np.zeros(length, np.float32) for one in casting}
     report = []
     edge = int(round(fade * RATE))
-    with tempfile.TemporaryDirectory(prefix="adr-") as work:
+    with scratch.folder("adr") as work:
         for number, line in enumerate(lines):
             if line["who"] not in stems:
                 continue

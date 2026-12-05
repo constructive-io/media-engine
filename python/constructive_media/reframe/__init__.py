@@ -40,7 +40,6 @@ from __future__ import annotations
 
 import json
 import math
-import tempfile
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -48,6 +47,7 @@ from typing import Any
 
 from .. import ffmpeg
 from ..settings import Settings
+from .. import scratch
 
 ASPECTS = {"9:16": (9, 16), "1:1": (1, 1), "4:5": (4, 5), "16:9": (16, 9)}
 FOLLOW = ("speaker", "faces", "centre")
@@ -264,7 +264,7 @@ def _look(source: Path, first: float, seconds: float, rate: float, width: int, h
 
         finder = faces.finder(settings=settings)
     looks = []
-    with tempfile.TemporaryDirectory(prefix="reframe-") as work:
+    with scratch.folder("reframe") as work:
         for index, raw in enumerate(ffmpeg.frames(source, fps=rate, size=(look_w, look_h), start_s=first,
                                                   seconds=seconds)):
             frame = pixels.image(raw, look_w, look_h)
@@ -542,7 +542,7 @@ def _write(source: Path, target: Path, first: float, seconds: float, fps: float,
            tops: Sequence[int], window_w: int, window_h: int, out_w: int, out_h: int) -> None:
     """The stretch, cropped frame by frame to the window, scaled to the size asked, with its sound."""
     target.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(prefix="reframe-") as work:
+    with scratch.folder("reframe") as work:
         moves = Path(work) / "moves.txt"
         lines, before = [], (None, None)
         for frame, (x, y) in enumerate(zip(lefts, tops)):

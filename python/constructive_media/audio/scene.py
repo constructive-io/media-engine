@@ -47,7 +47,6 @@ import json
 import math
 import re
 import shutil
-import tempfile
 from collections.abc import Callable, Iterable, Iterator, Sequence
 from dataclasses import dataclass, field, fields
 from datetime import datetime, timezone
@@ -67,6 +66,7 @@ from ..transcription import Transcriber
 from ..transcription import transcriber as transcription_adapter
 from . import line as lines
 from . import mix, pcm
+from .. import scratch as scratch_
 
 #: Seconds of quiet after every line.
 GAP = 0.45
@@ -368,7 +368,7 @@ def render(
         said("  nothing was rendered here before, so every line is said")
 
     mixer = mix.Mixer(mix.tracks(scene["tracks"]), backend=backend, settings=settings)
-    with tempfile.TemporaryDirectory(prefix="scene-") as scratch:
+    with scratch_.folder("scene") as scratch:
         walk = _Walk(scene, found, mixer, gap=gap, kept=kept, scratch=Path(scratch), voices=voices,
                      synthesizer=synthesizer or (lambda engine: speech_adapter(engine, settings=settings)),
                      transcriber=transcriber, chosen=chosen,
@@ -961,7 +961,7 @@ def _writable(target: Path) -> None:
     kind = target.suffix.lower()
     if not kind:
         raise SpeechError(f"{target.name!r} does not say what kind of file to write; end it in .flac, .wav or another")
-    with tempfile.TemporaryDirectory(prefix="scene-") as folder:
+    with scratch_.folder("scene") as folder:
         try:
             ffmpeg.run(ffmpeg.FFMPEG, "-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi",
                        "-i", f"anullsrc=r={mix.RATE}:cl=stereo", "-t", "0.1", *_CODECS.get(kind, ()),

@@ -23,7 +23,6 @@ import select
 import shutil
 import subprocess
 import sys
-import tempfile
 import time
 from collections import deque
 from collections.abc import Callable, Iterator, Sequence
@@ -33,6 +32,7 @@ from typing import Any
 
 from ..settings import ENV_PREFIX, Settings
 from . import BrowserError, Filmed, Frame
+from .. import scratch
 
 #: Where a browser usually is, best first: a path, or a name to look for.
 CANDIDATES = (
@@ -251,7 +251,7 @@ class Chrome:
     @contextmanager
     def _tab(self, size: tuple[int, int]) -> Iterator[_Tab]:
         width, height = size
-        with tempfile.TemporaryDirectory(prefix="browser-") as profile:
+        with scratch.folder("browser") as profile:
             flags = [*FLAGS, *self.flags, f"--window-size={width},{height}", f"--user-data-dir={profile}"]
             if hasattr(os, "geteuid") and os.geteuid() == 0:
                 flags.append("--no-sandbox")  # a browser will not start its sandbox as root

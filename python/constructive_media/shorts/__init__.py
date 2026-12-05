@@ -42,8 +42,6 @@ import math
 import re
 import statistics
 import subprocess
-import shutil
-import tempfile
 from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any
@@ -51,6 +49,7 @@ from typing import Any
 from .. import ffmpeg
 from ..settings import Settings
 from . import shots
+from .. import scratch
 
 ASPECTS = {"9:16": (1080, 1920), "1:1": (1080, 1080), "4:5": (1080, 1350), "original": None}
 #: How loud a short is made, in LUFS: what phones and the apps on them expect.
@@ -575,7 +574,7 @@ def make(
                 # Graded, or in a look: made from its script, as the script says.
                 edit.render(written, target, finder=finder, captions=captions, settings=settings)
             else:
-                with tempfile.TemporaryDirectory(prefix="shorts-") as work:
+                with scratch.folder("shorts") as work:
                     overlay = _captions(chosen, size, Path(work), font) if captions else None
                     _cut(source, target, chosen, crop, size, overlay, loud)
         still = out / f"{name}.jpg"
@@ -897,7 +896,7 @@ def _crop(source: Path, shown: Any, chosen: dict[str, Any], aspect: str, finder:
     if crop_w == width:
         crop_h = min(height, int(round(width * want_h / want_w))) // 2 * 2
     share, tall = crop_w / width, crop_h / height
-    with tempfile.TemporaryDirectory(prefix="shorts-look-") as work:
+    with scratch.folder("shorts-look") as work:
         looked = _looked(source, chosen, finder, Path(work))
         # When the frame is shorter than the picture (a tall picture made square, say), it sits on the faces'
         # height, with room above them, rather than in the middle.
@@ -1213,7 +1212,7 @@ def _cut(source: Path, target: Path, chosen: dict[str, Any], crop: dict[str, Any
             if left != before:
                 moves.append(f"{frame / crop['fps']:.4f} crop@follow x {left};")
                 before = left
-        held = Path(tempfile.mkdtemp(prefix="shorts-follow-")) / "moves.txt"
+        held = scratch.make("shorts-follow") / "moves.txt"
         held.write_text("\n".join(moves) + "\n", encoding="utf-8")
         from ..reframe import _escaped
 
@@ -1249,7 +1248,7 @@ def _cut(source: Path, target: Path, chosen: dict[str, Any], crop: dict[str, Any
                    target)
     finally:
         if crop.get("lefts"):
-            shutil.rmtree(held.parent, ignore_errors=True)
+            scratch.release(held.parent)
 
 
 def _index(told: dict[str, Any]) -> str:

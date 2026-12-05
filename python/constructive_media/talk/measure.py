@@ -14,7 +14,6 @@ sentence, because that is said while the rest is still being written.
 
 from __future__ import annotations
 
-import tempfile
 import time
 from collections.abc import Callable, Iterator
 from pathlib import Path
@@ -23,6 +22,7 @@ from typing import Any
 from .. import text as texts
 from .. import transcription
 from . import Parts, sayable, sentences
+from .. import scratch as scratch_
 
 #: What is said, and listened to when no recording is given.
 LINE = "The tide comes in twice a day, and it does not wait for anybody."
@@ -50,7 +50,7 @@ def measure(parts: Parts, recording: str | Path | None = None) -> dict[str, Any]
     `first_ms`, `ms` once warm, and `trouble` in place of them when it failed.
     `wait_ms` is the sum of the warm times, or None when a part failed.
     """
-    with tempfile.TemporaryDirectory(prefix="talk-") as scratch:
+    with scratch_.folder("talk") as scratch:
         folder = Path(scratch)
 
         def say(words: str, name: str) -> Path:

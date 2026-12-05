@@ -16,7 +16,6 @@ Nothing here clips. A sound that would pass the ceiling is turned down whole.
 from __future__ import annotations
 
 import math
-import tempfile
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field, fields, replace
 from pathlib import Path
@@ -26,6 +25,7 @@ from .. import effects as effect_slot
 from ..effects import Effects
 from ..settings import Settings
 from . import pcm
+from .. import scratch
 
 #: The rate a mix runs at. Speech made at a lower rate is brought up to it.
 RATE = 48_000
@@ -426,7 +426,7 @@ class Mixer:
 
         if not track.effects:
             return sound
-        with tempfile.TemporaryDirectory(prefix="mix-") as folder:
+        with scratch.folder("mix") as folder:
             dry = pcm.write(Path(folder) / "dry.wav", sound, self.rate, bits=32)
             wet = effect_slot.apply(dry, Path(folder) / "wet.wav", track.effects,
                                     backend=self.backend, settings=self.settings)

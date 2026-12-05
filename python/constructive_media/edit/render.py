@@ -32,15 +32,13 @@ from __future__ import annotations
 
 import json
 import math
-import shutil
-import tempfile
 from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
 from fractions import Fraction
 from pathlib import Path
 from typing import Any
 
-from .. import db, derive, ffmpeg
+from .. import db, derive, ffmpeg, scratch
 from ..settings import Settings
 from . import EditError, timelines
 from .timelines import Clip
@@ -515,7 +513,6 @@ def render(
         raise EditError(f"{name!r} is shorter than one frame")
     bits = bitrate(width, tall, per_s, megabytes=megabytes, duration_s=planned.duration_s, silent=silent)
     target = Path(out).expanduser().resolve()
-    work = (settings or Settings.from_env()).work_dir / "renders"
     mixes: list[Any] = []
     mixing: Path | None = None
     replaced: set[int] = set()          # the clips whose own sound the mix took the place of
@@ -525,8 +522,7 @@ def render(
             from . import sound         # it reads this module
 
             duck_db = DUCK_DB if duck_db is None else duck_db
-            work.mkdir(parents=True, exist_ok=True)
-            mixing = Path(tempfile.mkdtemp(prefix="mix-", dir=work))
+            mixing = scratch.make("render-mix")
             as_cut = planned.stretches
             planned, mixes = sound.followed(cut.clips, planned, mixing, duck_db=duck_db)
             for was, now in zip(as_cut, planned.stretches):
@@ -539,11 +535,11 @@ def render(
                 )
         if lufs is not None:
             planned = levelled(planned, lufs, highpass_hz)
-        encoder = build(planned, target, work, bits=bits, ceiling_db=ceiling_db, highpass_hz=highpass_hz,
+        encoder = build(planned, target, bits=bits, ceiling_db=ceiling_db, highpass_hz=highpass_hz,
                         fade_s=fade_s, progress=progress)
     finally:
         if mixing is not None:
-            shutil.rmtree(mixing, ignore_errors=True)
+            scratch.release(mixing)
 
     described = ffmpeg.probe(target)
     measured = described.duration_s if described else None
@@ -588,7 +584,7 @@ def levelled(planned: Plan, lufs: float = -16.0, highpass_hz: float = 80.0) -> P
 
 
 def build(
-    planned: Plan, target: Path, work: Path, *, bits: int | None = None, ceiling_db: float = -1.5,
+    planned: Plan, target: Path, *, bits: int | None = None, ceiling_db: float = -1.5,
     highpass_hz: float = 80.0, fade_s: float = 0.02, progress: Callable[[int, int], None] | None = None,
 ) -> str | None:
     """Make the file a plan describes, and say which encoder made its picture.
@@ -598,8 +594,7 @@ def build(
     """
     bits = bits or bitrate(planned.width, planned.height, planned.rate)
     target.parent.mkdir(parents=True, exist_ok=True)
-    work.mkdir(parents=True, exist_ok=True)
-    folder = Path(tempfile.mkdtemp(prefix="render-", dir=work))
+    folder = scratch.make("render")
     try:
         parts = batches(planned)
         pictures: list[Path] = []
@@ -630,7 +625,7 @@ def build(
             raise EditError("there is not one frame of picture to render")
         _join(pictures, sounds, target, folder, ceiling_db)
     finally:
-        shutil.rmtree(folder, ignore_errors=True)
+        scratch.release(folder)
     if progress:
         progress(len(parts), len(parts))
     return encoder

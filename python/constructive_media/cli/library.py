@@ -34,7 +34,7 @@ def register(commands: Any) -> None:
 
 
 def run_ingest(arguments: argparse.Namespace) -> int:
-    results = ingest.ingest(arguments.path, arguments.project)
+    results = ingest.ingest(arguments.path, arguments.project, say=lambda line: print(line, file=sys.stderr))
     for result in results:
         print(f"  {result.state:<12} {result.name}")
     failed = sum(1 for r in results if r.state.startswith(("failed", "unreadable")))

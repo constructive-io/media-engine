@@ -42,14 +42,16 @@ wrote the same minute in ten, its text still sharp. Dark gradients are the
 first thing to show a low rate, so look at a frame before sending one on.
 `media film` says how big the file came out.
 
-Filming works in a folder of its own in the system's temporary folder
-(`stage-PID-…`): the timeline, every frame the browser painted and the clips,
-which for a long talk come to gigabytes. It is removed when the film is done,
-when it fails, and when it is stopped with Ctrl-C, `kill` or a closed terminal.
-One a killed film could not remove (`kill -9`, the machine going down) is
-removed by the next `media film` or `media still`, which says how much it gave
-back; a folder of a film still running is never touched. `--keep FOLDER`
-works in that folder instead and leaves the frames there to look at.
+Filming works in a temporary folder of its own (`PID-stage-…`, in the
+engine's scratch folder: `media tidy` shows where): the timeline, every frame
+the browser painted and the clips, which for a long talk come to gigabytes. It
+is removed when the film is done, when it fails, and when it is stopped with
+Ctrl-C, `kill` or a closed terminal. One a killed command could not remove
+(`kill -9`, the machine going down) is removed by the next `media film` or
+`media still`, which says how much it gave back, once its process has been
+gone ten minutes; a folder of a command still running is never touched.
+`--keep FOLDER` works in that folder instead and leaves the frames there to
+look at.
 
 It needs `ffmpeg` and a Chrome or Chromium that is already installed. Nothing
 else is installed, and nothing of the browser is part of this package: see the

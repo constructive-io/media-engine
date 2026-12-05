@@ -19,7 +19,6 @@ from __future__ import annotations
 import json
 import os
 import shutil
-import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -27,6 +26,7 @@ import numpy as np
 
 from .media import LISTEN_RATE, run, write_wav
 from .words import Word
+from .. import scratch
 
 VERBATIM_PROMPT = "Um, so, uh, I- I was like, you know, uh, we started, um, the company. Hmm, er, okay."
 LONGEST_S = 28.0
@@ -84,7 +84,7 @@ def transcribe_each(sound: np.ndarray, parts: list[Piece], *, model: str, prompt
     """The words heard in each piece, piece by piece, in the recording's seconds. One model load."""
     weights = model_path(model)
     program = shutil.which("whisper-cli") or "whisper-cli"
-    with tempfile.TemporaryDirectory(prefix="fillers-asr-") as tmp:
+    with scratch.folder("fillers-asr") as tmp:
         files = []
         for n, p in enumerate(parts):
             files.append(write_wav(Path(tmp) / f"{n:04d}.wav",

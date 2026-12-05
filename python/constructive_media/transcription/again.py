@@ -22,7 +22,6 @@ from __future__ import annotations
 import contextlib
 import difflib
 import os
-import tempfile
 from collections.abc import Iterator, Mapping, Sequence
 from pathlib import Path
 from typing import Any
@@ -30,6 +29,7 @@ from typing import Any
 from .. import adapters, ffmpeg
 from ..settings import MODEL_PREFIX, Settings
 from . import Transcriber, TranscriptionError
+from .. import scratch as scratch_
 
 #: Disagreements closer than this, in seconds, are one place to listen to.
 JOINED_S = 0.6
@@ -71,7 +71,7 @@ def heard(recording: str | Path, *, transcriber: Transcriber | None = None, star
     if start is None and end is None:
         return words_of(source, transcriber=transcriber, language=language, glossary=glossary)
     begin = float(start or 0.0)
-    with tempfile.TemporaryDirectory(prefix="again-") as scratch:
+    with scratch_.folder("again") as scratch:
         piece = Path(scratch) / "stretch.wav"
         ffmpeg.run(ffmpeg.FFMPEG, "-hide_banner", "-loglevel", "error", "-y", "-ss", f"{begin:.3f}",
                    *(["-t", f"{float(end) - begin:.3f}"] if end is not None else []), "-i", source,

@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import hashlib
 import os
+import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -99,10 +101,15 @@ def candidates(
 
 def ingest(
     path: str | Path, project: str | None = None, *, settings: Settings | None = None,
+    say: Callable[[str], None] | None = None,
 ) -> list[Ingested]:
-    """Register a file, or every media file in a folder, as assets."""
+    """Register a file, or every media file in a folder, as assets.
+
+    Then the proxies are brought under their cap (`tidy`), the least lately used first, never one made now: an
+    asset whose proxy goes has its video read instead. What went is said to `say`."""
     settings = settings or Settings.from_env()
     cur = db.cursor()
+    began = time.time()
     results = []
     for file in candidates(path, work_dir=settings.work_dir):
         # One bad file costs one file. A card is exactly where something
@@ -111,6 +118,15 @@ def ingest(
             results.append(_ingest_one(cur, file, project, settings))
         except Exception as error:  # noqa: BLE001
             results.append(Ingested(file.name, f"failed: {type(error).__name__}: {error}"))
+    if any(result.state == "ingested" for result in results):
+        from . import tidy
+
+        trimmed = tidy.trim("proxies", settings, cursor=cur, since=began)
+        if trimmed.going and say:
+            from .scratch import amount
+
+            say(f"proxies past their cap of {amount(trimmed.cap or 0)}: the {len(trimmed.going)} least lately used "
+                f"went ({amount(trimmed.going_bytes)}), and their videos are read instead")
     return results
 
 

@@ -68,6 +68,7 @@ from pathlib import Path
 from typing import Any
 
 from .settings import Settings
+from . import scratch as scratch_
 
 MANIFEST = "media-library.json"
 LOCK = "media-libraries.json"
@@ -468,7 +469,7 @@ def clip(
     notes: list[str] = []
     cleaned = None
     target = folder / "voices" / persona / f"{emotion}.flac"
-    with tempfile.TemporaryDirectory(prefix="clip-") as scratch:
+    with scratch_.folder("clip") as scratch:
         source, chosen = recording, None
         whole = voice.measure(recording)["seconds"]
         if start is None and end is None and whole > voice.MOST_S:
@@ -708,6 +709,7 @@ def add(source: str, *, ref: str | None = None, settings: Settings | None = None
             raise LibraryError(f"{source} is not the address of a repository")
         kept = settings.home / "libraries"
         kept.mkdir(parents=True, exist_ok=True)
+        # Not in scratch: the clone is renamed into the libraries folder, which needs the same disk.
         scratch = Path(tempfile.mkdtemp(prefix=".adding-", dir=kept))
         try:
             _git("clone", "--quiet", "--no-recurse-submodules", "--", address, str(scratch / "clone"))
@@ -1007,6 +1009,7 @@ def kept_clone(address: str, remote: str, kept: Path, *, refresh: bool = False, 
             pass                                    # offline: what was fetched before still stands
         return folder
     kept.mkdir(parents=True, exist_ok=True)
+    # Not in scratch: the clone is renamed into the libraries folder, which needs the same disk.
     scratch = Path(tempfile.mkdtemp(prefix=".fetching-", dir=kept))
     try:
         _git("clone", "--quiet", "--depth", "1", *(("--branch", branch) if branch else ()),

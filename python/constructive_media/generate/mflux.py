@@ -139,6 +139,7 @@ class Mflux:
         target = Path(target)
         target.parent.mkdir(parents=True, exist_ok=True)
         # Written somewhere of its own first: the program renames what it writes sooner than write over a file.
+        # Beside the target, not in scratch: what is made there is moved onto it, which needs the same disk.
         with tempfile.TemporaryDirectory(prefix="picture-", dir=target.parent) as folder:
             out = Path(folder) / f"picture{target.suffix}"
             command = self.command(request, out)

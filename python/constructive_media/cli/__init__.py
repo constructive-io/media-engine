@@ -67,6 +67,17 @@ def parser() -> argparse.ArgumentParser:
     return root
 
 
+def _tidied() -> None:
+    """On the way in: SIGTERM and SIGHUP stop a command as Ctrl-C does, so what it works in is removed, and what
+    killed commands left in the scratch folder is removed, once an hour at most (`scratch`)."""
+    from .. import scratch
+
+    scratch.stop_on_signals()
+    freed = scratch.now_and_then()
+    if freed >= 1 << 20:
+        print(f"media: gave back {scratch.amount(freed)} that killed runs left in {scratch.root()}", file=sys.stderr)
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
     answers = None
@@ -76,6 +87,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     arguments = parser().parse_args(argv)
     if answers is not None:
         arguments.answers = answers
+    _tidied()
     try:
         return arguments.run(arguments) or 0
     except (AdapterError, BrowserError, CaptionError, CleanError, ConvError, DatabaseError, DenoiseError, EditError, FaceError, FfmpegError,
