@@ -37,6 +37,8 @@ def run_read(arguments: argparse.Namespace) -> int:
         if not picture.is_file():
             raise ReadingError(f"{picture}: no such picture")
         got = chosen.read(picture)
+        if got.cut_off:
+            status = 1
         if arguments.json:
             print(json.dumps({"picture": str(picture), **got.as_dict()}, ensure_ascii=False))
             continue
@@ -53,5 +55,4 @@ def run_read(arguments: argparse.Namespace) -> int:
             print(f"  note: {note}")
         if got.cut_off:
             print(f"  warning: {got.model} stopped where it ran out of room: it may have gone round in a loop")
-            status = 1
     return status

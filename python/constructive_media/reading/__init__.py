@@ -6,16 +6,17 @@ lines, each with where it is on the picture and how sure the reader is, when
 the reader can tell.
 
 A reader is chosen like any adapter, by name, and the model it runs by
-`CONSTRUCTIVE_MEDIA_MODEL_READING`. Several readers are named at once, for a
-page read twice and compared, as specs (`spec`):
+`CONSTRUCTIVE_MEDIA_MODEL_READING`. A reader is named, and several are named
+at once, as specs (`spec`):
 
     onnx                          the built-in reader, with its default model
-    onnx:ppocrv6_medium           the built-in reader, with another model
+    onnx:ppocrv6_small            the built-in reader, with a model named
+    onnx:/path/to/a/folder        the built-in reader, with a pair of models of your own
     http:a-model                  a model on the server CONSTRUCTIVE_MEDIA_URL_READING names
     http:a-model@http://host:8090/v1   a model on another server
 
-No reader is believed alone: `media read` reads a page with more than one and
-compares them word by word.
+No reader should be believed alone: read a page that matters with two from
+different families and compare them.
 """
 
 from __future__ import annotations
@@ -124,7 +125,7 @@ _SPEC = re.compile(r"^(?P<adapter>[A-Za-z0-9_.-]+)(?::(?P<model>[^@]+?))?(?:@(?P
 
 
 def spec(text: str) -> Spec:
-    """A reader named as `ADAPTER[:MODEL][@URL]`: `onnx`, `onnx:ppocrv6_tiny`, `http:a-model@http://host:8090/v1`."""
+    """A reader named as `ADAPTER[:MODEL][@URL]`: `onnx`, `onnx:ppocrv6_small`, `http:a-model@http://host:8090/v1`."""
     found = _SPEC.match(text.strip())
     if not found:
         raise ReadingError(f"{text!r} does not name a reader: write ADAPTER, ADAPTER:MODEL or ADAPTER:MODEL@URL, "
@@ -135,14 +136,17 @@ def spec(text: str) -> Spec:
 def reader(name: str | Spec | None = None, *, settings: Settings | None = None) -> Reader:
     """The reader a name or spec asks for, or the configured default.
 
-    A spec with a model or a server builds a reader of its own, with that
-    model and that server in place of the settings' own.
+    With no settings given, the process's own, and the reader is built once
+    and reused. Settings given, or a spec with a model or a server, build a
+    reader of its own, with those in place of the process's.
     """
-    settings = settings or Settings.from_env()
     chosen = spec(name) if isinstance(name, str) else name
-    if chosen is None or (chosen.model is None and chosen.url is None):
-        return adapters.get("reading", chosen.adapter if chosen else None, settings=settings)
-    adapter = adapters.registry().describe("reading", chosen.adapter, settings=settings)
+    if settings is None and (chosen is None or (chosen.model is None and chosen.url is None)):
+        return adapters.get("reading", chosen.adapter if chosen else None)
+    settings = settings or Settings.from_env()
+    adapter = adapters.registry().describe("reading", chosen.adapter if chosen else None, settings=settings)
+    if chosen is None:
+        chosen = Spec(adapter.name)
     own = dataclasses.replace(
         settings,
         models={**settings.models, **({"reading": chosen.model} if chosen.model else {})},

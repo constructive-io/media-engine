@@ -263,15 +263,16 @@ measured here:
 ## Reading
 
 A reader is given a picture, a page of a document or a frame of a video, and
-says what is written on it. Two are built in, and neither is believed alone:
-`media read` reads a page with more than one and compares them word by word.
+says what is written on it. Two are built in, and neither should be believed
+alone: read a page that matters with two from different families and compare.
 
 `onnx`, the default, runs [PP-OCRv6](./MODELS.md#reading-the-words-on-a-page-or-a-frame)
 (Apache-2.0) through ONNX Runtime: one model finds the lines on the page, the
 other reads each. Everything between them is the engine's own, in numpy, scipy
 and pillow: the usual way of running these models brings OpenCV, which the
 [licensing rule](./LICENSING.md) keeps out. It says where every line is and how
-sure it is, never loops and never drops a line without a trace. It makes
+sure it is, never loops, and counts in its notes any line it left out as read
+too unsurely. It makes
 character mistakes a large model does not (a 0 for an O, an S for a $), and it
 reads a page in rows, top to bottom, whatever its columns: a witness, and a
 reader of its own when nothing else is there.

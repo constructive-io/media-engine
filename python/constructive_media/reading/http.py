@@ -85,8 +85,11 @@ class PageServer(Server):
 
     def read(self, image: Path) -> Reading:
         began = time.monotonic()
-        kind = mimetypes.guess_type(str(image))[0] or "image/png"
-        picture = base64.b64encode(Path(image).read_bytes()).decode("ascii")
+        held = Path(image).read_bytes()
+        kind = picture_kind(held) or mimetypes.guess_type(str(image))[0]
+        if not kind or not kind.startswith("image/"):
+            raise ReadingError(f"{image}: not a picture this reader can send (PNG, JPEG, GIF, WebP, TIFF or BMP)")
+        picture = base64.b64encode(held).decode("ascii")
         body: dict[str, Any] = {"temperature": 0, "max_tokens": LONGEST}
         body = {**body, **self.extra, "model": self.model, "stream": False, "messages": [{"role": "user", "content": [
             {"type": "image_url", "image_url": {"url": f"data:{kind};base64,{picture}"}},
@@ -104,6 +107,21 @@ class PageServer(Server):
                        choice.get("finish_reason") == "length", notes)
 
 
+def picture_kind(held: bytes) -> str | None:
+    """What kind of picture some bytes are, by how they begin, whatever the file is called."""
+    for start, kind in ((b"\x89PNG\r\n\x1a\n", "image/png"), (b"\xff\xd8\xff", "image/jpeg"), (b"GIF8", "image/gif"),
+                        (b"II*\x00", "image/tiff"), (b"MM\x00*", "image/tiff"), (b"BM", "image/bmp")):
+        if held.startswith(start):
+            return kind
+    if held[:4] == b"RIFF" and held[8:12] == b"WEBP":
+        return "image/webp"
+    return None
+
+
+#: What a model's front matter says, as olmOCR writes it: a block that says none of these is the page's own text.
+FRONT = ("primary_language", "is_rotation_valid", "rotation_correction", "is_table", "is_diagram")
+
+
 def front_matter(written: str) -> tuple[str, tuple[str, ...]]:
     """What a model wrote, without the front matter some put above the page (olmOCR's), and what that said worth
     knowing: a page it found turned, or a table or a drawing on it."""
@@ -111,6 +129,8 @@ def front_matter(written: str) -> tuple[str, tuple[str, ...]]:
     if not found:
         return written, ()
     said = dict(re.findall(r"^\s*([a-z_]+)\s*:\s*(.*?)\s*$", found.group(1), flags=re.M))
+    if not said or not set(said) <= set(FRONT):
+        return written, ()
     notes = []
     if said.get("is_rotation_valid", "").lower() == "false" or said.get("rotation_correction", "0") not in ("0", ""):
         notes.append(f"the page looks turned by {said.get('rotation_correction', '?')} degrees")

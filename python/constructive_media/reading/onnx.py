@@ -11,8 +11,8 @@ OpenCV, whose wheels bundle LGPL builds of the FFmpeg libraries.
 folder holding `det.onnx`, `rec.onnx` and the `rec.yml` that lists the
 characters the reader knows.
 
-It never loops and never drops a line without a trace, and it says where each
-line is and how sure it is. It makes character mistakes a larger model does
+It never loops, says where each line is and how sure it is, and counts in its
+notes any line it left out as read too unsurely. It makes character mistakes a larger model does
 not (a 0 for an O, an S for a $), and reads a page in rows, top to bottom,
 whatever its columns: it is a witness, and a reader of its own when nothing
 else is there.
@@ -23,6 +23,7 @@ the models folder and checked against a pinned hash.
 
 from __future__ import annotations
 
+import json
 import math
 import re
 import time
@@ -146,7 +147,8 @@ class OnnxReader:
             picture = opened.convert("RGB")
         width, height = picture.size
         pixels = np.asarray(picture)[:, :, ::-1]          # the models were trained on BGR
-        boxes = self.find(det, pixels)
+        rows = self.find(det, pixels)
+        boxes = [box for row in rows for box in row]
         cut = [flat(picture, box) for box in boxes]
         # A line written downwards may read from the top or from the bottom: it is read both ways, and the surer
         # reading is kept.
@@ -156,20 +158,36 @@ class OnnxReader:
             if read[len(boxes) + n][1] > read[k][1]:
                 read[k] = read[len(boxes) + n]
         read = read[:len(boxes)]
-        lines = []
-        for box, (text, sure) in zip(boxes, read):
-            if not text.strip() or sure < LINE_SURE:
-                continue
-            xs, ys = [p[0] for p in box], [p[1] for p in box]
-            left, top = max(min(xs), 0.0), max(min(ys), 0.0)
-            right, bottom = min(max(xs), width), min(max(ys), height)
-            lines.append(Line(text.strip(), (left / width, top / height, (right - left) / width,
-                                             (bottom - top) / height), round(float(sure), 4)))
-        return Reading(as_text(lines), tuple(lines), self.name, self.model, time.monotonic() - began)
+        lines: list[Line] = []
+        written: list[str] = []
+        unsure = 0
+        k = 0
+        for row in rows:
+            kept = []
+            for box in row:
+                text, sure = read[k]
+                k += 1
+                if not text.strip():
+                    continue
+                if sure < LINE_SURE:
+                    unsure += 1
+                    continue
+                xs, ys = [p[0] for p in box], [p[1] for p in box]
+                left, top = max(min(xs), 0.0), max(min(ys), 0.0)
+                right, bottom = min(max(xs), width), min(max(ys), height)
+                kept.append(Line(text.strip(), (left / width, top / height, (right - left) / width,
+                                                (bottom - top) / height), round(float(sure), 4)))
+            lines += kept
+            if kept:
+                written.append(" ".join(line.text for line in kept))
+        notes = (f"{unsure} line{'s' if unsure != 1 else ''} left out, read less surely than {LINE_SURE}",) \
+            if unsure else ()
+        return Reading("\n".join(written), tuple(lines), self.name, self.model, time.monotonic() - began,
+                       notes=notes)
 
-    def find(self, det: Any, pixels: Any) -> list[list[tuple[float, float]]]:
-        """Where the lines of text are: each a box of four corners, in pixels of the picture, top left first and
-        then clockwise, in reading order."""
+    def find(self, det: Any, pixels: Any) -> list[list[list[tuple[float, float]]]]:
+        """Where the lines of text are, row by row in reading order: each a box of four corners, in pixels of the
+        picture, top left first and then clockwise."""
         import numpy as np
         from PIL import Image
 
@@ -380,10 +398,10 @@ def flat(picture: Any, box: Sequence[tuple[float, float]]) -> Any:
     return cut
 
 
-def in_reading_order(boxes: list[list[tuple[float, float]]]) -> list[list[tuple[float, float]]]:
-    """Boxes top to bottom, and left to right along a row. A box is on a row when its middle is level with the
-    row's first box, within half the smaller of their heights. A line written downwards (a stamp, a margin) is
-    on no row, and comes after the rest, top to bottom."""
+def in_reading_order(boxes: list[list[tuple[float, float]]]) -> list[list[list[tuple[float, float]]]]:
+    """Boxes in rows, top to bottom, and left to right along each row. A box is on a row when its middle is level
+    with the row's topmost box, within half the smaller of their heights. A line written downwards (a stamp, a
+    margin) is a row of its own, after the rest, top to bottom."""
     def span(box: list[tuple[float, float]]) -> tuple[float, float]:
         return min(p[1] for p in box), max(p[1] for p in box)
 
@@ -397,28 +415,12 @@ def in_reading_order(boxes: list[list[tuple[float, float]]]) -> list[list[tuple[
                 continue
         rows.append([box])
     rows += [[box] for box in sorted((b for b in boxes if downwards(b)), key=lambda b: span(b)[0])]
-    return [box for row in rows for box in sorted(row, key=lambda b: min(p[0] for p in b))]
+    return [sorted(row, key=lambda b: min(p[0] for p in b)) for row in rows]
 
 
 def downwards(box: Sequence[tuple[float, float]]) -> bool:
     """Whether a box holds a line written downwards: much taller than it is wide."""
     return math.dist(box[0], box[3]) >= 1.5 * math.dist(box[0], box[1])
-
-
-def as_text(lines: Sequence[Line]) -> str:
-    """Lines as text: those on one row of the page (as `in_reading_order` has them) joined by a space, rows apart
-    by a newline."""
-    out: list[list[Line]] = []
-    for line in lines:
-        if out and line.box and out[-1][0].box:
-            first = out[-1][0].box
-            assert first is not None
-            if (abs((line.box[1] + line.box[3] / 2) - (first[1] + first[3] / 2)) <= min(line.box[3], first[3]) / 2
-                    and line.box[1] >= first[1] - first[3]):
-                out[-1].append(line)
-                continue
-        out.append([line])
-    return "\n".join(" ".join(line.text for line in row) for row in out)
 
 
 def characters(config: str) -> list[str]:
@@ -439,7 +441,10 @@ def characters(config: str) -> list[str]:
         if len(value) >= 2 and value[0] == value[-1] == "'":
             value = value[1:-1].replace("''", "'")
         elif len(value) >= 2 and value[0] == value[-1] == '"':
-            value = bytes(value[1:-1], "utf-8").decode("unicode_escape")
+            try:
+                value = json.loads(value)       # YAML's double quotes escape as JSON's do, for these
+            except ValueError:
+                value = value[1:-1]
         out.append(value)
     return out
 

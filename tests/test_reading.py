@@ -75,6 +75,10 @@ class SpecTest(unittest.TestCase):
             self.assertEqual((built.name, built.model), ("onnx", "ppocrv6_small"))
             built = reading.reader("onnx:/a/folder", settings=settings)
             self.assertEqual(built.model, "/a/folder")
+            # Settings given are the reader's, though no spec names a model.
+            own = Settings.from_env({"CONSTRUCTIVE_MEDIA_HOME": home, "CONSTRUCTIVE_MEDIA_MODEL_READING": "/b/folder"})
+            self.assertEqual(reading.reader(settings=own).model, "/b/folder")
+            self.assertEqual(reading.reader("onnx", settings=own).model, "/b/folder")
 
 
 @unittest.skipUnless(PICTURES, "needs numpy, pillow and scipy")
@@ -83,6 +87,8 @@ class ArithmeticTest(unittest.TestCase):
         from constructive_media.reading.onnx import characters, post_process
 
         self.assertEqual(characters(CHARACTERS), list("LONGSHRT") + ["'", ":"])
+        self.assertEqual(characters('PostProcess:\n  character_dict:\n  - "é"\n  - "\\u00e8"\n  - "\\""\n'),
+                         ["é", "è", '"'])
         self.assertEqual(post_process("PostProcess:\n  box_thresh: 0.45\n  thresh: 0.2\n  unclip_ratio: 1.4\n"
                                       "PreProcess:\n  thresh: 9\n"),
                          {"box_thresh": 0.45, "thresh": 0.2, "unclip_ratio": 1.4})
@@ -148,7 +154,10 @@ class ArithmeticTest(unittest.TestCase):
 
         right, left, below = box(200, 12, 300, 32), box(10, 10, 100, 30), box(10, 60, 300, 80)
         stamp = box(400, 0, 420, 200)            # taller than wide: written downwards, across every row
-        self.assertEqual(in_reading_order([stamp, below, right, left]), [left, right, below, stamp])
+        self.assertEqual(in_reading_order([stamp, below, right, left]), [[left, right], [below], [stamp]])
+        # A short box to the left of a taller one on the same row stays on that row.
+        tall, short = box(200, 8, 300, 40), box(10, 18, 100, 30)
+        self.assertEqual(in_reading_order([tall, short]), [[short, tall]])
 
 
 class StandIn:
@@ -228,6 +237,18 @@ class OnnxReaderTest(unittest.TestCase):
         self.assertTrue(0.0 <= top < 20 / 200 and 36 / 200 < top + tall < 80 / 200)
         self.assertLess(got.lines[1].box[0], got.lines[2].box[0])
         self.assertTrue(all(0.9 < line.confidence <= 1 for line in got.lines))
+
+    def test_a_line_read_too_unsurely_is_left_out_and_counted(self):
+        import numpy as np
+
+        page = self.picture((20, 20, 380, 36), (20, 80, 90, 96))
+        reader = self.reader()
+        unsure = StandIn(lambda tensor: recogniser(tensor) * np.array([1.0] + [0.4] * 9, dtype=np.float32))
+        reader._load()
+        reader._rec = unsure
+        got = reader.read(page)
+        self.assertEqual((got.text, got.lines), ("", ()))
+        self.assertEqual(got.notes, ("2 lines left out, read less surely than 0.5",))
 
     def test_a_blank_page_reads_as_nothing(self):
         got = self.reader().read(self.picture())
@@ -309,6 +330,23 @@ class PageServerTest(unittest.TestCase):
         self.assertFalse(got.cut_off)
         self.assertIsNone(got.lines[0].box)
 
+    def test_a_block_between_rules_that_is_not_a_models_front_matter_is_the_pages_own(self):
+        from constructive_media.reading.http import front_matter
+
+        self.assertEqual(front_matter("---\nInvoice total: $120\n---\nPaid"), ("---\nInvoice total: $120\n---\nPaid", ()))
+        self.assertEqual(front_matter("---\nrotation_correction: 90\n---\nWords"),
+                         ("Words", ("the page looks turned by 90 degrees",)))
+
+    def test_a_picture_is_sent_as_the_kind_its_bytes_say_whatever_its_name(self):
+        from constructive_media.reading.http import picture_kind
+
+        self.assertEqual(picture_kind(b"\xff\xd8\xff\xe0 a photograph"), "image/jpeg")
+        self.assertEqual(picture_kind(b"RIFF1234WEBPVP8 "), "image/webp")
+        self.assertIsNone(picture_kind(b"%PDF-1.4"))
+        self.page.write_bytes(b"%PDF-1.4 not a picture")
+        with self.assertRaises(ReadingError):
+            self.reader().read(self.page)
+
     def test_each_known_model_is_asked_its_own_way_and_any_other_plainly(self):
         from constructive_media.reading.http import PLAIN, prompt_for
 
@@ -368,6 +406,11 @@ class CommandTest(unittest.TestCase):
             with mock.patch("constructive_media.reading.reader", return_value=stand_in), \
                     contextlib.redirect_stdout(printed), contextlib.redirect_stderr(io.StringIO()):
                 self.assertEqual(main(["read", str(Path(folder) / "missing.png")]), 1)
+            # A reading cut off short fails the command, printed as JSON or not.
+            stand_in.read.return_value = Reading("again again", (), "http", "m", cut_off=True)
+            with mock.patch("constructive_media.reading.reader", return_value=stand_in), \
+                    contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(main(["read", str(page), "--json"]), 1)
 
 
 if __name__ == "__main__":

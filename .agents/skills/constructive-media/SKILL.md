@@ -659,7 +659,8 @@ media read page.png --reader http:mlx-community/olmOCR-2-7B-1025-mlx-8bit@http:/
 ```
 
 - The built-in reader (`onnx`) fetches its models once, then runs on the CPU
-  with no network. It never loops or drops a line, but it misreads characters
+  with no network. It never loops, and counts any line it left out as too
+  unsure in its notes, but it misreads characters
   (0 for O, S for $) and reads in rows, not columns.
 - A vision model reads far better and is served apart (`mlx_vlm.server` on a
   Mac, or Ollama): see `docs/ADAPTERS.md#reading`. Keep its server on
