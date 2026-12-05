@@ -99,6 +99,37 @@ class Planned(unittest.TestCase):
         with self.assertRaisesRegex(EditError, "a line's own source is a recording file"):
             plan("[source talk.mp4]\nA[start:1, end:2, source:take:panel-02]: one\n")
 
+    def test_a_video_given_in_place_of_the_source_is_named_from_where_the_command_runs(self):
+        import os
+
+        from constructive_media.shorts import edit
+
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder).resolve()
+            (root / "out").mkdir()
+            script = root / "out" / "short.conv"
+            script.write_text(HEAD + "[source talk.mp4]\nA[start:1, end:2]: one\n", encoding="utf-8")
+            here = os.getcwd()
+            os.chdir(root)
+            try:
+                given = edit.plan(script, video="talk.mp4", words=False)
+                written = edit.plan(script, words=False)
+            finally:
+                os.chdir(here)
+        self.assertEqual(Path(given["video"]), root / "talk.mp4")            # not out/talk.mp4
+        self.assertEqual(Path(written["video"]), root / "out" / "talk.mp4")  # a [source] is the script's
+
+
+class Together(unittest.TestCase):
+    def test_lines_count_by_how_long_they_are_so_one_stretch_reads_the_same_cut_in_pieces(self):
+        from constructive_media.shorts.edit import together
+
+        once = together([(-20.0, 10.0), (-30.0, 90.0)])
+        nine = together([(-20.0, 10.0)] + [(-30.0, 10.0)] * 9)
+        self.assertAlmostEqual(once, nine, places=6)
+        self.assertAlmostEqual(once, -27.2, places=1)           # the long quiet line counts for most of it
+        self.assertAlmostEqual(together([(-20.0, 3.0), (-26.0, 3.0)]), together([(-20.0, 1.0), (-26.0, 1.0)]))
+
 
 def clip(path: Path, colour: str, size: str, hertz: int, volume: float) -> Path:
     from constructive_media import ffmpeg
