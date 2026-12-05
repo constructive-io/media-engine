@@ -1500,16 +1500,16 @@ class Runner:
             self.state.save()
         self.give_back()
         self.page()
+        with self.state.lock:
+            unmade = not_made_told(list(self.state.jobs.values()))
+        if unmade:
+            self.log(unmade)                         # why each pick not made was not, counted
         done = self.done()
         if self.why_stopped.startswith("a STOP file"):
             (self.plan.folder / "STOP").unlink(missing_ok=True)       # done its work: the next run goes on
         self.log(f"stopped: {self.why_stopped}; {len(done)} cuts made")
-        with self.state.lock:
-            unmade = not_made(list(self.state.jobs.values()))
-        if unmade:
-            self.log(f"{sum(unmade.values())} not made: " + ", ".join(f"{n} {why}" for why, n in unmade.items()))
         return {"folder": str(self.plan.folder), "made": len(done), "why": self.why_stopped,
-                "page": str(self.plan.folder / "index.html"), "not_made": unmade}
+                "page": str(self.plan.folder / "index.html")}
 
     def reread(self) -> None:
         """The plan read again when its file has changed: its sources, weights, variations, budget and lock are
@@ -1939,7 +1939,10 @@ def run(plan_file: str | Path, folder: str | Path | None = None, *, workers: int
 
     if threading.current_thread() is threading.main_thread():
         signal.signal(signal.SIGTERM, stop)
-    return runner.go()
+    told = runner.go()
+    with runner.state.lock:
+        told["not_made"] = not_made(list(runner.state.jobs.values()))
+    return told
 
 
 def dry(plan_file: str | Path, folder: str | Path | None = None, count: int = 10) -> list[dict[str, Any]]:

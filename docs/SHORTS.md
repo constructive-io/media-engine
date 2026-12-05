@@ -943,7 +943,7 @@ What it does:
   it rests two minutes and picks on, as before. A plan of `convs` folders only has nothing to run dry of
   and waits for scripts until its budget.
 - **Why picks were not made is counted.** Each pick not made keeps a `reason` in `jobs.json`, and the
-  page's first line, the last line of `run.log` and the command's answer (`not_made`) count them: `its
+  page's first line, a line at the end of `run.log` and the command's answer (`not_made`) count them: `its
   stretch is cut already`, `the same as another cut`, `the same reel again`, `too little left to ask about`,
   `no sentence left to open on`, `every sentence left is too long`, `the model answered nothing`, `the model
   chose nothing`, `the model's answer could not be read`, `the model spent its tokens thinking`, `the
