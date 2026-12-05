@@ -469,10 +469,25 @@ HOST[start:4:54, end:4:58]: Wow.
 ```
 
 The file is found from the script's folder, and its start is the recording's start: a line at 4:24.29 is heard
-from 4:24.29 in it. `under:` is from -60 to 0, and left out the recording's own sound is not heard at all. A new
+from 4:24.29 in it. A file that started later, as a sound desk's recording often does, says where with `at:`
+(seconds or m:ss, a minus for one started before the recording): with `[sound desk.wav at:1:02.5]` a line at
+4:24.29 is heard from 3:21.79 in it. A line the file does not reach is said in the notes and heard silent.
+`under:` is from -60 to 0, and left out the recording's own sound is not heard at all. A new
 `[source]` is heard as itself again. The render says what each line was heard through. Each is cut, faded at
-the joins and made as loud as `[output loud:]` together, as any short's sound is. In a take, the microphones
-are its own recordings: `[sound LAV2]` (below).
+the joins and made as loud as `[output loud:]` together, as any short's sound is.
+
+In a take, the microphones are its own recordings: `[sound LAV2]` (below). A file of sound is laid on the take's
+timeline (`at:` in take time), and what plays under it is each line's own microphone, as `[sound best]` would
+choose it:
+
+```
+[source take:panel-01]
+[sound ../cleaned/desk.wav at:-62.5 under:-14]     # the desk's mix, started before the primary; the lavs under it
+```
+
+There a file named with `under:` or `at:` ends with a sound file's ending (`.wav`, `.mp3`, `.flac`, `.m4a`, …) or is
+a path, so it is not taken for a recording's label; one named with neither is a file when it is named so and is
+beside the script, and otherwise a recording of the take.
 
 ### Several recordings in one short
 
@@ -563,6 +578,7 @@ captions, over them and under the name cards.
 | colour by hand | `[grade contrast:1.1 saturation:1.2 brightness:0.03 warmth:0.2]`; 1 (or 0) leaves each as it is |
 | one camera of a take, or one line | `[grade log camera:WIDE]`, `[grade off camera:SCREEN]`; `grade:off`, `grade:log` or `grade:warm.cube` on a line |
 | hear cleaned voices or a stem instead | `[sound ../cleaned/mix.wav under:-14]`: the file on the recording's timeline, its own sound 14 dB under; `[sound best]` its own again |
+| a file of sound that starts later than the recording | `[sound desk.wav at:1:02.5]` (`at:-3` for one started sooner); in a take, take time |
 | cut from several recordings | `[source ../talk.mp4]` again where the lines change recording; captions and loudness run across the whole short |
 | one line from another recording | `source:../interview.mp4` on the line; the lines after it from the `[source]` before it |
 | the size and loudness | `[output 1:1 loud:-16]` |

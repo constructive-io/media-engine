@@ -402,7 +402,10 @@ def _say(told: dict[str, Any], *, notes: bool) -> None:
               f"heard through {heard['sound']} ({heard['sound_why']})")
     for dubbed in told.get("dubbed", []):
         print(f"  line {dubbed['line']} ({dubbed['who']}): heard through {dubbed['sound']}"
-              + (f", its own sound {-dubbed['under']:g} dB under" if dubbed.get("under") is not None else ""))
+              + (f", laid from {_clock(dubbed['at'])}" if dubbed.get("at") and dubbed["at"] > 0 else "")
+              + (f", laid from {dubbed['at']:g} s" if dubbed.get("at") and dubbed["at"] < 0 else "")
+              + (f", {dubbed.get('own') or 'its own sound'} {-dubbed['under']:g} dB under"
+                 if dubbed.get("under") is not None else ""))
     for line in told.get("unsaid", []):
         print(f"  line {line['line']}: shown and not said, check it reads right: " + ", ".join(line["words"]))
     for graded in told.get("graded", []):

@@ -1109,7 +1109,10 @@ media shorts sentences take:panel-01 --from 180 --to 340   # the numbered senten
   recording's own sound 14 dB under it (the room), found from the script's
   folder; `[sound best]` or a new `[source]` is the recording's own again. No
   need to mux the mix into a copy of the video first. The render prints what
-  each line was heard through. (In a take, `[sound LABEL]` instead.)
+  each line was heard through. A file that does not start where the recording
+  does takes `at:` (`[sound desk.wav at:1:02.5]`). In a take, `[sound LABEL]`
+  is one of its recordings, and a file of sound (named with its ending) is laid
+  on the take's timeline with each line's own microphone under it.
 - **One short from several recordings** (a recap: the opening, a talk, an
   interview): write `[source FILE]` again where the lines change recording,
   or `source:FILE` on one line for a single line from another recording.

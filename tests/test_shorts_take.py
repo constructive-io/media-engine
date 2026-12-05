@@ -255,6 +255,28 @@ class Made(unittest.TestCase):
         self.assertAlmostEqual(self.pitch(told["output"], 0.3), 880, delta=80)     # LAV1's own 3.8 s
         self.assertAlmostEqual(self.pitch(told["output"], 1.6), 1760, delta=120)   # its own 5.1 s
 
+    def test_a_file_of_sound_on_the_takes_timeline_with_the_lines_microphone_under_it(self):
+        import numpy as np
+
+        from constructive_media import ffmpeg
+
+        ffmpeg.run(ffmpeg.FFMPEG, "-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i",
+                   "aevalsrc='0.5*sin(2*PI*if(lt(t,3),500,1000)*t)':s=48000:d=6", self.root / "cleaned.wav")
+        # The file starts at take time 2: the line at 2.5-4.5 hears its own 0.5-2.5 s, the 500 Hz part.
+        told = self.render("[sound cleaned.wav at:2 under:-12]\nHOST[start:2.5, end:4.5]: one two\n")
+        self.assertEqual(told["dubbed"], [{"line": 10, "who": "HOST", "sound": "cleaned.wav", "under": -12, "at": 2.0,
+                                           "own": "LAV1"}])
+        self.assertIn("cleaned.wav", told["heard"][0]["sound"])
+        pcm = np.frombuffer(ffmpeg.run(ffmpeg.FFMPEG, "-v", "error", "-ss", "0.5", "-t", "1", "-i", told["output"],
+                                       "-ac", "1", "-ar", "48000", "-f", "f32le", "-", binary=True).stdout,
+                            dtype=np.float32)
+        spectrum = np.abs(np.fft.rfft(pcm * np.hanning(len(pcm))))
+        bins = np.fft.rfftfreq(len(pcm), 1 / 48000)
+        at = lambda hertz: float(spectrum[np.abs(bins - hertz) < 15].max())  # noqa: E731
+        self.assertGreater(at(500), at(1000) * 10)          # the file, from where it was laid
+        self.assertGreater(at(880), at(500) / 30)           # LAV1 (its own 3.5-5.5 s: 880 Hz) under it ...
+        self.assertLess(at(880), at(500) / 2)               # ... well under
+
     def test_shots_are_told_in_take_time(self):
         from .test_shorts import Finder
 

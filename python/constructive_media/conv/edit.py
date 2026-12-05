@@ -34,9 +34,10 @@ heard through:
     camera:LABEL        on a line: its camera
     [sound best]        each line heard through its speaker's own microphone (the default); `mix`, the take's
                         microphones mixed; or a LABEL, one recording
-    [sound FILE under:DB]
-                        outside a take: the lines after it heard through another file on the recording's
-                        timeline (cleaned voices, a stem), its own sound DB under it; `[sound best]` its own again
+    [sound FILE under:DB at:T]
+                        the lines after it heard through another file on the recording's (the take's) timeline
+                        (cleaned voices, a stem), starting at T on it, its own sound DB under it; `[sound best]` its
+                        own again
     sound:…             on a line: its sound
     mic:LABEL           on a character: the microphone they wore
     face:…              on a character: how to tell their face from the others, to follow them: a moment
@@ -91,7 +92,10 @@ _KEY_KEYS = ("follow", "zoom", "x", "y", "offset", "ease")
 _CAPTION_KEYS = ("font", "size", "colour", "accent", "box", "upper", "at", "shade")
 _NAME_KEYS = ("for", "at", "accent", "colour", "box", "font", "upper")
 _OVERLAY_KEYS = ("at", "size", "for", "opacity")
-_SOUND_KEYS = ("under",)
+_SOUND_KEYS = ("under", "at")
+#: A file of sound, as a take's `[sound]` names one to hear its lines through: a sound file's own ending, or a path.
+#: Anything else in a take is one of its recordings, by label.
+SOUND_FILE = re.compile(r"(\.(wav|mp3|flac|m4a|aac|aiff?|ogg|opus|caf)\Z)|/", re.IGNORECASE)
 #: A grade's knobs, and the values each takes: 1 (or 0) leaves the picture as it is.
 GRADE_KNOBS = {"contrast": (0, 3), "saturation": (0, 3), "brightness": (-1, 1), "warmth": (-1, 1)}
 _GRADE_KEYS = ("lut", *GRADE_KNOBS, "camera")
@@ -173,6 +177,14 @@ def _seconds(value: str) -> float:
             total = total * 60 + _float(part) if part.strip() else math.nan
         return total
     return _float(value)
+
+
+def _signed_seconds(value: str) -> float:
+    """Seconds or m:ss, with a minus before them for a moment before zero."""
+    said = value.strip()
+    if said.startswith("-"):
+        return -_seconds(said[1:])
+    return _seconds(said[1:] if said.startswith("+") else said)
 
 
 def _in_range(key: str, said: str, shown: str) -> float | str:
@@ -705,12 +717,12 @@ def _camera(said: str, wrong: Wrong) -> dict[str, Any] | None:
 
 
 def _sound(said: str, wrong: Wrong) -> dict[str, Any] | None:
-    """`[sound best|mix|LABEL]` in a take; outside one, `[sound FILE under:DB]` too (checked in `_gather`)."""
+    """`[sound best|mix|LABEL]` in a take; `[sound FILE under:DB at:T]` (checked in `_gather`)."""
     out: dict[str, Any] = {}
     named: list[str] = []
     for word in _words(said):
-        # The recording is the first word that isn't `under:`, a colon in its name or not.
-        found = None if not named and (_keyed(word) or ("",))[0] != "under" else _keyed(word)
+        # The recording is the first word that isn't `under:` or `at:`, a colon in its name or not.
+        found = None if not named and (_keyed(word) or ("",))[0] not in _SOUND_KEYS else _keyed(word)
         if not found:
             named.append(word)
             continue
@@ -719,8 +731,16 @@ def _sound(said: str, wrong: Wrong) -> dict[str, Any] | None:
             n = _number(value, -60, 0, "under", wrong)
             if n is not None:
                 out["under"] = n
+        elif key == "at":
+            # Where the file starts on the recording's timeline (the take's, in a take), before it with a minus.
+            at = _signed_seconds(value)
+            if math.isfinite(at):
+                out["at"] = _whole(at)
+            else:
+                wrong(f"`at:{value}` — where the file starts on the recording's timeline: seconds or m:ss, e.g. "
+                      "`at:12.5`, or `at:-3` for a file started before it")
         else:
-            wrong(f"`{key}:` isn't a sound option" + did_you_mean(key, _SOUND_KEYS) + " — use `under:`")
+            wrong(f"`{key}:` isn't a sound option" + did_you_mean(key, _SOUND_KEYS) + " — use `under:` or `at:`")
     if len(named) != 1 or not _file_name(named[0]):
         wrong(f"`[sound {said.strip()}]` — one recording at a time, e.g. `[sound best]`; quote a label with spaces"
               if len(named) > 1 else
@@ -909,15 +929,23 @@ def _gather(scene: dict[str, Any], problem: Callable[[dict[str, Any], str], None
             take = "take" in item["data"]
         if item["type"] == "mark" and not take and item["kind"] == "camera":
             problem(item, needs_take(f"[camera {item['data']['camera']}]"))
-        # Outside a take, `[sound FILE]` is a file of sound on the recording's timeline, and `[sound best]` the
-        # recording's own sound again; mixing microphones is a take's.
+        # `[sound FILE]` is a file of sound on the recording's timeline (the take's, in a take), and `[sound best]` the
+        # recording's own sound again; mixing microphones is a take's. In a take, a file with `under:` or `at:` is named
+        # by its ending or its path: a label is one of the take's own recordings, which take neither.
         if item["type"] == "mark" and item["kind"] == "sound":
             data = item["data"]
+            unfiled = data["sound"] in SOUNDS or (take and not SOUND_FILE.search(data["sound"]))
+            own = "the take's own sound" if take else "the recording's own sound"
+            named = (f"; `{data['sound']}` is read as a recording of the take: name a file of sound with its ending "
+                     "(`.wav`)") if take and data["sound"] not in SOUNDS else ""
             if not take and data["sound"] == "mix":
                 problem(item, needs_take("[sound mix]"))
-            elif "under" in data and (take or data["sound"] in SOUNDS):
-                problem(item, f"`under:{_n(data['under'])}` plays the recording's own sound under a file of sound, as in "
-                              "`[sound mix.wav under:-14]`" + ("; a take is heard through its own recordings" if take else ""))
+            elif "under" in data and unfiled:
+                problem(item, f"`under:{_n(data['under'])}` plays {own} under a file of sound, as in "
+                              "`[sound mix.wav under:-14]`" + named)
+            if "at" in data and unfiled:
+                problem(item, f"`at:{_n(data['at'])}` says where a file of sound starts on the "
+                              f"{'take' if take else 'recording'}'s timeline, as in `[sound mix.wav at:12.5]`" + named)
         if item["type"] == "mark" and not take and item["kind"] == "grade" and "camera" in item["data"]:
             problem(item, needs_take(f"camera:{item['data']['camera']}"))
         if item["type"] == "line":

@@ -45,6 +45,38 @@ class Planned(unittest.TestCase):
             made = edit.plan(script, shoot=shoot())
         self.assertEqual(made["clips"][0]["heard_as"], "best")
 
+    def test_at_says_where_the_file_starts_on_the_recordings_timeline(self):
+        from constructive_media.shorts import edit
+
+        with tempfile.TemporaryDirectory() as folder:
+            (Path(folder) / "desk.wav").write_bytes(b"")
+            script = Path(folder) / "short.conv"
+            script.write_text(HEAD + "[sound desk.wav at:1:02.5 under:-18]\nA[start:63, end:64]: one\n"
+                              "[sound desk.wav]\nA[start:64, end:65]: two\n", encoding="utf-8")
+            made = edit.plan(script, words=False)
+        self.assertEqual([c["dubbed"]["at"] for c in made["clips"]], [62.5, 0.0])
+
+    def test_in_a_take_a_file_of_sound_is_told_from_a_recording(self):
+        from constructive_media.shorts import edit
+
+        from .test_shorts_take import shoot
+
+        with tempfile.TemporaryDirectory() as folder:
+            for name in ("mix.wav", "stem.wav"):
+                (Path(folder) / name).write_bytes(b"")
+            script = Path(folder) / "short.conv"
+            script.write_text(HEAD.replace("[source talk.mp4]", "[source take:panel-01]")
+                              + "[sound mix.wav under:-12 at:-1]\nA[start:5, end:6]: one\n[sound LAV2]\n"
+                              "A[start:6, end:7]: two\n[sound stem.wav]\nA[start:7, end:8]: three\n"
+                              "[sound best]\nA[start:8, end:9]: four\n", encoding="utf-8")
+            made = edit.plan(script, shoot=shoot())
+        one, two, three, four = made["clips"]
+        self.assertEqual((Path(one["dubbed"]["file"]).name, one["dubbed"]["under"], one["dubbed"]["at"], one["heard_as"]),
+                         ("mix.wav", -12, -1.0, "best"))
+        self.assertEqual((two["dubbed"], two["heard"]["recording"].label), (None, "LAV2"))
+        self.assertEqual(Path(three["dubbed"]["file"]).name, "stem.wav")       # beside the script, and named so
+        self.assertIsNone(four["dubbed"])
+
     def test_a_file_of_sound_that_is_not_there_names_its_line(self):
         from constructive_media.shorts.edit import EditError
 
@@ -128,6 +160,41 @@ class Made(unittest.TestCase):
         self.assertTrue(any("mix.wav: turned down" in n for n in told["notes"]), told["notes"])
         # The voices over the room, as `under:` says, whether or not the file was turned down to even it.
         self.assertLess(abs(heard["both"] / heard["alone"] - 1), 0.4, heard)
+
+    def test_a_file_that_starts_later_is_heard_from_where_at_puts_it(self):
+        from constructive_media import ffmpeg
+        from constructive_media.shorts import edit
+
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            tone(root / "talk.mp4", 440, 4, picture=True)
+            # Its own first 2 s are one pitch, the rest another: where it is laid says which is heard.
+            ffmpeg.run(ffmpeg.FFMPEG, "-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i",
+                       "aevalsrc='0.5*sin(2*PI*if(lt(t,2),600,1200)*t)':s=48000:d=4", root / "desk.wav")
+            later, early = root / "later.conv", root / "early.conv"
+            later.write_text(HEAD + "[sound desk.wav at:1]\nA[start:1, end:3]: one\n", encoding="utf-8")    # its 0-2 s
+            early.write_text(HEAD + "[sound desk.wav at:-1]\nA[start:1, end:3]: one\n", encoding="utf-8")   # its 2-4 s
+            told = edit.render(later, root / "later.mp4")
+            edit.render(early, root / "early.mp4")
+            heard = {name: (strength(root / f"{name}.mp4", 600), strength(root / f"{name}.mp4", 1200))
+                     for name in ("later", "early")}
+        self.assertEqual(told["dubbed"], [{"line": 8, "who": "A", "sound": "desk.wav", "under": None, "at": 1.0}])
+        self.assertGreater(heard["later"][0], heard["later"][1] * 10)
+        self.assertGreater(heard["early"][1], heard["early"][0] * 10)
+
+    def test_a_line_the_file_does_not_reach_is_said_and_not_heard(self):
+        from constructive_media.shorts import edit
+
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            tone(root / "talk.mp4", 440, 4, picture=True)
+            tone(root / "desk.wav", 600, 1)
+            script = root / "short.conv"
+            script.write_text(HEAD + "[sound desk.wav at:0.5]\nA[start:0.6, end:1.4]: one\n[cut]\n"
+                              "A[start:2, end:3]: two\n", encoding="utf-8")
+            told = edit.render(script, root / "short.mp4")
+        self.assertTrue(any("line 10: desk.wav has no sound at 0:02.00-0:03.00 (it runs 0:00.50-0:01.50)" in n
+                            for n in told["notes"]), told["notes"])
 
 
 if __name__ == "__main__":
