@@ -22,7 +22,8 @@ Nothing is rendered: a person, or a runner, renders the ones chosen.
 A run can be stopped and started again: what is done is kept in `state.json`
 and is not done again, and a recording heard before is not heard again. It
 stops before the next recording when a file called `STOP` is in the output
-folder, or when the disk has less free than its floor. The order is the
+folder, or when the disk has less free than `stop_below` (a recording already
+here costs a few megabytes; the floor is for what is brought down). The order is the
 recordings already on this machine first, then those kept only in the cloud,
 smallest first; each group in an order shuffled by `seed`, so a run started
 again goes the same way.
@@ -71,6 +72,8 @@ STILLS = 3
 STILL_WIDTH = 480
 #: Room kept beside a recording being brought down from the cloud, on top of its size, in bytes.
 ROOM = 2 << 30
+#: Below this much free space, in GB, the run stops before the next recording, whatever it is.
+STOP_BELOW_GB = 10.0
 #: How often the lock folder is tried again, in seconds.
 LOCK_WAIT = 20.0
 
@@ -334,6 +337,7 @@ def scout_one(source: Path, out: Path, *, name: str, seconds: float, count: int,
 
 def run(roots: Sequence[str | Path], out: str | Path, *, skip: Sequence[str] = (), not_for_posting: Sequence[str] = (),
         shortest: float = 25.0, longest: float = 60.0, seed: int = 0, floor_gb: float = 45.0,
+        stop_below_gb: float = STOP_BELOW_GB,
         release: Sequence[str] | None = None, lock: str | Path | None = None, editor: Any = None,
         model: bool = True, limit: int | None = None, shortest_recording: float = SHORTEST_RECORDING,
         settings: Settings | None = None, say: Say = print) -> dict[str, Any]:
@@ -380,9 +384,9 @@ def run(roots: Sequence[str | Path], out: str | Path, *, skip: Sequence[str] = (
         if limit is not None and worked >= limit:
             told["stopped"] = "limit"
             break
-        if free(outdir) < floor:
+        if free(outdir) < stop_below_gb * (1 << 30):
             told["stopped"] = "floor"
-            say(f"stopped: less than {floor_gb:g} GB free")
+            say(f"stopped: less than {stop_below_gb:g} GB free")
             break
         cloud = hearings.online_only(path)
         was_cloud = bool(first_seen.get(str(path)))

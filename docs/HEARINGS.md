@@ -117,9 +117,10 @@ Nothing is rendered. A person, or a runner, renders the ones chosen.
 - **The order** is the recordings already on this machine first, then those kept only in the
   cloud, smallest first; each group shuffled by `--seed`, the same way each run.
 - **Stopping**: a file called `STOP` in the output folder stops it before the next recording;
-  so does less free space on the disk than `--floor` (45 GB by default).
+  so does less free space on the disk than `--stop-below` (10 GB by default). A recording
+  already on the machine costs only a few megabytes (its sound copy and stills).
 - **Files kept only in the cloud** are brought down by being read, one at a time, and only when
-  they fit above the floor; the rest are listed as left out. With `--release COMMAND`, the
+  they leave `--floor` free (45 GB by default); the rest are listed as left out. With `--release COMMAND`, the
   command is run with the path of each one brought down, once its sound copy and stills are
   made, to give its space back. Only a file that was kept only in the cloud when the run first
   saw it is ever released (`state.json` keeps which).

@@ -149,7 +149,8 @@ class Run(unittest.TestCase):
     def run_scout(self, **more):
         said: list[str] = []
         told = scout.run([self.footage], self.out, shortest=5.0, longest=13.0, shortest_recording=1.0,
-                         not_for_posting=["*/updates/*"], floor_gb=0.0, settings=self.settings, say=said.append,
+                         not_for_posting=["*/updates/*"], floor_gb=0.0, stop_below_gb=0.0, settings=self.settings,
+                         say=said.append,
                          **more)
         return told, said
 
@@ -204,7 +205,7 @@ class Run(unittest.TestCase):
         self.assertEqual((told["stopped"], told["done"]), ("STOP", 0))
         (self.out / "STOP").unlink()
         with mock.patch.object(scout, "free", return_value=0):
-            told = scout.run([self.footage], self.out, floor_gb=1.0, model=False, settings=self.settings,
+            told = scout.run([self.footage], self.out, stop_below_gb=1.0, model=False, settings=self.settings,
                              say=said.append)
         self.assertEqual(told["stopped"], "floor")
 
@@ -223,12 +224,22 @@ class Run(unittest.TestCase):
         self.assertTrue(state["online_at_start"][cloud])
         self.assertFalse(state["online_at_start"][str(self.footage / "event" / "talk.mp4")])
 
+    def test_below_the_floor_what_is_here_goes_on_and_nothing_is_brought_down(self):
+        cloud = str(self.footage / "updates" / "update.mp4")
+        with mock.patch.object(hearings, "online_only", side_effect=lambda path: str(path) == cloud), \
+                mock.patch.object(scout, "free", return_value=20 << 30):
+            told = scout.run([self.footage], self.out, shortest=5.0, longest=13.0, shortest_recording=1.0,
+                             floor_gb=45.0, stop_below_gb=10.0, model=False, settings=self.settings,
+                             say=lambda line: None)
+        self.assertEqual((told["done"], told["skipped"], told["stopped"]), (1, 1, None))
+
     def test_one_too_big_to_bring_down_above_the_floor_is_left_out(self):
         cloud = str(self.footage / "updates" / "update.mp4")
         with mock.patch.object(hearings, "online_only", side_effect=lambda path: str(path) == cloud), \
                 mock.patch.object(scout, "free", return_value=scout.ROOM + (1 << 30)):
             told = scout.run([self.footage], self.out, shortest=5.0, longest=13.0, shortest_recording=1.0,
-                             floor_gb=1.0, model=False, settings=self.settings, say=lambda line: None)
+                             floor_gb=1.0, stop_below_gb=0.0, model=False, settings=self.settings,
+                             say=lambda line: None)
         self.assertEqual((told["done"], told["skipped"]), (1, 1))
         state = json.loads((self.out / "state.json").read_text())
         self.assertIn("too big", state["recordings"][cloud]["why"])

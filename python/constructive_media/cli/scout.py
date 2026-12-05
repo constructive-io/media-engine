@@ -18,8 +18,9 @@ def register(commands: Any) -> None:
                     "with three stills. index.html in --out ranks every candidate from every recording, with what "
                     "to look out for: money talked of, something said off the record, footage not for posting. "
                     "Nothing is rendered. A run started again goes on where it stopped; put a file called STOP in "
-                    "--out to stop it before the next recording. Recordings kept only in the cloud are brought "
-                    "down one at a time, only when they fit above --floor, and given back with --release.",
+                    "--out to stop it before the next recording, as does less free space than --stop-below. "
+                    "Recordings kept only in the cloud are brought down one at a time, only when they fit above "
+                    "--floor, and given back with --release.",
     )
     command.add_argument("folders", nargs="+", metavar="folder", help="a folder to scout, or one recording")
     command.add_argument("--out", required=True, metavar="FOLDER",
@@ -36,8 +37,11 @@ def register(commands: Any) -> None:
                          help="leave out recordings shorter than this (60)")
     command.add_argument("--seed", type=int, default=0, help="the order recordings are gone through in (0)")
     command.add_argument("--floor", type=float, default=45.0, metavar="GB",
-                         help="the least free space to leave on the disk; the run stops below it, and brings "
-                              "nothing down from the cloud that would take it below (45)")
+                         help="the least free space to leave on the disk when bringing a recording down from "
+                              "the cloud: one that would take it below is left out (45)")
+    command.add_argument("--stop-below", type=float, default=10.0, metavar="GB",
+                         help="stop before the next recording when less than this is free (10); a recording "
+                              "already here costs a few megabytes")
     command.add_argument("--release", metavar="COMMAND",
                          help="a program run with the path of each recording brought down from the cloud, once its "
                               "sound and stills are made, to give its space back (only for files that were kept "
@@ -81,6 +85,7 @@ def run_scout(arguments: argparse.Namespace) -> int | None:
     told = scout.run(arguments.folders, arguments.out, skip=arguments.skip,
                      not_for_posting=arguments.not_for_posting, shortest=arguments.shortest,
                      longest=arguments.longest, seed=arguments.seed, floor_gb=arguments.floor,
+                     stop_below_gb=arguments.stop_below,
                      release=shlex.split(arguments.release) if arguments.release else None, lock=arguments.lock,
                      model=arguments.model, limit=arguments.limit, shortest_recording=arguments.shortest_recording,
                      say=lambda line: print(line, file=sys.stderr, flush=True))
