@@ -143,6 +143,7 @@ licensed ones are named. Each of them, with where it is published, is in
 | Silero VAD, which finds where the speech is | MIT | `transcription/whispercpp.py` |
 | D-FINE nano and small, trained on COCO | Apache-2.0 | `detection/onnx.py` |
 | RF-DETR nano, small and medium, trained on COCO | Apache-2.0 | `detection/onnx.py` |
+| OWLv2 base, which finds things by the names it is given | Apache-2.0 | `detection/words.py` |
 | torchvision's detection models, trained on COCO | BSD-3-Clause | chosen by name from torchvision |
 | WeSpeaker's CAM++, ResNet34 and ResNet221, trained on VoxCeleb | Apache-2.0 | `speakers/onnx.py` |
 | PaddlePaddle's PP-OCRv6, which finds lines of text and reads them | Apache-2.0 | `reading/onnx.py` |

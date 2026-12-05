@@ -709,6 +709,8 @@ media read scan.pdf scan.md               # every page, by every reader set, che
 media read scan.pdf scan.md --pages 3-5 --reader http:MAIN@URL --reader http:SECOND@URL2 --reader onnx
 media read scan.pdf scan.md --settle      # then a page (127.0.0.1:8792) to settle each disagreement, kept with who
 media eval reading --adapter onnx         # a reader scored on pages whose words are known (--pages FOLDER: your own)
+media eval detection --pictures marked/   # a detector scored on pictures whose things are known (a .txt beside each)
+media detect --find "tripod, microphone"   # look for things by name in the frames already searched (OWLv2)
 ```
 
 - `media read FILE OUT.md` takes a PDF's own text where it has some and reads
@@ -1069,6 +1071,13 @@ media shorts review out/ --report                     # the keep rate of the top
   round with a new seed when the sources are picked over, starts nothing new while
   the disk is under `free_gb` (stopping if that lasts `floor_wait_min`) or memory
   under `memory_gb`, stops at its budget or when `touch FOLDER/STOP`, and never reads a file kept only in the cloud.
+  A take is heard through its microphones, never silently through a camera's own sound: a take whose
+  microphone is kept only in the cloud is left out (said in run.log and on the page) unless `[run]
+  fetch_cloud = true` (brought down, given back when the run stops) or `camera_sound = "allow"`; a cut with
+  a line heard through a camera in a take with microphones is warned of and scored down. Before a run, check
+  `media takes NAME`: a microphone `not placed` is not heard until `media sync NAME` places it. A script in
+  a `convs` folder cut from one camera of a take with microphones is made from the take, heard through them,
+  unless it says what it is heard through itself (`[sound …]`, `sound:`) or names another file (`source:`).
   `index.html`/`index.md` there rank the cuts (3 stills, length, source, the
   editor's reasons and 1–10 rating, the warnings); `--dry-run --count 20` shows
   what it would draw. `[run] encoder = "auto"` and `hardware = true` (also

@@ -72,7 +72,17 @@ are not named here.
 | `rfdetr_small` | RF-DETR small, trained on COCO: finds more than either D-FINE, at about a third of the speed of the fastest | Apache-2.0 | [onnx-community/rfdetr_small-ONNX](https://huggingface.co/onnx-community/rfdetr_small-ONNX) |
 | `rfdetr_medium` | RF-DETR medium, trained on COCO: finds the most, at about a quarter of the speed of the fastest | Apache-2.0 | [onnx-community/rfdetr_medium-ONNX](https://huggingface.co/onnx-community/rfdetr_medium-ONNX) |
 
-The second detection adapter, `torchvision`, takes any detection model
+`detection/words.py` finds things by the names it is given.
+[OWLv2](https://huggingface.co/google/owlv2-base-patch16-ensemble) is published
+by Google under Apache-2.0. The files are that model exported to ONNX, with the
+vocabulary it was published with; the page they are published at names the
+model and states no license of its own.
+
+| Name | What it is | License | Published at |
+| --- | --- | --- | --- |
+| `owlv2_base` (default) | OWLv2 base: finds things by the names it is given, at about a picture a second on a CPU | Apache-2.0 | [onnx-community/owlv2-base-patch16-ensemble-ONNX](https://huggingface.co/onnx-community/owlv2-base-patch16-ensemble-ONNX) |
+
+The other detection adapter, `torchvision`, takes any detection model
 [torchvision](https://github.com/pytorch/vision) knows by name, such as
 `fasterrcnn_resnet50_fpn_v2` (its default here) or
 `fasterrcnn_mobilenet_v3_large_320_fpn`. torchvision is BSD-3-Clause and

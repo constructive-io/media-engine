@@ -10,6 +10,7 @@ import unittest
 from pathlib import Path
 
 from constructive_media.detection import onnx as detection
+from constructive_media.detection import words
 from constructive_media.faces import onnx as faces
 from constructive_media.reading import onnx as reading
 from constructive_media.speakers import onnx as speakers
@@ -26,6 +27,8 @@ def known():
         yield name, model.summary, model.license, model.file.url
     for name, model in detection.KNOWN.items():
         yield name, model.summary, model.license, model.files[detection.WEIGHTS].url
+    for name, model in words.KNOWN.items():
+        yield name, model.summary, model.license, model.files[words.WEIGHTS].url
     for name, model in speakers.KNOWN.items():
         yield name, model.summary, model.license, model.weights.url
     for name, (summary, license, remote) in faces.PARTS.items():
@@ -44,9 +47,9 @@ class ModelList(unittest.TestCase):
         self.assertEqual(sorted(listed), sorted(name for name, *_ in known()))
 
     def test_the_defaults_are_marked(self):
-        for module in (transcription, detection, speakers, reading):
+        for module in (transcription, detection, words, speakers, reading):
             self.assertIn(f"| `{module.DEFAULT_MODEL}` (default) |", PAGE)
-        self.assertEqual(PAGE.count("(default) |"), 4)
+        self.assertEqual(PAGE.count("(default) |"), 5)
 
     def test_only_licenses_the_rule_allows_are_known_by_name(self):
         for name, _, license, url in known():

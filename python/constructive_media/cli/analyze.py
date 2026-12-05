@@ -31,6 +31,10 @@ def register(commands: Any) -> None:
     command.add_argument("--confidence", type=float, default=0.35,
                          help="the least sure a detection may be (default %(default)s)")
     command.add_argument("--adapter", help="the detection adapter to use")
+    command.add_argument("--find", metavar="NAMES",
+                         help="look for these things by name, with commas between (\"tripod, traffic cone\"), "
+                              "with a detector that takes names, in the frames already searched; what is found "
+                              "is kept beside what was found before")
     command.set_defaults(run=run_detect)
 
 
@@ -62,6 +66,20 @@ def run_detect(arguments: argparse.Namespace) -> None:
     from ..detection import detector
     from ..video import analyze
 
+    if arguments.find is not None:
+        from ..detection import finder as finder_for
+        from ..detection.words import names
+
+        things = names(arguments.find)
+        if not things:
+            raise SystemExit("media: --find takes the names of things to look for, with commas between")
+        looking = finder_for(things, arguments.adapter)
+        looked, found, left = analyze.find(things, arguments.match, arguments.confidence, detector=looking)
+        print(f"{looked} frames searched for {', '.join(things)} with {looking.name} ({looking.model}): "
+              f"{found} found")
+        if left:
+            print(f"{left} frames are of shots not searched yet and were left: run `media detect` on them first")
+        return
     finder = detector(arguments.adapter)
     count = analyze.detect(arguments.match, arguments.confidence, detector=finder)
     print(f"{count} frames searched with {finder.name} ({finder.model})")

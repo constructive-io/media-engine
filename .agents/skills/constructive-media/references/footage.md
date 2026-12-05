@@ -155,7 +155,10 @@ For footage of people talking, the whole way from files to a cut is:
 --switch`, `media render`, `media export`. Run `media sync` before assembling,
 and read what it says: a cut is only seen through cameras and heard through
 microphones that `sync` placed, so a take with one recording placed gives a
-cut with one angle and that camera's own sound. When a take has a recorder
+cut with one angle and that camera's own sound. A camera's own sound hears the
+room: in a take with microphones it is used only for a line none was recording,
+with a warning, and a microphone kept only in the cloud or not placed makes a
+short's line refuse it (`camera_sound="allow"` to accept it). When a take has a recorder
 that ran the whole time, make it the primary (`media take NAME --primary
 RECORDING`), so every camera is measured against it.
 

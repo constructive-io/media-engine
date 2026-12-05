@@ -15,6 +15,25 @@ from .. import adapters
 from ..settings import Settings
 
 
+#: One name for a thing, whatever a model calls it: the names COCO gives its classes.
+#: Models published with older names for six of them answer with these, so what is
+#: found can be asked for by one name whichever model found it.
+COMMON = {
+    "aeroplane": "airplane",
+    "diningtable": "dining table",
+    "motorbike": "motorcycle",
+    "pottedplant": "potted plant",
+    "sofa": "couch",
+    "tvmonitor": "tv",
+}
+
+
+def common(label: str) -> str:
+    """The name a thing goes by here: lower case, and the one name of `COMMON`."""
+    label = " ".join(label.lower().split())
+    return COMMON.get(label, label)
+
+
 @dataclass(frozen=True)
 class Detection:
     """One thing found in one frame."""
@@ -55,6 +74,37 @@ class Detector(Protocol):
         ...
 
 
+@runtime_checkable
+class Finder(Detector, Protocol):
+    """A detector that looks for what it is told to, by name, in place of a fixed list of classes."""
+
+    #: What it is looking for.
+    things: tuple[str, ...]
+
+    def looking_for(self, things: Sequence[str]) -> Finder:
+        """This detector, looking for other things."""
+        ...
+
+
 def detector(name: str | None = None, *, settings: Settings | None = None) -> Detector:
     """The chosen detector, or the configured default."""
     return adapters.get("detection", name, settings=settings)
+
+
+def finder(things: Sequence[str], name: str | None = None, *, settings: Settings | None = None) -> Finder:
+    """A detector looking for `things` by name: the one named or configured if it can, else the built-in `words`."""
+    if name is None:
+        chosen = (settings or Settings.from_env()).adapter("detection")
+        try:
+            configured = adapters.get("detection", chosen, settings=settings) if chosen else None
+        except adapters.AdapterError:
+            configured = None
+        made = configured if isinstance(configured, Finder) else adapters.get("detection", "words", settings=settings)
+    else:
+        made = adapters.get("detection", name, settings=settings)
+        if not isinstance(made, Finder):
+            raise adapters.AdapterError(
+                f"the detection adapter {name!r} finds the classes it was trained on, not things by name; "
+                "`words` does"
+            )
+    return made.looking_for(things)
