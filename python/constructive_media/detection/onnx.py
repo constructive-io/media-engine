@@ -26,7 +26,7 @@ from typing import Any
 from .. import runtime
 from ..models import ModelError, Remote, fetch
 from ..settings import Settings
-from . import Detection
+from . import Detection, common
 
 DEFAULT_MODEL = "dfine_n"
 INPUT_SIZE = 640
@@ -187,7 +187,7 @@ class OnnxDetector:
             labels = config.get("id2label")
             if not labels:
                 raise ModelError(f"{folder / CONFIG} names no labels (it has no id2label)")
-            self._labels = {int(index): label for index, label in labels.items()}
+            self._labels = {int(index): common(label) for index, label in labels.items()}
             self._size, self._normalized = self._preparation(folder, config)
             session = runtime.session(folder / WEIGHTS, self.device)
             outputs = {output.name for output in session.get_outputs()}
