@@ -104,14 +104,14 @@ Beside `OUT.md`, the folder `OUT.checks/` holds:
 ## Settling what they disagree on
 
 ```sh
-media read lease.pdf lease.md --settle     # read, then serve the page at http://127.0.0.1:8792/
+media read scan.pdf scan.md --settle     # read, then serve the page at http://127.0.0.1:8792/
 ```
 
 The page shows each disagreement still to look at, with its crop of the page,
 what the main and the second reader read, and a box for what the page says
 when neither is right. Your name is asked once and kept with every choice.
 A choice is kept (in `media_image.reading_choices`, or the work folder) and
-put into `lease.md` at once, and again each time the document is read, for as
+put into `scan.md` at once, and again each time the document is read, for as
 long as the readers read that place the same way. The report then lists it as
 settled by that person. A choice that cannot be placed (the words around it
 are not found once and once only) is kept and said, for you to put in by hand.

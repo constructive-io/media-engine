@@ -208,10 +208,10 @@ describe('reading choices', () => {
     const choose = (chosen: string) =>
       pg.query(
         `INSERT INTO media_image.reading_choices (page, main, second, before, after, chosen, chosen_by)
-         VALUES ('p', 'lease', 'least', 'at', 'thirty', $1, 'a reviewer')`, [chosen]
+         VALUES ('p', 'from', 'form', 'the', 'within', $1, 'a reviewer')`, [chosen]
       );
-    await choose('lease');
-    await expect(choose('least')).rejects.toThrow();
+    await choose('from');
+    await expect(choose('form')).rejects.toThrow();
   });
 
   it('refuses a choice nobody made', async () => {

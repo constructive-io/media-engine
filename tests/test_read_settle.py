@@ -19,7 +19,7 @@ from constructive_media.reading.store import DatabaseStore, FileStore
 from tests.support import DatabaseTest, settings_in
 
 HAVE_PIL = importlib.util.find_spec("PIL") is not None
-MAIN = "SECTION 2\nNotice at lease thirty (30) days, before the meeting."
+MAIN = "SECTION 2\nReturn the from within ten days, before the meeting."
 
 
 class Stand:
@@ -35,10 +35,10 @@ class Stand:
 
 class SettleTextTest(unittest.TestCase):
     def test_a_word_is_put_as_settled_in_the_text_as_it_was_written(self):
-        main = Reading("**Section 2** Notice at lease thirty (30) days, before the meeting.")
-        (difference,) = check.compare(main, Reading("**Section 2** Notice at least thirty (30) days, before the meeting."), {})
-        self.assertEqual(check.settle(main.text, difference, "lease,"),
-                         "**Section 2** Notice at lease, thirty (30) days, before the meeting.")
+        main = Reading("**Section 2** Return the from within ten days, before the meeting.")
+        (difference,) = check.compare(main, Reading("**Section 2** Return the form within ten days, before the meeting."), {})
+        self.assertEqual(check.settle(main.text, difference, "form,"),
+                         "**Section 2** Return the form, within ten days, before the meeting.")
 
     def test_a_word_one_reader_left_out_is_put_back_where_it_was(self):
         main = Reading("one two four five six")
@@ -46,10 +46,10 @@ class SettleTextTest(unittest.TestCase):
         self.assertEqual(check.settle(main.text, difference, "three"), "one two three four five six")
 
     def test_a_place_that_is_found_twice_or_not_at_all_is_left_alone(self):
-        twice = "at lease thirty days. at lease thirty days."
-        difference = check.Difference("lease", "least", "at", "thirty days.")
-        self.assertIsNone(check.settle(twice, difference, "least"))
-        self.assertIsNone(check.settle("nothing like it", difference, "least"))
+        twice = "the from within ten days. the from within ten days."
+        difference = check.Difference("from", "form", "the", "within ten")
+        self.assertIsNone(check.settle(twice, difference, "form"))
+        self.assertIsNone(check.settle("nothing like it", difference, "form"))
 
 
 class Settled(unittest.TestCase):
@@ -68,8 +68,8 @@ class Settled(unittest.TestCase):
 
     def read(self):
         made = [Stand("http", "main", MAIN),
-                Stand("http", "second", MAIN.replace("lease", "least")),
-                Stand("onnx", "small", "SECTION 2\nNotice at lease thirty", boxes=True)]
+                Stand("http", "second", MAIN.replace("from", "form")),
+                Stand("onnx", "small", "SECTION 2\nReturn the from within", boxes=True)]
         return document.read(self.page, self.folder / "doc.md", readers=["a", "b", "c"], settings=self.settings,
                              built=made, kept=self.kept)
 
@@ -77,11 +77,11 @@ class Settled(unittest.TestCase):
         told = self.read()
         self.assertEqual(told["to_look_at"], 1)
         (difference,) = told["done"][0].checked.differences
-        self.kept.choose(told["done"][0].page.key, difference.told, "least", "a reviewer")
+        self.kept.choose(told["done"][0].page.key, difference.told, "form", "a reviewer")
         told = self.read()
         self.assertEqual((told["to_look_at"], told["chosen"]), (0, 1))
-        self.assertIn("Notice at least thirty", (self.folder / "doc.md").read_text())
-        self.assertIn("Settled by people: `least` where the main read `lease` and the second `least` (a reviewer)",
+        self.assertIn("Return the form within", (self.folder / "doc.md").read_text())
+        self.assertIn("Settled by people: `form` where the main read `from` and the second `form` (a reviewer)",
                       (self.folder / "doc.checks" / "report.md").read_text())
 
     def test_the_page_lists_what_to_settle_and_keeps_and_places_a_choice(self):
@@ -100,18 +100,18 @@ class Settled(unittest.TestCase):
         url = f"http://127.0.0.1:{server.server_address[1]}"
         page = urllib.request.urlopen(url + "/").read().decode()
         self.assertIn("1 disagreements to settle", page)
-        self.assertIn("Second: least", page)
+        self.assertIn("Second: form", page)
 
         def ask(body):
             request = urllib.request.Request(url + "/choose", data=json.dumps(body).encode(),
                                              headers={"Content-Type": "application/json"})
             return json.loads(urllib.request.urlopen(request).read())
 
-        self.assertIn("error", ask({"n": 0, "chosen": "least", "by": " "}))
-        self.assertEqual(ask({"n": 0, "chosen": "least", "by": "a reviewer"}), {"ok": True, "placed": True})
-        self.assertIn("Notice at least thirty", (self.folder / "doc.md").read_text())
+        self.assertIn("error", ask({"n": 0, "chosen": "form", "by": " "}))
+        self.assertEqual(ask({"n": 0, "chosen": "form", "by": "a reviewer"}), {"ok": True, "placed": True})
+        self.assertIn("Return the form within", (self.folder / "doc.md").read_text())
         (kept,) = self.kept.choices(self.read()["done"][0].page.key)
-        self.assertEqual((kept["chosen"], kept["by"]), ("least", "a reviewer"))
+        self.assertEqual((kept["chosen"], kept["by"]), ("form", "a reviewer"))
         with self.assertRaises(urllib.error.HTTPError):
             urllib.request.urlopen(url + "/../doc.md")
 
@@ -126,11 +126,11 @@ class Settled(unittest.TestCase):
 class DatabaseChoicesTest(DatabaseTest):
     def test_a_choice_is_kept_in_the_database_with_who_made_it(self):
         kept = DatabaseStore()
-        told = {"main": "lease", "second": "least", "before": "at", "after": "thirty"}
-        kept.choose("p:1", told, "least", "a reviewer")
-        kept.choose("p:1", told, "lease", "another reviewer")
+        told = {"main": "from", "second": "form", "before": "the", "after": "within"}
+        kept.choose("p:1", told, "form", "a reviewer")
+        kept.choose("p:1", told, "from", "another reviewer")
         (found,) = kept.choices("p:1")
-        self.assertEqual((found["chosen"], found["by"]), ("lease", "another reviewer"))
+        self.assertEqual((found["chosen"], found["by"]), ("from", "another reviewer"))
 
 
 class ReadingEvalTest(unittest.TestCase):

@@ -285,15 +285,15 @@ def run(
 #: wrong (sums of money, dates, section numbers, a table, small print), with nothing in them that is anyone's.
 PAGES: tuple[str, ...] = (
     "SECTION 4.2 Assessments\n"
-    "Each Owner shall pay the regular assessment of $412.50 on the first day of each month.\n"
+    "Each member shall pay a monthly fee of $412.50 on the first day of each month.\n"
     "A late charge of $25.00 applies to any payment received after the 15th day.\n"
-    "Notice shall be given at least thirty (30) days before any change takes effect.",
+    "Notice shall be given at least ten days before any change takes effect.",
     "TABLE OF SHARES\n"
-    "Unit  Area  Share\n"
-    "101   889   9.98\n"
-    "102   872   9.79\n"
-    "103   1,069   12.00\n"
-    "TOTAL   2,830   31.77",
+    "Room  Area  Share\n"
+    "A   250   25.00\n"
+    "B   300   30.00\n"
+    "C   2,450   45.00\n"
+    "TOTAL   3,000   100.00",
     "Minutes of the meeting held on March 3, 2025\n"
     "Present: the chair, the treasurer and four members.\n"
     "The budget of $18,240 for the year was approved by a vote of 5 to 1.\n"
