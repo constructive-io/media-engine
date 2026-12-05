@@ -30,10 +30,10 @@ repository, under its own license.
 | Package | License | Used for | Installed by |
 | --- | --- | --- | --- |
 | `pg8000` | BSD-3-Clause | The PostgreSQL driver | the core |
-| `numpy` | BSD-3-Clause | Arithmetic on pixels and on sound | `[video]`, `[detection]`, `[speakers]`, `[audio]` |
-| `scipy` | BSD-3-Clause | Resampling and reading sound for `media fillers` | `[audio]` |
-| `pillow` | MIT-CMU | Reading image files; drawing captions | `[detection]`, `[captions]` |
-| `onnxruntime` | MIT | Running the default detector and the speaker models | `[detection]`, `[speakers]` |
+| `numpy` | BSD-3-Clause | Arithmetic on pixels and on sound | `[video]`, `[detection]`, `[speakers]`, `[audio]`, `[reading]` |
+| `scipy` | BSD-3-Clause | Resampling and reading sound for `media fillers`; finding the lines on a page | `[audio]`, `[reading]` |
+| `pillow` | MIT-CMU | Reading image files; drawing captions; cutting out the lines of a page | `[detection]`, `[captions]`, `[reading]` |
+| `onnxruntime` | MIT | Running the default detector, the speaker models and the built-in reader | `[detection]`, `[speakers]`, `[reading]` |
 | `torch`, `torchvision` | BSD-3-Clause | The second detector | `[torchvision]` |
 | `onnx` | Apache-2.0 | Building a small model in the tests | `[test]` |
 
@@ -89,6 +89,7 @@ Left out on purpose, each replaced by something that meets the rule:
 | `pedalboard` | GPL-3.0 | The `effects` slot, with `ffmpeg` behind it |
 | `num2words` | LGPL | The number words in `speech/numerals.py` |
 | `phonemizer-fork`, `espeakng-loader` | GPL-3.0 | The reader of unknown words in `speech/sounding.py` |
+| RapidOCR, and PaddleOCR's own Python package | They bring OpenCV | PP-OCR's models run through ONNX Runtime, with the lines found and cut out by numpy, scipy and pillow in `reading/onnx.py` |
 
 Binary wheels are built by their own projects and can bundle more than the
 package's own code. Two things worth knowing before you redistribute an
@@ -134,6 +135,7 @@ licensed ones are named. Each of them, with where it is published, is in
 | D-FINE nano and small, trained on COCO | Apache-2.0 | `detection/onnx.py` |
 | torchvision's detection models, trained on COCO | BSD-3-Clause | chosen by name from torchvision |
 | WeSpeaker's CAM++, ResNet34 and ResNet221, trained on VoxCeleb | Apache-2.0 | `speakers/onnx.py` |
+| PaddlePaddle's PP-OCRv6, which finds lines of text and reads them | Apache-2.0 | `reading/onnx.py` |
 
 Weights are trained on datasets that carry terms of their own. Whether those
 matter for your use is yours to decide.

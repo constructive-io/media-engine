@@ -29,6 +29,7 @@ from ..highlights import HighlightError
 from ..libraries import LibraryError
 from ..lipsync import LipSyncError
 from ..visuals import VisualsError
+from ..reading import ReadingError
 from ..render import RenderError
 from ..vim3d.writing import SceneWriteError
 from ..models import ModelError
@@ -46,11 +47,11 @@ from ..talk import TalkError
 from ..text import TextError
 from ..transcription import TranscriptionError
 from . import analyze, cut, edit, init, libraries, library, listen, measure, scripts, speech, stage, system, takes
-from . import captions, evals, fillers, generate, highlights, microphones, photos, record, reframe, reel, shorts, talk
+from . import captions, evals, fillers, generate, highlights, microphones, photos, read, record, reframe, reel, shorts, talk
 from ..shorts import ShortsError
 from ..reel import ReelError, ScoutError, ScriptError
 
-GROUPS = (library, photos, analyze, listen, measure, takes, microphones, edit, cut, scripts, speech, talk, stage, generate,
+GROUPS = (library, photos, read, analyze, listen, measure, takes, microphones, edit, cut, scripts, speech, talk, stage, generate,
           libraries, record, evals, fillers, captions, reframe, highlights, shorts, reel, init, system)
 
 
@@ -77,7 +78,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         return arguments.run(arguments) or 0
     except (AdapterError, BrowserError, CaptionError, CleanError, ConvError, DatabaseError, DenoiseError, EditError, FaceError, FfmpegError,
-            GenerateError, LaughterError, LibraryError, LipSyncError, ModelError, OrganizeError, PhotoError, ReframeError, ScaffoldError, SeparationError,
+            GenerateError, LaughterError, LibraryError, LipSyncError, ModelError, OrganizeError, PhotoError, ReadingError, ReframeError, ScaffoldError, SeparationError,
             SettingsError, SpeakerError, SpeechError, StageError, TakeError, TalkError, TextError,
             HighlightError, TranscriptionError, UpkeepError, VisualsError, RenderError, SceneWriteError,
             ShortsError, ReelError, ScoutError, ScriptError) as error:

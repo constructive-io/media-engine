@@ -34,6 +34,7 @@ that does the job.
 | `browser` | a page opened, watched and printed | `chrome` |
 | `visuals` | a moving picture drawn in time with a recording | `vim3d` |
 | `render` | a scene file made into numbered frames | `vim3d` |
+| `reading` | the words on a page or a frame, line by line | `onnx`, `http` |
 
 Slots fill in as the engine lands; see the [roadmap](./ROADMAP.md). `media adapters`
 lists what is installed on your machine, built in and plugged in.
@@ -109,6 +110,7 @@ What an adapter must do is set by its slot:
 | `lip_sync` | `constructive_media.lipsync.Syncer` | `sync(video, speech, target)` writes `video` to `target`, an MP4 file, with the mouth of the face in it saying `speech`, and returns where it wrote it. The picture runs as long as the speech; sound in what it writes is ignored. Its `name` and `model` are printed beside what it made |
 | `visuals` | `constructive_media.visuals.Visualizer` | `draw(channels, target, fps=, width=, height=, scene=)` writes a silent MP4 to `target` with one frame for each value in `channels` (`loudness`, `bass`, `mid`, `treble`, `onset`, `travel`, all as long as each other), and returns where it wrote it. `scene` is a file in the adapter's own words, or none for its own. The engine lays the recording under it. Its `name` and `model` are printed beside what it made |
 | `render` | `constructive_media.render.Renderer` | `render(job, engine=, frames=)` writes the frames of `job.scene` from the first to the last of `frames` (both rendered; None for the scene's own range) as `job.frame_path(n)`, numbered by the scene's own frame numbers, and returns each frame it wrote (`Rendered`: frame, path, seconds) and notes in words. It says the scene files it reads (`kinds`), its `engines` (the default first), the `formats` it writes and its `limits`, and raises `RenderError(code, message, frame)` when it cannot. One that reads a scene another cannot may also `export(scene, target, frames=, fps=, aspect=, channels=)` it as a `.glb`, which makes it a bridge |
+| `reading` | `constructive_media.reading.Reader` | `read(image)` returns a `Reading`: the text in the order it was read, and its lines, each with its box (left, top, width and height as shares of the picture) and a confidence from 0 to 1 when the reader can tell, else None. `cut_off` is true when it stopped for want of room, as a model in a loop does. Its `name`, `model` and `recipe` (anything else that shapes what it reads, such as a prompt) are kept beside every reading |
 | `effects` | `constructive_media.effects.EffectBackend` | `apply(source, target, effects)` writes the audio with the effects applied, and answers a WAV file of floats with one, so a track that passes full scale on its way into a mix is not clipped. It may also say how long its effects ring, with `ring(effects)`, and a mix leaves that much room |
 | `image`, `video`, `audio` | `constructive_media.generate.Maker` | `make(request, target)` writes the picture, the piece of video or the sound a request describes to `target`. Its `name` and `model` go on record beside what it made. It may say what a request costs, with `price(request)`. One that asks a service and is answered later has `submit(request)`, `poll(job)` and `fetch(job, target)` in place of `make` (`constructive_media.generate.Later`), and `media collect` brings in what it made |
 
@@ -257,6 +259,82 @@ measured here:
 | `onnx` | `dfine_s` | 27 on the CPU | 48.5 |
 | `torchvision` | `fasterrcnn_resnet50_fpn_v2` (default) | 9 on the GPU, 1 on the CPU | 46.7 |
 | `torchvision` | `fasterrcnn_mobilenet_v3_large_320_fpn` | 65 on the GPU, 9 on the CPU | 22.8 |
+
+## Reading
+
+A reader is given a picture, a page of a document or a frame of a video, and
+says what is written on it. Two are built in, and neither should be believed
+alone: read a page that matters with two from different families and compare.
+
+`onnx`, the default, runs [PP-OCRv6](./MODELS.md#reading-the-words-on-a-page-or-a-frame)
+(Apache-2.0) through ONNX Runtime: one model finds the lines on the page, the
+other reads each. Everything between them is the engine's own, in numpy, scipy
+and pillow: the usual way of running these models brings OpenCV, which the
+[licensing rule](./LICENSING.md) keeps out. It says where every line is and how
+sure it is, never loops, and counts in its notes any line it left out as read
+too unsurely. It makes
+character mistakes a large model does not (a 0 for an O, an S for a $), and it
+reads a page in rows, top to bottom, whatever its columns: a witness, and a
+reader of its own when nothing else is there.
+
+`http` asks any vision or OCR model on a server that answers `chat/completions`
+with a picture in the message: mlx-vlm's server, Ollama, llama.cpp's server,
+vLLM. Nothing is imported for it. There is no default server:
+
+```sh
+export CONSTRUCTIVE_MEDIA_URL_READING=http://127.0.0.1:8090/v1
+export CONSTRUCTIVE_MEDIA_MODEL_READING=mlx-community/olmOCR-2-7B-1025-mlx-8bit
+media read page.png --reader http
+```
+
+Each of these models reads best when asked as it was trained. The prompt is
+chosen by a word in the model's name: olmOCR, PaddleOCR-VL, LightOnOCR and
+GLM-OCR are known; any other is asked for the page as plain text, mistakes
+included. `CONSTRUCTIVE_MEDIA_EXTRA_READING={"prompt": "..."}` sets your own.
+A model that runs out of room before it finishes has very likely gone round in
+a loop, and its reading says so.
+
+Several readers are named at once as `ADAPTER[:MODEL][@URL]`:
+`onnx`, `onnx:ppocrv6_small`, `http:a-model`, `http:a-model@http://127.0.0.1:8091/v1`.
+
+### Serving a reader on a Mac
+
+[mlx-vlm](https://github.com/Blaizzy/mlx-vlm) (MIT) runs these models on Apple
+silicon and serves them. Install it apart from the engine, in an environment of
+its own: it brings OpenCV, so it is run as a server and never imported.
+
+```sh
+uv venv ~/.mlx-vlm && VIRTUAL_ENV=~/.mlx-vlm uv pip install mlx-vlm
+~/.mlx-vlm/bin/python -m mlx_vlm.server --host 127.0.0.1 --port 8090 \
+    --model mlx-community/olmOCR-2-7B-1025-mlx-8bit
+```
+
+The model is fetched from Hugging Face the first time and kept there. Give each
+model a port of its own when two are to read the same pages, and keep the host
+at `127.0.0.1`: the server answers anyone who can reach it. Ollama serves the
+models it has (`ollama pull glm-ocr`) on `http://127.0.0.1:11434/v1` the same way.
+
+Measured on one Apple silicon desktop, on a scanned legal document of 87 pages
+at 200 dots an inch: typewritten, with stamps, handwriting, small print and a
+table. Trust is what came of comparing every reader with the others word by
+word, and the disagreements with the page:
+
+| Reader | Model | License | A page | Trust |
+| --- | --- | --- | --- | --- |
+| `http` | olmOCR 2, 7B, 8-bit | Apache-2.0 | 15 s | The faithful one: in every disagreement on the body pages it had the page's own wording, its typing errors included. Leaves out page numbers; guesses at handwriting |
+| `http` | PaddleOCR-VL 1.6, 5-bit | Apache-2.0 | 1.5 s | Fast and good on tables, but quietly puts the page right (a "from" the page misspells read as "form", a name spelled as it is more often spelled), and looped on 4 pages of 87. A second opinion |
+| `http` | LightOnOCR 3, 1B, 8-bit | Apache-2.0 | 4 s | Clean, but looped on 2 pages (rows of dots in a contents page) |
+| `http` | GLM-OCR, bf16 | MIT | 6 s | On a trial of nine pages it dropped lines without a trace, looped on the contents page and changed a digit |
+| `onnx` | `ppocrv6_small` | Apache-2.0 | 1 s on the CPU | Never loops or drops a line; character mistakes, and rows rather than columns. A witness |
+
+What came of it: never trust one reader, have two from different families read
+each page and a third witness, look at the page wherever they disagree, and
+look harder at a page whose count of words is far from the others'. No reader
+read handwriting reliably.
+
+Readers that are not built in, each a plugin's to add: Apple's Vision
+framework (fast and good on clean print, Mac only), readers whose weights carry
+use restrictions, and hosted services.
 
 ## Faces
 

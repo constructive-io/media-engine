@@ -11,6 +11,7 @@ from pathlib import Path
 
 from constructive_media.detection import onnx as detection
 from constructive_media.faces import onnx as faces
+from constructive_media.reading import onnx as reading
 from constructive_media.speakers import onnx as speakers
 from constructive_media.transcription import whispercpp as transcription
 
@@ -29,6 +30,8 @@ def known():
         yield name, model.summary, model.license, model.weights.url
     for name, (summary, license, remote) in faces.PARTS.items():
         yield name, summary, license, remote.url
+    for name, model in reading.KNOWN.items():
+        yield name, model.summary, model.license, model.files[reading.DET].url
 
 
 class ModelList(unittest.TestCase):
@@ -41,9 +44,9 @@ class ModelList(unittest.TestCase):
         self.assertEqual(sorted(listed), sorted(name for name, *_ in known()))
 
     def test_the_defaults_are_marked(self):
-        for module in (transcription, detection, speakers):
+        for module in (transcription, detection, speakers, reading):
             self.assertIn(f"| `{module.DEFAULT_MODEL}` (default) |", PAGE)
-        self.assertEqual(PAGE.count("(default) |"), 3)
+        self.assertEqual(PAGE.count("(default) |"), 4)
 
     def test_only_licenses_the_rule_allows_are_known_by_name(self):
         for name, _, license, url in known():
@@ -51,6 +54,13 @@ class ModelList(unittest.TestCase):
                 self.assertIn(license, ALLOWED)
                 # Pinned to one revision, never to whatever a branch holds today.
                 self.assertRegex(url, r"/resolve/[0-9a-f]{40}/")
+
+    def test_both_models_of_a_reader_are_pinned(self):
+        for name, model in reading.KNOWN.items():
+            for file, remote in model.files.items():
+                with self.subTest(model=name, file=file):
+                    self.assertRegex(remote.url, r"/resolve/[0-9a-f]{40}/")
+                    self.assertRegex(remote.sha256, r"^[0-9a-f]{64}$")
 
     def test_the_model_that_finds_speech_is_listed(self):
         self.assertIn(f"`{transcription.SPEECH_MODEL}`", PAGE)

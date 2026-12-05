@@ -1,10 +1,10 @@
 ---
 name: constructive-media
-description: Constructive Media — one engine for video, images, audio and voice, driven by the `media` command line with its state in PostgreSQL. Use when asked to "render a .conv", "turn a script into audio", "make a voiced scene", "say this script", "say this in a voice", "give a persona a voice", "clone a voice", "audition a voice", "blend two voices", "mix voices", "make a new voice from two", "make a quick voice", "a fast voice for talking", "mimic a voice", "use Kokoro", "say this recording in another voice", "revoice a recording", "ADR", "replace the dialogue in a video", "fix bad audio in a video", "clean voices for each person in a video", "make stems for each speaker", "convert a voice", "talk in a cloned voice", "take a voice out of a song", "separate a voice from music", "remove the music from under a voice", "remove filler words", "cut the ums out of a recording", "add captions", "burn in subtitles", "caption a video", "TikTok-style captions", "word-by-word captions", "clean up a talk", "turn a recording into a script", "write a recording as a .conv", "who is speaking in this recording", "recognise a voice", "evaluate a speech model", "compare transcription models", "say numbers and acronyms properly", "preview how a line will be said", "make a narrated deck", "film a deck", "turn a script into a video", "make a walkthrough video", "narrate a document", "add a voice library", "set up the media engine", "ingest footage", "transcribe recordings", "find the best takes", "make a cut", "render a cut", "generate an image", "generate a video", "make a picture from a prompt", "lip sync a video", "make a face say a recording", "make a picture talk", "use LatentSync", "find the best moments in a video", "find highlights", "what is worth clipping", "make TikTok clips from a talk", "find the hook", "make a music visualizer", "visualize a song", "a 3D scene that moves with the music", "make visuals for a podcast", "use Vim3D", "render a scene", "render a 3D scene", "render with Blender", "use Cycles", "use EEVEE", "render frames", "preview a 3D scene", "render a glTF", "render USD", "export a Vim3D scene to Blender", "split a render across machines", "make a vertical video", "reframe to 9:16", "crop a video for TikTok", "follow the speaker", "make a video tall", "write a 3D scene from a prompt", "make shorts", "cut a TikTok", "edit a short", "zoom in on a line", "add a push-in", "pan across", "add a dissolve", "add a J-cut", "change who the frame follows", "re-render a short", "make Reels from a video", "make a vibes reel", "cut footage to music", "find the good shots in my footage", "which shots are good", "make a b-roll reel", "cut on the beat", "find the best moments in a video", "cut clips from a podcast", "vertical video", "make a scene from a description", "generate a Vim3D scene", "talk to a model", "have a voice conversation", "measure the voice latency", "tag faces in photos", "recognize family members in photos", "organize old photos", "date old photos", "rename photos by date", "sort my photos", "find duplicate photos", "remove duplicate photos", "open the photos page", or to choose a model, an adapter or a plugin for the engine.
+description: Constructive Media — one engine for video, images, audio and voice, driven by the `media` command line with its state in PostgreSQL. Use when asked to "render a .conv", "turn a script into audio", "make a voiced scene", "say this script", "say this in a voice", "give a persona a voice", "clone a voice", "audition a voice", "blend two voices", "mix voices", "make a new voice from two", "make a quick voice", "a fast voice for talking", "mimic a voice", "use Kokoro", "say this recording in another voice", "revoice a recording", "ADR", "replace the dialogue in a video", "fix bad audio in a video", "clean voices for each person in a video", "make stems for each speaker", "convert a voice", "talk in a cloned voice", "take a voice out of a song", "separate a voice from music", "remove the music from under a voice", "remove filler words", "cut the ums out of a recording", "add captions", "burn in subtitles", "caption a video", "TikTok-style captions", "word-by-word captions", "clean up a talk", "turn a recording into a script", "write a recording as a .conv", "who is speaking in this recording", "recognise a voice", "evaluate a speech model", "compare transcription models", "say numbers and acronyms properly", "preview how a line will be said", "make a narrated deck", "film a deck", "turn a script into a video", "make a walkthrough video", "narrate a document", "add a voice library", "set up the media engine", "ingest footage", "transcribe recordings", "find the best takes", "make a cut", "render a cut", "generate an image", "generate a video", "make a picture from a prompt", "lip sync a video", "make a face say a recording", "make a picture talk", "use LatentSync", "find the best moments in a video", "find highlights", "what is worth clipping", "make TikTok clips from a talk", "find the hook", "make a music visualizer", "visualize a song", "a 3D scene that moves with the music", "make visuals for a podcast", "use Vim3D", "render a scene", "render a 3D scene", "render with Blender", "use Cycles", "use EEVEE", "render frames", "preview a 3D scene", "render a glTF", "render USD", "export a Vim3D scene to Blender", "split a render across machines", "make a vertical video", "reframe to 9:16", "crop a video for TikTok", "follow the speaker", "make a video tall", "write a 3D scene from a prompt", "make shorts", "cut a TikTok", "edit a short", "zoom in on a line", "add a push-in", "pan across", "add a dissolve", "add a J-cut", "change who the frame follows", "re-render a short", "make Reels from a video", "make a vibes reel", "cut footage to music", "find the good shots in my footage", "which shots are good", "make a b-roll reel", "cut on the beat", "find the best moments in a video", "cut clips from a podcast", "vertical video", "make a scene from a description", "generate a Vim3D scene", "talk to a model", "have a voice conversation", "measure the voice latency", "tag faces in photos", "recognize family members in photos", "organize old photos", "date old photos", "rename photos by date", "sort my photos", "find duplicate photos", "remove duplicate photos", "open the photos page", "OCR a page", "read a scanned page", "read the words on a slide", "serve an OCR model", or to choose a model, an adapter or a plugin for the engine.
 compatibility: Python 3.11+, PostgreSQL 17+ with pgvector, pgpm, ffmpeg, whisper.cpp; Chrome or Chromium for video of a page
 metadata:
   author: constructive-io
-  version: "0.28.0"
+  version: "0.29.0"
 ---
 
 # Constructive Media
@@ -47,6 +47,9 @@ goes in, and a mixed recording comes out.
 - **Photographs:** a folder of old family photographs dated, the faces in
   them found, grouped and named, and the photographs copied or renamed into
   order. See [Photographs](#photographs-dated-faces-named-put-in-order).
+- **Reading a page:** the words on a scanned page, a slide or a frame, with
+  where each line is, by the built-in reader or a vision model you serve. See
+  [Reading a page](#reading-a-page).
 - **Setting up:** the database, the speech server, the settings, an adapter or
   a plugin.
 
@@ -645,6 +648,27 @@ media photos undo                         # put the last batch back
   say so rather than trusting it.
 
 See `docs/PHOTOS.md`.
+
+## Reading a page
+
+```sh
+pip install ".[reading]"                  # the built-in reader: PP-OCRv6 through ONNX Runtime
+media read page.png                       # the words, row by row
+media read page.png --lines               # each line with where it is and how sure the reader is
+media read page.png --reader http:mlx-community/olmOCR-2-7B-1025-mlx-8bit@http://127.0.0.1:8090/v1
+```
+
+- The built-in reader (`onnx`) fetches its models once, then runs on the CPU
+  with no network. It never loops, and counts any line it left out as too
+  unsure in its notes, but it misreads characters
+  (0 for O, S for $) and reads in rows, not columns.
+- A vision model reads far better and is served apart (`mlx_vlm.server` on a
+  Mac, or Ollama): see `docs/ADAPTERS.md#reading`. Keep its server on
+  `127.0.0.1`, and send a page only where the person said it may go.
+- Never trust one reader. A model may loop (`media read` warns when one ran
+  out of room) or quietly "correct" a word the page spells otherwise; read a
+  page that matters with two readers and look at the page where they differ.
+- Handwriting is read unreliably by every reader. Say so, and read it by eye.
 
 ## A life from a family tree
 

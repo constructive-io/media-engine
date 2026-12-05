@@ -67,6 +67,22 @@ The second detection adapter, `torchvision`, takes any detection model
 downloads the weights itself; it notes that pre-trained weights may carry terms
 that come from the data they were trained on.
 
+## Reading: the words on a page or a frame
+
+`reading/onnx.py`. [PP-OCRv6](https://github.com/PaddlePaddle/PaddleOCR) is
+PaddlePaddle's, published under Apache-2.0 with its ONNX files. Each name is a
+pair of models published side by side: one that finds the lines on a page
+(`…_det_onnx`, linked below) and one that reads each line (`…_rec_onnx`). Both
+are fetched, with the `inference.yml` beside each, which holds the finder's
+thresholds and the characters the reader knows.
+
+| Name | What it is | License | Published at |
+| --- | --- | --- | --- |
+| `ppocrv6_small` (default) | PP-OCRv6 small, 31 MB: finds lines and reads them | Apache-2.0 | [PaddlePaddle/PP-OCRv6_small_det_onnx](https://huggingface.co/PaddlePaddle/PP-OCRv6_small_det_onnx) |
+
+The better readers of documents are vision models, reached through a server
+by the `http` reader and named by no one here: see [Models you bring](#models-you-bring).
+
 ## Speakers: whose voice is whose
 
 `speakers/onnx.py`. The models are [WeSpeaker](https://github.com/wenet-e2e/wespeaker)'s,
@@ -177,7 +193,7 @@ where its terms are set out version by version.
 
 ## Models you bring
 
-Three slots reach a model through a server you run or rent, and know no model
+Four slots reach a model through a server you run or rent, and know no model
 by name. Which model answers, and under what terms, is yours to choose and to
 check.
 
@@ -186,6 +202,12 @@ check.
 | `speech` | the `audio/speech` request | `CONSTRUCTIVE_MEDIA_URL_SPEECH`, `CONSTRUCTIVE_MEDIA_MODEL_SPEECH` |
 | `text` | the `chat/completions` request | `CONSTRUCTIVE_MEDIA_URL_TEXT`, `CONSTRUCTIVE_MEDIA_MODEL_TEXT` |
 | `embedding` | the `embeddings` request | `CONSTRUCTIVE_MEDIA_URL_EMBEDDING`, `CONSTRUCTIVE_MEDIA_MODEL_EMBEDDING` |
+| `reading` | the `chat/completions` request, with a picture in it | `CONSTRUCTIVE_MEDIA_URL_READING`, `CONSTRUCTIVE_MEDIA_MODEL_READING` |
+
+Readers worth serving for `reading`, each published under terms the rule allows
+([Reading](./ADAPTERS.md#reading) says how to serve them on a Mac): olmOCR 2
+(Apache-2.0), PaddleOCR-VL (Apache-2.0), LightOnOCR (Apache-2.0) and GLM-OCR
+(MIT).
 
 A model that runs inside the engine's own process under terms outside the rule
 is reached through a plugin, never from this repository; see
@@ -198,6 +220,7 @@ is reached through a plugin, never from this repository; see
 | Ultralytics YOLO models | AGPL-3.0 |
 | WeSpeaker's `resnet34-LM` | Published under CC-BY-4.0, which is outside the rule |
 | InsightFace's face models (`buffalo_l` and the rest) | Its code is MIT, but "the pretrained models provided with this library are for non-commercial research only" |
+| Chandra and other readers under OpenRAIL or similar terms | Their weights say what they may not be used for: a plugin's to name |
 
 ## Slots with no model yet
 
