@@ -59,6 +59,7 @@ SLOTS: dict[str, str] = {
     "browser": "a page opened and watched, for a film of it",
     "visuals": "a moving picture drawn in time with a recording",
     "render": "a scene file made into numbered frames",
+    "reading": "the words on a page or a frame, line by line",
 }
 
 
@@ -95,8 +96,8 @@ def lazy(target: str) -> Callable[[], Any]:
     if not module_name or not attribute:
         raise ValueError(f"expected 'module:attribute', got {target!r}")
 
-    def build() -> Any:
-        return getattr(importlib.import_module(module_name), attribute)()
+    def build(*args: Any, **kwargs: Any) -> Any:
+        return getattr(importlib.import_module(module_name), attribute)(*args, **kwargs)
 
     return build
 
@@ -233,6 +234,20 @@ def builtins() -> Iterator[Adapter]:
         factory=lazy("constructive_media.faces.onnx:OnnxFaces"),
         license="MIT",
         summary="Faces found with YuNet and told apart with SFace, OpenCV's own models, run on a CPU",
+    )
+    yield Adapter(
+        slot="reading",
+        name="onnx",
+        factory=lazy("constructive_media.reading.onnx:OnnxReader"),
+        license="MIT",
+        summary="The words on a page with PP-OCRv6, run through ONNX Runtime on a CPU, each line with its place",
+    )
+    yield Adapter(
+        slot="reading",
+        name="http",
+        factory=lazy("constructive_media.reading.http:PageServer"),
+        license="MIT",
+        summary="The words on a page, by any vision or OCR model on a server that speaks the chat-completions API",
     )
     yield Adapter(
         slot="image",

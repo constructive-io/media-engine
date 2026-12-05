@@ -61,6 +61,7 @@ record of what was made, from what, and why stays in one database.
 * 🎚️ **[The mix](#usage)** — clips on named tracks, brought to a level, looped, faded, ducked under speech and put through effects; `media say --stems` writes each track on its own beside the mix
 * 🎭 **[The stage](./docs/STAGE.md)** — `media film` films the page that follows a render, as a deck, a document or a walkthrough; `media still` takes pictures of chosen moments, `media stage` serves it to your own browser and `media print` writes a page as a PDF
 * ✍️ **[Prose](./docs/PROSE.md)** — `media library prose` keeps how a persona writes, as passages of their own with their consent, and `media write` has any text model write a script in their manner, or a conversation between several
+* 📄 **[Reading pages](./docs/ADAPTERS.md#reading)** — `media read` reads the words on a scanned page, a slide or a frame: the built-in reader (PP-OCRv6 through ONNX Runtime, no OpenCV) says where each line is and how sure it is, and `--reader http:MODEL` asks any vision or OCR model you serve yourself, such as olmOCR 2
 * 📷 **[Photographs](./docs/PHOTOS.md)** — `media photos add` dates a folder of old photographs from the camera, the file name or the folder and finds and groups the faces in them; `media photos serve` is a page to name whole groups at once and confirm suggested faces a key at a time; `media photos sort` moves each photograph gone through into a sorted folder as `2005-04-09-Ada-Ben-9f2c41ab07.jpg` (date, first names, a lasting id), sets duplicates aside and renames it when its people change; `media photos alike` finds the same picture kept twice though the files differ (rescans, smaller copies, re-saves) and keeps the best copy with every name carried over; `media photos export` keeps every name and date by file hash; `media photos undo` puts any batch back
 * 🌳 **[Lives](./docs/LIVES.md)** — `media life` reads one person's life out of a family tree file (GEDCOM) as a sheet in order, with how many records are behind each line and what the file does not say, for `media write` to tell as a story
 * 🎙️ **[Voices](./docs/VOICES.md)** — `media clean` and `media reference` make a clip a voice can be cloned from, `media voice` gives it to a persona, `media audition` has it say lines it has never seen, and `media blend` and `media mimic` make a voice from others
@@ -212,6 +213,7 @@ media shots                          # split each video into shots
 media frames                         # save and measure sample frames
 media signatures                     # a colour and motion signature per shot
 media detect                         # find objects and people in the frames
+media read page.png --lines          # the words on a page or a frame, each line with where it is
 media vocabulary Zentrova "Ottoline Varga" --project demo  # names to listen for
 media transcribe                     # what is said, sentence by sentence, word by word
 media vocabulary Zentrova --heard-as "zen trova" --project demo  # what a name is misheard as
