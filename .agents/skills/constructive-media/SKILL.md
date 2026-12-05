@@ -1033,8 +1033,9 @@ media shorts run plan.toml                            # many cuts, unattended, u
   for the run; `workers` cuts are made at once, each in its own process, as a
   small copy and its script (`keep_full` for the full size). It goes on where it
   left off, skips a pick that overlaps an earlier one (`overlap`), starts a new
-  round with a new seed when the sources are picked over, stops at its budget or
-  when `touch FOLDER/STOP`, and never reads a file kept only in the cloud.
+  round with a new seed when the sources are picked over, starts nothing new while
+  the disk is under `free_gb` (stopping if that lasts `floor_wait_min`) or memory
+  under `memory_gb`, stops at its budget or when `touch FOLDER/STOP`, and never reads a file kept only in the cloud.
   `index.html`/`index.md` there rank the cuts (3 stills, length, source, the
   editor's reasons and 1–10 rating, the warnings); `--dry-run --count 20` shows
   what it would draw. `[run] encoder = "auto"` and `hardware = true` (also

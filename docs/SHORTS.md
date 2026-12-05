@@ -843,12 +843,14 @@ folder = "out"                       # where everything goes (default: beside th
 hours = 12
 outputs = 0                          # 0: no limit on the count
 disk_gb = 25                         # at most this much written
-free_gb = 40                         # stop when the disk has less than this free
+free_gb = 40                         # start nothing new while the disk has less than this free
+floor_wait_min = 30                  # and stop when that lasts this long
 
 [run]
 workers = 4                          # cuts made at once (default: a quarter of the cores)
 lock = "/tmp/gpu.lock"               # taken with mkdir around each cut's questions; none by default
 yield_s = 8                          # after letting go, wait this long so others waiting get in
+memory_gb = 8                        # start no cut while less memory than this is free (0: no check)
 encoder = "auto"                     # the machine's hardware encoder when its ffmpeg has one; libx264 by default
 hardware = true                      # read the recordings through the video decoder too
 judge = true                         # the editor rates each cut, 1 to 10
@@ -905,8 +907,10 @@ What it does:
   four fifths in). The full size is made later, from the script, with `media shorts render`; `keep_full`
   keeps it now. `backlog` (six per worker) is how many picks wait before picking pauses.
 - **Left alone.** A cut that fails or runs past `timeout_min` is told of and skipped. It stops at its
-  budget: `hours` of running (counted across runs), `outputs` cuts, `disk_gb` written, or less than
-  `free_gb` free on the disk; and when someone makes `STOP` in its folder, letting the cuts being made
+  budget: `hours` of running (counted across runs), `outputs` cuts, `disk_gb` written. While the disk has
+  less than `free_gb` free (swap and other programs make it come and go), nothing new is started; the run
+  stops when that lasts `floor_wait_min`. With `memory_gb`, a cut waits to start until that much memory is
+  free. It also stops when someone makes `STOP` in its folder, letting the cuts being made
   finish (the file is taken away then, so the next run goes on). Run it again and it continues: a cut being
   made when it stopped is made again. Only files on this disk are read: a recording a cloud drive keeps only
   as a placeholder (`cloud.in_cloud`) is left out, and in a take it keeps its words but is never seen or

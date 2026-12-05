@@ -300,6 +300,51 @@ class Scored(unittest.TestCase):
                                                              "record"]}), (5, ["off the record", "picked by counting"]))
 
 
+class Floor(unittest.TestCase):
+    def test_under_the_disks_floor_nothing_new_starts_and_it_stops_only_when_that_lasts(self):
+        from collections import namedtuple
+
+        from constructive_media.shorts import run
+
+        Usage = namedtuple("Usage", "total used free")
+        with tempfile.TemporaryDirectory() as folder:
+            path = plan_in(folder)
+            path.write_text(path.read_text(encoding="utf-8").replace("outputs = 2", "outputs = 2\nfree_gb = 10\n"
+                                                                     "floor_wait_min = 1"), encoding="utf-8")
+            runner = run.Runner(run.load(path))
+            free = {"bytes": 5e9}
+            with mock.patch.object(run.shutil, "disk_usage", lambda _: Usage(0, 0, free["bytes"])), \
+                    mock.patch.object(run.time, "monotonic") as now:
+                now.return_value = 100.0
+                self.assertEqual(runner.over(), "")                   # under: held back, not stopped
+                self.assertEqual(runner.held_back(), "disk")
+                self.assertIsNone(runner.next_job())
+                free["bytes"] = 20e9
+                now.return_value = 130.0
+                self.assertEqual((runner.over(), runner.held_back()), ("", ""))   # back over: going on
+                free["bytes"] = 5e9
+                runner.over()
+                now.return_value = 200.0
+                self.assertIn("for 1 min", runner.over())             # under for the whole wait: stopped
+            log = (runner.plan.folder / "run.log").read_text(encoding="utf-8")
+            self.assertIn("nothing new is started", log)
+            self.assertIn("GB free again: going on", log)
+
+    def test_with_too_little_memory_free_the_next_cut_waits(self):
+        from constructive_media.shorts import run
+
+        with tempfile.TemporaryDirectory() as folder:
+            path = plan_in(folder)
+            path.write_text(path.read_text(encoding="utf-8").replace("workers = 2", "workers = 2\nmemory_gb = 8"),
+                            encoding="utf-8")
+            runner = run.Runner(run.load(path))
+            with mock.patch.object(run, "available_memory", return_value=2e9):
+                self.assertEqual(runner.held_back(), "memory")
+            with mock.patch.object(run, "available_memory", return_value=20e9):
+                self.assertEqual(runner.held_back(), "")
+        self.assertTrue(run.available_memory() is None or run.available_memory() > 0)
+
+
 class Encoding(unittest.TestCase):
     def test_an_encoder_is_named_or_found(self):
         from constructive_media.shorts import edit

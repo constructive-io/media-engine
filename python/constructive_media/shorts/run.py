@@ -123,6 +123,8 @@ class Plan:
     outputs: int
     disk_gb: float
     free_gb: float
+    floor_wait_s: float
+    memory_gb: float
     workers: int
     lock: Path | None
     yield_s: float
@@ -230,7 +232,8 @@ def load(path: str | Path, folder: str | Path | None = None) -> Plan:
         path=where, folder=out.resolve(), seed=int(said.get("seed", 1)), sources=sources, reels=reels,
         vary={**VARY, **_vary(said.get("vary"), "vary")}, hours=float(budget.get("hours", 1.0)),
         outputs=int(budget.get("outputs", 0)), disk_gb=float(budget.get("disk_gb", 0)),
-        free_gb=float(budget.get("free_gb", 0)), workers=int(run.get("workers") or max(1, cores // 4)),
+        free_gb=float(budget.get("free_gb", 0)), floor_wait_s=float(budget.get("floor_wait_min", 30)) * 60,
+        memory_gb=float(run.get("memory_gb", 0)), workers=int(run.get("workers") or max(1, cores // 4)),
         lock=_path(lock, base) if lock else None, yield_s=float(run.get("yield_s", 0.0)),
         backlog=int(run.get("backlog", 0)), overlap=float(run.get("overlap", OVERLAP)),
         timeout_s=float(run.get("timeout_min", 30)) * 60, encoder=run.get("encoder") or None,
@@ -554,6 +557,8 @@ class Runner:
         self.spent_before = float(self.state.run.get("spent_s", 0.0))
         self.why_stopped = ""
         self.running: dict[str, subprocess.Popen[bytes]] = {}
+        self.low_since: float | None = None
+        self.memory_told = 0.0
         self.scanned = -math.inf
 
     # -- log and budget --
@@ -579,8 +584,31 @@ class Runner:
             return f"{plan.outputs} cuts are made"
         if plan.disk_gb and self.state.run.get("bytes", 0) >= plan.disk_gb * 1e9:
             return f"{plan.disk_gb:g} GB are written"
-        if plan.free_gb and shutil.disk_usage(plan.folder).free < plan.free_gb * 1e9:
-            return f"the disk has less than {plan.free_gb:g} GB free"
+        if self.low_disk():
+            # Swap and other programs make the free space come and go: nothing new is started while it is under
+            # the floor, and the run stops only when it stays there.
+            if self.low_since is None:
+                self.low_since = time.monotonic()
+                self.log(f"the disk has less than {plan.free_gb:g} GB free: nothing new is started until it has "
+                         f"more (the run stops if it stays under for {plan.floor_wait_s / 60:.0f} min)")
+            elif time.monotonic() - self.low_since >= plan.floor_wait_s:
+                return f"the disk has had less than {plan.free_gb:g} GB free for {plan.floor_wait_s / 60:.0f} min"
+        elif self.low_since is not None:
+            self.log(f"the disk has {shutil.disk_usage(plan.folder).free / 1e9:.0f} GB free again: going on")
+            self.low_since = None
+        return ""
+
+    def low_disk(self) -> bool:
+        return bool(self.plan.free_gb) and shutil.disk_usage(self.plan.folder).free < self.plan.free_gb * 1e9
+
+    def held_back(self) -> str:
+        """Why no new cut is started just now, or nothing: the disk under its floor, or too little memory free."""
+        if self.low_since is not None or self.low_disk():
+            return "disk"
+        if self.plan.memory_gb:
+            free = available_memory()
+            if free is not None and free < self.plan.memory_gb * 1e9:
+                return "memory"
         return ""
 
     # -- picking --
@@ -694,7 +722,7 @@ class Runner:
         """Pick cuts, one at a time, while there is room in the backlog, until the run stops."""
         backlog = self.plan.backlog or 6 * self.plan.workers
         while not self.stop.is_set():
-            if self.waiting() >= backlog:
+            if self.waiting() >= backlog or self.held_back() == "disk":
                 self.stop.wait(2.0)
                 continue
             with self.state.lock:
@@ -828,6 +856,12 @@ class Runner:
         return base - (0.3 if job["kind"] == "reel" else 0.15) * made.get(job["source"], 0)
 
     def next_job(self) -> dict[str, Any] | None:
+        why = self.held_back()
+        if why:
+            if why == "memory" and time.monotonic() - self.memory_told > 600:
+                self.memory_told = time.monotonic()
+                self.log(f"less than {self.plan.memory_gb:g} GB of memory free: waiting to start the next cut")
+            return None
         with self.state.lock:
             waiting = self.state.of("picked")
             if not waiting:
@@ -971,6 +1005,25 @@ class Runner:
 @contextmanager
 def _nothing() -> Iterator[bool]:
     yield True
+
+
+def available_memory() -> float | None:
+    """Bytes of memory free for new work (free, inactive and purgeable pages; Linux's MemAvailable), or None where
+    it cannot be read."""
+    try:
+        meminfo = Path("/proc/meminfo")
+        if meminfo.is_file():
+            found = re.search(r"^MemAvailable:\s+(\d+) kB", meminfo.read_text(), re.M)
+            return float(found.group(1)) * 1024 if found else None
+        said = subprocess.run(["vm_stat"], capture_output=True, text=True, timeout=10).stdout
+    except (OSError, subprocess.SubprocessError):
+        return None
+    size = re.search(r"page size of (\d+) bytes", said)
+    pages = {k.strip().lower(): int(v) for k, v in re.findall(r"^(Pages [^:]+):\s+(\d+)\.", said, re.M)}
+    if not size or not pages:
+        return None
+    return float(sum(pages.get(k, 0) for k in ("pages free", "pages inactive", "pages speculative",
+                                                  "pages purgeable")) * int(size.group(1)))
 
 
 # ------------------------------------------------------------------------------------------------ one cut
