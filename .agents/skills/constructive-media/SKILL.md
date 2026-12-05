@@ -1,6 +1,6 @@
 ---
 name: constructive-media
-description: Constructive Media — one engine for video, images, audio and voice, driven by the `media` command line with its state in PostgreSQL. Use when asked to "render a .conv", "turn a script into audio", "make a voiced scene", "say this script", "say this in a voice", "give a persona a voice", "clone a voice", "audition a voice", "blend two voices", "mix voices", "make a new voice from two", "make a quick voice", "a fast voice for talking", "mimic a voice", "use Kokoro", "say this recording in another voice", "revoice a recording", "ADR", "replace the dialogue in a video", "fix bad audio in a video", "clean voices for each person in a video", "make stems for each speaker", "convert a voice", "talk in a cloned voice", "take a voice out of a song", "separate a voice from music", "remove the music from under a voice", "remove filler words", "cut the ums out of a recording", "add captions", "burn in subtitles", "caption a video", "TikTok-style captions", "word-by-word captions", "clean up a talk", "turn a recording into a script", "write a recording as a .conv", "who is speaking in this recording", "recognise a voice", "evaluate a speech model", "compare transcription models", "say numbers and acronyms properly", "preview how a line will be said", "make a narrated deck", "film a deck", "turn a script into a video", "make a walkthrough video", "narrate a document", "add a voice library", "set up the media engine", "ingest footage", "transcribe recordings", "find the best takes", "make a cut", "render a cut", "generate an image", "generate a video", "make a picture from a prompt", "lip sync a video", "make a face say a recording", "make a picture talk", "use LatentSync", "find the best moments in a video", "find highlights", "what is worth clipping", "make TikTok clips from a talk", "find the hook", "make a music visualizer", "visualize a song", "a 3D scene that moves with the music", "make visuals for a podcast", "use Vim3D", "render a scene", "render a 3D scene", "render with Blender", "use Cycles", "use EEVEE", "render frames", "preview a 3D scene", "render a glTF", "render USD", "export a Vim3D scene to Blender", "split a render across machines", "make a vertical video", "reframe to 9:16", "crop a video for TikTok", "follow the speaker", "make a video tall", "write a 3D scene from a prompt", "make shorts", "cut a TikTok", "edit a short", "zoom in on a line", "add a push-in", "pan across", "add a dissolve", "add a J-cut", "change who the frame follows", "re-render a short", "make Reels from a video", "make a vibes reel", "cut footage to music", "find the good shots in my footage", "which shots are good", "make a b-roll reel", "cut on the beat", "find the best moments in a video", "cut clips from a podcast", "vertical video", "make a scene from a description", "generate a Vim3D scene", "talk to a model", "have a voice conversation", "measure the voice latency", "tag faces in photos", "recognize family members in photos", "organize old photos", "date old photos", "rename photos by date", "sort my photos", "find duplicate photos", "remove duplicate photos", "open the photos page", "OCR a page", "OCR a PDF", "transcribe a scanned document", "read a scanned page", "read the words on a slide", "serve an OCR model", or to choose a model, an adapter or a plugin for the engine.
+description: Constructive Media — one engine for video, images, audio and voice, driven by the `media` command line with its state in PostgreSQL. Use when asked to "render a .conv", "turn a script into audio", "make a voiced scene", "say this script", "say this in a voice", "give a persona a voice", "clone a voice", "audition a voice", "blend two voices", "mix voices", "make a new voice from two", "make a quick voice", "a fast voice for talking", "mimic a voice", "use Kokoro", "say this recording in another voice", "revoice a recording", "ADR", "replace the dialogue in a video", "fix bad audio in a video", "clean voices for each person in a video", "make stems for each speaker", "convert a voice", "talk in a cloned voice", "take a voice out of a song", "separate a voice from music", "remove the music from under a voice", "remove filler words", "cut the ums out of a recording", "add captions", "burn in subtitles", "caption a video", "TikTok-style captions", "word-by-word captions", "clean up a talk", "turn a recording into a script", "write a recording as a .conv", "who is speaking in this recording", "recognise a voice", "evaluate a speech model", "compare transcription models", "say numbers and acronyms properly", "preview how a line will be said", "make a narrated deck", "film a deck", "turn a script into a video", "make a walkthrough video", "narrate a document", "add a voice library", "set up the media engine", "ingest footage", "transcribe recordings", "find the best takes", "make a cut", "render a cut", "generate an image", "generate a video", "make a picture from a prompt", "lip sync a video", "make a face say a recording", "make a picture talk", "use LatentSync", "find the best moments in a video", "find highlights", "what is worth clipping", "make TikTok clips from a talk", "find the hook", "make a music visualizer", "visualize a song", "a 3D scene that moves with the music", "make visuals for a podcast", "use Vim3D", "render a scene", "render a 3D scene", "render with Blender", "use Cycles", "use EEVEE", "render frames", "preview a 3D scene", "render a glTF", "render USD", "export a Vim3D scene to Blender", "split a render across machines", "make a vertical video", "reframe to 9:16", "crop a video for TikTok", "follow the speaker", "make a video tall", "write a 3D scene from a prompt", "make shorts", "cut a TikTok", "edit a short", "zoom in on a line", "add a push-in", "pan across", "add a dissolve", "add a J-cut", "change who the frame follows", "re-render a short", "make Reels from a video", "make a vibes reel", "cut footage to music", "find the good shots in my footage", "which shots are good", "make a b-roll reel", "cut on the beat", "find the best moments in a video", "cut clips from a podcast", "vertical video", "make a scene from a description", "generate a Vim3D scene", "talk to a model", "have a voice conversation", "measure the voice latency", "tag faces in photos", "recognize family members in photos", "organize old photos", "date old photos", "rename photos by date", "sort my photos", "find duplicate photos", "remove duplicate photos", "open the photos page", "OCR a page", "OCR a PDF", "transcribe a scanned document", "read a scanned page", "read the words on a slide", "serve an OCR model", "where should I put these files", "make a workspace", "what is being worked on", "free disk space", or to choose a model, an adapter or a plugin for the engine.
 compatibility: Python 3.11+, PostgreSQL 17+ with pgvector, pgpm, ffmpeg, whisper.cpp; Chrome or Chromium for video of a page
 metadata:
   author: constructive-io
@@ -72,6 +72,28 @@ name: there is no command that belongs to one voice.
 because the engine's parser is held to the format's own conformance files, kept
 in [`tests/fixtures/conversation-format`](../../../tests/fixtures/conversation-format).
 A script that `conv check` passes is a script `media conv` passes.
+
+## Where work goes
+
+Put engine work in a space, not a folder of your own. Before a piece of work
+that makes files (a cut, shorts, an audition, a render to look at):
+
+```sh
+cd "$(media space harbour-shorts --note "what this is for")"
+export CONSTRUCTIVE_MEDIA_SPACE=harbour-shorts
+```
+
+`media space NAME` makes or reuses `spaces/YYYY-MM-DD_NAME/` in the work folder
+and prints its path. With `CONSTRUCTIVE_MEDIA_SPACE` set, `media render`, `export`,
+`pull`, `audition`, `ab` and `eval` given no `--out` write there (`media generate`
+still writes to the work folder's `generated`), and a command run in a space notes
+what it wrote in `space.json`. `media spaces` shows what is being worked on. A space
+is cache: copy a final out of it, and `media space NAME --keep` one that must
+stay. Review verdicts, and any file the engine did not write as it is (a `.conv`
+you edited, a file you put there), keep their space on their own. A
+folder that already exists is taken in where it is with
+`media space --adopt PATH NAME`, never moved. Where everything else goes:
+[docs/STORAGE.md](../../../docs/STORAGE.md).
 
 ## Set up, once
 
@@ -1478,7 +1500,9 @@ Environment variables, all starting `CONSTRUCTIVE_MEDIA_`:
 | `MODEL_<SLOT>`, `URL_<SLOT>`, `KEY_<SLOT>`, `EXTRA_<SLOT>` | The model, server, key and extra request fields for a slot |
 | `SCRATCH_DIR` | Where temporary folders are made: `constructive-media` in the system's temporary folder unless you say. Put it on a bigger disk for long renders; its path has no spaces or quotes |
 | `SCRATCH_KEEP` | `on` leaves every temporary folder in place to look into, until `media tidy --yes` |
-| `WORK_CAP_GB`, `WORK_CAP_<KIND>_GB` | How big `proxies` and `frames` in the work folder may grow, `20` unless you say; `off` for no cap |
+| `WORK_CAP_GB`, `WORK_CAP_<KIND>_GB` | How big `proxies`, `frames` and `spaces` in the work folder may grow, `20` unless you say; `off` for no cap |
+| `SPACE` | The space (`media space NAME`) that `render`, `export`, `pull`, `audition`, `ab` and `eval` given no `--out` write into: a name or its folder |
+| `AGENT` | Who is running the engine, written into the spaces it makes (`AI_AGENT` is read too) |
 
 Never print or commit a key. Say where it is kept, not what it is.
 
