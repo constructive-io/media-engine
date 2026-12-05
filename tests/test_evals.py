@@ -34,12 +34,13 @@ def picky(case):
 
 
 class Kept(unittest.TestCase):
-    def test_the_engine_brings_an_eval_for_speech_and_one_for_transcription(self):
+    def test_the_engine_brings_an_eval_for_speech_one_for_transcription_and_one_for_reading(self):
         kept = evals.Evals()
         self.assertEqual([one.name for one in kept.of("speech")], ["said"])
         self.assertEqual([one.name for one in kept.of("transcription")], ["words"])
-        self.assertEqual(kept.slots(), ["speech", "transcription"])
-        for one in kept.of("speech") + kept.of("transcription"):
+        self.assertEqual([one.name for one in kept.of("reading")], ["words"])
+        self.assertEqual(kept.slots(), ["reading", "speech", "transcription"])
+        for one in kept.of("speech") + kept.of("transcription") + kept.of("reading"):
             with self.subTest(eval=one.name):
                 self.assertTrue(0 < one.bar <= 1)
                 self.assertGreaterEqual(one.tries, 1)
@@ -199,7 +200,7 @@ class Ran(unittest.TestCase):
         self.assertFalse(told["passed"])
 
     def test_a_slot_with_no_eval_is_refused(self):
-        with self.assertRaisesRegex(evals.EvalError, "no eval for 'faces'; there are evals for: speech, transcription"):
+        with self.assertRaisesRegex(evals.EvalError, "no eval for 'faces'; there are evals for: reading, speech, transcription"):
             self.ran("faces")
 
 

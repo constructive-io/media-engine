@@ -4,7 +4,7 @@ description: Constructive Media — one engine for video, images, audio and voic
 compatibility: Python 3.11+, PostgreSQL 17+ with pgvector, pgpm, ffmpeg, whisper.cpp; Chrome or Chromium for video of a page
 metadata:
   author: constructive-io
-  version: "0.30.0"
+  version: "0.31.0"
 ---
 
 # Constructive Media
@@ -658,6 +658,8 @@ media read page.png --lines               # each line with where it is and how s
 media read page.png --reader http:mlx-community/olmOCR-2-7B-1025-mlx-8bit@http://127.0.0.1:8090/v1
 media read scan.pdf scan.md               # every page, by every reader set, checked; scan.checks/report.md
 media read scan.pdf scan.md --pages 3-5 --reader http:MAIN@URL --reader http:SECOND@URL2 --reader onnx
+media read scan.pdf scan.md --settle      # then a page (127.0.0.1:8792) to settle each disagreement, kept with who
+media eval reading --adapter onnx         # a reader scored on pages whose words are known (--pages FOLDER: your own)
 ```
 
 - `media read FILE OUT.md` takes a PDF's own text where it has some and reads
@@ -671,6 +673,8 @@ media read scan.pdf scan.md --pages 3-5 --reader http:MAIN@URL --reader http:SEC
   do not add up and lines read unsurely.
 - With only the built-in reader, nothing is compared: say so, and suggest a
   served model as main reader (`docs/READING.md`).
+- A person settles what you cannot: `--settle` serves a page where each
+  choice is kept with their name. Never settle one in their name.
 
 - The built-in reader (`onnx`) fetches its models once, then runs on the CPU
   with no network. It never loops, and counts any line it left out as too

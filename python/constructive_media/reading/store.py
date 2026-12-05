@@ -31,6 +31,14 @@ class Store(Protocol):
         """Keep a reading, in place of any kept for the same page and reader."""
         ...
 
+    def choices(self, page: str) -> list[dict[str, Any]]:
+        """What people settled on this page: each `main`, `second`, `before`, `after`, `chosen`, `by` and `at`."""
+        ...
+
+    def choose(self, page: str, told: dict[str, str], chosen: str, by: str) -> None:
+        """Keep what a person settled a disagreement as (`told`: its main, second, before and after)."""
+        ...
+
 
 class DatabaseStore:
     """Readings in the engine's database."""
@@ -66,6 +74,26 @@ class DatabaseStore:
             (page, reading.reader, reading.model, recipe, reading.text, self._db.jsonb(told["lines"]),
              reading.cut_off, list(reading.notes), reading.seconds))
 
+    def choices(self, page: str) -> list[dict[str, Any]]:
+        from ..db import DatabaseError
+
+        try:
+            cur = self._db.cursor()
+            cur.execute("SELECT main, second, before, after, chosen, chosen_by, chosen_at "
+                        "FROM media_image.reading_choices WHERE page = %s ORDER BY chosen_at", (page,))
+            rows = cur.fetchall()
+        except DatabaseError:
+            return []   # a database from before choices were kept
+        return [{"main": m, "second": s, "before": b, "after": a, "chosen": c, "by": by, "at": str(at)}
+                for m, s, b, a, c, by, at in rows]
+
+    def choose(self, page: str, told: dict[str, str], chosen: str, by: str) -> None:
+        self._db.cursor().execute(
+            "INSERT INTO media_image.reading_choices (page, main, second, before, after, chosen, chosen_by) "
+            "VALUES (%s, %s, %s, %s, %s, %s, %s) ON CONFLICT (page, main, second, before, after) "
+            "DO UPDATE SET chosen = EXCLUDED.chosen, chosen_by = EXCLUDED.chosen_by, chosen_at = now()",
+            (page, told["main"], told["second"], told["before"], told["after"], chosen, by))
+
 
 class FileStore:
     """Readings in a folder, a JSON file a reading."""
@@ -92,6 +120,26 @@ class FileStore:
         part.write_text(json.dumps({"page": page, "recipe": recipe, **reading.as_dict()}, ensure_ascii=False),
                         encoding="utf-8")
         part.replace(path)
+
+    def _chosen(self, page: str) -> Path:
+        return self.folder / "choices" / f"{hashlib.sha256(page.encode()).hexdigest()}.json"
+
+    def choices(self, page: str) -> list[dict[str, Any]]:
+        try:
+            return list(json.loads(self._chosen(page).read_text(encoding="utf-8")))
+        except (OSError, ValueError):
+            return []
+
+    def choose(self, page: str, told: dict[str, str], chosen: str, by: str) -> None:
+        from datetime import datetime, timezone
+
+        same = ("main", "second", "before", "after")
+        kept = [c for c in self.choices(page) if any(c[k] != told[k] for k in same)]
+        kept.append({**{k: told[k] for k in same}, "chosen": chosen, "by": by,
+                     "at": datetime.now(timezone.utc).isoformat(timespec="seconds")})
+        path = self._chosen(page)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(kept, ensure_ascii=False), encoding="utf-8")
 
 
 def store(work: Path, *, database: bool = True) -> Any:

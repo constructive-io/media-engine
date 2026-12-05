@@ -121,12 +121,13 @@ work and scores it from 0 to 1; it has a bar, the share of pieces that must
 pass, and a number of tries, after which a piece is marked for a person
 instead of being made again. Nothing is tried forever.
 
-The engine brings two:
+The engine brings three:
 
 | Slot | Eval | Passes when |
 |---|---|---|
 | `speech` | `said` | the take, listened back to, is not garbled and does not begin with the end of the voice's recording. This is the check every line of a script gets; a line has 5 tries |
 | `transcription` | `words` | a line whose words are known is heard with at most 15% of them wrong |
+| `reading` | `words` | a page whose words are known is read with at most 5% of them wrong ([READING.md](./READING.md#checking-a-reader)) |
 
 `media eval SLOT --voice PERSONA` says made-up lines in a voice, once each
 with no second try, runs every eval of the slot on them and adds the run to

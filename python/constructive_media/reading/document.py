@@ -145,7 +145,10 @@ def read(source: str | Path, out: str | Path | None = None, *, readers: Sequence
         order = [name for name, _ in the_readers if name in readings]
         checked = check.check(readings, order)
         by = check.chosen(checked, order)
-        done.append(PageDone(page, readings[by].text, by, readings, failed, checked))
+        text = readings[by].text
+        if by == order[0]:
+            text = _settled(text, checked, kept.choices(page.key), notes, page.number)
+        done.append(PageDone(page, text, by, readings, failed, checked))
     told = {"source": str(source), "pages": len(found), "readers": [name for name, _ in the_readers],
             "own_text": sum(1 for d in done if d.page.text is not None), "kept_in": kept.where, "notes": notes}
     told.update(_summary(done))
@@ -166,6 +169,26 @@ def read(source: str | Path, out: str | Path | None = None, *, readers: Sequence
     return told
 
 
+def _settled(text: str, checked: check.Checked, chosen: Sequence[dict[str, Any]], notes: list[str],
+             number: int) -> str:
+    """The main reader's text of a page with what people settled put in, each disagreement marked with who."""
+    for difference in checked.differences:
+        told = difference.told
+        found = next((c for c in chosen if all(c[k] == told[k] for k in told)), None)
+        if found is None:
+            continue
+        difference.chosen, difference.chosen_by = found["chosen"], found["by"]
+        if found["chosen"] == difference.main:
+            continue
+        put = check.settle(text, difference, found["chosen"])
+        if put is None:
+            notes.append(f"page {number}: \"{found['chosen']}\", as {found['by']} settled it, could not be placed "
+                         "in the text: put it in by hand")
+            continue
+        text = put
+    return text
+
+
 def _report_folder(out: Path) -> Path:
     folder = out.with_name(out.stem + ".checks")
     if (folder / CROPS).is_dir():
@@ -182,6 +205,7 @@ def _summary(done: Sequence[PageDone]) -> dict[str, Any]:
         "read_once": sum(1 for d in done if len(d.readings) == 1),
         "differences": sum(len(c.differences) for c in checked),
         "to_look_at": sum(len(c.to_look_at) for c in checked),
+        "chosen": sum(1 for c in checked for d in c.differences if d.chosen is not None),
         "loops": sum(len(c.loops) for c in checked),
         "apart": sum(len(c.apart) for c in checked),
         "sums": sum(len(c.sums) for c in checked),
@@ -267,6 +291,11 @@ def report_markdown(done: Sequence[PageDone], told: dict[str, Any], out: Path) -
             if crop:
                 lines += ["", f"   ![page {d.page.number}, #{k}]({crop})"]
             lines += [""]
+        people = [d for d in c.differences if d.chosen is not None]
+        if people:
+            lines += ["Settled by people: " + "; ".join(
+                f"`{d.chosen or '(nothing)'}` where the main read `{d.main or '(nothing)'}` and the second "
+                f"`{d.second or '(nothing)'}` ({d.chosen_by})" for d in people) + ".", ""]
         settled = [d for d in c.differences if d.settled]
         if settled:
             lines += ["Settled by the witnesses, who read what the main reader read: "
