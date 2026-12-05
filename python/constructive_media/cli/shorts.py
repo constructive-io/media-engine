@@ -50,6 +50,9 @@ def register(commands: argparse._SubParsersAction) -> None:
                          "recording once for its words and keep them beside it as RECORDING.words.json")
     command.add_argument("--shortest-shot", type=float, default=2.0, metavar="SECONDS", help="with `take:NAME`: "
                          "the shortest a camera is held, and is cut to, in seconds (2)")
+    command.add_argument("--widen", type=float, default=None, metavar="SECONDS", help="with `take:NAME`: someone "
+                         "talking alone this long on the tight camera is cut away to the wide at a sentence's end, and "
+                         "back at the next after a few seconds (9; 0 for never)")
     command.add_argument("--loud", type=float, default=-14.0, metavar="LUFS", help="how loud, in LUFS (-14)")
     command.add_argument("--no-screen", dest="screen", action="store_false",
                          help="with `render`: do not read what each line shows on screen for money (a slide's "
@@ -89,6 +92,8 @@ def run_shorts(arguments: argparse.Namespace) -> int | None:
     if arguments.more:
         raise shorts.ShortsError("media shorts takes a recording and a folder; to make a short from its script, "
                                  "`media shorts render SHORT.conv OUT.mp4`")
+    if arguments.widen is not None and (arguments.widen < 0 or not arguments.video.lower().startswith("take:")):
+        raise shorts.ShortsError("--widen is for a take (`take:NAME`): seconds on the tight camera, 0 for never")
 
     editor = _editor(arguments)
     picking = {"editor": editor, "spans": arguments.spans, "start": arguments.start, "end": arguments.end}
@@ -102,6 +107,7 @@ def run_shorts(arguments: argparse.Namespace) -> int | None:
                             count=arguments.count, aspect=arguments.aspect, shortest=arguments.shortest,
                             longest=arguments.longest, captions=arguments.captions, font=arguments.font,
                             loud=arguments.loud, shortest_shot=arguments.shortest_shot,
+                            **({"widen": arguments.widen} if arguments.widen is not None else {}),
                             progress=lambda line: print(line, file=sys.stderr), **picking)
     else:
         told = shorts.make(arguments.video, arguments.folder, script=arguments.script, count=arguments.count,

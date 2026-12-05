@@ -1092,7 +1092,9 @@ media shorts sentences take:panel-01 --from 180 --to 340   # the numbered senten
   was replaced: read them. `media shorts take:NAME out/ --count 3` picks and
   cuts them for you: each line from the mic that heard it loudest, each
   camera graded on the faces it frames (tight for someone talking at length,
-  wide for back and forth, held `--shortest-shot` seconds, 2 by default),
+  wide for back and forth, held `--shortest-shot` seconds, 2 by default; a
+  long answer cut to the wide after `--widen` seconds, 9, at a sentence's end,
+  the line split there),
   written into each short's `.conv` as `camera:`/`sound:` under a `#` note
   saying why. `out/script.conv` is what was said, once: correct a speaker
   there and pick again with `--script out/script.conv`.
