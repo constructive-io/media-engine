@@ -372,18 +372,19 @@ class DatabaseCachesTest(DatabaseTest):
         held = tempfile.TemporaryDirectory()
         self.addCleanup(held.cleanup)
         home = Path(held.name)
-        proxy = aged(filled(home / "work" / "proxies" / "abc.mp4", 1024))
-        self.query(
-            """INSERT INTO media.assets (medium, path, content_hash, has_audio, proxy_path)
-               VALUES ('video', %s, %s, true, %s) RETURNING id""",
-            (str(home / "camera.mp4"), "tidy-test-hash", str(proxy)),
-        )
+        proxy = aged(filled(home / "work" / "proxies" / "abc.mp4", 1024), 2 * DAY)
+        other = aged(filled(home / "work" / "proxies" / "def.mp4", 1024), 3 * DAY)
+        for name, named in (("abc", str(proxy)), ("def", "elsewhere/work/proxies/def.mp4")):   # another spelling
+            self.query(
+                """INSERT INTO media.assets (medium, path, content_hash, has_audio, proxy_path)
+                   VALUES ('video', %s, %s, true, %s) RETURNING id""",
+                (str(home / f"{name}.mov"), f"tidy-test-{name}", named),
+            )
         trimmed = tidy.trim("proxies", settings_in(home, work_cap_gb=0.0))
-        self.assertEqual(trimmed.going, [proxy])
-        self.assertFalse(proxy.exists())
-        found = self.query("SELECT proxy_path FROM media.assets WHERE content_hash = 'tidy-test-hash'")
-        self.assertEqual([row[0] for row in found], [None])
-
+        self.assertEqual(sorted(trimmed.going), [proxy, other])
+        self.assertFalse(proxy.exists() or other.exists())
+        found = self.query("SELECT proxy_path FROM media.assets WHERE content_hash LIKE 'tidy-test-%'")
+        self.assertEqual([row[0] for row in found], [None, None])
 
 if __name__ == "__main__":
     unittest.main()
