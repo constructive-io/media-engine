@@ -42,18 +42,22 @@ def in_cloud(path: str | Path) -> bool:
 
 #: How much of a file is read at a time to bring it down, in bytes.
 CHUNK = 8 << 20
+#: What `fetch` says of a file that was on this disk already: not brought down by the caller, so not theirs to give
+#: back.
+ALREADY = "it was on this disk already"
 
 
 def fetch(path: str | Path, *, keep_free: float = 0.0) -> tuple[bool, str]:
     """Bring a file kept only in the cloud down to this disk, by reading it through: the drive fetches what is read.
-    Not when doing so would leave less than `keep_free` bytes free. Whether it is here now, and why not."""
+    Not when doing so would leave less than `keep_free` bytes free. Whether it is here now, and why not; a file that
+    was here already is here with `ALREADY` said, as it was not brought down by this."""
     import shutil
 
     target = Path(path).expanduser()
     if not target.is_file():
         return False, f"{target} is not a file"
     if not in_cloud(target):
-        return True, ""
+        return True, ALREADY
     size = target.stat().st_size
     free = shutil.disk_usage(target.parent).free
     if free - size < keep_free:

@@ -176,6 +176,10 @@ class Choosing(unittest.TestCase):
         self.assertEqual([n for n in made["notes"] if n.startswith("warning")],
                          ["warning: line 10: heard through the camera's own sound (CAM1): no microphone of take "
                           "panel-01 could be heard at 0:04.0-0:04.5 (none was recording then)"])
+        # Named in the script as it was written, the camera is heard as asked, and warned of all the same.
+        named = plan("GUEST[start:4, end:4.5, sound:CAM1]: two\n", gapped)
+        self.assertIn("warning: line 9: heard through the camera's own sound (CAM1, named), though take panel-01 has "
+                      "microphones (none heard then)", named["notes"])
         # A take with no microphone at all is heard through its camera as it always was, with nothing to warn of.
         bare = Shoot("panel-01", [r for r in recordings() if r.picture])
         made = plan("GUEST[start:4, end:4.5]: two\n", bare)
@@ -230,8 +234,12 @@ class Choosing(unittest.TestCase):
         self.assertIn("HOST[start:5.50, end:7.00, camera:CAM2]: One.", moved)
         self.assertIn("HOST[start:1:05.00, end:1:06.50, in:1:05.20, camera:CAM2]: Two.", moved)
         self.assertTrue(moved.startswith("# A short.\n# Cut from take panel-01: CAM2 is a camera of it, +4.00 s"))
-        # A script that says what it is heard through is left as it was written.
+        # A script that says what it is heard through, names another file for a line, or has two source marks is
+        # left as it was written.
         self.assertIsNone(as_take(text.replace("[output 9:16]", "[output 9:16]\n[sound room.wav]"), made,
+                                  made.find("CAM2")))
+        self.assertIsNone(as_take(text.replace("in:1:01.2", "source:/made/up/cam2.mp4"), made, made.find("CAM2")))
+        self.assertIsNone(as_take(text.replace("[cut]", "[cut]\n[source /made/up/cam2.mp4]"), made,
                                   made.find("CAM2")))
 
     def test_words_are_the_heard_recordings_moved_into_take_time(self):

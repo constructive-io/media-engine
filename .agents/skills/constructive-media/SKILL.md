@@ -1054,7 +1054,8 @@ media shorts review out/ --report                     # the keep rate of the top
   fetch_cloud = true` (brought down, given back when the run stops) or `camera_sound = "allow"`; a cut with
   a line heard through a camera in a take with microphones is warned of and scored down. Before a run, check
   `media takes NAME`: a microphone `not placed` is not heard until `media sync NAME` places it. A script in
-  a `convs` folder cut from one camera of a take with microphones is made from the take, heard through them.
+  a `convs` folder cut from one camera of a take with microphones is made from the take, heard through them,
+  unless it says what it is heard through itself (`[sound …]`, `sound:`) or names another file (`source:`).
   `index.html`/`index.md` there rank the cuts (3 stills, length, source, the
   editor's reasons and 1–10 rating, the warnings); `--dry-run --count 20` shows
   what it would draw. `[run] encoder = "auto"` and `hardware = true` (also

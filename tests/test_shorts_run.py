@@ -285,7 +285,7 @@ class InTheCloud(unittest.TestCase):
             with open(hollow, "wb") as out:
                 out.truncate(64 << 20)
             whole.write_bytes(b"made up")
-            self.assertEqual(cloud.fetch(whole), (True, ""))                # here already: nothing to do
+            self.assertEqual(cloud.fetch(whole), (True, cloud.ALREADY))     # here already: not ours to give back
             self.assertFalse(cloud.fetch(Path(folder) / "not-there.wav")[0])
             if not cloud.in_cloud(hollow):
                 self.skipTest("this file system does not keep sparse files")
@@ -313,6 +313,9 @@ class InTheCloud(unittest.TestCase):
             page = (runner.plan.folder / "index.md").read_text(encoding="utf-8")
             self.assertIn("## Sound", page)
             self.assertIn("left out rather than heard through the cameras' own sound", page)
+            runner.scanned = -1e9
+            runner.scan()                                     # a refusal is looked at again on the next scan
+            self.assertNotIn("made-up", runner.ready)
 
             path.write_text(path.read_text(encoding="utf-8").replace("[run]", '[run]\ncamera_sound = "allow"'),
                             encoding="utf-8")
@@ -328,6 +331,12 @@ class InTheCloud(unittest.TestCase):
                 self.assertEqual(runner.microphones("made-up"), "")
             fetched.assert_called_once()
             self.assertEqual(runner.state.run["fetched"], [str(board.file)])
+            # One that something else brought down first is not the run's to give back.
+            other = run.Runner(run.load(path))
+            other.state.run["fetched"] = []
+            with mock.patch("constructive_media.cloud.fetch", return_value=(True, "it was on this disk already")):
+                self.assertEqual(other.microphones("made-up"), "")
+            self.assertEqual(other.state.run["fetched"], [])
             with mock.patch("constructive_media.cloud.evict", return_value=(True, "")) as given:
                 runner.give_back()
             given.assert_called_once_with(str(board.file))

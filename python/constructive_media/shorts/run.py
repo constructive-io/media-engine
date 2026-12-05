@@ -610,6 +610,7 @@ class Runner:
         self.memory_told = 0.0
         self.scanned = -math.inf
         self.ready: dict[str, str] = {}
+        self.fetching = threading.Lock()
 
     # -- log and budget --
 
@@ -854,6 +855,8 @@ class Runner:
         if time.monotonic() - self.scanned < RESCAN:
             return
         self.scanned = time.monotonic()
+        # A take refused for its sound is looked at again: its microphone may have been brought down or placed since.
+        self.ready = {take: why for take, why in self.ready.items() if not why}
         for source in self.plan.sources:
             if source.kind != "convs":
                 continue
@@ -861,7 +864,8 @@ class Runner:
             if not folder.is_dir():
                 continue
             for script in sorted(folder.rglob("*.conv")):
-                if script.name.endswith(".before.conv") or script.stem in ("script", "heard", "transcript") \
+                if script.name.endswith(".before.conv") or script.name.startswith(".") \
+                        or script.stem in ("script", "heard", "transcript") \
                         or any(word in str(script).lower() for word in source.skip):
                     continue
                 key = f"{script.resolve()}@{int(script.stat().st_mtime)}"
@@ -871,15 +875,16 @@ class Runner:
                 files, take, labels = script_reads(script)
                 missing = [str(f) for f in files if not f.is_file()]
                 away = [str(f) for f in files if f.is_file() and f not in _on_disk([f])]
-                moved = None if take or missing or len(files) != 1 else self.of_take(files[0])
+                moved = None if take or missing or len(files) != 1 else self.of_take(script, files[0])
                 if moved:
                     take, labels = moved, []        # made from the take, heard through its microphones
-                if take and labels:
-                    away += self.take_away(take, labels)
                 if take and not missing and not away:
+                    # Its microphones first (brought down when the plan says), then what it names is looked at.
                     unheard = self.microphones(take)
                     if unheard:
                         away.append(unheard)
+                if take and labels:
+                    away += self.take_away(take, labels)
                 if missing or (away and self.plan.local_only):
                     # Looked at again next time: it may be written, or fetched, by then.
                     if known is None:
@@ -900,21 +905,23 @@ class Runner:
                                 "epoch": self.state.run["epoch"]})
                 self.log(f"{ident} picked: {script}")
 
-    def of_take(self, file: Path) -> str | None:
-        """The take a script's one file is a camera of, when that take has microphones placed: the script is made
-        from the take, so it is heard through them. None otherwise."""
-        from .shoot import Shoot, ShootError, member
+    def of_take(self, script: Path, file: Path) -> str | None:
+        """The take a script's one file is a camera of, when that take has microphones placed and the script can be
+        moved into it (`shoot.movable`): it is made from the take, so it is heard through them. None otherwise."""
+        from .shoot import Shoot, ShootError, member, movable
 
         try:
+            if not movable(script.read_text(encoding="utf-8", errors="replace")):
+                return None
             with _DATABASE:
                 take = member(file)
                 if take is None:
                     return None
                 shot = Shoot.load(take, fetch=False)
-        except (ShootError, Exception):  # noqa: BLE001 - a file whose take cannot be read is made as it is
+        except Exception:  # noqa: BLE001 - a file whose take cannot be read is made as it is
             return None
         try:
-            found = shot.find(str(file))
+            found = shot.find(str(file.resolve()))
         except ShootError:
             return None
         if not found.picture or not any(r.microphone for r in shot.recordings):
@@ -931,7 +938,7 @@ class Runner:
         placed are said. Looked at once a take, and kept for the review page (`run.sound`)."""
         if take in self.ready:
             return self.ready[take]
-        from ..cloud import fetch
+        from ..cloud import ALREADY, fetch
         from .shoot import Shoot, ShootError
 
         try:
@@ -946,19 +953,22 @@ class Runner:
         away = shot.away if self.plan.local_only else []
         failed = []
         if away and self.plan.fetch_cloud:
-            for recording in away:
-                self.log(f"take {take}: bringing {recording.shown} down from the cloud ({recording.file})")
-                done, why = fetch(recording.file, keep_free=self.plan.free_gb * 1e9)
-                if done:
-                    with self.state.lock:
-                        fetched = self.state.run.setdefault("fetched", [])
-                        if str(recording.file) not in fetched:
-                            fetched.append(str(recording.file))
-                        self.state.save()
-                    told.append(f"take {take}: {recording.shown} brought down from the cloud; given back when the "
-                                "run stops")
-                else:
-                    failed.append(f"{recording.shown} ({why})")
+            # One download at a time, so each is measured against the free space the others left.
+            with self.fetching:
+                for recording in away:
+                    self.log(f"take {take}: bringing {recording.shown} down from the cloud ({recording.file})")
+                    done, why = fetch(recording.file, keep_free=self.plan.free_gb * 1e9)
+                    if done and why != ALREADY:
+                        # Brought down by this run: its to give back.
+                        with self.state.lock:
+                            fetched = self.state.run.setdefault("fetched", [])
+                            if str(recording.file) not in fetched:
+                                fetched.append(str(recording.file))
+                            self.state.save()
+                        told.append(f"take {take}: {recording.shown} brought down from the cloud; given back when "
+                                    "the run stops")
+                    elif not done:
+                        failed.append(f"{recording.shown} ({why})")
         elif away:
             failed = [f"{r.shown} (kept only in the cloud)" for r in away]
         why = ""
@@ -1224,6 +1234,7 @@ class Runner:
             return
         plan.workers = self.plan.workers
         self.plan = plan
+        self.ready = {}                     # `fetch_cloud` or `camera_sound` may have changed
         self.lock.path, self.lock.yield_s = plan.lock, plan.yield_s
         self.said = {name: said for name, said in self.said.items() if not isinstance(said, RunError)}
         self.saturated.clear()
@@ -1401,14 +1412,20 @@ def _one_conv(plan: Plan, job: dict[str, Any], folder: Path, say: Callable[[str]
         from .shoot import as_take
 
         files = script_reads(script)[0]
-        moved = as_take(script.read_text(encoding="utf-8"), shot, shot.find(str(files[0]))) if files else None
+        moved = as_take(script.read_text(encoding="utf-8"), shot, shot.find(str(files[0].resolve()))) if files \
+            else None
         if moved is not None:
-            made_from = folder / script.name
+            # Made beside the original, so what it names from its folder (a look, a picture) is found as written;
+            # a name starting with `.` is not taken for a new script by the scan.
+            made_from = script.with_name(f".{job['id']}.{script.name}")
             made_from.write_text(moved, encoding="utf-8")
-            say(f"made from take {shot.name}: {made_from}")
-    if made_from == script:
-        shutil.copy2(script, folder / script.name)
-    made = _render(made_from, plan, say, shoot=shot, target=folder / f"{job['id']}-{script.stem}.mp4")
+            say(f"made from take {shot.name}")
+    try:
+        made = _render(made_from, plan, say, shoot=shot, target=folder / f"{job['id']}-{script.stem}.mp4")
+    finally:
+        shutil.copy2(made_from, folder / script.name)
+        if made_from != script:
+            made_from.unlink(missing_ok=True)
     title = next((line[2:].split(":")[0] for line in script.read_text(encoding="utf-8").splitlines()
                   if line.startswith("# ")), script.stem)
     return {**made, "conv": str(folder / script.name), "written": str(script), "title": title[:120]}

@@ -936,7 +936,9 @@ What it does:
   `camera_sound = "allow"` it cuts with the cameras' sound and says so. A microphone of a take that `media
   sync` has not placed is said the same way. A script in a `convs` folder cut from one camera's file of a
   take that has microphones placed is made as a cut from the take: its lines moved into take time, seen
-  through that camera and heard through the microphones (`shoot.as_take`).
+  through that camera and heard through the microphones (`shoot.as_take`), unless it says what it is heard
+  through itself (`[sound …]`, `sound:`), names another file for a line (`source:`) or has more than one
+  `[source]`: that script is made as it was written.
 - **The review page.** `index.html` and `index.md` are written as each cut is made: the cuts best first,
   each with its three stills (a link to the small copy), its length, where it came from and its
   variations, the editor's rating and reasons, and the engine's warnings. The rank is the rating (as tens;

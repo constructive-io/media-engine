@@ -300,7 +300,7 @@ def member(path: str | Path) -> str | None:
         """SELECT DISTINCT t.name FROM media.assets a
              JOIN media.take_assets ta ON ta.asset_id = a.id JOIN media.takes t ON t.id = ta.take_id
             WHERE a.path = %s AND (ta.is_primary OR ta.offset_method IS NOT NULL)""",
-        (str(Path(path).expanduser()),),
+        (str(Path(path).expanduser().resolve()),),
     )
     found = [name for (name,) in cur.fetchall()]
     return found[0] if len(found) == 1 else None
@@ -312,20 +312,30 @@ _KEYED = re.compile(r"^([A-Z][A-Z0-9_]*)\[([^\]\n]*)\]", re.M)
 _TIMES = ("start", "end", "in", "out")
 
 
+def movable(text: str) -> bool:
+    """Whether a short's script can be moved into the take its file is a recording of (`as_take`): one `[source FILE]`
+    mark holding the file alone, and nothing that says what it is heard through (`[sound]`, `sound:`) or that names
+    another file for a line (`source:`). A script that says those is left as it was written."""
+    head, sep, body = text.partition("\n---\n")
+    if not sep:
+        return False
+    marks = re.findall(r"^\[source\b[^\]\n]*\]", body, re.M)
+    return (len(marks) == 1 and re.fullmatch(r"\[source [^\]\n]+\]", marks[0]) is not None
+            and not marks[0].startswith("[source take:")
+            and not re.search(r"^\[sound\b", body, re.M) and not re.search(r"[\[,\s](?:sound|source):", body))
+
+
 def as_take(text: str, shoot: Shoot, recording: Recording) -> str | None:
     """A short's script cut from one recording's file, as the same short cut from the take it is a recording of: its
     `[source FILE]` made `[source take:NAME]`, each line's times moved into take time and seen through `recording`,
-    and heard through what `sound` chooses. None when the script is not one to move: it names a sound of its own, or
-    its source mark has more than the file."""
+    and heard through what `sound` chooses. None when the script is not one to move (`movable`)."""
     from ..conv.written import _clock
     from .cameras import _word
 
+    if not movable(text):
+        return None
     head, sep, body = text.partition("\n---\n")
-    if not sep:
-        return None
     source = re.search(r"^\[source ([^\]\n]+)\]$", body, re.M)
-    if source is None or re.search(r"^\[sound\b", body, re.M) or re.search(r"[\[,\s]sound:", body):
-        return None
     label = _word(recording.label)
 
     def timed(said: str) -> str:
@@ -423,13 +433,14 @@ def sound(shoot: Shoot, asked: str, start: float, end: float, line: int, who: st
         if not wanted.sound:
             raise ShootError(f"line {line}: `sound:{asked}` — {wanted.shown} has no sound")
         if wanted.covers(start, end):
-            if not wanted.microphone:
+            if not wanted.microphone and (any(r.microphone for r in shoot.recordings) or shoot.unplaced_microphones):
+                # Named, so heard as asked; in a take with microphones, said all the same, so it is never missed.
                 here = [r.shown for r in shoot.microphones if r.covers(start, end)]
                 away = [r.shown for r in shoot.away if r.covers(start, end)]
-                if here or away:
-                    notes.append(f"warning: line {line}: heard through the camera's own sound ({wanted.shown}, "
-                                 f"named), though {_listed(here or away)} was recording then"
-                                 + ("" if here else " (kept only in the cloud)"))
+                notes.append(f"warning: line {line}: heard through the camera's own sound ({wanted.shown}, named), "
+                             + (f"though {_listed(here or away)} was recording then"
+                                + ("" if here else " (kept only in the cloud)") if here or away else
+                                f"though take {shoot.name} has microphones (none heard then)"))
             return wanted, "named", notes
         notes.append(f"line {line}: {wanted.shown} was not recording at {clock(start)}-{clock(end)}")
     character = characters.get(who) or {}
@@ -546,7 +557,10 @@ def _nearest(shoot: Shoot, microphones: Sequence[Recording], start: float, end: 
     except ImportError:
         return microphones[0], "a microphone recording then (its level could not be measured)"
     heard, kept = _heard(shoot, microphones)
-    live = [(h, k) for h, k in zip(heard, kept) if loud_level(h[0]) >= SILENT]
+    try:
+        live = [(h, k) for h, k in zip(heard, kept) if loud_level(h[0]) >= SILENT]
+    except ImportError:
+        return microphones[0], "a microphone recording then (its level could not be measured)"
     if len(live) == 1:
         return live[0][1], "the one microphone that recorded anything then"
     if not live:
