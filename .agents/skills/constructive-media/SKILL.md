@@ -954,6 +954,12 @@ media shorts sentences take:panel-01 --from 180 --to 340   # the numbered senten
   keeps the order said, and `--spans` keeps yours. A recording's slides are shown to
   the model beside the sentences when the reader's model is here (40 sentences a
   run, or what `sentences --screen` read and kept).
+- **What is written for you:** a camera shot flat (log) gets `[grade log]` in each
+  short's script (`[grade log camera:LABEL]` when only some of a take's are), with a
+  `#` note giving the measures; `--no-grade` leaves it out. `--look looks/show.look`
+  writes `[look …]` into every script (its captions then win). A title that names a
+  number, an amount or a name nobody says in the short is replaced by its opening
+  words, with a note.
 - **You as the editor (an agent):** `media shorts sentences take:NAME` (or
   `RECORDING --script S.conv`) prints each sentence numbered and as a `.conv` line,
   plus the script's head; `--json` adds each word's time, and `--screen` what a

@@ -11,6 +11,7 @@ media shorts talk.mp4 out/ --words talk.words.json           # cut on sentences 
 media shorts talk.mp4 out/ --from 600 --to 1500              # pick only from that stretch
 media shorts talk.mp4 out/ --no-model                        # counted, even with a text model set
 media shorts talk.mp4 out/ --no-opening                      # each short in the order it was said
+media shorts take:panel-01 out/ --look looks/show.look       # each short's script in a show's look
 media shorts sentences take:panel-01 --json                  # the numbered sentences, for any other editor
 ```
 
@@ -160,11 +161,16 @@ asking gpt-oss:20b to edit 35 sentences, 3:08.1-5:34.2
    (`(on screen: …)`), so it can pick around the slides. One frame in the middle of each sentence is read, for 40
    sentences a run at most; past that only what was read before and kept is shown, and `media shorts sentences
    --screen` reads them all once. A take's slides are not read: which camera shows them is not known.
-6. **What is written.** The same plain `.conv` as ever (captions, never a name card), the spans in its
+6. **Its titles.** A title is held to what is said in the short: one that names a figure or an amount ("$10k" for
+   "five figures a month", "10x"), a number in words, or a name ("API", "GitHub", a capital inside a word or one in
+   a title not capitalised word by word) that nobody says in it is not used. The short is titled by its opening
+   words instead, and a note says so. In a title with a capital on every word, an ordinary name cannot be told from
+   any other word and is not looked for. Counted titles are held to it too.
+7. **What is written.** The same plain `.conv` as ever (captions, never a name card), the spans in its
    order with `[cut]` between them and a `# span 2 of 2: …, sentences 12-15` note above each, the model's
    name and reasons in its head, and what was changed of what it chose. `shorts.json` keeps `picked_by`,
    each short's `by` and `spans`, and the `editor`'s notes, asks and seconds; `index.md` says the same.
-7. **When it cannot.** No model set, a server that does not answer, or nothing it chose that can be used:
+8. **When it cannot.** No model set, a server that does not answer, or nothing it chose that can be used:
    the picks are counted, and that is said in a line. A run never fails for want of a model.
 
 Which model, and how fast: a 20B open model with its reasoning set low answered in 6 seconds for two
@@ -470,6 +476,17 @@ A file named in a look (a font, a picture) is found from the look's folder; one 
 the script's. When something in a look is wrong, the render says which file and which line.
 
 ### Colour
+
+`media shorts` looks at each camera of the shorts it makes for footage shot flat, and writes `[grade log]` into
+their scripts when it is (or `[grade log camera:WIDE]` for each flat camera of a take whose others are not), with a
+note saying why: `# grade: WIDE is flat, as a log profile records (black 16%, white 70%, strong colour 14%, 3
+frames)`. Nothing a recording says of itself tells log from any other footage, so up to three frames of each are
+looked at, small: a camera is flat when the darkest 2% of its picture is no darker than 10% grey (ordinary footage
+has something black in it), its brightest 2% no brighter than 80%, and its strongest colours weak (the spread
+between a pixel's channels, at its 90th percentile, under 0.2). Measured on real footage, two cameras in a log
+profile had 16% black and colour 0.11-0.15; a handheld camera and an edited talk had 0-4% and 0.30-0.47.
+`--no-grade` writes no grade. `--look FILE` writes `[look FILE]` (named from the short's folder) into every
+script, after the grade, so the look's own grade and captions win; the plain `[captions pop]` is then left out.
 
 Cameras set to a log profile record a flat, grey picture, kept for grading later. `[grade log]` grades it
 for a phone: black and white taken in to where a log profile puts them, an S-curve, and the colour

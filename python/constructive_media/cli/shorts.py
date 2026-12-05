@@ -72,6 +72,10 @@ def register(commands: argparse._SubParsersAction) -> None:
     command.add_argument("--no-opening", dest="opening", action="store_false", help="keep each short in the "
                          "order it was said: by default the strongest sentence of a short opens it, then it cuts back "
                          "to how the thought began (asked of the text model, or counted)")
+    command.add_argument("--look", metavar="FILE", help="a look file (captions, name cards, overlays, a grade) "
+                         "each short's script uses: `[look FILE]`, named from the short's folder")
+    command.add_argument("--no-grade", dest="grade", action="store_false", help="do not look for footage shot flat "
+                         "(a log profile): by default a camera that is is written with `[grade log]`")
     command.add_argument("--text-model", metavar="NAME", help="this run's editor: the text model to ask, in place "
                          "of CONSTRUCTIVE_MEDIA_MODEL_TEXT")
     command.add_argument("--text-url", metavar="URL", help="where it is, in place of CONSTRUCTIVE_MEDIA_URL_TEXT: "
@@ -100,7 +104,7 @@ def run_shorts(arguments: argparse.Namespace) -> int | None:
 
     editor = _editor(arguments)
     picking = {"editor": editor, "spans": arguments.spans, "start": arguments.start, "end": arguments.end,
-               "opening": arguments.opening}
+               "opening": arguments.opening, "look": arguments.look, "grade": arguments.grade}
     if arguments.video.lower().startswith("take:"):
         from ..shorts import cameras
 

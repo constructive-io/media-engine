@@ -460,9 +460,12 @@ def widened(lines: Sequence[dict[str, Any]], seen: Sequence[tuple[str, str]],
 
 def write(target: Path, *, take: str, chosen: dict[str, Any], cast: dict[str, dict[str, str]],
           seen: Sequence[tuple[str, str]], heard: Sequence[tuple[str, str]], aspect: str, size: tuple[int, int],
-          loud: float, captions: bool, note: str = "", font: str | Path | None = None) -> Path:
+          loud: float, captions: bool, note: str = "", font: str | Path | None = None, marks: Sequence[str] = (),
+          look: str | Path | None = None, notes: Sequence[str] = ()) -> Path:
     """A short's script: `[source take:NAME]`, each line with its `camera:` and `sound:`, and a note above each
-    saying why, for `media shorts render`."""
+    saying why, for `media shorts render`. `marks`, `look` and `notes` are as `edit.write` takes them."""
+    from .edit import head_captions
+
     from ..conv.written import _MARKUP
 
     said = {character_name(line["who"]) for line in chosen["lines"]}
@@ -470,15 +473,15 @@ def write(target: Path, *, take: str, chosen: dict[str, Any], cast: dict[str, di
     if note:
         out.append(f"# {note}")
     out += [f"# {told}" for told in chosen.get("told") or ()]
+    out += [f"# {told}" for told in notes]
     out += [f"# Edit it and make it again: media shorts render {target.name} {target.with_suffix('.mp4').name}",
             "@characters"]
     for name in sorted(said):
         character = cast.get(name, {"persona": name.lower()})
         mic = f", mic: {_quoted(character['mic'])}" if character.get("mic") else ""
         out.append(f"{name}: {{ persona: {character['persona']}{mic} }}")
-    out += ["---", f"[source take:{take}]", f"[output {aspect} size:{size[0]}x{size[1]} loud:{loud:g}]",
-            ("[captions pop" + (f' font:"{Path(font).expanduser().resolve()}"' if font else "") + "]") if captions
-            else "[captions off]", "[frame follow:faces]"]
+    out += ["---", f"[source take:{take}]", f"[output {aspect} size:{size[0]}x{size[1]} loud:{loud:g}]", *marks,
+            *head_captions(target, captions, font, look), "[frame follow:faces]"]
     # A short stitched from spans (`editor`): the spans in the order chosen, `[cut]` between them.
     spans = chosen.get("spans") or [chosen]
     starts = {sum(len(span["lines"]) for span in spans[:k]): k for k in range(len(spans))} if len(spans) > 1 else {}
@@ -576,7 +579,8 @@ def make(take: str, folder: str | Path, *, script_file: str | Path | None = None
          settings: Any = None, progress: Callable[[str], None] | None = None, shoot: Shoot | None = None,
          said: Callable[[Recording], Sequence[dict[str, Any]] | None] = segments, editor: Any = None,
          spans: str | None = None, start: float | None = None, end: float | None = None,
-         widen: float = WIDEN, opening: bool = True) -> dict[str, Any]:
+         widen: float = WIDEN, opening: bool = True, look: str | Path | None = None,
+         grade: bool = True) -> dict[str, Any]:
     """Make `count` shorts from take `take` into `folder`, and say what was made: picked from what was said, once
     (`transcript`, kept as script.conv), each line seen through the camera that shows it best and heard through its
     speaker's microphone. `shoot` is the take, read from the engine's database unless given; `said` gives each
@@ -584,9 +588,10 @@ def make(take: str, folder: str | Path, *, script_file: str | Path | None = None
     model that chooses each short's sentences, shorts chosen by number, the stretch to pick from, in take time, and
     the opening pass. A take's slides are not read for the editor: which camera shows them is not known.
     `widen` is how long someone talking alone is held on the tight camera before a cut to the wide (`widened`; 0 for
-    never)."""
-    from . import (ASPECTS, ShortsError, _finder, _index, _overlapping, _shown_size, _spans_told, off_record,
-                   sentences, within)
+    never). `look` and `grade` are as `shorts.make` takes them: a camera shot flat is written with `[grade log]`,
+    or with `[grade log camera:LABEL]` when others of the take's are not."""
+    from . import (ASPECTS, ShortsError, _finder, _index, _overlapping, _shown_size, _spans_told, checked_titles,
+                   graded_marks, off_record, sentences, within)
     from . import edit, editor as editing
     from . import shoot as shooting
     from .. import ffmpeg
@@ -616,6 +621,10 @@ def make(take: str, folder: str | Path, *, script_file: str | Path | None = None
     if not picks:
         raise ShortsError(f"no stretch of whole sentences that a camera saw lasts {shortest:g} to {longest:g} s in "
                           f"take {take}" + (" and holds nothing said off the record" if left_out else ""))
+    checked_titles(picks, how["notes"], progress)
+    if look is not None and not Path(look).expanduser().is_file():
+        raise ShortsError(f"{look}: no such look file")
+    measured: dict[str, tuple[list[str], list[str]]] = {}      # each camera's grade, measured once for the run
     size = ASPECTS[aspect]
     finder = finder if finder is not None else _finder(settings)
     first = shot.cameras[0]
@@ -654,8 +663,26 @@ def make(take: str, folder: str | Path, *, script_file: str | Path | None = None
         except ShootError as error:
             raise ShortsError(str(error)) from None
         note = f"picked for: {'; '.join(chosen['why'][:4])}"
+        marks: list[str] = []
+        graded: list[str] = []
+        if grade:
+            # Each camera of this short looked at for a flat picture once in the run, where it shows the short.
+            used = list(dict.fromkeys(c for c, _ in seen))
+            for label in used:
+                if label not in measured:
+                    camera = shot.find(label)
+                    moments = [(line["start"] + line["end"]) / 2 - camera.offset
+                               for line, (c, _) in zip(chosen["lines"], seen) if c == label][:3]
+                    measured[label] = graded_marks({label: (camera.file, moments)}, progress)
+            known = [label for label in used if measured[label][0]]
+            graded = [n for label in used for n in measured[label][1]]
+            if known and len(known) == len(used):
+                marks = ["[grade log]"]
+            else:
+                marks = [f"[grade log camera:{_word(label)}]" for label in known]
         written = write(out / f"{name}.conv", take=take, chosen=chosen, cast=cast, seen=seen, heard=heard,
-                        aspect=aspect, size=size, loud=loud, captions=captions, note=note, font=font)
+                        aspect=aspect, size=size, loud=loud, captions=captions, note=note, font=font, marks=marks,
+                        look=look, notes=graded)
         target = out / f"{name}.mp4"
         try:
             told = edit.render(written, target, finder=finder, captions=captions, settings=settings, shoot=shot)
