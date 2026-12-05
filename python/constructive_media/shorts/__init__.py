@@ -230,7 +230,7 @@ def off_record_notes(script: str | Path) -> list[str]:
 def money_notes(script: str | Path) -> list[str]:
     """A warning for each line of a script that talks of a company's money (a raise, a round, burn, runway, a
     valuation, investors, a sum: `constructive_media.money`), for `media shorts render`, which makes the short all
-    the same: whether it is for this audience is a person's to say. Only the words are read, not a slide's."""
+    the same: whether it is for this audience is a person's to say. What a slide shows is `screen_notes`'."""
     from .. import money
 
     try:
@@ -245,6 +245,59 @@ def money_notes(script: str | Path) -> list[str]:
             kinds = ", ".join(dict.fromkeys(s.kind for s in said))
             out.append(f"warning: {line['who']} at {_clock(line['start'])} says {words}: money ({kinds}); is the "
                        "short for this audience?")
+    return out
+
+
+def screen_notes(script: str | Path, *, video: str | Path | None = None, reader: Any = None,
+                 settings: Settings | None = None) -> list[str]:
+    """A warning for each line of a script whose picture shows a company's money on screen (a slide's "$161
+    billion", a raise, a valuation: `constructive_media.money`), for `media shorts render`, which makes the short all
+    the same. One frame is read from the middle of each line (`reading.frames`), and kept, so this is cheap.
+
+    A short whose slides cannot be read (no reader, or a reader that fails) gets one note saying so, never an
+    error: the words said are still checked by `money_notes`."""
+    from .. import money
+    from ..reading import frames
+    from . import edit
+
+    try:
+        made = edit.plan(script, video=video, words=False)
+    except Exception:  # noqa: BLE001 - a script that does not read is told of by the render itself
+        return []
+    moments: dict[Path, list[tuple[dict[str, Any], float]]] = {}
+    for clip in made["clips"]:
+        seen = (clip.get("seen") or {}).get("recording")
+        file, offset = (seen.file, seen.offset) if seen is not None else (clip.get("recording"), 0.0)
+        if file is None:
+            continue
+        moments.setdefault(Path(file), []).append((clip, (clip["a"] + clip["b"]) / 2 - offset))
+    out: list[str] = []
+    try:
+        if reader is None:
+            from ..reading import reader as chosen
+
+            reader = chosen(settings=settings)
+        shown: list[tuple[dict[str, Any], str]] = []
+        for file, asked in moments.items():
+            if not file.is_file():
+                continue
+            for (clip, _), got in zip(asked, frames.on_screen(file, [at for _, at in asked], reader=reader,
+                                                              settings=settings)):
+                if got is not None:
+                    shown.append((clip, " ".join(got.text.split())))
+    except Exception as error:  # noqa: BLE001 - slides that cannot be read are said, never fatal
+        return [f"the slides were not read ({str(error)[:160]}): look at them for money before the short is shared"]
+    last: tuple[str, ...] = ()
+    for clip, text in sorted(shown, key=lambda pair: pair[0]["line"]):
+        said = money.found(text)
+        words = tuple(dict.fromkeys(s.text for s in said))
+        if not said or words == last:
+            last = words
+            continue
+        last = words
+        kinds = ", ".join(dict.fromkeys(s.kind for s in said))
+        out.append(f"warning: line {clip['line']} ({clip['who']}) shows " + ", ".join(f'"{w}"' for w in words)
+                   + f" on screen: money ({kinds}); is the short for this audience?")
     return out
 
 

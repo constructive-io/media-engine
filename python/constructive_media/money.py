@@ -16,8 +16,10 @@ What is looked for (`MONEY`), matched as whole words in any case:
 - investors: "investor", "investors", "VC", "venture capital"
 - a sum: "$2M", "$ 40,000", "two million dollars", "a billion dollars"
 
-Only the words: what a slide shows on screen is not read (the engine has no text recognition), so a figure in a
-slide's small print is not found. Look at the slides of a short cut from a deck before it is shared.
+What a slide shows is read too: `media shorts render` reads one frame of each line with the reading slot's reader
+(`constructive_media.shorts.screen_notes`), so a figure on a slide is found as a figure said is. One frame a line
+can miss a slide shown for a moment, and small print can be misread: look at the slides of a short cut from a deck
+before it is shared.
 """
 
 from __future__ import annotations

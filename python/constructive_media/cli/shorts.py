@@ -51,6 +51,11 @@ def register(commands: argparse._SubParsersAction) -> None:
     command.add_argument("--shortest-shot", type=float, default=2.0, metavar="SECONDS", help="with `take:NAME`: "
                          "the shortest a camera is held, and is cut to, in seconds (2)")
     command.add_argument("--loud", type=float, default=-14.0, metavar="LUFS", help="how loud, in LUFS (-14)")
+    command.add_argument("--no-screen", dest="screen", action="store_false",
+                         help="with `render`: do not read what each line shows on screen for money (a slide's "
+                              "figures); with `sentences`, --screen prints it")
+    command.add_argument("--screen", dest="screen", action="store_true", default=None,
+                         help="with `sentences`: print what is on screen at each sentence, read from one frame")
     command.add_argument("--preview", action="store_true", help="with `render`: also a small copy of each short, "
                          "540 wide, beside it as SHORT.small.mp4, to send to a phone")
     command.add_argument("--all", dest="every", action="store_true", help="with `frame`: frame the lines framed by "
@@ -185,6 +190,9 @@ def run_sentences(arguments: argparse.Namespace) -> int:
         sentence["words"] = [{"start": round(a, 2), "end": round(b, 2), "text": w}
                              for _, a, b, w in found[sentence["at"]]["words"]] if heard else []
     withheld = [{"start": o["start"], "end": o["end"], "said": o["said"]} for o in secret]
+    screen_said = ""
+    if arguments.screen:
+        screen_said = _on_screen(shown, source)
     if arguments.json:
         print(editor.as_json(shown, source=source, head=head, withheld=withheld))
         return 0
@@ -197,10 +205,32 @@ def run_sentences(arguments: argparse.Namespace) -> int:
     for o in withheld:
         print(f"# off the record, not shown: {_clock(o['start'])}-{_clock(o['end'])} (\"{o['said']}\")")
     print("\n".join(f"#   {line}" for line in head))
+    if screen_said:
+        print(f"# {screen_said}")
+    before = None
     for s in shown:
+        if s.get("screen") and s["screen"] != before:
+            print(f"#   on screen: {s['screen']}")
+        before = s.get("screen", before)
         print(f"[{s['n']}] {s['who']}[start:{_clock(s['start'])}, end:{_clock(s['end'])}]: {s['text']}"
               + ("" if s["opens"] else "   # no opening"))
     return 0
+
+
+def _on_screen(shown: list[dict[str, Any]], source: str) -> str:
+    """What is on screen at each sentence, read from one frame in its middle, as each sentence's `screen`; or why
+    it was not read."""
+    if source.startswith("take:"):
+        return "on screen: not read for a take; read one camera's recording with --screen"
+    from ..reading import frames
+
+    try:
+        found = frames.on_screen(source, [(s["start"] + s["end"]) / 2 for s in shown])
+    except Exception as error:  # noqa: BLE001 - what is on screen is extra, never a reason to fail
+        return f"on screen: not read ({str(error)[:160]})"
+    for sentence, got in zip(shown, found):
+        sentence["screen"] = " ".join(got.text.split()) if got is not None else ""
+    return ""
 
 
 def run_render(arguments: argparse.Namespace) -> int:
@@ -319,7 +349,7 @@ def _apart(jobs: list[tuple[Path, Path]], preview: bool, edit: Any) -> None:
 
 
 def _render(script: Path, target: Path, arguments: argparse.Namespace, edit: Any) -> dict[str, Any]:
-    from ..shorts import ShortsError, money_notes, off_record_notes
+    from ..shorts import ShortsError, money_notes, off_record_notes, screen_notes
 
     try:
         told = edit.render(script, target, video=arguments.recording, font=arguments.font,
@@ -329,7 +359,8 @@ def _render(script: Path, target: Path, arguments: argparse.Namespace, edit: Any
             told["preview"] = str(edit.preview(told["output"]))
     except edit.EditError as error:
         raise ShortsError(str(error)) from None
-    told["notes"] = off_record_notes(script) + money_notes(script) + told["notes"]
+    shown = screen_notes(script, video=arguments.recording) if arguments.screen is not False else []
+    told["notes"] = off_record_notes(script) + money_notes(script) + shown + told["notes"]
     return told
 
 
