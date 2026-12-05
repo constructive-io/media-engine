@@ -360,6 +360,29 @@ class Encoding(unittest.TestCase):
         with self.assertRaises(edit.EditError):
             edit.encoder_of("made-up")
 
+    def test_a_run_can_have_every_look_at_the_footage_read_by_the_video_decoder(self):
+        from constructive_media import ffmpeg
+
+        asked = []
+
+        class Stopped(Exception):
+            pass
+
+        def popen(command, **_):
+            asked.append(command)
+            raise Stopped
+
+        self.addCleanup(ffmpeg.decode_in_hardware, ffmpeg.HARDWARE)
+        with mock.patch.object(ffmpeg.shutil, "which", return_value="/bin/ffmpeg"), \
+                mock.patch.object(ffmpeg.subprocess, "Popen", popen):
+            for on in (False, True):
+                ffmpeg.decode_in_hardware(on)
+                with self.assertRaises(Stopped):
+                    next(ffmpeg.frames("a.mov", fps=1, size=(16, 9)))
+                with self.assertRaises(Stopped):
+                    next(ffmpeg.frames("a.mov", fps=1, size=(16, 9), hardware=False))
+        self.assertEqual(["-hwaccel" in c for c in asked], [False, False, True, False])
+
     def test_only_pictures_are_read_through_the_video_decoder(self):
         from constructive_media.shorts import edit
 

@@ -1032,8 +1032,12 @@ def available_memory() -> float | None:
 def one(plan: Plan, ident: str) -> dict[str, Any]:
     """Make job `ident`'s cut into its folder (`cuts/ID/`): its script written from its pick, framed, made as a
     small copy, its stills taken, its warnings gathered; written to result.json there too."""
+    from .. import ffmpeg
+
     state = State(plan.folder)
     job = state.jobs[ident]
+    if plan.hardware:
+        ffmpeg.decode_in_hardware()          # the framing's looks at the footage too, not only the render
     folder = plan.folder / "cuts" / ident
     folder.mkdir(parents=True, exist_ok=True)
     say = lambda line: print(line, file=sys.stderr, flush=True)  # noqa: E731

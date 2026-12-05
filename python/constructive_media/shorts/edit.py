@@ -1193,7 +1193,8 @@ def render(script: str | Path, target: str | Path, *, video: str | Path | None =
 
     `encoder` is the video encoder (`ENCODERS`; `auto` for the first this machine's ffmpeg has, libx264 by default);
     with `hardware`, the recordings are also read through the machine's video decoder (ffmpeg's `-hwaccel auto`). A
-    hardware encoder or decoder that fails is not a failed short: it is made again in software, and a note says so.
+    hardware encoder or decoder that fails is not a failed short: it is made again in software, and a note says so. With `hardware`,
+    the frames looked at to frame the short are read through the decoder too (`ffmpeg.decode_in_hardware`).
 
     A script cut from a take (`[source take:NAME]`) is made from its cameras and microphones (`shoot`): each line
     cut from the camera it is seen through and the recording it is heard through, each at the line's take time
@@ -1206,6 +1207,8 @@ def render(script: str | Path, target: str | Path, *, video: str | Path | None =
     (`transcription.hearings`) unless `again`. Without them, a line's time is spread over its letters."""
     from . import _finder
 
+    if hardware:
+        ffmpeg.decode_in_hardware()
     notes: list[str] = []
     asked: set[Path] = set()
 
