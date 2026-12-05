@@ -345,6 +345,28 @@ class Floor(unittest.TestCase):
         self.assertTrue(run.available_memory() is None or run.available_memory() > 0)
 
 
+class Reread(unittest.TestCase):
+    def test_a_plan_changed_while_it_runs_is_read_again(self):
+        from constructive_media.shorts import run
+
+        with tempfile.TemporaryDirectory() as folder:
+            path = plan_in(folder)
+            runner = run.Runner(run.load(path))
+            runner.reread()
+            self.assertEqual(runner.plan.sources[0].weight, 2.0)
+            path.write_text(path.read_text(encoding="utf-8").replace("weight = 2", "weight = 5"), encoding="utf-8")
+            os.utime(path, (time.time() + 5, time.time() + 5))
+            runner.reread()
+            self.assertEqual((runner.plan.sources[0].weight, runner.plan.workers), (5.0, 2))
+            path.write_text("seed = [", encoding="utf-8")
+            os.utime(path, (time.time() + 10, time.time() + 10))
+            runner.reread()
+            self.assertEqual(runner.plan.sources[0].weight, 5.0)          # a plan that does not read is not used
+            log = (runner.plan.folder / "run.log").read_text(encoding="utf-8")
+            self.assertIn("read again", log)
+            self.assertIn("cannot be read", log)
+
+
 class Encoding(unittest.TestCase):
     def test_an_encoder_is_named_or_found(self):
         from constructive_media.shorts import edit

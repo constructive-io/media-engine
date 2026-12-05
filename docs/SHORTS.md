@@ -922,6 +922,8 @@ What it does:
   50 unrated), less 40 for anything said off the record, 25 for money, 8 each for a framing problem, a zoom
   carried into a new shot, or a sliver, 5 for a cut picked by counting; plus 3 for a length a phone suits
   (25 to 50 s). The page also says how many cuts an hour, how many by the end, and how much is written.
+- **Changed while it runs.** The plan is read again when its file changes: new weights, variations, sources,
+  budget and lock are used from the next cut on (`workers` waits for the next run).
 - **Seeing what it would do.** `media shorts run plan.toml --dry-run --count 20` prints the first cuts it
   would draw (source, stretch, variations) and makes nothing.
 - **Encoding.** `encoder = "auto"` makes the cuts with the machine's hardware encoder (VideoToolbox on a

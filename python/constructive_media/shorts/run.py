@@ -558,6 +558,7 @@ class Runner:
         self.why_stopped = ""
         self.running: dict[str, subprocess.Popen[bytes]] = {}
         self.low_since: float | None = None
+        self.plan_read = plan.path.stat().st_mtime if plan.path.exists() else 0.0
         self.memory_told = 0.0
         self.scanned = -math.inf
 
@@ -976,6 +977,7 @@ class Runner:
                     self.stop.set()
                     break
                 self.scan()
+                self.reread()
                 if time.monotonic() - last_page > 60:
                     with self.state.lock:
                         self.state.run["spent_s"] = round(self.spent(), 1)
@@ -999,6 +1001,28 @@ class Runner:
         self.log(f"stopped: {self.why_stopped}; {len(done)} cuts made")
         return {"folder": str(self.plan.folder), "made": len(done), "why": self.why_stopped,
                 "page": str(self.plan.folder / "index.html")}
+
+    def reread(self) -> None:
+        """The plan read again when its file has changed: its sources, weights, variations, budget and lock are
+        used from the next cut on (how many workers is kept until the next run)."""
+        try:
+            changed = self.plan.path.stat().st_mtime
+        except OSError:
+            return
+        if changed == self.plan_read:
+            return
+        self.plan_read = changed
+        try:
+            plan = load(self.plan.path, self.plan.folder)
+        except RunError as error:
+            self.log(f"the plan was changed and cannot be read; going on with the last: {error}")
+            return
+        plan.workers = self.plan.workers
+        self.plan = plan
+        self.lock.path, self.lock.yield_s = plan.lock, plan.yield_s
+        self.said = {name: said for name, said in self.said.items() if not isinstance(said, RunError)}
+        self.saturated.clear()
+        self.log("the plan was changed: read again, used from the next cut")
 
     def rescored(self) -> None:
         """Each cut already made checked again for words said off the record and money, as the engine finds them
