@@ -222,6 +222,21 @@ class SettleTest(Spaces):
         self.assertEqual(spaces.kept_why(spaces.find("takes")),
                          "holds recorded-by-hand.wav, which the engine did not write as it is")
 
+    def test_a_file_named_but_not_changed_is_not_noted_as_written(self):
+        space = spaces.make("listening")
+        first = wrote(space, "first.wav")
+        os.chdir(space.where)
+        spaces.begin()
+        self.assertEqual(spaces.settle(["ab", "first.wav", "second.wav", "--at", "nonsense"], time.time() - 0.5), [])
+        self.assertTrue(first.exists())
+
+    def test_a_default_from_here_stays_from_here_in_a_space_one_is_in(self):
+        space = spaces.make("here")
+        os.chdir(space.where)
+        with mock.patch.dict(os.environ, {"CONSTRUCTIVE_MEDIA_SPACE": "here"}):
+            self.assertEqual(spaces.out(Path(".")), space.where / ".")
+            self.assertEqual(spaces.out("audition/ada"), space.where / "audition" / "ada")
+
     def test_a_command_that_writes_nothing_leaves_its_space_as_it_was(self):
         space = aged(spaces.make("idle"), 3)
         with mock.patch.dict(os.environ, {"CONSTRUCTIVE_MEDIA_SPACE": "idle"}):
@@ -253,6 +268,43 @@ class LockTest(Spaces):
         with mock.patch.object(spaces, "WAIT_S", 0.1), self.assertRaisesRegex(spaces.SpaceError, "another command"):
             spaces.make("locked")
         lock.rmdir()
+
+    def test_a_stale_lock_that_cannot_be_taken_away_is_waited_for(self):
+        space = spaces.make("stuck")
+        lock = space.home / spaces.LOCK
+        lock.mkdir()
+        os.utime(lock, (time.time() - 60, time.time() - 60))
+        real = Path.rmdir
+
+        def refuse(path):
+            if path == lock:
+                raise PermissionError("read-only")
+            return real(path)
+
+        with mock.patch.object(Path, "rmdir", refuse), mock.patch.object(spaces, "WAIT_S", 0.2), \
+                self.assertRaisesRegex(spaces.SpaceError, "another command"):
+            spaces.make("stuck")
+        lock.rmdir()
+
+    def test_only_the_lock_this_made_is_let_go(self):
+        space = spaces.make("shared")
+        lock = space.home / spaces.LOCK
+        with spaces._locked(space.home) as held:
+            self.assertTrue(held.mine())
+            lock.rmdir()     # taken away as stale by another command, which made its own
+            lock.mkdir()
+            self.assertFalse(held.mine())
+        self.assertTrue(lock.is_dir(), "another command's lock is left to it")
+        lock.rmdir()
+
+    def test_a_spaces_folder_that_is_a_link_is_never_written_through(self):
+        elsewhere = self.here / "elsewhere"
+        elsewhere.mkdir()
+        self.work.mkdir(parents=True, exist_ok=True)
+        (self.work / "spaces").symlink_to(elsewhere)
+        with self.assertRaisesRegex(spaces.SpaceError, "is a link"):
+            spaces.make("through")
+        self.assertEqual(list(elsewhere.iterdir()), [])
 
 
 class TidyTest(Spaces):

@@ -81,6 +81,8 @@ class Cache:
     note: str = OTHER
     #: What would go (or went), least lately used first.
     going: list[Path] = field(default_factory=list)
+    #: When each entry going was last used, as it was chosen: one used since stays.
+    chosen: dict[Path, float] = field(default_factory=dict)
     going_bytes: int = 0
     #: Why nothing goes though it is over its cap.
     held: str | None = None
@@ -100,6 +102,7 @@ class Entry:
     #: When it was last used: the newest of its own times, and for a folder, every subfolder's change and every
     #: file's use or change under it (a folder's own use is left out: listing it is not using it).
     used: float
+    #: Its files, links left out: the paths a database row may name.
     files: list[Path]
     #: Marked kept: `.NAME.kept` beside it, or `.kept` in it.
     kept: bool
@@ -113,7 +116,8 @@ def _entry(path: Path) -> Entry | None:
         return None
     marked = (path.parent / f".{path.name}.kept").exists()
     if not stat.S_ISDIR(seen.st_mode):
-        return Entry(path, seen.st_size, max(seen.st_atime, seen.st_mtime), [path], marked)
+        files = [] if stat.S_ISLNK(seen.st_mode) else [path]
+        return Entry(path, seen.st_size, max(seen.st_atime, seen.st_mtime), files, marked)
     total, used, files = 0, seen.st_mtime, []
     for top, folders, names in os.walk(path, onerror=lambda error: None):
         for named in folders:
@@ -127,7 +131,8 @@ def _entry(path: Path) -> Entry | None:
                 continue
             total += one.st_size
             used = max(used, one.st_atime, one.st_mtime)
-            files.append(file)
+            if not stat.S_ISLNK(one.st_mode):
+                files.append(file)
     return Entry(path, total, used, files, marked or (path / ".kept").exists())
 
 
@@ -172,6 +177,7 @@ def measure(kind: str, settings: Settings, *, since: float | None = None, recent
                                                     for file in one.files):
             continue
         cache.going.append(one.path)
+        cache.chosen[one.path] = one.used
         cache.going_bytes += one.bytes
     if cache.bytes - cache.going_bytes > cache.cap and not cache.held:
         cache.held = "what is left is kept, needed or used lately"
@@ -253,8 +259,25 @@ def trim(kind: str, settings: Settings | None = None, *, cursor: Any = None, sin
     if not cache.going:
         return cache
     table, column, _ = TRIMMED[kind]
-    chosen = [one for one in (_entry(path) for path in cache.going) if one is not None]
+    lately = time.time() - recent
+    if since is not None:
+        lately = min(lately, since)
+
+    def still(path: Path) -> Entry | None:
+        """The entry as it is now, if it may still go: not kept, not used since it was chosen nor lately."""
+        now = _entry(path)
+        if now is None or now.kept or (cache.path / ".kept").exists():
+            return None
+        if now.used > cache.chosen.get(path, now.used) or now.used >= lately:
+            return None
+        return now
+
+    # Looked at again before any row is cleared: only the rows of what still goes are.
+    chosen = [one for one in (still(path) for path in cache.going) if one is not None]
     files = [file for one in chosen for file in one.files]
+    if not chosen:
+        cache.going, cache.going_bytes = [], 0
+        return cache
     try:
         # By whole path, either spelling, and by the path from the work folder on, so a row written while the work
         # folder was named another way is cleared too: no row is left naming a file that is gone.
@@ -270,14 +293,16 @@ def trim(kind: str, settings: Settings | None = None, *, cursor: Any = None, sin
         return cache
     went, freed = [], 0
     for was in chosen:
-        now = _entry(was.path)   # looked at again: used since, or marked kept since, it stays
-        if now is None or now.kept or now.used > was.used or (cache.path / ".kept").exists():
+        now = still(was.path)   # and once more before it goes: used, or marked kept, since, it stays
+        if now is None or now.used > was.used:
             continue
-        if stat.S_ISDIR(now.path.lstat().st_mode):
-            shutil.rmtree(now.path, ignore_errors=True)
-        else:
-            with contextlib.suppress(OSError):
+        try:
+            if stat.S_ISDIR(now.path.lstat().st_mode):
+                shutil.rmtree(now.path, ignore_errors=True)
+            else:
                 now.path.unlink()
+        except OSError:   # another tidy may be removing it too
+            pass
         if not os.path.lexists(now.path):
             went.append(now.path)
             freed += now.bytes
@@ -311,7 +336,7 @@ def tidy(settings: Settings | None = None, *, yes: bool = False, cursor: Any = N
             elif cache.going:
                 caches[number] = _chosen(cache.kind, settings, cursor, since=None, recent=recent)
     if yes:
-        caches = [trim(cache.kind, settings, cursor=cursor, cache=cache) if cache.going else cache
+        caches = [trim(cache.kind, settings, cursor=cursor, cache=cache, recent=recent) if cache.going else cache
                   for cache in caches]
     found = spaces.survey(settings, recent=recent)
     let_go = spaces.trim(found, settings) if yes else found.going_bytes

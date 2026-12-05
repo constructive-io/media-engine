@@ -160,11 +160,36 @@ def _write(space: Space) -> None:
     os.replace(held, space.home / RECORD)
 
 
+def _unlinked(path: Path) -> None:
+    """Refuse a spaces folder, or a space, that is a link: nothing is written through one."""
+    with contextlib.suppress(FileNotFoundError):
+        if path.is_symlink():
+            raise SpaceError(f"{path} is a link; spaces are never written through one")
+
+
+@dataclass
+class Held:
+    """A lock this process made: known by the folder it made, so one another writer made in its place (after
+    taking it away as stale) is never taken for it, nor removed."""
+
+    lock: Path
+    made: tuple[int, int]
+
+    def mine(self) -> bool:
+        try:
+            seen = self.lock.lstat()
+        except OSError:
+            return False
+        return (seen.st_dev, seen.st_ino) == self.made
+
+
 @contextlib.contextmanager
-def _locked(home: Path, *, make: bool = False) -> Iterator[None]:
+def _locked(home: Path, *, make: bool = False) -> Iterator[Held]:
     """Hold a space's record (`.space.lock`, a folder only one writer can make) while it is read and written again.
     A lock older than `STALE_S` is taken away; one not had in `WAIT_S` is an error. Without `make`, a space that is
-    not there (or was removed while waiting) is `Gone`, and nothing is made."""
+    not there (or was removed while waiting) is `Gone`, and nothing is made. Only the lock this made is removed."""
+    _unlinked(home.parent)
+    _unlinked(home)
     if make:
         home.mkdir(parents=True, exist_ok=True)
     lock = home / LOCK
@@ -172,13 +197,19 @@ def _locked(home: Path, *, make: bool = False) -> Iterator[None]:
     while True:
         try:
             lock.mkdir()
+            seen = lock.lstat()
+            held = Held(lock, (seen.st_dev, seen.st_ino))
             break
         except FileExistsError:
             try:
                 if time.time() - lock.lstat().st_mtime > STALE_S:
-                    with contextlib.suppress(OSError):
+                    try:
                         lock.rmdir()
-                    continue
+                        continue   # taken away: try again at once
+                    except FileNotFoundError:
+                        continue
+                    except OSError:
+                        pass       # cannot be taken away: wait, as for a lock that is held
             except FileNotFoundError:
                 continue
             if time.monotonic() > waited:
@@ -187,10 +218,11 @@ def _locked(home: Path, *, make: bool = False) -> Iterator[None]:
         except (FileNotFoundError, NotADirectoryError):
             raise Gone(f"the space {home.name} is not there any more") from None
     try:
-        yield
+        yield held
     finally:
-        with contextlib.suppress(OSError):
-            lock.rmdir()
+        if held.mine():
+            with contextlib.suppress(OSError):
+                lock.rmdir()
 
 
 def every(settings: Settings | None = None) -> list[Space]:
@@ -366,8 +398,9 @@ def kept_why(space: Space) -> str | None:
 
 #: The paths handed out by `out` in this process: what the engine writes when it is not told where.
 _handed: list[Path] = []
-#: What was in each space being worked in when the command began and was not the engine's: never noted as its.
-_before: dict[Path, set[str]] = {}
+#: What was in each space being worked in when the command began, by path: when each last changed, and whether it
+#: was a person's then. A file noted as written must have changed since; a person's is never noted as the engine's.
+_before: dict[Path, dict[str, tuple[float, bool]]] = {}
 
 
 def _asked(settings: Settings) -> Space | None:
@@ -402,12 +435,17 @@ def active(settings: Settings | None = None) -> Space | None:
 
 
 def _relative(default: Path, settings: Settings) -> Path:
-    """`default` from the work folder or the engine's home when it is in one, as it is when it is from here, or by
-    its name."""
-    whole = Path(os.path.abspath(default))
-    for base in (settings.work_dir, settings.home):
-        with contextlib.suppress(ValueError):
-            return whole.relative_to(os.path.abspath(base.expanduser()))
+    """`default` from the work folder or the engine's home when it was written from one of them, as it is when it is
+    from here (`.`, `audition/ada`), or by its name."""
+    for base in (settings.work_dir.expanduser(), settings.home.expanduser()):
+        if default.is_absolute() and base.is_absolute():
+            with contextlib.suppress(ValueError):
+                return default.relative_to(base)
+        elif default.is_absolute():
+            with contextlib.suppress(ValueError):
+                return default.relative_to(os.path.abspath(base))
+        elif not base.is_absolute() and default.parts[:len(base.parts)] == base.parts and base.parts:
+            return Path(*default.parts[len(base.parts):])
     return default if not default.is_absolute() else Path(default.name)
 
 
@@ -455,18 +493,20 @@ def _working(settings: Settings) -> dict[Path, Space]:
     return spaces
 
 
-def _people(space: Space) -> set[str]:
-    """The files in a space that are not the engine's as they are now."""
+def _seen(space: Space) -> dict[str, tuple[float, bool]]:
+    """Every file in a space, but those named with a leading `.`: when it last changed, and whether it is a
+    person's (not the engine's as it is now)."""
     made = space.record.get("made") or {}
-    found = set()
+    found = {}
     for top, folders, names in os.walk(space.where):
         folders[:] = [name for name in folders if not name.startswith(".")]
         for named in names:
             if named.startswith("."):
                 continue
-            relative = (Path(top) / named).relative_to(space.where).as_posix()
-            if not _mine(Path(top) / named, relative, made):
-                found.add(relative)
+            file = Path(top) / named
+            relative = file.relative_to(space.where).as_posix()
+            with contextlib.suppress(OSError):
+                found[relative] = (file.lstat().st_mtime, not _mine(file, relative, made))
     return found
 
 
@@ -477,7 +517,7 @@ def begin(settings: Settings | None = None) -> None:
     _handed.clear()
     try:
         for home, space in _working(settings or Settings.from_env()).items():
-            _before[home] = _people(space)
+            _before[home] = _seen(space)
     except Exception:  # noqa: BLE001 - keeping track of a space never stops a command
         pass
 
@@ -530,7 +570,7 @@ def _covered(file: Path, claimed: list[Path], inside: Path) -> bool:
 def _settled(space: Space, argv: Sequence[str], started: float, settings: Settings) -> bool:
     inside = space.where.resolve()
     claimed = _claimed(space, argv)
-    before = _before.get(space.home, set())
+    before = _before.get(space.home)
     wrote: dict[str, float] = {}
     for top, folders, names in os.walk(inside, onerror=lambda error: None):
         folders[:] = [name for name in folders if not name.startswith(".")]
@@ -543,7 +583,13 @@ def _settled(space: Space, argv: Sequence[str], started: float, settings: Settin
                 changed = file.lstat().st_mtime
             except OSError:
                 continue
-            if changed < started - 1.0 or relative in before or not _covered(file, claimed, inside):
+            if before is not None:   # looked at when the command began: what changed since, and was not a person's
+                was = before.get(relative)
+                if was is not None and (was[1] or was[0] == changed):
+                    continue
+            elif changed < started - 1.0:
+                continue
+            if not _covered(file, claimed, inside):
                 continue
             wrote[relative] = changed
     if not wrote:
@@ -631,12 +677,17 @@ def trim(found: Survey, settings: Settings | None = None) -> int:
     freed, went = 0, []
     for space in found.going:
         gone_to = space.home.parent / f".removing-{space.home.name}-{os.getpid()}"
+        # Its files are looked at before it is held, so it is held only for as long as its record takes.
+        if kept_why(_read(space.home)) is not None:
+            continue
+        bytes_ = size(space.home)
         try:
-            with _locked(space.home):
+            with _locked(space.home) as held:
                 again = _read(space.home)
-                if kept_why(again) is not None or again.used > space.used:
+                if again.unread or again.adopted or again.record.get("kept") or again.used > space.used:
                     continue
-                bytes_ = size(space.home)
+                if not held.mine():   # taken away as stale while this looked: it is somebody else's now
+                    continue
                 os.rename(space.home, gone_to)
         except (SpaceError, OSError):
             continue

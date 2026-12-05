@@ -316,6 +316,30 @@ class CachesTest(Folders):
         (sql, (names, tails)) = cursor.asked[1]
         self.assertEqual(sorted(tails), ["/frames/ef567890/1.jpg", "/frames/ef567890/2.jpg"])
 
+    def test_an_entry_used_after_it_was_chosen_stays_and_its_rows_are_left(self):
+        settings = settings_in(self.here / "home", work_cap_gb=0.0)
+        cache = tidy.measure("proxies", settings)
+        self.assertEqual(len(cache.going), 3)
+        os.utime(self.proxies[1], None)      # used now, after it was chosen
+        cursor = Cursor()
+        trimmed = tidy.trim("proxies", settings, cursor=cursor, cache=cache)
+        self.assertEqual(sorted(path.name for path in trimmed.going), ["middle.mp4", "new.mp4"])
+        self.assertTrue(self.proxies[1].exists())
+        (_, (names, tails)), = cursor.asked
+        self.assertNotIn("/proxies/old.mp4", tails, "its row still names it")
+
+    def test_a_link_is_an_entry_whose_target_no_row_is_cleared_for(self):
+        settings = settings_in(self.here / "home", work_cap_gb=0.0)
+        link = self.work / "proxies" / "alias.mp4"
+        link.symlink_to(self.proxies[0])
+        os.utime(link, (time.time() - 5 * DAY, time.time() - 5 * DAY), follow_symlinks=False)
+        cursor = Cursor()
+        trimmed = tidy.trim("proxies", settings, cursor=cursor)
+        self.assertIn(link, trimmed.going)
+        (_, (names, tails)), = cursor.asked
+        self.assertNotIn("/proxies/alias.mp4", tails)
+        self.assertEqual(sorted(tails), ["/proxies/middle.mp4", "/proxies/new.mp4", "/proxies/old.mp4"])
+
     def test_what_is_marked_kept_never_goes(self):
         settings = settings_in(self.here / "home", work_cap_gb=0.0)
         (self.work / "proxies" / ".old.mp4.kept").touch()
