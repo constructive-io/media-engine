@@ -1025,7 +1025,7 @@ media shorts run plan.toml                            # many cuts, unattended, u
   log footage that says `no grade` is missing its `[grade]` or its look.
 - **Many cuts, unattended (`media shorts run PLAN.toml`):** a plan (TOML, written
   by hand) names the sources (`file` with its `script`/`words`, `take`, or `convs`:
-  a folder of scripts someone else wrote), `[[reel]]`s (a scout's folder or
+  a folder of scripts someone else wrote, with `skip` words for paths to leave alone), `[[reel]]`s (a scout's folder or
   footage, and music), the variations to draw from (`[vary]`: `aspect`, `seconds`,
   `look`, `captions`, `widen`, `opening`, `grade`, `model`, `frame`), a `seed` and a
   `[budget]` (`hours`, `outputs`, `disk_gb`, `free_gb`). The editor's questions take

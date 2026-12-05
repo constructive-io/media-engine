@@ -95,6 +95,8 @@ class Source:
     ranges: list[tuple[float, float]] = field(default_factory=list)
     weight: float = 1.0
     vary: dict[str, Any] = field(default_factory=dict)
+    #: In a folder of scripts, those whose path holds any of these words are left alone.
+    skip: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -201,7 +203,8 @@ def load(path: str | Path, folder: str | Path | None = None) -> Plan:
             script=_path(s["script"], base) if s.get("script") else None,
             words=_path(s["words"], base) if s.get("words") else None,
             ranges=_ranges(s.get("ranges"), f"source {name}"), weight=float(s.get("weight", 1.0)),
-            vary=_vary(s.get("vary"), f"source {name}")))
+            vary=_vary(s.get("vary"), f"source {name}"),
+            skip=[str(w).lower() for w in ([s["skip"]] if isinstance(s.get("skip"), str) else s.get("skip") or [])]))
     reels = []
     for k, r in enumerate(said.get("reel", []), start=1):
         name = str(r.get("name") or f"reel-{k}")
@@ -467,7 +470,7 @@ def _on_disk(paths: Sequence[Path]) -> list[Path]:
 
 
 #: What a script reads: its `[source X]` and `[sound X ...]` marks, and a line's `source:X`, `sound:X`, `camera:X`.
-_MARKS = re.compile(r"^\[(source|sound)\s+(\"[^\"]+\"|[^\]\s]+)", re.M)
+_MARKS = re.compile(r"^\[(source|sound)\s+(\"[^\"]+\"|[^\]]+?)(?:\s+[a-z]+:[^\s\]]+)*\s*\]", re.M)
 _KEYS = re.compile(r"[\[,\s](source|sound|camera):\s*(\"[^\"]+\"|[^,\]\s]+)")
 
 
@@ -766,25 +769,38 @@ class Runner:
             if not folder.is_dir():
                 continue
             for script in sorted(folder.rglob("*.conv")):
-                if script.name.endswith(".before.conv") or script.stem in ("script", "heard", "transcript"):
+                if script.name.endswith(".before.conv") or script.stem in ("script", "heard", "transcript") \
+                        or any(word in str(script).lower() for word in source.skip):
                     continue
                 key = f"{script.resolve()}@{int(script.stat().st_mtime)}"
-                if any(j.get("key") == key for j in self.state.jobs.values()):
+                known = next((j for j in self.state.jobs.values() if j.get("key") == key), None)
+                if known is not None and known["status"] != "skipped":
                     continue
                 files, take, labels = script_reads(script)
-                missing = [f for f in files if not f.is_file()]
+                missing = [str(f) for f in files if not f.is_file()]
                 away = [str(f) for f in files if f.is_file() and f not in _on_disk([f])]
                 if take and labels:
                     away += self.take_away(take, labels)
-                if away and self.plan.local_only:
-                    continue                 # looked at again next time: it may be fetched by then
-                ident = f"v{sum(1 for j in self.state.jobs.values() if j.get('kind') == 'conv') + 1:05d}"
-                job = {"id": ident, "kind": "conv", "source": source.name, "script": str(script), "key": key,
-                       "take": take, "status": "skipped" if missing else "picked", "attempts": 0,
-                       "vary": {}, "epoch": self.state.run["epoch"],
-                       **({"why": f"not there: {', '.join(str(m) for m in missing)}"} if missing else {})}
-                self.state.add(job)
-                self.log(f"{ident} {job['status']}: {script}")
+                if missing or (away and self.plan.local_only):
+                    # Looked at again next time: it may be written, or fetched, by then.
+                    if known is None:
+                        why = f"not there: {', '.join(missing)}" if missing else f"in the cloud: {', '.join(away)}"
+                        self.state.add({"id": f"v{self.convs() + 1:05d}", "kind": "conv", "source": source.name,
+                                        "script": str(script), "key": key, "take": take, "status": "skipped",
+                                        "why": why[:400], "attempts": 0, "vary": {}, "epoch": self.state.run["epoch"]})
+                    continue
+                if known is not None:
+                    self.state.update(known["id"], status="picked", why="")
+                    self.log(f"{known['id']} picked: {script}, its footage here now")
+                    continue
+                ident = f"v{self.convs() + 1:05d}"
+                self.state.add({"id": ident, "kind": "conv", "source": source.name, "script": str(script),
+                                "key": key, "take": take, "status": "picked", "attempts": 0, "vary": {},
+                                "epoch": self.state.run["epoch"]})
+                self.log(f"{ident} picked: {script}")
+
+    def convs(self) -> int:
+        return sum(1 for j in self.state.jobs.values() if j.get("kind") == "conv")
 
     def take_away(self, take: str, labels: Sequence[str]) -> list[str]:
         """The recordings of `take` named by `labels` that are kept only in the cloud."""

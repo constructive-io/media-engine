@@ -51,6 +51,7 @@ weight = 2
 [[source]]
 name = "written"
 convs = "written"
+skip = ["draft"]
 """
 
 
@@ -252,10 +253,11 @@ class Scripts(unittest.TestCase):
             script = Path(folder) / "a.conv"
             script.write_text("@characters\nA: { persona: a }\n---\n[source take:panel]\n[sound best]\n"
                               "[sound ../room.wav under:-12]\nA[start:1, end:2, camera:WIDE, sound:LAV1]: Hi.\n"
-                              "A[start:3, end:4, source:other.mp4]: There.\n", encoding="utf-8")
+                              "A[start:3, end:4, source:other.mp4]: There.\n[source /a folder/b c.mov]\n",
+                              encoding="utf-8")
             files, take, labels = run.script_reads(script)
             self.assertEqual(take, "panel")
-            self.assertEqual(files, [Path(folder) / "../room.wav", Path(folder) / "other.mp4"])
+            self.assertEqual(files, [Path(folder) / "../room.wav", Path("/a folder/b c.mov"), Path(folder) / "other.mp4"])
             self.assertEqual(labels, ["WIDE", "LAV1"])
 
     def test_a_short_is_given_the_jobs_framing_and_where_it_came_from(self):
@@ -346,6 +348,7 @@ class Runs(unittest.TestCase):
                                                       encoding="utf-8")
         (root / "written" / "elsewhere.conv").write_text("---\n[source ../not-here.mp4]\nA[start:0, end:2]: Hi.\n",
                                                          encoding="utf-8")
+        (root / "written" / "a-draft.conv").write_text(good.read_text(encoding="utf-8"), encoding="utf-8")
         return root
 
     def test_a_plan_is_run_to_its_budget_and_its_page_shows_the_best_first(self):
@@ -374,7 +377,8 @@ class Runs(unittest.TestCase):
             failed = [j for j in jobs.values() if j["status"] == "failed"]
             skipped = [j for j in jobs.values() if j["status"] == "skipped" and j["kind"] == "conv"]
             self.assertEqual([Path(j["script"]).name for j in failed], ["broken.conv"])   # told of, run went on
-            self.assertEqual([Path(j["script"]).name for j in skipped], ["elsewhere.conv"])
+            self.assertEqual([Path(j["script"]).name for j in skipped], ["elsewhere.conv"])   # looked at again later
+            self.assertNotIn("a-draft.conv", json.dumps(list(jobs.values())))                # `skip` leaves it alone
             asked = self.server.asked
             self.assertTrue(asked and all(a["keep_alive"] == "5m" and a["model"] == "made-up-editor" for a in asked))
             page = (out / "index.html").read_text(encoding="utf-8")

@@ -874,6 +874,7 @@ vary = { frame = { "follow:HOST" = 2, "" = 1 } }   # a source's own variations
 [[source]]
 name = "written"
 convs = "drafts/"                    # scripts someone else wrote: each made as it is
+skip = ["not-for-posting"]           # scripts whose path holds any of these are left alone
 
 [[reel]]
 name = "party"
