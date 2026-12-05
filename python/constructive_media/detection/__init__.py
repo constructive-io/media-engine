@@ -74,6 +74,37 @@ class Detector(Protocol):
         ...
 
 
+@runtime_checkable
+class Finder(Detector, Protocol):
+    """A detector that looks for what it is told to, by name, in place of a fixed list of classes."""
+
+    #: What it is looking for.
+    things: tuple[str, ...]
+
+    def looking_for(self, things: Sequence[str]) -> Finder:
+        """This detector, looking for other things."""
+        ...
+
+
 def detector(name: str | None = None, *, settings: Settings | None = None) -> Detector:
     """The chosen detector, or the configured default."""
     return adapters.get("detection", name, settings=settings)
+
+
+def finder(things: Sequence[str], name: str | None = None, *, settings: Settings | None = None) -> Finder:
+    """A detector looking for `things` by name: the one named or configured if it can, else the built-in `words`."""
+    if name is None:
+        chosen = (settings or Settings.from_env()).adapter("detection")
+        try:
+            configured = adapters.get("detection", chosen, settings=settings) if chosen else None
+        except adapters.AdapterError:
+            configured = None
+        made = configured if isinstance(configured, Finder) else adapters.get("detection", "words", settings=settings)
+    else:
+        made = adapters.get("detection", name, settings=settings)
+        if not isinstance(made, Finder):
+            raise adapters.AdapterError(
+                f"the detection adapter {name!r} finds the classes it was trained on, not things by name; "
+                "`words` does"
+            )
+    return made.looking_for(things)

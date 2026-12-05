@@ -16,7 +16,7 @@ that does the job.
 | --- | --- | --- |
 | `database` | the PostgreSQL driver | `pg8000` |
 | `transcription` | speech to text, with word timings | `whispercpp` |
-| `detection` | objects and people in a frame | `onnx`, `torchvision` |
+| `detection` | objects and people in a frame | `onnx`, `torchvision`, `words` |
 | `speaker` | a voice as numbers, alike for one person and apart for two | `onnx` |
 | `faces` | the faces in a photograph, each as numbers alike for one person and apart for two | `onnx` |
 | `speech` | text to speech | `http`, `mlx`, `kokoro` |
@@ -283,6 +283,47 @@ That is what a cut feels: on the same 500 pictures, `media eval detection`
 marked, but 57% of the boxes `dfine_n` gave were of nothing marked, against
 29% of `rfdetr_small`'s.
 
+### Finding things by name
+
+The detectors above know the classes they were trained on and nothing else.
+`words` is given names and looks for those, so a thing no list has can still
+be found:
+
+```sh
+media detect --find "tripod, microphone, cardboard box"
+media detect --find "traffic cone" --match site-visit --confidence 0.3
+```
+
+It runs [OWLv2](https://huggingface.co/google/owlv2-base-patch16-ensemble)
+(Apache-2.0) through ONNX Runtime, downloaded on first use (614 MB) and
+checked against a pinned hash. A name is a word or a few, as you would say
+it; the detection is kept under the name you gave. `--find` looks in the
+frames `media detect` has already searched and keeps what it finds beside
+what was found before; looking again for a name replaces that name's answer.
+Any detector that takes names can be used in its place (`--adapter`): a
+plugin's adapter does when it has `things` and `looking_for(things)`.
+
+It is slower than the others and wrong more often, so use a trained detector
+for a class it has. Measured here on 163 pictures from COCO marked with eight
+things COCO's 80 classes do not have (box, camera, microphone, tripod, guitar,
+ladder, speaker, traffic cone; 455 of them, from the LVIS annotations), on the
+CPU of one Apple silicon desktop, at about a second a picture:
+
+| Bar | Found | Boxes made up |
+| --- | --- | --- |
+| 0.20 | 61% | 58% |
+| 0.30 | 49% | 38% |
+| 0.35 (the default) | 47% | 30% |
+| 0.40 | 44% | 23% |
+
+At the default bar it found 20 of 24 tripods, 41 of 49 speakers, 41 of 54
+traffic cones and 25 of 39 microphones, but 23 of 169 boxes: things that fill
+a fair part of the frame are found far more often than small ones in a crowd,
+and the boxes were stacked by the dozen in a few pictures. Read it as "is there one in this shot, and about where", not as a
+count. Check it on your own pictures before relying on it: mark a few dozen
+and run `media eval detection --pictures marked/ --adapter words`, which
+looks for every name you marked.
+
 ### Checking a detector
 
 ```sh
@@ -320,7 +361,8 @@ and nothing made up, and it passes at 0.6. The count by name is what tells you
 whether a model can do your job: a name it never finds, such as a thing COCO
 has no class for, shows as `0 of N found`. The run is added to `evals.jsonl`
 in the engine's home with the detector's name and model, so two can be
-compared on the same pictures. No picture is made up for this eval: without
+compared on the same pictures. A detector that takes names is told to look
+for every name marked in the folder, or for those given with `--find`. No picture is made up for this eval: without
 `--pictures` there is nothing to check.
 
 The published numbers answer which model is better on COCO. Fifty pictures of

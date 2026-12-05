@@ -10,6 +10,7 @@ of footage affordable. Each is safe to run again: work already done is skipped.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
@@ -196,6 +197,56 @@ def shot_size(area: float) -> str:
     if area < 0.02:
         return "wide"
     return "medium" if area < 0.15 else "close"
+
+
+def find(
+    things: Sequence[str], match: str | None = None, confidence: float = 0.35, *, detector: Any = None,
+) -> tuple[int, int, int]:
+    """Look for things by name in the sampled frames. Returns frames looked at, things found, and frames left.
+
+    This is beside `detect`, not in place of it: `detect` finds the classes a
+    detector was trained on and frames each shot by its people, and this looks
+    for whatever is named, with a detector that takes names. Only the frames of
+    shots `detect` has been through are looked at, so that what is found here
+    is never taken for a frame `detect` has done; the rest are counted as left.
+
+    Looking again for a name replaces what the same model found of that name
+    in those frames, so a second run with another bar leaves one answer, not two.
+    """
+    from ..detection import finder as finder_for
+
+    looking = detector.looking_for(things) if detector is not None else finder_for(things)
+    names = list(looking.things)
+    cur = db.cursor()
+    cur.execute(
+        """SELECT f.id, f.path, s.shot_size IS NOT NULL FROM media_video.frames f
+             JOIN media_video.shots s ON s.id = f.shot_id
+             JOIN media.assets a ON a.id = s.asset_id
+            WHERE (%s = '' OR a.path ~* %s)
+            ORDER BY f.path""",
+        (match or "", match or ""),
+    )
+    rows = [row for row in cur.fetchall() if row[1] and Path(row[1]).exists()]
+    todo = [row for row in rows if row[2]]
+    found_n = 0
+    for start in range(0, len(todo), DETECT_BATCH):
+        batch = todo[start:start + DETECT_BATCH]
+        found = looking.detect([Path(row[1]) for row in batch], confidence)
+        for (frame_id, _path, _searched), detections in zip(batch, found):
+            cur.execute(
+                "DELETE FROM media_video.detections WHERE frame_id = %s AND model = %s AND class_name = ANY(%s)",
+                (frame_id, looking.model, names),
+            )
+            if detections:
+                cur.executemany(
+                    """INSERT INTO media_video.detections
+                         (frame_id, class_name, confidence, cx, cy, w, h, model)
+                       VALUES (%s,%s,%s,%s,%s,%s,%s,%s)""",
+                    [(frame_id, d.label, d.confidence, d.cx, d.cy, d.w, d.h, looking.model)
+                     for d in detections],
+                )
+                found_n += len(detections)
+    return len(todo), found_n, len(rows) - len(todo)
 
 
 def detect(

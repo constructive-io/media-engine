@@ -26,6 +26,9 @@ def register(commands: Any) -> None:
     command.add_argument("--pictures", metavar="FOLDER",
                          help="with detection: pictures, each with a .txt beside it of what is in it, one thing a "
                               "line as `name cx cy w h`, the box as shares of the picture")
+    command.add_argument("--find", metavar="NAMES",
+                         help="with detection: things to look for by name, with commas between, for a detector "
+                              "that takes names (default: every name marked in the pictures)")
     command.add_argument("--confidence", type=float, metavar="SHARE",
                          help="with detection: how sure the detector must be of a box for it to count (default 0.35)")
     command.add_argument("--emotion", help="the voice's emotion (default: neutral)")
@@ -114,8 +117,10 @@ def _run_detection(arguments: argparse.Namespace) -> int:
         print(f"media: --confidence is a share from 0 to 1, not {confidence}", file=sys.stderr)
         return 2
     try:
+        from ..detection.words import names
+
         told = evals.run_pictures("detection", pictures=arguments.pictures, adapter=arguments.adapter,
-                                  confidence=confidence, record=arguments.record,
+                                  find=names(arguments.find) or None, confidence=confidence, record=arguments.record,
                                   tell=None if arguments.json else print)
     except evals.EvalError as error:
         print(f"media: {error}", file=sys.stderr)
@@ -123,6 +128,8 @@ def _run_detection(arguments: argparse.Namespace) -> int:
     if arguments.json:
         print(json.dumps(told, indent=2, ensure_ascii=False, default=str))
         return 0 if told["passed"] else 1
+    if told["looked_for"]:
+        print(f"looked for: {', '.join(told['looked_for'])}")
     print(f"{told['found']} of {told['there']} things found ({told['found_share']:.0%}); "
           f"{told['made_up']} boxes made up ({told['made_up_share']:.0%} of what it gave); "
           f"{told['seconds_a_picture'] * 1000:.0f} ms a picture")

@@ -403,7 +403,7 @@ def run_pages(slot: str, *, folder: str | Path, pages: str | Path | None = None,
 
 
 def run_pictures(slot: str, *, pictures: str | Path, adapter: str | None = None, detector: Any = None,
-                 confidence: float = DETECTION_CONFIDENCE, settings: Any = None, record: str | Path | None = None,
+                 find: Sequence[str] | None = None, confidence: float = DETECTION_CONFIDENCE, settings: Any = None, record: str | Path | None = None,
                  kept: Evals | None = None, tell: Callable[[str], None] | None = None) -> dict[str, Any]:
     """Run every eval of the `detection` slot on pictures whose things are known, and write the scores down.
 
@@ -412,10 +412,15 @@ def run_pictures(slot: str, *, pictures: str | Path, adapter: str | None = None,
     at least `confidence` sure of it. Beside each eval's count of pictures, the run says, over every picture and
     for each name, how many of the things there were found and how many boxes were made up: the numbers two
     detectors are compared by. No picture is made up for this: a drawing of a thing is not the thing.
+
+    A detector that finds things by name is told to look for `find`, or with none for every name marked in the
+    pictures, so the same folder checks it as checks any other. With `find` and no detector named, the detector
+    is one that takes names.
     """
     import time
 
     from .detection import check as boxes
+    from .detection import Finder, finder
     from .detection import detector as detector_for
 
     kept = kept or registered()
@@ -429,7 +434,16 @@ def run_pictures(slot: str, *, pictures: str | Path, adapter: str | None = None,
         known = [(picture, boxes.known(labels)) for picture, labels in found]
     except boxes.LabelError as error:
         raise EvalError(str(error)) from error
-    measured = detector if detector is not None else detector_for(adapter, settings=settings)
+    if detector is None and find and adapter is None:
+        measured = finder(find, settings=settings)
+    else:
+        measured = detector if detector is not None else detector_for(adapter, settings=settings)
+        if isinstance(measured, Finder):
+            marked = dict.fromkeys(thing.label for _, things in known for thing in things)
+            measured = measured.looking_for(list(find or marked))
+        elif find:
+            raise EvalError(f"the detection adapter {measured.name!r} finds the classes it was trained on, not "
+                            "things by name: leave out what to find, or check `words`")
     cases, seconds = [], 0.0
     for picture, things in known:
         seen, error = [], None
@@ -469,7 +483,8 @@ def run_pictures(slot: str, *, pictures: str | Path, adapter: str | None = None,
     told_all = {
         "slot": slot, "eval": results[0]["eval"], "adapter": measured.name, "model": measured.model,
         "when": datetime.now(timezone.utc).isoformat(timespec="seconds"), "pictures": str(pictures),
-        "confidence": confidence, "good": results[0]["good"], "of": results[0]["of"],
+        "confidence": confidence, "looked_for": list(getattr(measured, "things", ()) or ()) or None,
+        "good": results[0]["good"], "of": results[0]["of"],
         "there": there, "found": got, "made_up": made_up,
         "found_share": round(got / there, 4) if there else 1.0,
         "made_up_share": round(made_up / (got + made_up), 4) if got + made_up else 0.0,

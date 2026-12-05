@@ -16,6 +16,28 @@ if HAVE_NUMPY:
     from constructive_media.video import analyze
 
 
+class FakeFinder:
+    """Finds a tripod in every frame when it is told to look for one, and nothing else."""
+
+    name = "fake-words"
+    model = "fake-words"
+
+    def __init__(self):
+        self.things, self.seen, self.asked, self.sure = (), [], [], 0.8
+
+    def looking_for(self, things):
+        from constructive_media.detection.words import names
+
+        self.things = names(things)
+        self.asked.append(self.things)
+        return self
+
+    def detect(self, images, confidence=0.35):
+        self.seen += images
+        return [[Detection("tripod", self.sure, 0.5, 0.5, 0.2, 0.4)] if "tripod" in self.things else []
+                for _ in images]
+
+
 class FakeDetector:
     """Finds two people in the first frame of the first shot, one in its
     others, a dog in the second shot and nothing in the third."""
@@ -234,6 +256,35 @@ class AnalysisTest(DatabaseTest):
         self.assertEqual(subjects[0][2], "close")
         self.assertEqual(subjects[1], (0, None, "none"))   # a dog is not a person
         self.assertEqual(subjects[2], (0, None, "none"))
+
+    def test_things_are_looked_for_by_name_beside_what_was_found_before(self):
+        analyze.shots(self.three)
+        analyze.frames(self.three, per_shot=3, settings=self.settings)
+        looker = FakeFinder()
+        # Nothing is looked at before `detect` has been through the shots: what is found here is not its work.
+        self.assertEqual(analyze.find(["Tripod", "kite"], self.three, detector=looker), (0, 0, 9))
+        self.assertEqual(looker.seen, [])
+        analyze.detect(self.three, detector=FakeDetector())
+        self.assertEqual(analyze.find(["Tripod", "kite"], self.three, detector=looker), (9, 9, 0))
+        self.assertEqual(looker.asked[-1], ("tripod", "kite"))
+
+        def kept():
+            return self.query(
+                """SELECT d.class_name, d.model, count(*), round(max(d.confidence)::numeric, 2)
+                     FROM media_video.detections d
+                     JOIN media_video.frames f ON f.id = d.frame_id
+                     JOIN media_video.shots s ON s.id = f.shot_id
+                     JOIN media.assets a ON a.id = s.asset_id WHERE a.path ~ %s
+                    GROUP BY 1, 2 ORDER BY 1, 2""", (self.three,))
+
+        self.assertEqual([row[:3] for row in kept()],
+                         [("dog", "fake-1", 3), ("person", "fake-1", 4), ("tripod", "fake-words", 9)])
+        # Looked for again, a name's answer is replaced, and the frames' people are as they were.
+        looker.sure = 0.5
+        self.assertEqual(analyze.find(["tripod"], self.three, detector=looker), (9, 9, 0))
+        self.assertEqual([(row[0], row[2], float(row[3])) for row in kept()],
+                         [("dog", 3, 0.8), ("person", 4, 0.9), ("tripod", 9, 0.5)])
+        self.assertEqual(self.shots("s.subject_n, s.shot_size")[0], (2, "close"))
 
     def test_a_run_that_was_interrupted_is_finished_from_what_is_stored(self):
         analyze.shots(self.three)
