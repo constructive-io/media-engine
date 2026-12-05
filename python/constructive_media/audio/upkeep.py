@@ -38,7 +38,8 @@ from typing import Any
 
 from .. import db
 from ..settings import Settings
-from ..transcription import Transcriber, clean, transcriber as default_transcriber
+from ..transcription import Transcriber, clean, hearings
+from ..transcription import transcriber as default_transcriber
 from . import transcripts
 
 #: A recording whose recogniser was less sure than this, on average, is listened to again.
@@ -350,8 +351,9 @@ def relisten(
             project, match, model=transcriber.model, unsure=unsure, sparse=sparse,
             min_length_s=min_length_s, limit=limit):
         prompt = ", ".join(transcripts.terms(its_project)) if vocabulary else ""
-        heard = clean(transcriber.transcribe(Path(source), language=language, prompt=prompt or None),
-                      prompt or None)
+        # Listening again is the point: heard now, and kept in place of any hearing made the same way.
+        heard = clean(hearings.hear(Path(source), transcriber=transcriber, language=language, prompt=prompt or None,
+                                    again=True, keep=keep, settings=settings), prompt or None)
         sure = sureness(heard)
         wins = better(was_sure, was_segments, sure, len(heard))
         if wins and keep:

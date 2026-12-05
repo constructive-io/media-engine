@@ -1146,8 +1146,9 @@ def words_file(recording: str | Path) -> Path:
 
 
 def _heard(source: Path, words: Any, transcribe: bool, transcriber: Any, settings: Settings | None,
-           progress: Callable[[str], None] | None, notes: list[str]) -> list[dict[str, Any]] | None:
-    """The recording's words, with when each was said: given, read from a words file, or heard once and kept."""
+           progress: Callable[[str], None] | None, notes: list[str], again: bool = False) -> list[dict[str, Any]] | None:
+    """The recording's words, with when each was said: given, read from a words file, or heard once and kept. With
+    `again`, heard again whatever was kept, and the words file beside it written anew."""
     from .. import captions as said
 
     if words is False:
@@ -1160,18 +1161,18 @@ def _heard(source: Path, words: Any, transcribe: bool, transcriber: Any, setting
         except said.CaptionError as error:
             raise EditError(str(error)) from None
     kept = words_file(source)
-    if kept.is_file():
+    if kept.is_file() and not again:
         try:
             return said.load_words(kept)
         except said.CaptionError as error:
             notes.append(f"captions timed by letters: {error}")
             return None
-    if not transcribe:
+    if not transcribe and not again:
         return None
     if progress:
-        progress(f"hearing {source.name} once for its words (kept as {kept.name})")
+        progress(f"hearing {source.name} {'again' if again else 'once'} for its words (kept as {kept.name})")
     try:
-        heard = said.words_of(source, settings=settings, transcriber=transcriber)
+        heard = said.words_of(source, settings=settings, transcriber=transcriber, again=again)
     except Exception as error:   # noqa: BLE001 - no transcription here means letters, as before
         notes.append(f"captions timed by letters: the words could not be heard ({error})")
         return None
@@ -1185,7 +1186,7 @@ def _heard(source: Path, words: Any, transcribe: bool, transcriber: Any, setting
 def render(script: str | Path, target: str | Path, *, video: str | Path | None = None, finder: Any = None,
            font: str | Path | None = None, captions: bool = True, settings: Settings | None = None,
            progress: Callable[[str], None] | None = None, words: Any = None, transcribe: bool = False,
-           transcriber: Any = None, shoot: Any = None) -> dict[str, Any]:
+           transcriber: Any = None, shoot: Any = None, again: bool = False) -> dict[str, Any]:
     """Make the short a script describes into `target`, and say what was made. `font` and `captions=False`
     win over the script's `[captions]`.
 
@@ -1196,7 +1197,8 @@ def render(script: str | Path, target: str | Path, *, video: str | Path | None =
     `words` are the recording's words, to time captions and keys at words by: a list (`captions.words_of`), a
     words file, or False for none. By default they are read from the words file beside the recording
     (`words_file`), when there is one; with `transcribe`, the recording is heard once to make it (with
-    `transcriber`, or the configured one). Without them, a line's time is spread over its letters."""
+    `transcriber`, or the configured one); a recording heard before is not heard again
+    (`transcription.hearings`) unless `again`. Without them, a line's time is spread over its letters."""
     from . import _finder
 
     notes: list[str] = []
@@ -1209,7 +1211,7 @@ def render(script: str | Path, target: str | Path, *, video: str | Path | None =
                             "recording's: keep each recording's words beside it (RECORDING.words.json) instead")
         if words is False or not recording.is_file():
             return None
-        return _heard(recording, words, transcribe, transcriber, settings, progress, notes)
+        return _heard(recording, words, transcribe, transcriber, settings, progress, notes, again)
 
     def given() -> Any:
         """Words given for a take, in take time: a list or a words file. None for each recording's own."""

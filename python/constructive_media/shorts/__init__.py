@@ -465,7 +465,7 @@ def make(
     loud: float = LOUD, finder: Any = None, speaker: bool = True, settings: Settings | None = None,
     progress: Callable[[str], None] | None = None, words: Any = None, editor: Any = None,
     spans: str | None = None, start: float | None = None, end: float | None = None, opening: bool = True,
-    look: str | Path | None = None, grade: bool = True,
+    look: str | Path | None = None, grade: bool = True, again: bool = False,
 ) -> dict[str, Any]:
     """Make `count` shorts from `video` into `folder`, and say what was made. With `speaker`, following
     whoever is talking (`constructive_media.reframe`) is one of the framings tried. `words` are the recording's
@@ -480,7 +480,8 @@ def make(
     is on screen at each sentence when the slides can be read (`editor.screen_of`).
 
     Each short's title names only what is said in it (`titles`). With `grade`, a recording shot flat in a log profile
-    (`flat`) is written with `[grade log]`; `look` is a look file each short's script uses (`[look FILE]`)."""
+    (`flat`) is written with `[grade log]`; `look` is a look file each short's script uses (`[look FILE]`). A
+    recording heard before is not heard again for its script (`transcription.hearings`), unless `again`."""
     source, out = Path(video).expanduser(), Path(folder).expanduser()
     if not source.is_file():
         raise ShortsError(f"{source}: no such video")
@@ -494,12 +495,12 @@ def make(
     out.mkdir(parents=True, exist_ok=True)
     if script is None:
         script = out / "script.conv"
-        if not script.is_file():
+        if not script.is_file() or again:
             from ..conv import written
 
             if progress:
                 progress("writing the recording's script (once; it is kept as script.conv)")
-            written.write(source, script, settings=settings)
+            written.write(source, script, settings=settings, again=again)
     characters = _characters(script)
     heard, kept = _words(source, words)
     every = lines_of(script)

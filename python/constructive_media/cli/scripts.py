@@ -42,6 +42,8 @@ def register(commands: Any) -> None:
                          "where `media shorts` looks)")
     command.add_argument("--voices", type=people, metavar="N", help="how many people speak, when you know")
     command.add_argument("--language", default="en", help="the language spoken (default: en)")
+    command.add_argument("--again", action="store_true", help="hear the recording again, though it was heard before "
+                         "(a recording is heard once and kept by its content: `media heard`)")
     command.add_argument("--whole-segments", action="store_true",
                          help="give each sentence the recogniser heard to one voice, as before, in place of "
                               "giving each word to whoever said it")
@@ -328,7 +330,7 @@ def run_transcript(arguments: argparse.Namespace) -> int:
     try:
         told = written.write(arguments.recording, arguments.output, voices=arguments.voices,
                              language=arguments.language, by_word=not arguments.whole_segments,
-                             glossary=glossary, words=arguments.save_words,
+                             glossary=glossary, words=arguments.save_words, again=arguments.again,
                              word_settings={"step": arguments.word_step, "around": arguments.word_around,
                                             "margin": arguments.word_margin, "shortest": arguments.shortest_run})
     except OSError as error:

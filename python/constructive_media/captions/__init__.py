@@ -98,10 +98,11 @@ class CaptionError(RuntimeError):
 
 
 def words_of(recording: str | Path, *, settings: Settings | None = None, transcriber: Any = None,
-             language: str = "en", glossary: Any = None) -> list[dict[str, Any]]:
+             language: str = "en", glossary: Any = None, again: bool = False) -> list[dict[str, Any]]:
     """Every word said in `recording`, with when it starts and ends, in seconds: `{"start", "end", "text"}`.
-    `glossary` (`transcription.glossary`) gives the recogniser names to listen for and mends those misheard."""
-    from ..transcription import clean
+    `glossary` (`transcription.glossary`) gives the recogniser names to listen for and mends those misheard.
+    A recording heard before the same way is not heard again (`transcription.hearings`), unless `again`."""
+    from ..transcription import clean, hearings
     from ..transcription import transcriber as default_transcriber
 
     source = Path(recording).expanduser()
@@ -109,8 +110,8 @@ def words_of(recording: str | Path, *, settings: Settings | None = None, transcr
         raise CaptionError(f"{source}: no such recording")
     listens = transcriber if transcriber is not None else default_transcriber(settings=settings)
     prompt = glossary.prompt if glossary is not None else None
-    heard = listens.transcribe(source, language=language, prompt=prompt) if prompt else \
-        listens.transcribe(source, language=language)
+    heard = hearings.hear(source, transcriber=listens, language=language, prompt=prompt, again=again,
+                          settings=settings)
     segments = clean(heard, prompt)
     return words_in(glossary.mend_segments(segments) if glossary is not None else segments)
 

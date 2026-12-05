@@ -30,6 +30,7 @@ record of what was made, from what, and why stays in one database.
 * 🗄️ **[Postgres as its memory](#what-is-in-the-box)** — four pgpm modules, `media-core`, `media-video`, `media-audio` and `media-image`, hold every file, person, face, shot, word, cut and ruling as rows
 * 📥 **[Ingest and lineage](#usage)** — `media ingest` registers a file or a folder, `media lineage` shows what a file was made from, and `media outputs` lists every file the engine has made
 * 🎞️ **[Shots, frames and detection](#usage)** — `media shots`, `media frames`, `media signatures` and `media detect` split each video into shots, sample them, give each a colour and motion signature, and find the objects and people in it
+* 👂 **[Heard once](./docs/HEARINGS.md)** — a recording is heard once and kept by its content (its size and a hash of its first and last megabyte) and by how it was heard (the model, the language, the names listened for), so a copy, a move or a rename is found again and `media transcribe`, `transcript`, `captions`, `shorts`, `fillers` and the rest say "heard before" in a line instead of hearing it again (`--again` hears anew); each leaves a 16 kHz sound copy, exactly what Whisper hears, so nothing after needs the original; `media heard footage/` says what has been heard and what not
 * 📝 **[Transcripts put right](#usage)** — `media transcribe` writes down what is said, word by word with timings; `media vocabulary`, `media mend` and `media relisten` put right what was misheard, and `media mend --undo` puts it back; for files, a glossary of names (`media transcript --glossary names.txt`, `heard => written` a line) is listened for and mended in the script and its words, and `media hear-again` hears a stretch a second time (a bigger model, or a cleaner copy of the sound) and lists the words the two hearings disagree on
 * 🗣️ **[Speakers and personas](#usage)** — `media diarize` finds the voices in a recording and offers each the persona it sounds like, from the voice library or another recording, with how alike (`sounds like ada (0.71)?`); `media name` confirms whose it is, and a persona is the same row whether a model speaks in their voice or recognises it
 * 🧾 **[A recording written down](#usage)** — `media transcript talk.mp4 talk.conv` writes any recording as a `.conv`, a line a turn (a long turn broken at about 20 s), each placed in the recording with `start:` and `end:`, each word given to whoever said it, no library or database needed
@@ -83,6 +84,9 @@ or for good. With no model set, a command still works: `media shorts` counts wha
 read, and says so in a line. A model can always be asked to step in, by choice: set the
 text slot to a hosted endpoint, or have an agent read `media shorts sentences` and write the
 short's `.conv` itself, which `media shorts render` makes.
+
+What a model has heard is kept: a recording is heard once, by its content, and no command
+hears it again unless asked (`docs/HEARINGS.md`).
 
 ## Pluggable by design
 
@@ -220,6 +224,7 @@ media transcribe                     # what is said, sentence by sentence, word 
 media vocabulary Zentrova --heard-as "zen trova" --project demo  # what a name is misheard as
 media mend                           # put right every mishearing on record, and keep what was heard
 media relisten                       # transcribe the weakest recordings again, and keep what is better
+media heard footage/                 # each recording heard (once, kept by its content) or not; no paths: every hearing kept
 media group                          # recordings that rolled together become a take
 media match                          # a recorder with no clock finds its camera by what was said
 media sync                           # place every recording on its take's timeline, and prove it

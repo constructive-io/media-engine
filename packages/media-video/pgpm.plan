@@ -41,3 +41,5 @@ schemas/media_video/indexes/redundant [schemas/media_video/indexes/foreign_keys]
 schemas/media_video/indexes/embeddings [schemas/media_video/indexes/redundant] 2017-08-11T08:11:51Z constructive <constructive@5b0c196eeb62> # nearest-neighbour search over embeddings
 schemas/media_video/tables/voice_clusters [schemas/media_video/tables/transcript] 2026-11-25T18:00:00Z constructive <constructive@5b0c196eeb62> # a voice is found by what it sounds like
 schemas/media_video/tables/words_asr [schemas/media_video/tables/transcript] 2026-11-27T18:00:00Z constructive <constructive@5b0c196eeb62> # a mended word keeps what was heard
+schemas/media_video/tables/hearings [schemas/media_video] 2026-12-05T00:00:00Z constructive <constructive@5b0c196eeb62> # a recording is heard once, known by its content
+schemas/media_video/tables/hearings_order [schemas/media_video/tables/hearings] 2026-12-05T01:00:00Z constructive <constructive@5b0c196eeb62> # hearings listed newest first
