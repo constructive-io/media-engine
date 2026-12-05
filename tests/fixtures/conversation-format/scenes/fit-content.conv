@@ -1,0 +1,10 @@
+# A slide's content made as big as fits, set high or low to leave one band for the captions.
+@characters
+HOST: { persona: host }
+---
+[source talk.mp4]
+[output 9:16]
+[frame fit fit:content-top]
+HOST[start:1, end:2]: Its words up high.
+HOST[start:2, end:3, fit:content-bottom]: And low.
+HOST[start:3, end:4, fit:content]: And in the middle.

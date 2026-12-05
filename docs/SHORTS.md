@@ -312,11 +312,12 @@ in the script or in its look, stay where it says.
 | `top` | high, 6% of the height from the top, one band below as big as both |
 | `bottom` | low, the band above it |
 | `content` | what is on it (what differs from its background, looked for once a second through the line) cut out with a margin and made as big as fits: at most 2.5 times as big as the whole picture, at most 60% of the frame's height, and never any of it cut off. Around it is the slide's own background, not a blur of it. On a slide of a few words on black, the words fill the width. A picture whose content fills it, or that has none, is shown whole, and the render says so |
+| `content-top`, `content-bottom` | its content cut out and made big as `content` does, then set high or low as `top` and `bottom` set the whole picture, so the captions have one band as big as both. With no content found, the whole picture high or low |
 
 ```
 [frame fit fit:top]
 HOST[start:9:15.66, end:9:24.68]: Six years ago ...
-[frame fit:content]
+[frame fit:content-top]
 HOST[start:2:10, end:2:16]: A policy can't be a suggestion.
 ```
 
@@ -557,7 +558,7 @@ captions, over them and under the name cards.
 | say which face is theirs | `GUEST: { persona: guest, face: middle }` in `@characters`: a seat, a moment (`52`, `4:22 left`), or a still (`faces/guest.jpg`) |
 | frame a shot yourself | `follow:centre, zoom:2, offset:0.2/0.6`: x and y say where in the room the frame sits, from -1 to 1 |
 | place the whole picture | `fit:top` or `fit:bottom` on a line (`[frame fit:top]` for the lines after it): a slide shown whole sits high or low, leaving one big band for the captions; `fit:middle` is the default |
-| make a slide's words bigger | `fit:content`: what is on the slide, cut out from its background and made as big as fits, none of it cut off |
+| make a slide's words bigger | `fit:content`: what is on the slide, cut out from its background and made as big as fits, none of it cut off; `fit:content-top` (or `content-bottom`) sets them high (or low), one band left for the captions |
 | have each shot of hand-picked lines framed in numbers | `media shorts frame short.conv`: split at the recording's cuts, `zoom:` and `offset:` written, slivers at cuts moved onto them |
 | join two lines | `[join dissolve for:0.4]`, `dip:white`, `whip:left`, `slide:up`, `wipe:right`, `zoom`, `circle:open`, `radial`, `blur`, `pixelize` |
 | hear the next line first, or this one over the next | `[cut lead:0.4]` (a J-cut), `[cut trail:0.4]` (an L-cut); on any join |

@@ -1,0 +1,105 @@
+{
+  "characters": {
+    "HOST": {
+      "persona": "host"
+    }
+  },
+  "sounds": {},
+  "tracks": {},
+  "items": [
+    {
+      "type": "mark",
+      "line": 5,
+      "kind": "source",
+      "data": {
+        "file": "talk.mp4"
+      }
+    },
+    {
+      "type": "mark",
+      "line": 6,
+      "kind": "output",
+      "data": {
+        "aspect": "9:16"
+      }
+    },
+    {
+      "type": "mark",
+      "line": 7,
+      "kind": "frame",
+      "data": {
+        "follow": "fit",
+        "fit": "content-top"
+      }
+    },
+    {
+      "type": "line",
+      "line": 8,
+      "speaker": "HOST",
+      "text": "Its words up high.",
+      "overrides": {
+        "start": 1,
+        "end": 2
+      },
+      "segments": [
+        {
+          "type": "text",
+          "text": "Its words up high.",
+          "overrides": {}
+        }
+      ]
+    },
+    {
+      "type": "line",
+      "line": 9,
+      "speaker": "HOST",
+      "text": "And low.",
+      "overrides": {
+        "start": 2,
+        "end": 3,
+        "fit": "content-bottom"
+      },
+      "segments": [
+        {
+          "type": "text",
+          "text": "And low.",
+          "overrides": {}
+        }
+      ]
+    },
+    {
+      "type": "line",
+      "line": 10,
+      "speaker": "HOST",
+      "text": "And in the middle.",
+      "overrides": {
+        "start": 3,
+        "end": 4,
+        "fit": "content"
+      },
+      "segments": [
+        {
+          "type": "text",
+          "text": "And in the middle.",
+          "overrides": {}
+        }
+      ]
+    }
+  ],
+  "problems": [],
+  "index": {
+    "character": {
+      "HOST": {
+        "line": 3
+      }
+    },
+    "sound": {},
+    "track": {},
+    "speaker": {
+      "HOST": {
+        "line": 8
+      }
+    },
+    "file": {}
+  }
+}

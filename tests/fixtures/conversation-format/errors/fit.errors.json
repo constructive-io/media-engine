@@ -2,17 +2,17 @@
   {
     "line": 5,
     "text": "[frame follow:fit fit:high]",
-    "message": "`fit:high` — where the whole picture sits: `middle`, `top`, `bottom` or `content`"
+    "message": "`fit:high` — where the whole picture sits: `middle`, `top`, `bottom`, `content`, `content-top` or `content-bottom`"
   },
   {
     "line": 6,
     "text": "[frame fit:]",
-    "message": "`fit:` — where the whole picture sits: `middle`, `top`, `bottom` or `content`"
+    "message": "`fit:` — where the whole picture sits: `middle`, `top`, `bottom`, `content`, `content-top` or `content-bottom`"
   },
   {
     "line": 7,
     "text": "HOST[start:1, end:2, fit:sideways]: Not a place.",
-    "message": "`fit:sideways` — not one of: middle, top, bottom, content"
+    "message": "`fit:sideways` — not one of: middle, top, bottom, content, content-top, content-bottom"
   },
   {
     "line": 8,

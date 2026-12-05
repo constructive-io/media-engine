@@ -1042,7 +1042,8 @@ media shorts sentences take:panel-01 --from 180 --to 340   # the numbered senten
   `follow:fit`, and render again. A slide shown whole sits in the middle with
   the captions in the band under it; `fit:top` (on a line, or `[frame fit:top]`)
   puts it high to leave one big band, `fit:content` cuts a minimal slide down to
-  its words and makes them as big as fits. Captions with no `at:` of their own
+  its words and makes them as big as fits (`fit:content-top` or `content-bottom`
+  sets those words high or low, one big band left). Captions with no `at:` of their own
   go in the larger band. Lines you picked by hand get the same with `media
   shorts frame short.conv` (in place, the old script kept as
   `short.before.conv`; `--all` reframes lines framed by hand too): split at the
