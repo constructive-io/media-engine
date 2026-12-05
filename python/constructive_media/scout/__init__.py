@@ -31,8 +31,9 @@ again goes the same way.
 A recording kept only in the cloud is brought down by being read, and only
 when it fits above the floor. Once its sound copy and stills are made, the
 `release` program, when one is given, is run with its path to give the space
-back; only a file that was kept only in the cloud when the run first saw it is
-ever released.
+back, or with `evict_after` the engine gives it back itself (`cloud.evict`, on
+macOS; elsewhere it says so and keeps it); only a file that was kept only in
+the cloud when the run first saw it, and as the run reached it, is ever released.
 
 The graphics card is shared: each recording's hearing and picking hold the
 engine's lock (`gpu.alone`), and `lock`, a folder made with `mkdir` that other
@@ -266,11 +267,20 @@ def _clock(seconds: float) -> str:
     return f"{hours}:{minutes:02d}:{rest:02d}" if hours else f"{minutes}:{rest:02d}"
 
 
+def _glossed(glossary: Any) -> str:
+    """A glossary as it is kept beside a script written with it, to tell when the script is to be written again."""
+    if glossary is None:
+        return ""
+    return "".join(f"{heard} => {written}\n" for heard, written in glossary.mends) + \
+        "".join(f"{name}\n" for name in glossary.names)
+
+
 def scout_one(source: Path, out: Path, *, name: str, seconds: float, count: int, shortest: float, longest: float,
               editor: Any, not_for_posting: bool, settings: Settings, say: Say,
-              lock: Path | None = None) -> list[dict[str, Any]]:
+              lock: Path | None = None, glossary: Any = None) -> list[dict[str, Any]]:
     """Hear one recording (or find it heard), pick its candidates and write them: `.conv`, stills, and what each
-    is, returned as the lines of `candidates.jsonl`."""
+    is, returned as the lines of `candidates.jsonl`. `glossary` (`transcription.glossary`) gives the recogniser
+    names to listen for, and mends those it mishears in the words, the script and the titles."""
     from .. import captions as said
     from .. import gpu
     from ..conv import written
@@ -281,15 +291,22 @@ def scout_one(source: Path, out: Path, *, name: str, seconds: float, count: int,
 
     folder = out / "recordings" / name
     folder.mkdir(parents=True, exist_ok=True)
-    script, words_at = folder / "script.conv", folder / "words.json"
+    script, words_at, used = folder / "script.conv", folder / "words.json", folder / "glossary.txt"
+    prompt = glossary.prompt if glossary is not None else None
     with folder_lock(lock, say), gpu.alone(settings):
-        heard = hearings.hear(source, settings=settings, say=say)
-        words = said.words_in(clean(heard))
+        # The prompt is part of how a recording is heard: a glossary that names something new is heard anew.
+        heard = clean(hearings.hear(source, prompt=prompt, settings=settings, say=say), prompt)
+        words = said.words_in(glossary.mend_segments(heard) if glossary is not None else heard)
         said.save_words(words, words_at)
         if not words:
             return []
-        if not script.is_file():
-            written.write(source, script, settings=settings)
+        wanted = _glossed(glossary)
+        if not script.is_file() or (used.read_text(encoding="utf-8") if used.is_file() else "") != wanted:
+            written.write(source, script, settings=settings, glossary=glossary)
+            if wanted:
+                used.write_text(wanted, encoding="utf-8")
+            else:
+                used.unlink(missing_ok=True)
         every = lines_of(script)
         if not every:
             return []
@@ -298,6 +315,11 @@ def scout_one(source: Path, out: Path, *, name: str, seconds: float, count: int,
                                     secret=secret, opening=True, progress=say)
     if not picks:
         return []
+    if glossary is not None:
+        for chosen in picks:
+            if chosen.get("title"):
+                chosen["title"] = glossary.mend(chosen["title"])
+            chosen["why"] = [glossary.mend(why) for why in chosen.get("why") or ()]
     notes: list[str] = []
     checked_titles(picks, notes)
     try:
@@ -338,15 +360,27 @@ def scout_one(source: Path, out: Path, *, name: str, seconds: float, count: int,
 def run(roots: Sequence[str | Path], out: str | Path, *, skip: Sequence[str] = (), not_for_posting: Sequence[str] = (),
         shortest: float = 25.0, longest: float = 60.0, seed: int = 0, floor_gb: float = 45.0,
         stop_below_gb: float = STOP_BELOW_GB,
-        release: Sequence[str] | None = None, lock: str | Path | None = None, editor: Any = None,
-        model: bool = True, limit: int | None = None, shortest_recording: float = SHORTEST_RECORDING,
+        release: Sequence[str] | None = None, evict_after: bool = False, lock: str | Path | None = None,
+        editor: Any = None, model: bool = True, limit: int | None = None,
+        shortest_recording: float = SHORTEST_RECORDING, glossary: Any = None,
         settings: Settings | None = None, say: Say = print) -> dict[str, Any]:
     """Scout every recording under `roots` into `out`; see the module. `not_for_posting` are patterns matched
     against each recording's path (`*Investor*`); `release` is a program and its arguments, run with a recording's
-    path to give back the space of one brought down from the cloud. Returns what was done."""
+    path to give back the space of one brought down from the cloud; `evict_after` gives it back with the engine's
+    own helper (`cloud.evict`, macOS), and where that cannot run says so once and keeps what is brought down.
+    `glossary` is as `scout_one` takes it. Returns what was done."""
+    from .. import cloud as drives
     from .. import ffmpeg
     from ..shorts import editor as editing
     from ..transcription import hearings
+
+    if release and evict_after:
+        raise ScoutingError("give recordings back with a program of your own or with the engine's, not both")
+    evicter = None
+    if evict_after:
+        evicter, why = drives.evicting()
+        if evicter is None:
+            say(f"recordings brought down from the cloud are kept: {why}")
 
     settings = settings or Settings.from_env()
     outdir = Path(out).expanduser()
@@ -414,7 +448,8 @@ def run(roots: Sequence[str | Path], out: str | Path, *, skip: Sequence[str] = (
             posting = any(fnmatch.fnmatch(str(path).lower(), pattern.lower()) for pattern in not_for_posting)
             made = scout_one(path, outdir, name=name, seconds=described.duration_s or 0.0,
                              count=count_for(described.duration_s or 0.0), shortest=shortest, longest=longest,
-                             editor=editor, not_for_posting=posting, settings=settings, say=say, lock=lock_at)
+                             editor=editor, not_for_posting=posting, settings=settings, say=say, lock=lock_at,
+                             glossary=glossary)
             with open(outdir / "candidates.jsonl", "a", encoding="utf-8") as lines:
                 for candidate in made:
                     candidate["online_only"] = was_cloud
@@ -434,6 +469,10 @@ def run(roots: Sequence[str | Path], out: str | Path, *, skip: Sequence[str] = (
                 mine["released"] = done.returncode == 0 and hearings.online_only(path)
                 if not mine["released"]:
                     say(f"{path.name} was not given back: {(done.stderr or done.stdout).strip()[:200]}")
+            elif cloud and was_cloud and evicter is not None:
+                mine["released"], why = drives.evict(path, runner=evicter)
+                if not mine["released"]:
+                    say(f"{path.name} was not given back: {why}")
             state.save()
             index(outdir)
     index(outdir)

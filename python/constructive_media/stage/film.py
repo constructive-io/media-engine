@@ -23,10 +23,12 @@ is looked at while it is being made.
 from __future__ import annotations
 
 import json
+import os
 import re
 import shutil
 import tempfile
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -38,6 +40,62 @@ from . import StageError, serve, timeline
 
 SIZE = (1920, 1080)
 FPS = 30
+
+#: A film's working folder in the system's temporary folder: `stage-PID-…`, named for the process that made it, so
+#: one left by a process that was killed outright is known as nobody's and removed by the next film or still.
+SCRATCH = "stage-"
+_LEFT = re.compile(r"stage-(?P<pid>\d+)-[A-Za-z0-9_]+")
+
+
+def _alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except OSError:   # there, and somebody else's
+        return True
+    return True
+
+
+def left_behind(where: str | Path | None = None) -> int:
+    """Remove the working folders films and stills left in `where` (the system's temporary folder) when their
+    process was killed and could not, and say how many bytes were given back. Only a `stage-PID-…` folder whose
+    process is gone is touched: one of a run still going, or named any other way, is left as it is."""
+    top = Path(where or tempfile.gettempdir())
+    freed = 0
+    try:
+        found = list(top.iterdir())
+    except OSError:
+        return 0
+    for folder in found:
+        named = _LEFT.fullmatch(folder.name)
+        if not named or int(named["pid"]) == os.getpid() or _alive(int(named["pid"])) or not folder.is_dir():
+            continue
+        try:   # another film may be removing it too
+            freed += sum(file.stat().st_size for file in folder.rglob("*") if file.is_file() and not file.is_symlink())
+        except OSError:
+            pass
+        shutil.rmtree(folder, ignore_errors=True)
+    return freed
+
+
+@contextmanager
+def scratch(keep: str | Path | None = None, *, tell: Callable[[str], None] | None = None) -> Iterator[Path]:
+    """A folder to stage and film in, removed on the way out however it is left: done, failed or stopped (Ctrl-C,
+    or the command line's SIGTERM and SIGHUP). `keep` is a folder to work in and leave as it is instead. What a
+    killed run left is removed first (`left_behind`)."""
+    if keep is not None:
+        yield Path(keep)
+        return
+    freed = left_behind()
+    if freed and tell:
+        amount = f"{freed / (1 << 30):.1f} GB" if freed >= 1 << 30 else f"{max(1, round(freed / (1 << 20)))} MB"
+        tell(f"  removed {amount} an earlier film left behind when it was killed")
+    folder = Path(tempfile.mkdtemp(prefix=f"{SCRATCH}{os.getpid()}-"))
+    try:
+        yield folder
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
 
 
 def film(manifest: str | Path, target: str | Path, *, page: str | Path | None = None, url: str | None = None,
@@ -70,24 +128,20 @@ def film(manifest: str | Path, target: str | Path, *, page: str | Path | None = 
     if faces is None and page is not None:
         beside = (Path(page) if Path(page).is_dir() else Path(page).parent) / "faces"
         faces = beside if beside.is_dir() else None
-    scratch = Path(keep) if keep is not None else Path(tempfile.mkdtemp(prefix="stage-"))
-    try:
-        staged = scratch / "stage"
+    with scratch(keep, tell=tell) as work:
+        staged = work / "stage"
         made = timeline.build(report, staged, size=size, fps=fps, faces=faces, more_faces=more_faces, clean=clean,
                               tell=tell)
         watcher = browser or browser_slot.browser(settings=settings)
         with serve.Stage(staged, page=page) as stage:
             said(f"  filming {made['seconds']:.1f} seconds, as they pass")
-            frames = scratch / "frames"
+            frames = work / "frames"
             shutil.rmtree(frames, ignore_errors=True)
             filmed = watcher.film(stage.url(url, capture=True, size=size), frames, size=size,
                                   seconds=made["seconds"], tell=tell)
         for note in filmed.notes:
             said(f"  the page raised: {note}")
         encoder, shown = assemble(filmed, made, staged, target, size=size, fps=fps, bitrate=rate)
-    finally:
-        if keep is None:
-            shutil.rmtree(scratch, ignore_errors=True)
     words, script = alongside(report, made, target)
     return {
         "output": str(target.resolve()), "seconds": made["seconds"], "size": list(size), "fps": fps,
@@ -191,9 +245,8 @@ def stills(manifest: str | Path, folder: str | Path, *, at: Sequence[str | float
     if faces is None and page is not None:
         beside = (Path(page) if Path(page).is_dir() else Path(page).parent) / "faces"
         faces = beside if beside.is_dir() else None
-    scratch = Path(tempfile.mkdtemp(prefix="stage-"))
-    try:
-        made = timeline.build(report, scratch / "stage", size=size, fps=FPS, faces=faces, more_faces=more_faces,
+    with scratch(tell=tell) as work:
+        made = timeline.build(report, work / "stage", size=size, fps=FPS, faces=faces, more_faces=more_faces,
                               clean=clean)
         asked = moments(made, at)
         wanted = [(when, folder / f"{number:03d}_{when:06.2f}s_{_named(beat)}.png")
@@ -203,11 +256,9 @@ def stills(manifest: str | Path, folder: str | Path, *, at: Sequence[str | float
             for earlier in folder.iterdir():
                 if _OURS.fullmatch(earlier.name) and earlier.is_file():
                     earlier.unlink()
-        with serve.Stage(scratch / "stage", page=page) as stage:
+        with serve.Stage(work / "stage", page=page) as stage:
             notes = watcher.stills(stage.url(url, still=True, size=size), wanted, size=size, tell=tell)
         laid = sheet([file for _, file in wanted], folder, size=size) if sheets else []
-    finally:
-        shutil.rmtree(scratch, ignore_errors=True)
     return {
         "folder": str(folder.resolve()), "seconds": made["seconds"], "size": list(size), "notes": notes,
         "sheets": [str(file.resolve()) for file in laid],

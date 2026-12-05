@@ -1,6 +1,7 @@
 """The stage: a render as a timeline, the page served, and frames laid on the clock."""
 
 import json
+import os
 import shutil
 import tempfile
 import unittest
@@ -493,6 +494,95 @@ class FilmTest(unittest.TestCase):
             film.assemble(Filmed(10.0, [frames[0], frames[1], frames[3]], [], shown=9.95), made, self.folder,
                           self.folder / "out.mp4", size=(320, 180), fps=25)
         self.assertTrue(written[2].startswith(f"file '{self.pictures[1].resolve()}'\nduration 0.5"))
+
+
+class Interrupted(StandIn):
+    """A browser stopped partway through filming, as by Ctrl-C."""
+
+    def film(self, url, folder, *, size, seconds, tell=None):
+        Path(folder).mkdir(parents=True, exist_ok=True)
+        (Path(folder) / "frame_000001.jpg").write_bytes(b"a frame")
+        raise KeyboardInterrupt
+
+
+def gone_pid():
+    """The number of a process that has ended."""
+    import subprocess
+    import sys
+
+    done = subprocess.Popen([sys.executable, "-c", "pass"])
+    done.wait()
+    return done.pid
+
+
+@needs_ffmpeg
+class LeftBehindTest(unittest.TestCase):
+    """A film's working folder, frames and all, is removed however the film ends."""
+
+    def setUp(self):
+        scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        self.folder = Path(scratch.name)
+        self.temp = self.folder / "tmp"
+        self.temp.mkdir()
+        patch = mock.patch.object(tempfile, "tempdir", str(self.temp))
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.pictures = [make_still(self.folder / "pictures" / f"{number}.jpg", "320x180") for number in range(4)]
+        self.manifest = make_render(self.folder / "out")
+
+    def left(self):
+        return sorted(path.name for path in self.temp.iterdir())
+
+    def test_done_failed_or_stopped_nothing_is_left(self):
+        film.film(self.manifest, self.folder / "scene.mp4", size=(320, 180), browser=StandIn(self.pictures))
+        self.assertEqual(self.left(), [])
+        with self.assertRaisesRegex(StageError, "painted nothing"):
+            film.film(self.manifest, self.folder / "scene.mp4", size=(320, 180), browser=StandIn([]))
+        self.assertEqual(self.left(), [])
+        with self.assertRaises(KeyboardInterrupt):
+            film.film(self.manifest, self.folder / "scene.mp4", size=(320, 180), browser=Interrupted([]))
+        self.assertEqual(self.left(), [])
+        film.stills(self.manifest, self.folder / "stills", at=["1"], size=(320, 180), browser=StandIn(self.pictures))
+        self.assertEqual(self.left(), [])
+
+    def test_kept_frames_are_kept(self):
+        with self.assertRaises(KeyboardInterrupt):
+            film.film(self.manifest, self.folder / "scene.mp4", size=(320, 180), browser=Interrupted([]),
+                      keep=self.folder / "kept")
+        self.assertTrue((self.folder / "kept" / "frames" / "frame_000001.jpg").is_file())
+        self.assertEqual(self.left(), [])
+
+    def test_what_a_killed_film_left_is_removed_by_the_next(self):
+        killed = self.temp / f"stage-{gone_pid()}-abc123"
+        (killed / "frames").mkdir(parents=True)
+        (killed / "frames" / "frame_000001.jpg").write_bytes(b"x" * 1000)
+        running = self.temp / f"stage-{os.getpid()}-def456"   # this process: still going
+        older = self.temp / "stage-k2j4h5g6"                      # named before films were named for their process
+        other = self.temp / "something-else"
+        for folder in (running, older, other):
+            folder.mkdir()
+        told = []
+        film.film(self.manifest, self.folder / "scene.mp4", size=(320, 180), browser=StandIn(self.pictures),
+                  tell=told.append)
+        self.assertEqual(self.left(), sorted(folder.name for folder in (running, older, other)))
+        self.assertIn("  removed 1 MB an earlier film left behind when it was killed", told)
+        self.assertEqual(film.left_behind(self.temp), 0)
+
+
+class StoppedFromOutsideTest(unittest.TestCase):
+    def test_a_kill_stops_the_command_as_ctrl_c_does_and_the_handlers_are_put_back(self):
+        import signal
+
+        from constructive_media.cli.stage import stopped_from_outside
+
+        before = signal.getsignal(signal.SIGTERM)
+        with self.assertRaises(SystemExit) as stopped, stopped_from_outside():
+            os.kill(os.getpid(), signal.SIGTERM)
+            for _ in range(100):   # the handler runs between bytecodes; give it a moment
+                pass
+        self.assertEqual(stopped.exception.code, 128 + signal.SIGTERM)
+        self.assertEqual(signal.getsignal(signal.SIGTERM), before)
 
 
 if __name__ == "__main__":
