@@ -90,6 +90,11 @@ class ScratchTest(Folders):
         with scratch.folder("scene"):
             pass
         self.assertEqual(self.root.stat().st_mode & 0o777, 0o755)
+        linked = self.here / "linked"
+        linked.symlink_to(self.root)
+        with mock.patch.dict(os.environ, {"CONSTRUCTIVE_MEDIA_SCRATCH_DIR": str(linked)}), \
+                self.assertRaisesRegex(scratch.ScratchError, "is a link"):
+            scratch.make("scene")
         loose = self.here / "a-file"
         loose.write_text("x")
         with mock.patch.dict(os.environ, {"CONSTRUCTIVE_MEDIA_SCRATCH_DIR": str(loose)}), \
@@ -291,16 +296,40 @@ class CachesTest(Folders):
         trimmed = tidy.trim("proxies", self.settings, cursor=Cursor())
         self.assertEqual([path.name for path in trimmed.going], ["middle.mp4"])
 
-    def test_a_frame_detection_still_needs_never_goes(self):
-        frames = self.work / "frames" / "abcd1234"
-        first, second = (aged(filled(frames / name, 1024), days * DAY) for name, days in (("1.jpg", 4), ("2.jpg", 3)))
+    def entry(self, kind, name, days, files=("1.jpg", "2.jpg")):
+        folder = self.work / kind / name
+        for file in files:
+            aged(filled(folder / file, 1024), days * DAY)
+        return aged(folder, days * DAY)
+
+    def test_a_frame_detection_still_needs_never_goes_nor_its_folder(self):
+        needed = self.entry("frames", "abcd1234", 4)
+        free = self.entry("frames", "ef567890", 3)
         settings = settings_in(self.here / "home", work_cap_gb=0.0)
         # Its row was written while the work folder was named another way.
         cursor = Cursor(rows=[("elsewhere/work/frames/abcd1234/1.jpg",)])
         trimmed = tidy.trim("frames", settings, cursor=cursor)
-        self.assertEqual(trimmed.going, [second])
-        self.assertTrue(first.exists())
+        self.assertEqual(trimmed.going, [free], "an entry goes whole")
+        self.assertFalse(free.exists())
+        self.assertTrue((needed / "2.jpg").exists())
         self.assertIn("shot_size IS NULL", cursor.asked[0][0])
+        (sql, (names, tails)) = cursor.asked[1]
+        self.assertEqual(sorted(tails), ["/frames/ef567890/1.jpg", "/frames/ef567890/2.jpg"])
+
+    def test_what_is_marked_kept_never_goes(self):
+        settings = settings_in(self.here / "home", work_cap_gb=0.0)
+        (self.work / "proxies" / ".old.mp4.kept").touch()
+        trimmed = tidy.trim("proxies", settings, cursor=Cursor())
+        self.assertEqual(sorted(path.name for path in trimmed.going), ["middle.mp4", "new.mp4"])
+        inside = self.entry("frames", "abcd1234", 4)
+        (inside / ".kept").touch()
+        aged(inside, 4 * DAY)
+        self.assertEqual(tidy.trim("frames", settings, cursor=Cursor(rows=[])).going, [])
+        self.entry("frames", "ef567890", 3)
+        (self.work / "frames" / ".kept").touch()
+        cache = tidy.measure("frames", settings)
+        self.assertEqual(cache.going, [])
+        self.assertIn(".kept", cache.held)
 
     def test_what_was_made_by_this_run_never_goes(self):
         trimmed = tidy.trim("proxies", self.settings, cursor=Cursor(), since=time.time() - 3.5 * DAY)
@@ -357,7 +386,7 @@ class CachesTest(Folders):
             printed = out.getvalue()
             self.assertIn("500 B  1 left by commands that have ended: scene", printed)
             self.assertIn("proxies", printed)
-            self.assertIn("would go: 1 files, 1.0 KB", printed)
+            self.assertIn("would go: 1 entry, 1.0 KB", printed)
             self.assertIn("kept: a recording's sound copy", printed)
             self.assertIn("can be given back: media tidy --yes", printed)
             out.seek(0), out.truncate()

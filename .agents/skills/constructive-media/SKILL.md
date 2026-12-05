@@ -84,10 +84,13 @@ export CONSTRUCTIVE_MEDIA_SPACE=harbour-shorts
 ```
 
 `media space NAME` makes or reuses `spaces/YYYY-MM-DD_NAME/` in the work folder
-and prints its path; commands given no `--out` write there, and each notes what
-it wrote in `space.json`. `media spaces` shows what is being worked on. A space
+and prints its path. With `CONSTRUCTIVE_MEDIA_SPACE` set, `media render`, `export`,
+`pull`, `audition`, `ab` and `eval` given no `--out` write there (`media generate`
+still writes to the work folder's `generated`), and a command run in a space notes
+what it wrote in `space.json`. `media spaces` shows what is being worked on. A space
 is cache: copy a final out of it, and `media space NAME --keep` one that must
-stay. Review verdicts and a `.conv` you edited keep their space on their own. A
+stay. Review verdicts, and any file the engine did not write as it is (a `.conv`
+you edited, a file you put there), keep their space on their own. A
 folder that already exists is taken in where it is with
 `media space --adopt PATH NAME`, never moved. Where everything else goes:
 [docs/STORAGE.md](../../../docs/STORAGE.md).
@@ -1489,7 +1492,7 @@ Environment variables, all starting `CONSTRUCTIVE_MEDIA_`:
 | `SCRATCH_DIR` | Where temporary folders are made: `constructive-media` in the system's temporary folder unless you say. Put it on a bigger disk for long renders; its path has no spaces or quotes |
 | `SCRATCH_KEEP` | `on` leaves every temporary folder in place to look into, until `media tidy --yes` |
 | `WORK_CAP_GB`, `WORK_CAP_<KIND>_GB` | How big `proxies`, `frames` and `spaces` in the work folder may grow, `20` unless you say; `off` for no cap |
-| `SPACE` | The space (`media space NAME`) commands given no `--out` write into: a name or its folder |
+| `SPACE` | The space (`media space NAME`) that `render`, `export`, `pull`, `audition`, `ab` and `eval` given no `--out` write into: a name or its folder |
 | `AGENT` | Who is running the engine, written into the spaces it makes (`AI_AGENT` is read too) |
 
 Never print or commit a key. Say where it is kept, not what it is.

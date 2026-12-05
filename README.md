@@ -618,16 +618,18 @@ has the whole map.
 
 ```sh
 cd "$(media space harbour-shorts --note "three shorts from the harbour talk")"
-export CONSTRUCTIVE_MEDIA_SPACE=harbour-shorts   # commands given no --out write here
+export CONSTRUCTIVE_MEDIA_SPACE=harbour-shorts   # render, export, pull, audition, ab, eval with no --out write here
 media spaces                                     # what is being worked on, latest first
 ```
 
 `media space NAME` makes `spaces/YYYY-MM-DD_NAME/` in the work folder (or
 reuses the newest of that name) and prints only its path; its `space.json`
-says what it is, who made it and what wrote into it. Spaces are cache:
-`media tidy --yes` lets the least lately used go past their cap, never one
-kept by hand (`--keep`), one holding review verdicts or a script changed by
-hand, one used in the last day, or one adopted where it already was
+says what it is, who made it and what wrote into it (`media generate` keeps
+writing to the work folder's `generated`). Spaces are cache, in appstash's
+storage format: `media tidy --yes` lets the least lately used go past their
+cap, never one kept by hand (`--keep`), one holding review verdicts or any file
+the engine did not write as it is (a hand-edited script, a recording made by
+hand), one used in the last day, or one adopted where it already was
 (`media space --adopt PATH`).
 
 `media train` teaches the picture model a face, a thing or a manner from

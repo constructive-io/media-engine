@@ -116,10 +116,11 @@ def run_tidy(arguments: argparse.Namespace) -> None:
         line = f"  {amount(cache['bytes']):>9}  {cache['kind']:<12} {cap:<12} {cache['note']}"
         print(line.rstrip())
         if cache["going"]:
-            print(f"  {'':>9}  {'':<12} {'went' if arguments.yes else 'would go'}: {cache['going']} files, "
+            print(f"  {'':>9}  {'':<12} {'went' if arguments.yes else 'would go'}: {cache['going']} "
+                  f"{'entry' if cache['going'] == 1 else 'entries'}, "
                   f"{amount(cache['going_bytes'])}")
         if cache["held"]:
-            print(f"  {'':>9}  {'':<12} over its cap, but nothing goes: {cache['held']}")
+            print(f"  {'':>9}  {'':<12} still over its cap: {cache['held']}")
     if not told["work"]["caches"]:
         print("  nothing")
     room = told["spaces"]

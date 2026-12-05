@@ -15,9 +15,10 @@ def register(commands: Any) -> None:
         description="Make a space, a folder in the work folder for one piece of work (spaces/YYYY-MM-DD_NAME), or "
                     "reuse the newest of that name, and print only its path: cd \"$(media space NAME)\". Its "
                     "space.json says what it is, who made it and what wrote into it. With "
-                    "CONSTRUCTIVE_MEDIA_SPACE=NAME, a command with no --out writes its default output there. "
-                    "Spaces are cache: `media tidy` lets the least lately used go past their cap, never one kept "
-                    "(--keep, or holding review verdicts or a script changed by hand) and never one adopted.",
+                    "CONSTRUCTIVE_MEDIA_SPACE=NAME, render, export, pull, audition, ab and eval given no --out "
+                    "write there. Spaces are cache: `media tidy` lets the least lately used go past their cap, never "
+                    "one kept (--keep, or holding review verdicts or any file the engine did not write as it is) "
+                    "and never one adopted.",
     )
     command.add_argument("name", nargs="?", help="the space's name, such as harbour-shorts")
     command.add_argument("--note", metavar="TEXT", help="say what the space is for")

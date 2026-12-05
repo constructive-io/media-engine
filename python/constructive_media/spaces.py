@@ -4,18 +4,20 @@
     export CONSTRUCTIVE_MEDIA_SPACE=harbour-shorts      # default outputs now go in it
     media spaces                                        # what is being worked on, latest first
 
-A space is `WORK/spaces/YYYY-MM-DD_NAME/`, in the work folder, so what is in it is cache: what the engine made can
-be made again, and `media tidy` lets the spaces used least lately go when they outgrow their cap
-(`CONSTRUCTIVE_MEDIA_WORK_CAP_SPACES_GB`, `CONSTRUCTIVE_MEDIA_WORK_CAP_GB` unless set). Its `space.json` says what
-it is: its name and note, when it was made and last used, what made it (the command, and the agent and its session
-when an agent ran it), what commands wrote into it and from what (`remake`, `sources`), and whether it is kept.
+The format is appstash's storage spec, version 1 (section 4, "Spaces"): what a tool in another language reads and
+writes is what this reads and writes. A space is `WORK/spaces/YYYY-MM-DD_NAME/`, in the work folder, which is the
+engine's cache: what the engine made can be made again, and `media tidy` lets the spaces used least lately go when
+they outgrow their cap (`CONSTRUCTIVE_MEDIA_WORK_CAP_SPACES_GB`, `CONSTRUCTIVE_MEDIA_WORK_CAP_GB` unless set).
 
-A space is never let go when it is kept: by hand (`media space NAME --keep`), or because something in it is a
-person's and cannot be made again (`kept_why`): review verdicts (`verdicts.jsonl`), or a script (`.conv`, `.reel`)
-the engine did not write as it is now. Each file the engine writes into a space is noted in `space.json` (`made`,
-with when it was written); a script not noted there, or changed since, is somebody's. Anything doubtful keeps the
-space: a `space.json` that cannot be read keeps it. A folder adopted where it is (`media space --adopt PATH`) is
-listed and written into, and never removed or moved.
+Its `space.json` says what it is: its version, name and note, when it was made and last used, what made it (the
+command, and the agent and its session when an agent ran it), what commands wrote into it and from what (`remake`,
+`sources`), whether it is kept, and each file the engine wrote into it with its modification time then (`made`).
+
+A space is never let go when it is kept (`kept_why`): a record that cannot be read or is of a newer version, an
+adopted folder, kept by hand (`media space NAME --keep`), review verdicts (`verdicts.jsonl`, the engine's own rule),
+or any file in it, but those whose names start with `.`, that the engine did not write as it is now: not in `made`,
+or changed since. That is a person's work, and doubt keeps too. A folder adopted where it is
+(`media space --adopt PATH`) is listed and written into, and never removed or moved.
 """
 
 from __future__ import annotations
@@ -35,21 +37,38 @@ from typing import Any
 
 from .settings import Settings, SettingsError
 
+#: The format of `space.json` this writes, and the newest it reads (appstash's storage spec).
+VERSION = 1
 #: Where spaces are, in the work folder.
 FOLDER = "spaces"
 #: What a space says of itself.
 RECORD = "space.json"
+#: Held, as a folder, while a space's record is read and written again.
+LOCK = ".space.lock"
+#: A lock older than this was left by a writer that died, and is taken away.
+STALE_S = 30.0
+#: How long a writer waits for a lock before it gives up.
+WAIT_S = 10.0
 #: A space's folder: `YYYY-MM-DD_NAME`.
 NAMED = re.compile(r"(?P<day>\d{4}-\d{2}-\d{2})_(?P<name>[a-z0-9][a-z0-9-]*)")
-#: Files that are a person's when the engine did not write them as they are: their spaces are kept.
-SCRIPTS = (".conv", ".reel")
+#: What a space is renamed to while it is removed, so a writer that comes for it finds it gone.
+REMOVING = re.compile(r"\.removing-.+-(?P<pid>\d+)")
+#: Review verdicts, a person's: a space holding them is kept (the engine's own rule, beyond the spec's).
 VERDICTS = "verdicts.jsonl"
+#: A file is the engine's while it has changed no later than this after it was noted.
+TOLERANCE_S = 0.001
 #: How many of the commands that wrote into a space are kept in its record.
 REMAKE = 50
+#: A space used this lately never goes.
+RECENT_S = 24 * 60 * 60
 
 
 class SpaceError(SettingsError):
     """A space that cannot be made, found or used."""
+
+
+class Gone(SpaceError):
+    """The space was removed while it was being come for."""
 
 
 def root(settings: Settings | None = None) -> Path:
@@ -71,7 +90,7 @@ def _now() -> str:
 
 def _when(stamp: Any) -> float:
     try:
-        return datetime.fromisoformat(str(stamp)).timestamp()
+        return datetime.fromisoformat(str(stamp).replace("Z", "+00:00")).timestamp()
     except ValueError:
         return 0.0
 
@@ -83,8 +102,8 @@ class Space:
 
     home: Path
     record: dict[str, Any] = field(default_factory=dict)
-    #: The record could not be read: what is in it is not known, and the space is kept.
-    unread: bool = False
+    #: The record is there but cannot be read, or is of a newer version: it is kept, and never written again.
+    unread: str | None = None
 
     @property
     def name(self) -> str:
@@ -120,51 +139,75 @@ class Space:
 def _read(home: Path) -> Space:
     try:
         record = json.loads((home / RECORD).read_text(encoding="utf-8"))
-        if not isinstance(record, dict):
-            raise ValueError("not an object")
     except FileNotFoundError:
         return Space(home, {})
     except (OSError, ValueError):
-        return Space(home, {}, unread=True)
+        return Space(home, {}, unread="its space.json cannot be read")
+    if not isinstance(record, dict):
+        return Space(home, {}, unread="its space.json cannot be read")
+    version = record.get("version", 1)
+    if not isinstance(version, int) or version > VERSION:
+        return Space(home, record, unread=f"its space.json is of a newer version ({version!r})")
     return Space(home, record)
 
 
 def _write(space: Space) -> None:
-    space.home.mkdir(parents=True, exist_ok=True)
+    if space.unread:
+        raise SpaceError(f"{space.home / RECORD}: {space.unread}; it is not written over")
+    space.record["version"] = VERSION
     held = space.home / f".{RECORD}.{os.getpid()}"
     held.write_text(json.dumps(space.record, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
     os.replace(held, space.home / RECORD)
 
 
 @contextlib.contextmanager
-def _locked(home: Path) -> Iterator[None]:
-    """Hold a space's record while it is read and written again, so two commands writing into it lose nothing."""
-    home.mkdir(parents=True, exist_ok=True)
-    try:
-        import fcntl
-    except ImportError:   # pragma: no cover - no locks here: the last to write wins
-        yield
-        return
-    with open(home / f".{RECORD}.lock", "a") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
+def _locked(home: Path, *, make: bool = False) -> Iterator[None]:
+    """Hold a space's record (`.space.lock`, a folder only one writer can make) while it is read and written again.
+    A lock older than `STALE_S` is taken away; one not had in `WAIT_S` is an error. Without `make`, a space that is
+    not there (or was removed while waiting) is `Gone`, and nothing is made."""
+    if make:
+        home.mkdir(parents=True, exist_ok=True)
+    lock = home / LOCK
+    waited = time.monotonic() + WAIT_S
+    while True:
         try:
-            yield
-        finally:
-            fcntl.flock(lock, fcntl.LOCK_UN)
+            lock.mkdir()
+            break
+        except FileExistsError:
+            try:
+                if time.time() - lock.lstat().st_mtime > STALE_S:
+                    with contextlib.suppress(OSError):
+                        lock.rmdir()
+                    continue
+            except FileNotFoundError:
+                continue
+            if time.monotonic() > waited:
+                raise SpaceError(f"{home.name} is being written by another command; try again") from None
+            time.sleep(0.05)
+        except (FileNotFoundError, NotADirectoryError):
+            raise Gone(f"the space {home.name} is not there any more") from None
+    try:
+        yield
+    finally:
+        with contextlib.suppress(OSError):
+            lock.rmdir()
 
 
 def every(settings: Settings | None = None) -> list[Space]:
     """Every space, the most lately used first."""
     top = root(settings)
     try:
-        found = [_read(entry) for entry in top.iterdir() if entry.is_dir() and NAMED.fullmatch(entry.name)]
+        if top.is_symlink():   # a spaces folder that is a link is not used
+            return []
+        found = [_read(entry) for entry in top.iterdir()
+                 if NAMED.fullmatch(entry.name) and entry.is_dir() and not entry.is_symlink()]
     except OSError:
         return []
     return sorted(found, key=lambda space: (-space.used, space.home.name))
 
 
 def find(name: str, settings: Settings | None = None) -> Space | None:
-    """The newest space of that name, or None."""
+    """The newest space of that name (the greatest folder name), or None."""
     named = slug(name)
     found = [space for space in every(settings) if NAMED.fullmatch(space.home.name)["name"] == named]
     return max(found, key=lambda space: space.home.name) if found else None
@@ -180,55 +223,86 @@ def _made_by(settings: Settings, argv: Sequence[str] | None) -> dict[str, Any]:
     return told
 
 
+def _fresh(named: str, settings: Settings, argv: Sequence[str] | None, **more: Any) -> dict[str, Any]:
+    return {"version": VERSION, "name": named, "note": None, "created": _now(), "last_used": None,
+            "made_by": _made_by(settings, argv), "sources": [], "remake": [], "kept": False, "adopted": None,
+            "made": {}, **more}
+
+
+def _use(home: Path, *, note: str | None = None, keep: bool | None = None, settings: Settings,
+         argv: Sequence[str] | None = None, make: bool = True) -> Space:
+    """Mark the space at `home` used now, with its note and kept flag set when given; made when `make`."""
+    with _locked(home, make=make):
+        space = _read(home)
+        if space.unread:
+            raise SpaceError(f"{home / RECORD}: {space.unread}; mend it or move it away")
+        if not space.record:
+            space.record.update(_fresh(NAMED.fullmatch(home.name)["name"], settings, argv))
+        if note is not None:
+            space.record["note"] = note
+        if keep is not None:
+            space.record["kept"] = keep
+        space.record["last_used"] = _now()
+        _write(space)
+    if space.adopted and not space.where.is_dir():
+        raise SpaceError(f"{space.name} was adopted at {space.where}, which is not there any more")
+    space.where.mkdir(parents=True, exist_ok=True)
+    return space
+
+
 def make(name: str, *, note: str | None = None, keep: bool | None = None, settings: Settings | None = None,
          argv: Sequence[str] | None = None) -> Space:
     """The newest space of that name, or a new one made today: its note and kept flag set when given, and its last
     use now."""
     settings = settings or Settings.from_env()
     named = slug(name)
-    space = find(named, settings) or Space(root(settings) / f"{date.today().isoformat()}_{named}")
-    with _locked(space.home):
-        space = _read(space.home)
-        if space.unread:
-            raise SpaceError(f"{space.home / RECORD} cannot be read; mend it or move it away")
-        record = space.record
-        if not record:
-            record.update({"name": named, "note": None, "created": _now(), "last_used": None,
-                           "made_by": _made_by(settings, argv), "sources": [], "remake": [], "kept": False,
-                           "adopted": None, "made": {}})
-        if note is not None:
-            record["note"] = note
-        if keep is not None:
-            record["kept"] = keep
-        record["last_used"] = _now()
-        _write(space)
-    if space.adopted and not space.where.is_dir():
-        raise SpaceError(f"{name} was adopted at {space.where}, which is not there any more")
-    space.where.mkdir(parents=True, exist_ok=True)
-    return space
+    for _ in range(3):
+        found = find(named, settings)
+        home = found.home if found else root(settings) / f"{date.today().isoformat()}_{named}"
+        try:
+            return _use(home, note=note, keep=keep, settings=settings, argv=argv)
+        except Gone:   # removed by a tidy as it was come for: a new one is made
+            continue
+    raise SpaceError(f"the space {named} could not be made")
+
+
+def _owned(folder: Path, settings: Settings) -> str | None:
+    """What cleans the folder up, when something does: such a folder cannot be adopted."""
+    from . import scratch
+
+    for top, what in ((root(settings), "the spaces folder"), (settings.work_dir, "the work folder"),
+                      (scratch.root(settings), "the scratch folder")):
+        with contextlib.suppress(OSError):
+            top = top.resolve()
+            if folder == top or top in folder.parents:
+                return what
+    return None
 
 
 def adopt(path: str | Path, name: str | None = None, *, note: str | None = None, settings: Settings | None = None,
           argv: Sequence[str] | None = None) -> Space:
     """Take a folder that is already somewhere as a space, where it is: its record goes in the spaces folder, and
-    names it. Nothing in it is moved, and it is never removed."""
+    names it. Nothing in it is moved, and it is never removed. Adopting it again finds the same space."""
     settings = settings or Settings.from_env()
     real = Path(path).expanduser().resolve()
     if not real.is_dir():
         raise SpaceError(f"{path} is not a folder")
-    if real == root(settings).resolve() or root(settings).resolve() in real.parents:
-        raise SpaceError(f"{real} is in the spaces folder already")
+    owner = _owned(real, settings)
+    if owner:
+        raise SpaceError(f"{real} is in {owner}, which the engine cleans up; it cannot be adopted")
     for space in every(settings):
         if space.adopted and Path(space.record["adopted"]) == real:
-            return make(space.name, note=note, settings=settings, argv=argv)
+            return _use(space.home, note=note, settings=settings, make=False)
     named = slug(name or real.name)
     home = root(settings) / f"{date.today().isoformat()}_{named}"
     if home.exists():
         raise SpaceError(f"a space called {named} was made today; adopt {real} under another name")
-    with _locked(home):
-        space = Space(home, {"name": named, "note": note, "created": _now(), "last_used": _now(),
-                             "made_by": _made_by(settings, argv), "sources": [], "remake": [], "kept": True,
-                             "adopted": str(real), "made": {}})
+    with _locked(home, make=True):
+        if (home / RECORD).exists():
+            raise SpaceError(f"a space called {named} was made today; adopt {real} under another name")
+        stamp = _now()
+        space = Space(home, _fresh(named, settings, argv, note=note, created=stamp, last_used=stamp, kept=True,
+                                   adopted=str(real)))
         _write(space)
     return space
 
@@ -236,92 +310,128 @@ def adopt(path: str | Path, name: str | None = None, *, note: str | None = None,
 def kept(name: str, keep: bool, settings: Settings | None = None) -> Space:
     """Mark a space kept, or not."""
     settings = settings or Settings.from_env()
-    if find(name, settings) is None:
+    found = find(name, settings)
+    if found is None:
         raise SpaceError(f"there is no space called {slug(name)}: `media spaces` lists them")
-    return make(name, keep=keep, settings=settings)
+    return _use(found.home, keep=keep, settings=settings, make=False)
+
+
+def _mine(file: Path, relative: str, made: dict[str, Any]) -> bool:
+    """Whether a file is as the engine wrote it: noted in `made`, and not changed since."""
+    try:
+        return relative in made and file.lstat().st_mtime <= float(made[relative]) + TOLERANCE_S
+    except (OSError, TypeError, ValueError):
+        return False
 
 
 def kept_why(space: Space) -> str | None:
-    """Why a space is never let go, or None when it is cache: kept by hand, adopted, a record that cannot be read,
-    or something in it that is a person's (`VERDICTS`, or a script the engine did not write as it is)."""
+    """Why a space is never let go, or None when it is cache, checked in the spec's order: a record that cannot be
+    read or is newer; adopted; kept by hand; then the engine's own rule, review verdicts; then any file in it, but
+    those named with a leading `.`, that the engine did not write as it is now; and anything that cannot be looked
+    at, or a folder in it that is a link."""
     if space.unread:
-        return "its space.json cannot be read"
+        return space.unread
     if space.adopted:
         return "adopted where it is"
     if space.record.get("kept"):
         return "kept"
     made = space.record.get("made") or {}
-    for top, folders, names in os.walk(space.where, onerror=lambda error: None):
-        folders.sort()
+    where = space.where
+    doubt: list[str] = []
+    person = None
+    for top, folders, names in os.walk(where, onerror=lambda error: doubt.append(str(error.filename))):
+        here = Path(top)
+        for named in sorted(folders):
+            if named.startswith("."):
+                folders.remove(named)
+            elif (here / named).is_symlink():
+                return f"holds {(here / named).relative_to(where).as_posix()}, a link"
         for named in sorted(names):
-            file = Path(top) / named
+            if named.startswith(".") or (here == where and named == RECORD and where == space.home):
+                continue
+            relative = (here / named).relative_to(where).as_posix()
             if named == VERDICTS:
-                return f"holds review verdicts ({file.relative_to(space.where)})"
-            if file.suffix.lower() in SCRIPTS:
-                relative = file.relative_to(space.where).as_posix()
-                try:
-                    changed = file.stat().st_mtime
-                except OSError:
-                    return f"holds {relative}, which cannot be looked at"
-                if relative not in made or changed > float(made[relative]) + 1e-3:
-                    return f"holds {relative}, written or changed by hand"
+                return f"holds review verdicts ({relative})"
+            if person is None and not _mine(here / named, relative, made):
+                person = relative
+    if doubt:
+        return f"something in it cannot be looked at ({doubt[0]})"
+    if person is not None:
+        return f"holds {person}, which the engine did not write as it is"
     return None
 
 
 # What commands write
 
 
-#: The paths handed out by `out` in this process: what the engine writes, which a script may be among.
+#: The paths handed out by `out` in this process: what the engine writes when it is not told where.
 _handed: list[Path] = []
+#: What was in each space being worked in when the command began and was not the engine's: never noted as its.
+_before: dict[Path, set[str]] = {}
 
 
-def active(settings: Settings | None = None) -> Space | None:
-    """The space `CONSTRUCTIVE_MEDIA_SPACE` names, made when it is a name not yet used; None when it is not set."""
-    settings = settings or Settings.from_env()
+def _asked(settings: Settings) -> Space | None:
+    """The space `CONSTRUCTIVE_MEDIA_SPACE` names, as it is, nothing written; None when it is unset or names a
+    space not made yet. A folder named is that space, whichever of its name it is."""
     asked = settings.space
     if not asked:
         return None
     if "/" not in asked and not asked.startswith(("~", ".")):
-        return make(asked, settings=settings)
+        return find(asked, settings)
     folder = Path(asked).expanduser().resolve()
+    top = root(settings).resolve()
+    if folder.parent == top and NAMED.fullmatch(folder.name):
+        return _read(folder)
     for space in every(settings):
-        if space.where.resolve() == folder or space.home.resolve() == folder:
-            return make(space.name, settings=settings)
-    if folder.parent == root(settings).resolve() and NAMED.fullmatch(folder.name):
-        return make(NAMED.fullmatch(folder.name)["name"], settings=settings)
+        if space.adopted and space.where.resolve() == folder:
+            return space
     raise SpaceError(f"CONSTRUCTIVE_MEDIA_SPACE names {folder}, which is not a space: make one with "
                      "`media space NAME`, or `media space --adopt FOLDER`")
 
 
+def active(settings: Settings | None = None) -> Space | None:
+    """The space `CONSTRUCTIVE_MEDIA_SPACE` names, used now: made when it is a name not yet used. None when it is
+    not set."""
+    settings = settings or Settings.from_env()
+    if not settings.space:
+        return None
+    found = _asked(settings)
+    if found is None:
+        return make(settings.space, settings=settings)
+    return _use(found.home, settings=settings, make=False)
+
+
+def _relative(default: Path, settings: Settings) -> Path:
+    """`default` from the work folder or the engine's home when it is in one, as it is when it is from here, or by
+    its name."""
+    whole = Path(os.path.abspath(default))
+    for base in (settings.work_dir, settings.home):
+        with contextlib.suppress(ValueError):
+            return whole.relative_to(os.path.abspath(base.expanduser()))
+    return default if not default.is_absolute() else Path(default.name)
+
+
 def out(default: str | Path, settings: Settings | None = None) -> Path:
     """Where a command writes what it writes when it is not told where: `default`, as it always was, unless a space
-    is being worked in (`CONSTRUCTIVE_MEDIA_SPACE`); then in that space, as `default` is from here or from the work
-    folder or the engine's home (`renders/NAME.mp4`), or by its name."""
+    is being worked in (`CONSTRUCTIVE_MEDIA_SPACE`); then in that space, as `default` is from the work folder or the
+    engine's home (`renders/NAME.mp4`), or from here, or by its name. What is written there is noted as the
+    engine's when the command is done (`settle`)."""
     settings = settings or Settings.from_env()
     space = active(settings)
     if space is None:
         return Path(default)
-    asked = Path(default).expanduser()
-    if not asked.is_absolute():
-        relative = asked
-    else:
-        relative = Path(asked.name)
-        for base in (settings.work_dir, settings.home):
-            with contextlib.suppress(ValueError):
-                relative = asked.relative_to(base)
-                break
-    placed = (space.where / relative)
+    placed = space.where / _relative(Path(default).expanduser(), settings)
     _handed.append(placed)
     return placed
 
 
 def _space_of(folder: Path, settings: Settings) -> Space | None:
-    """The space a folder is in, if it is in one."""
+    """The space a folder is in, if it is in one, as it is."""
     try:
         folder = folder.resolve()
+        top = root(settings).resolve()
     except OSError:
         return None
-    top = root(settings).resolve()
     if top in folder.parents:
         home = top / folder.relative_to(top).parts[0]
         if NAMED.fullmatch(home.name) and home.is_dir():
@@ -333,71 +443,133 @@ def _space_of(folder: Path, settings: Settings) -> Space | None:
     return None
 
 
+def _working(settings: Settings) -> dict[Path, Space]:
+    spaces: dict[Path, Space] = {}
+    with contextlib.suppress(SpaceError):
+        asked = _asked(settings)
+        if asked is not None and not asked.unread:
+            spaces[asked.home] = asked
+    here = _space_of(Path.cwd(), settings)
+    if here is not None:
+        spaces.setdefault(here.home, here)
+    return spaces
+
+
+def _people(space: Space) -> set[str]:
+    """The files in a space that are not the engine's as they are now."""
+    made = space.record.get("made") or {}
+    found = set()
+    for top, folders, names in os.walk(space.where):
+        folders[:] = [name for name in folders if not name.startswith(".")]
+        for named in names:
+            if named.startswith("."):
+                continue
+            relative = (Path(top) / named).relative_to(space.where).as_posix()
+            if not _mine(Path(top) / named, relative, made):
+                found.add(relative)
+    return found
+
+
+def begin(settings: Settings | None = None) -> None:
+    """Before a command: what in the spaces it works in is not the engine's, so it is never noted as the engine's
+    whatever the command does meanwhile. Never raises."""
+    _before.clear()
+    _handed.clear()
+    try:
+        for home, space in _working(settings or Settings.from_env()).items():
+            _before[home] = _people(space)
+    except Exception:  # noqa: BLE001 - keeping track of a space never stops a command
+        pass
+
+
 def settle(argv: Sequence[str], started: float, settings: Settings | None = None) -> list[Space]:
     """After a command: each space it was working in (`CONSTRUCTIVE_MEDIA_SPACE`, and the one it was run from) that
     it wrote into has its last use now, the command among those that wrote into it, what it was made from among its
-    sources, and each file the engine wrote noted (`made`). A script is noted only when it was handed out by `out`:
-    one that appeared any other way is a person's. Never raises."""
+    sources, and what it wrote noted in `made`. What it wrote is what changed while it ran at a path it was handed
+    (`out`) or named, or beside one with the same name before its ending (`talk.mp4`, `talk.reel`,
+    `talk.small.mp4`, `talk.lines/`, `talk-scout/`): never what was a person's before it began. A space it did not write into is
+    left as it was. Never raises."""
     try:
         settings = settings or Settings.from_env()
-        spaces = {}
-        if settings.space:
-            with contextlib.suppress(SpaceError):
-                space = active(settings)
-                if space is not None:
-                    spaces[space.home] = space
-        here = _space_of(Path.cwd(), settings)
-        if here is not None:
-            spaces.setdefault(here.home, here)
-        return [space for space in spaces.values() if _settled(space, argv, started, settings)]
+        return [space for space in _working(settings).values() if _settled(space, argv, started, settings)]
     except Exception:  # noqa: BLE001 - keeping track of a space never stops a command
         return []
     finally:
         _handed.clear()
+        _before.clear()
+
+
+def _claimed(space: Space, argv: Sequence[str]) -> list[Path]:
+    """The paths in a space a command was handed or named. The space itself counts only when it was handed out
+    (`media ab` writes into it): named on the command line, it is where a command was run, not what it wrote."""
+    inside = space.where.resolve()
+    claimed = []
+    asked = [(path, True) for path in _handed]
+    asked += [(Path(word), False) for word in argv if word and not word.startswith("-")]
+    for path, handed in asked:
+        with contextlib.suppress(OSError, ValueError):
+            whole = Path(os.path.abspath(path.expanduser()))
+            whole = whole.parent.resolve() / whole.name if whole.name not in ("", ".") else whole.resolve()
+            if (whole == inside and handed) or inside in whole.parents:
+                claimed.append(whole)
+    return claimed
+
+
+def _covered(file: Path, claimed: list[Path], inside: Path) -> bool:
+    for path in claimed:
+        if file == path or path in file.parents:
+            return True
+        stem = path.name.split(".")[0] if not path.is_dir() else None
+        if stem and path.parent in file.parents:
+            first = file.relative_to(path.parent).parts[0]
+            if first.startswith((stem + ".", stem + "-")):
+                return True
+    return False
 
 
 def _settled(space: Space, argv: Sequence[str], started: float, settings: Settings) -> bool:
-    handed = {path.resolve() for path in _handed}
+    inside = space.where.resolve()
+    claimed = _claimed(space, argv)
+    before = _before.get(space.home, set())
     wrote: dict[str, float] = {}
-    for top, folders, names in os.walk(space.where, onerror=lambda error: None):
+    for top, folders, names in os.walk(inside, onerror=lambda error: None):
         folders[:] = [name for name in folders if not name.startswith(".")]
         for named in names:
             file = Path(top) / named
-            if named.startswith(".") or (top == str(space.home) and named == RECORD):
+            if named.startswith(".") or (file.parent == space.home.resolve() and named == RECORD):
                 continue
+            relative = file.relative_to(inside).as_posix()
             try:
-                changed = file.stat().st_mtime
+                changed = file.lstat().st_mtime
             except OSError:
                 continue
-            if changed < started - 1.0:
+            if changed < started - 1.0 or relative in before or not _covered(file, claimed, inside):
                 continue
-            if (file.suffix.lower() in SCRIPTS or named == VERDICTS) and not (
-                    file.resolve() in handed or any(path in file.resolve().parents for path in handed)):
-                continue
-            wrote[file.relative_to(space.where).as_posix()] = changed
+            wrote[relative] = changed
     if not wrote:
         return False
     command = shlex.join(["media", *argv])
-    inside = space.where.resolve()
     sources = []
     for word in argv:
-        try:
+        with contextlib.suppress(OSError, ValueError):
             given = Path(word).expanduser()
-            if given.exists() and inside not in given.resolve().parents and given.resolve() != inside:
+            if word and not word.startswith("-") and given.exists() and given.resolve() != inside \
+                    and inside not in given.resolve().parents:
                 sources.append(str(given.resolve()))
-        except (OSError, ValueError):
-            continue
-    with _locked(space.home):
-        fresh = _read(space.home)
-        if fresh.unread or not fresh.record:
-            return False
-        record = fresh.record
-        record["last_used"] = _now()
-        record.setdefault("made", {}).update(wrote)
-        remake = [one for one in record.get("remake") or [] if one != command]
-        record["remake"] = (remake + [command])[-REMAKE:]
-        record["sources"] = sorted(set(record.get("sources") or []) | set(sources))
-        _write(fresh)
+    try:
+        with _locked(space.home):
+            fresh = _read(space.home)
+            if fresh.unread or not fresh.record:
+                return False
+            record = fresh.record
+            record["last_used"] = _now()
+            record.setdefault("made", {}).update(wrote)
+            remake = [one for one in record.get("remake") or [] if one != command]
+            record["remake"] = (remake + [command])[-REMAKE:]
+            record["sources"] = sorted(set(record.get("sources") or []) | set(sources))
+            _write(fresh)
+    except SpaceError:
+        return False
     return True
 
 
@@ -415,10 +587,10 @@ class Survey:
     going_bytes: int
 
 
-def survey(settings: Settings | None = None, *, recent: float = 24 * 60 * 60) -> Survey:
+def survey(settings: Settings | None = None, *, recent: float = RECENT_S) -> Survey:
     """Every space with its size and why it is kept, if it is; and what would go to bring the spaces that are not
-    adopted under their cap, the least lately used first: never one kept, nor one used in the last `recent`
-    seconds."""
+    adopted under their cap, the least lately used first (ties by folder name): never one kept, nor one used in the
+    last `recent` seconds."""
     settings = settings or Settings.from_env()
     from .scratch import size
 
@@ -437,17 +609,42 @@ def survey(settings: Settings | None = None, *, recent: float = 24 * 60 * 60) ->
     return Survey(listed, cap, total, going, going_bytes)
 
 
-def trim(found: Survey) -> int:
-    """Let go of the spaces `survey` chose, each looked at again first; the bytes given back."""
+def _leftovers(settings: Settings) -> None:
+    """Remove what removals that were stopped left (`.removing-…-PID` of a process that has ended)."""
+    from .scratch import alive
+
+    with contextlib.suppress(OSError):
+        for entry in root(settings).iterdir():
+            named = REMOVING.fullmatch(entry.name)
+            if named and int(named["pid"]) != os.getpid() and not alive(int(named["pid"])):
+                shutil.rmtree(entry, ignore_errors=True)
+
+
+def trim(found: Survey, settings: Settings | None = None) -> int:
+    """Let go of the spaces `survey` chose. Each is held (its lock), read and checked again, and goes only when it is
+    still cache and was not used since: renamed to `.removing-NAME-PID` while still held, then removed. `found.going`
+    is left with only those that went. The bytes given back."""
     from .scratch import size
 
-    freed = 0
+    settings = settings or Settings.from_env()
+    _leftovers(settings)
+    freed, went = 0, []
     for space in found.going:
-        again = _read(space.home)
-        if again.adopted or kept_why(again) is not None or again.used > space.used:
+        gone_to = space.home.parent / f".removing-{space.home.name}-{os.getpid()}"
+        try:
+            with _locked(space.home):
+                again = _read(space.home)
+                if kept_why(again) is not None or again.used > space.used:
+                    continue
+                bytes_ = size(space.home)
+                os.rename(space.home, gone_to)
+        except (SpaceError, OSError):
             continue
-        gone = size(space.home)
-        shutil.rmtree(space.home, ignore_errors=True)
-        if not space.home.exists():
-            freed += gone
+        with contextlib.suppress(OSError):
+            (gone_to / LOCK).rmdir()
+        shutil.rmtree(gone_to, ignore_errors=True)
+        if not gone_to.exists():
+            freed += bytes_
+            went.append(space)
+    found.going, found.going_bytes = went, freed
     return freed

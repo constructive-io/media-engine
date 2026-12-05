@@ -21,6 +21,27 @@ from constructive_media.settings import Settings
 DAY = 24 * 3600
 
 
+def gone_pid():
+    """The number of a process that has ended."""
+    import subprocess
+    import sys
+
+    done = subprocess.Popen([sys.executable, "-c", "pass"])
+    done.wait()
+    return done.pid
+
+
+def wrote(space, relative, size=10):
+    """Write a file into a space as the engine does, noted in its record."""
+    file = space.where / relative
+    file.parent.mkdir(parents=True, exist_ok=True)
+    file.write_bytes(b"x" * size)
+    record = json.loads((space.home / spaces.RECORD).read_text())
+    record.setdefault("made", {})[relative] = file.stat().st_mtime
+    (space.home / spaces.RECORD).write_text(json.dumps(record))
+    return file
+
+
 def aged(space, days):
     """Make a space look as if it was last used `days` ago."""
     record = json.loads((space.home / spaces.RECORD).read_text())
@@ -127,6 +148,14 @@ class OutTest(Spaces):
             self.assertEqual(spaces.out(self.work / "renders" / "cut.mp4"), where.where / "renders" / "cut.mp4")
             self.assertEqual(spaces.out(self.here / "home" / "evals" / "x"), where.where / "evals" / "x")
             self.assertEqual(spaces.out(Path(".")), where.where)
+        older = self.work / "spaces" / "2020-01-01_harbour"
+        older.mkdir()
+        with mock.patch.dict(os.environ, {"CONSTRUCTIVE_MEDIA_SPACE": str(older)}):
+            self.assertEqual(spaces.out("a.mp3"), older / "a.mp3", "the folder named, not the newest of its name")
+        with mock.patch.dict(os.environ, {"CONSTRUCTIVE_MEDIA_SPACE": "harbour", "CONSTRUCTIVE_MEDIA_WORK_DIR": "work"}):
+            os.chdir(self.here / "home")
+            self.assertEqual(spaces.out(Path("work") / "renders" / "demo.mp4").relative_to(
+                spaces.find("harbour").where), Path("renders") / "demo.mp4")
         with mock.patch.dict(os.environ, {"CONSTRUCTIVE_MEDIA_SPACE": str(where.where)}):
             self.assertEqual(spaces.out("a.mp3"), where.where / "a.mp3")
         with mock.patch.dict(os.environ, {"CONSTRUCTIVE_MEDIA_SPACE": str(self.here)}), \
@@ -163,23 +192,67 @@ class SettleTest(Spaces):
         self.assertIsNone(spaces.kept_why(space), "all of it is the engine's: cache")
         later = time.time() + 5
         os.utime(script, (later, later))
-        self.assertEqual(spaces.kept_why(space), "holds cut.conv, written or changed by hand")
+        self.assertEqual(spaces.kept_why(space), "holds cut.conv, which the engine did not write as it is")
 
-    def test_a_script_that_was_not_handed_out_is_a_person_s(self):
+    def test_what_was_a_person_s_before_a_command_is_never_noted_as_the_engine_s(self):
         space = spaces.make("drafts")
         os.chdir(space.where)
-        began = time.time()
         (space.where / "mine.conv").write_text("ADA: by hand\n")
+        spaces.begin()
+        began = time.time()
+        (space.where / "mine.conv").write_text("ADA: by hand, again\n")   # edited while the command ran
         (space.where / "made.wav").write_bytes(b"x")
+        (space.where / "made.lines").mkdir()
+        (space.where / "made.lines" / "1.wav").write_bytes(b"x")       # beside what it was told to write
+        (space.where / "unasked.wav").write_bytes(b"x")                # not what it was told to write
         spaces.settle(["say", "mine.conv", "made.wav"], began)
         space = spaces.find("drafts")
-        self.assertEqual(list(space.record["made"]), ["made.wav"], "a command run in a space writes into it")
-        self.assertEqual(spaces.kept_why(space), "holds mine.conv, written or changed by hand")
+        self.assertEqual(sorted(space.record["made"]), ["made.lines/1.wav", "made.wav"])
+        self.assertIn(spaces.kept_why(space), ("holds mine.conv, which the engine did not write as it is",
+                                               "holds unasked.wav, which the engine did not write as it is"))
 
-    def test_a_record_that_cannot_be_read_keeps_its_space(self):
+    def test_any_file_the_engine_did_not_write_keeps_a_space_but_one_named_with_a_dot(self):
+        space = spaces.make("takes")
+        wrote(space, "renders/cut.mp4")
+        (space.where / ".DS_Store").write_bytes(b"x")
+        (space.where / ".git").mkdir()
+        (space.where / ".git" / "HEAD").write_text("x")
+        self.assertIsNone(spaces.kept_why(spaces.find("takes")))
+        (space.where / "recorded-by-hand.wav").write_bytes(b"x")
+        self.assertEqual(spaces.kept_why(spaces.find("takes")),
+                         "holds recorded-by-hand.wav, which the engine did not write as it is")
+
+    def test_a_command_that_writes_nothing_leaves_its_space_as_it_was(self):
+        space = aged(spaces.make("idle"), 3)
+        with mock.patch.dict(os.environ, {"CONSTRUCTIVE_MEDIA_SPACE": "idle"}):
+            spaces.begin()
+            self.assertEqual(spaces.settle(["status"], time.time()), [])
+        self.assertEqual(spaces.find("idle").record["last_used"], space.record["last_used"])
+
+    def test_a_record_that_cannot_be_read_or_is_newer_keeps_its_space_and_is_never_written_over(self):
         space = spaces.make("broken")
+        self.assertEqual(json.loads((space.home / "space.json").read_text())["version"], 1)
         (space.home / "space.json").write_text("{not json")
         self.assertEqual(spaces.kept_why(spaces._read(space.home)), "its space.json cannot be read")
+        (space.home / "space.json").write_text(json.dumps({"version": 2, "name": "broken", "future": True}))
+        self.assertIn("newer version", spaces.kept_why(spaces._read(space.home)))
+        with self.assertRaisesRegex(spaces.SpaceError, "newer version"):
+            spaces.make("broken")
+        self.assertTrue(json.loads((space.home / "space.json").read_text())["future"])
+
+
+class LockTest(Spaces):
+    def test_a_stale_lock_is_taken_away_and_a_held_one_waited_for(self):
+        space = spaces.make("locked")
+        lock = space.home / spaces.LOCK
+        lock.mkdir()
+        os.utime(lock, (time.time() - 60, time.time() - 60))
+        spaces.make("locked", note="after a stale lock")
+        self.assertFalse(lock.exists())
+        lock.mkdir()
+        with mock.patch.object(spaces, "WAIT_S", 0.1), self.assertRaisesRegex(spaces.SpaceError, "another command"):
+            spaces.make("locked")
+        lock.rmdir()
 
 
 class TidyTest(Spaces):
@@ -189,7 +262,7 @@ class TidyTest(Spaces):
 
     def filled(self, name, days, size=1000):
         space = spaces.make(name)
-        (space.where / "part.mp4").write_bytes(b"x" * size)
+        wrote(space, "part.mp4", size)
         return aged(space, days)
 
     def test_the_least_lately_used_go_first_never_one_kept_used_lately_or_adopted(self):
@@ -211,16 +284,49 @@ class TidyTest(Spaces):
                          "an adopted folder is not counted against the cap")
         self.assertEqual([space.name for space in found.going], ["oldest", "older"])
         going = size(oldest.home) + size(older.home)
-        told = tidy.tidy(self.settings, cursor=object())
+        temp = self.here / "tmp"
+        temp.mkdir()
+        told = tidy.tidy(self.settings, cursor=object(), temp=temp)
         self.assertEqual(told["spaces"]["going"], 2)
         self.assertEqual(told["freed"], going)
         self.assertTrue(oldest.home.exists())
-        told = tidy.tidy(self.settings, yes=True, cursor=object())
+        told = tidy.tidy(self.settings, yes=True, cursor=object(), temp=temp)
         self.assertEqual(told["freed"], going)
         self.assertFalse(oldest.home.exists() or older.home.exists())
         self.assertTrue(kept.home.exists() and verdicts.home.exists())
         self.assertTrue((outside / "big.mp4").exists())
         self.assertIsNotNone(spaces.find("outside"))
+
+    def test_a_space_kept_or_used_after_it_was_chosen_stays(self):
+        self.filled("first", 9)
+        self.filled("second", 8)
+        self.filled("third", 7)
+        found = spaces.survey(self.settings)
+        self.assertEqual([space.name for space in found.going], ["first", "second"])
+        spaces.kept("first", True)
+        spaces.make("second")     # used again
+        stopped = self.work / "spaces" / f".removing-2020-01-01_gone-{gone_pid()}"
+        stopped.mkdir()
+        self.assertEqual(spaces.trim(found, self.settings), 0)
+        self.assertEqual(found.going, [])
+        self.assertTrue(spaces.find("first") and spaces.find("second"))
+        self.assertFalse(stopped.exists(), "what a stopped removal left is cleared")
+
+    def test_a_space_goes_whole_by_way_of_a_name_nobody_uses(self):
+        self.filled("first", 9)
+        found = spaces.survey(Settings.from_env({**self.env, "CONSTRUCTIVE_MEDIA_WORK_CAP_SPACES_GB": "0"}))
+        renames = []
+        real = os.rename
+        with mock.patch.object(spaces.os, "rename", side_effect=lambda a, b: (renames.append(Path(b).name), real(a, b))):
+            spaces.trim(found, self.settings)
+        self.assertRegex(renames[0], rf"^\.removing-\d{{4}}-\d{{2}}-\d{{2}}_first-{os.getpid()}$")
+        self.assertIsNone(spaces.find("first"))
+
+    def test_what_the_engine_cleans_up_cannot_be_adopted(self):
+        inside = self.work / "proxies"
+        inside.mkdir(parents=True)
+        with self.assertRaisesRegex(spaces.SpaceError, "cannot be adopted"):
+            spaces.adopt(inside)
 
     def test_tidy_shows_the_spaces(self):
         self.filled("oldest", 9, size=3000)

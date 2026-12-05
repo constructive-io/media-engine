@@ -24,7 +24,7 @@ lives, or which adapter to use, asks for a `Settings`.
 | `CONSTRUCTIVE_MEDIA_SCRATCH_KEEP`     | `on` to leave every temporary folder where it is, to look into | off |
 | `CONSTRUCTIVE_MEDIA_WORK_CAP_GB`      | How big each trimmed cache in the work folder may grow, in GB; `off` for no limit (`tidy`) | `20` |
 | `CONSTRUCTIVE_MEDIA_WORK_CAP_<KIND>_GB` | The same for one cache, such as `WORK_CAP_PROXIES_GB` or `WORK_CAP_SPACES_GB` | `WORK_CAP_GB` |
-| `CONSTRUCTIVE_MEDIA_SPACE`            | The space (`media space NAME`) a command with no `--out` writes its default output into: a name or a folder (`spaces`) | none: where each command always wrote |
+| `CONSTRUCTIVE_MEDIA_SPACE`            | The space (`media space NAME`) that `render`, `export`, `pull`, `audition`, `ab` and `eval` with no `--out` write into: a name or a folder (`spaces`) | none: where each command always wrote |
 | `CONSTRUCTIVE_MEDIA_AGENT`            | Who is running the engine, written into the spaces it makes; `AI_AGENT` is read too | none |
 
 Without a database URL the standard `PGHOST`, `PGPORT`, `PGUSER`, `PGPASSWORD`

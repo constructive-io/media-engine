@@ -93,6 +93,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     # `media tidy` sweeps as it is told (only with --yes), and says what it gave back.
     _tidied(sweep=arguments.command != "tidy")
     began = time.time()
+    if arguments.command not in ("space", "spaces", "tidy"):
+        from .. import spaces
+
+        spaces.begin()   # what in a space is a person's before the command is never noted as the engine's
     try:
         return arguments.run(arguments) or 0
     except (AdapterError, BrowserError, CaptionError, CleanError, ConvError, DatabaseError, DenoiseError, EditError, FaceError, FfmpegError,
