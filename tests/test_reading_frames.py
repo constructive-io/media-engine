@@ -80,6 +80,27 @@ class OnScreenTest(unittest.TestCase):
                              "A[start:0.5, end:0.9]: And where we are going.\n")
         self.assertEqual(len(screen_notes(script, reader=SlideReader(), settings=self.settings)), 1)
 
+    def test_a_reader_whose_model_is_not_here_reads_nothing_and_fetches_nothing(self):
+        from constructive_media.shorts import screen_notes
+
+        script = self.script("A[start:0.1, end:0.9]: This is where we are.\n")
+        reader = SlideReader()
+        reader.ready = lambda: False
+        (note,) = screen_notes(script, reader=reader, settings=self.settings)
+        self.assertIn("the reader's model is not here yet", note)
+        self.assertEqual(reader.asked, 0)
+
+    def test_the_built_in_reader_is_ready_only_with_its_models_here(self):
+        from constructive_media.reading.onnx import KNOWN, OnnxReader
+
+        reader = OnnxReader(settings=self.settings)
+        self.assertFalse(reader.ready())
+        folder = self.settings.models_dir / "reading" / reader.model
+        folder.mkdir(parents=True)
+        for name in KNOWN[reader.model].files:
+            (folder / name).write_bytes(b"")
+        self.assertTrue(reader.ready())
+
     def test_slides_that_cannot_be_read_are_said_in_one_note_and_never_stop_the_short(self):
         from constructive_media.shorts import screen_notes
 

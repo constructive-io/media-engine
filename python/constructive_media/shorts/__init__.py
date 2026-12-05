@@ -254,8 +254,9 @@ def screen_notes(script: str | Path, *, video: str | Path | None = None, reader:
     billion", a raise, a valuation: `constructive_media.money`), for `media shorts render`, which makes the short all
     the same. One frame is read from the middle of each line (`reading.frames`), and kept, so this is cheap.
 
-    A short whose slides cannot be read (no reader, or a reader that fails) gets one note saying so, never an
-    error: the words said are still checked by `money_notes`."""
+    Nothing is fetched to read them: a reader whose model is not here yet (the built-in one before `media read`
+    has run once) reads nothing, and the short gets one note saying so, as it does when there is no reader or the
+    reader fails. It is never an error: the words said are still checked by `money_notes`."""
     from .. import money
     from ..reading import frames
     from . import edit
@@ -272,11 +273,17 @@ def screen_notes(script: str | Path, *, video: str | Path | None = None, reader:
             continue
         moments.setdefault(Path(file), []).append((clip, (clip["a"] + clip["b"]) / 2 - offset))
     out: list[str] = []
+    if not any(file.is_file() for file in moments):
+        return out
     try:
         if reader is None:
             from ..reading import reader as chosen
 
             reader = chosen(settings=settings)
+        ready = getattr(reader, "ready", None)
+        if ready is not None and not ready():
+            return ["the slides were not read: the reader's model is not here yet (`media read` any picture once "
+                    "fetches it): look at them for money before the short is shared"]
         shown: list[tuple[dict[str, Any], str]] = []
         for file, asked in moments.items():
             if not file.is_file():

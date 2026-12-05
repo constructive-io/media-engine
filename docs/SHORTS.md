@@ -573,7 +573,9 @@ How it is made, in one pass of ffmpeg:
   ("$40,000", "$2M", "two million dollars"). The list is `constructive_media/money.py`. What is on screen is
   read too: one frame from the middle of each line goes to the [reading slot](./ADAPTERS.md#reading) (the
   built-in reader, on this machine), and a slide that shows "$161 billion" is warned of though nobody says it.
-  What was read is kept, so a short made again reads nothing again; `--no-screen` reads nothing. One frame a
+  What was read is kept, so a short made again reads nothing again; `--no-screen` reads nothing. Nothing is
+  fetched for it: until the built-in reader's models are here (`media read` any picture once fetches them), the
+  short says in a line that its slides were not read. One frame a
   line can miss a slide shown for a moment, and small print can be misread: look at the slides of a short cut
   from a deck before it is shared. A short whose slides cannot be read (no reader installed) says so in a line.
 - **A zoom carried into a new framing.** A key holds across lines, so a `zoom:2` written on one line holds

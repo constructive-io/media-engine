@@ -957,7 +957,9 @@ media shorts sentences take:panel-01 --from 180 --to 340   # the numbered senten
   line's words: a raise, a round ("seed round", "Series A"), burn, runway, a
   valuation, investors, a sum ("$2M", "two million dollars")
   (`constructive_media/money.py`), and of money shown on screen: one frame of
-  each line is read by the reading slot (`--no-screen` skips it). One frame a
+  each line is read by the reading slot (`--no-screen` skips it; until
+  `media read` has fetched the reader's models once, the render says the
+  slides were not read). One frame a
   line can miss a slide shown briefly, so still look at the slides of a short
   cut from a deck or an investor update.
 - **A zoom carried into a new shot:** a `zoom:`/`offset:` holds across lines,
