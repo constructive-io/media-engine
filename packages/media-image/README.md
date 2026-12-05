@@ -12,7 +12,7 @@
 </p>
 
 <p align="center" width="100%">
-  The photographs of Constructive Media: when each was taken and how that is known, the faces in each and whose they are, and every file renamed or copied.
+  The photographs of Constructive Media: when each was taken and how that is known, the faces in each and whose they are, and every file renamed or copied; and what each reader read on each page of a document (`media_image.readings`), so a page is read once by each.
 </p>
 
 Schema: `media_image`. Part of [media-engine](https://github.com/constructive-io/media-engine).

@@ -26,7 +26,8 @@ audio = ["numpy>=1.26", "scipy>=1.11"]
 # Captions drawn as pictures, laid on the video by ffmpeg.
 captions = ["pillow>=10.1"]
 # The words on a page or a frame, read by the built-in reader.
-reading = ["numpy>=1.26", "pillow>=10", "scipy>=1.11", "onnxruntime>=1.17"]
+# pypdfium2 opens PDFs: their own text, and their pages drawn to be read.
+reading = ["numpy>=1.26", "pillow>=10", "scipy>=1.11", "onnxruntime>=1.17", "pypdfium2>=4.30"]
 all = ["constructive-media[video,detection,torchvision,speakers,audio,captions,reading]"]
 # What the tests use beyond the above: `onnx` builds a model small enough to test with.
 test = ["onnx>=1.16"]

@@ -1,0 +1,106 @@
+"""Where readings are kept, so a page is read once by each reader.
+
+In the engine's database (`media_image.readings`) when it is there, else in
+the work folder, a file a reading. Either way a reading is found again by the
+page's key and the reader's name, model and recipe, so a page read again by
+the same reader costs nothing, and a new model, a new prompt or a changed file
+is read afresh.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from pathlib import Path
+from typing import Any, Protocol
+
+from . import Reading
+
+
+class Store(Protocol):
+    """Readings kept, by page and reader."""
+
+    #: Where they are kept, in a few words.
+    where: str
+
+    def get(self, page: str, reader: str, model: str, recipe: str) -> Reading | None:
+        """The reading kept for this page and reader, or None."""
+        ...
+
+    def put(self, page: str, reading: Reading, recipe: str) -> None:
+        """Keep a reading, in place of any kept for the same page and reader."""
+        ...
+
+
+class DatabaseStore:
+    """Readings in the engine's database."""
+
+    where = "the database (media_image.readings)"
+
+    def __init__(self) -> None:
+        from .. import db
+
+        self._db = db
+        db.cursor().execute("SELECT 1 FROM media_image.readings LIMIT 0")
+
+    def get(self, page: str, reader: str, model: str, recipe: str) -> Reading | None:
+        cur = self._db.cursor()
+        cur.execute("SELECT text, lines, cut_off, notes, seconds FROM media_image.readings "
+                    "WHERE page = %s AND reader = %s AND model = %s AND recipe = %s",
+                    (page, reader, model, recipe))
+        row = cur.fetchone()
+        if row is None:
+            return None
+        text, lines, cut_off, notes, seconds = row
+        lines = json.loads(lines) if isinstance(lines, str) else lines
+        return Reading.from_dict({"text": text, "lines": lines, "reader": reader, "model": model,
+                                  "seconds": seconds or 0.0, "cut_off": cut_off, "notes": notes or []})
+
+    def put(self, page: str, reading: Reading, recipe: str) -> None:
+        told = reading.as_dict()
+        self._db.cursor().execute(
+            "INSERT INTO media_image.readings (page, reader, model, recipe, text, lines, cut_off, notes, seconds) "
+            "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s) "
+            "ON CONFLICT (page, reader, model, recipe) DO UPDATE SET text = EXCLUDED.text, lines = EXCLUDED.lines, "
+            "cut_off = EXCLUDED.cut_off, notes = EXCLUDED.notes, seconds = EXCLUDED.seconds, created_at = now()",
+            (page, reading.reader, reading.model, recipe, reading.text, self._db.jsonb(told["lines"]),
+             reading.cut_off, list(reading.notes), reading.seconds))
+
+
+class FileStore:
+    """Readings in a folder, a JSON file a reading."""
+
+    def __init__(self, folder: Path) -> None:
+        self.folder = Path(folder)
+        self.where = f"{self.folder} (the database has no readings table)"
+
+    def _path(self, page: str, reader: str, model: str, recipe: str) -> Path:
+        name = hashlib.sha256("\0".join((page, reader, model, recipe)).encode()).hexdigest()
+        return self.folder / f"{name}.json"
+
+    def get(self, page: str, reader: str, model: str, recipe: str) -> Reading | None:
+        path = self._path(page, reader, model, recipe)
+        try:
+            return Reading.from_dict(json.loads(path.read_text(encoding="utf-8")))
+        except (OSError, ValueError):
+            return None
+
+    def put(self, page: str, reading: Reading, recipe: str) -> None:
+        path = self._path(page, reading.reader, reading.model, recipe)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        part = path.with_name(f".{path.name}.part")
+        part.write_text(json.dumps({"page": page, "recipe": recipe, **reading.as_dict()}, ensure_ascii=False),
+                        encoding="utf-8")
+        part.replace(path)
+
+
+def store(work: Path, *, database: bool = True) -> Any:
+    """The database's readings when it has them, else a folder in `work`."""
+    if database:
+        from ..db import DatabaseError
+
+        try:
+            return DatabaseStore()
+        except DatabaseError:
+            pass
+    return FileStore(Path(work) / "readings")

@@ -263,8 +263,9 @@ measured here:
 ## Reading
 
 A reader is given a picture, a page of a document or a frame of a video, and
-says what is written on it. Two are built in, and neither should be believed
-alone: read a page that matters with two from different families and compare.
+says what is written on it. Two are built in, and neither is believed alone:
+`media read` reads a page with more than one and compares them word by word
+([READING.md](./READING.md)).
 
 `onnx`, the default, runs [PP-OCRv6](./MODELS.md#reading-the-words-on-a-page-or-a-frame)
 (Apache-2.0) through ONNX Runtime: one model finds the lines on the page, the
