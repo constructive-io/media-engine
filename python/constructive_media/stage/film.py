@@ -71,7 +71,10 @@ def left_behind(where: str | Path | None = None) -> int:
         named = _LEFT.fullmatch(folder.name)
         if not named or int(named["pid"]) == os.getpid() or _alive(int(named["pid"])) or not folder.is_dir():
             continue
-        freed += sum(file.stat().st_size for file in folder.rglob("*") if file.is_file() and not file.is_symlink())
+        try:   # another film may be removing it too
+            freed += sum(file.stat().st_size for file in folder.rglob("*") if file.is_file() and not file.is_symlink())
+        except OSError:
+            pass
         shutil.rmtree(folder, ignore_errors=True)
     return freed
 
@@ -242,7 +245,7 @@ def stills(manifest: str | Path, folder: str | Path, *, at: Sequence[str | float
     if faces is None and page is not None:
         beside = (Path(page) if Path(page).is_dir() else Path(page).parent) / "faces"
         faces = beside if beside.is_dir() else None
-    with scratch() as work:
+    with scratch(tell=tell) as work:
         made = timeline.build(report, work / "stage", size=size, fps=FPS, faces=faces, more_faces=more_faces,
                               clean=clean)
         asked = moments(made, at)

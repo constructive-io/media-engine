@@ -80,8 +80,9 @@ def evicting() -> tuple[list[str] | None, str]:
 
 
 def evict(path: str | Path, *, runner: list[str] | None = None) -> tuple[bool, str]:
-    """Give a downloaded file's space back to the cloud drive it is synced with (iCloud Drive, or another drive
-    macOS keeps files for): it stays listed and is downloaded again when read. Whether that was done, and why
+    """Give a downloaded file's space back to the cloud drive it is synced with: it stays listed and is downloaded
+    again when read. Apple documents it for iCloud Drive; another drive that keeps its files through macOS (a
+    File Provider) may accept it or refuse it, and a refusal is said, not raised. Whether that was done, and why
     not. Only for a file the caller brought down itself, that was kept only in the cloud before: one that was
     already here is the person's to keep. Anywhere it cannot be done it does nothing and says why."""
     import subprocess
@@ -94,14 +95,14 @@ def evict(path: str | Path, *, runner: list[str] | None = None) -> tuple[bool, s
     target = Path(path).expanduser()
     if not target.is_file():
         return False, f"{target} is not a file"
-    with tempfile.TemporaryDirectory(prefix="evict-") as folder:
-        script = Path(folder) / "evict.swift"
-        script.write_text(EVICT, encoding="utf-8")
-        try:
+    try:
+        with tempfile.TemporaryDirectory(prefix="evict-") as folder:
+            script = Path(folder) / "evict.swift"
+            script.write_text(EVICT, encoding="utf-8")
             done = subprocess.run([*runner, str(script), str(target)], capture_output=True, text=True,
                                   timeout=EVICT_WAIT)
-        except (OSError, subprocess.SubprocessError) as error:
-            return False, f"swift could not be run: {error}"
+    except (OSError, subprocess.SubprocessError) as error:
+        return False, f"swift could not be run: {error}"
     if done.returncode != 0:
         said = (done.stderr or done.stdout).strip().splitlines()
         return False, (said[-1] if said else f"swift ended with {done.returncode}")[:300]
