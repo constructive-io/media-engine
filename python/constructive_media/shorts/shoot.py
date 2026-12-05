@@ -80,6 +80,9 @@ class Recording:
     names: tuple[str, ...] = ()
     #: Its asset in the engine's database, when it has one.
     key: Any = None
+    #: Whether its file is here to read. One kept only in the cloud (`cloud.in_cloud`), in a take loaded without
+    #: fetching, keeps its words but is never read: no camera or microphone chosen for a line is one.
+    here: bool = True
 
     @property
     def shown(self) -> str:
@@ -119,12 +122,14 @@ class Shoot:
 
     @property
     def cameras(self) -> list[Recording]:
-        return [r for r in self.recordings if r.picture]
+        """The recordings with a picture that are here to read."""
+        return [r for r in self.recordings if r.picture and r.here]
 
     @property
     def microphones(self) -> list[Recording]:
-        """The recordings someone wore or that carry the room's sound: those `media microphones` listens to."""
-        return [r for r in self.recordings if r.sound and (r.role in MICROPHONES or r.wearer)]
+        """The recordings someone wore or that carry the room's sound, here to read: those `media microphones`
+        listens to."""
+        return [r for r in self.recordings if r.sound and r.here and (r.role in MICROPHONES or r.wearer)]
 
     def find(self, named: str) -> Recording:
         """The one recording `named` picks out: by its label, path, file name or stem, or a pattern that fits one."""
@@ -169,7 +174,9 @@ class Shoot:
     def level_of(self, recording: Recording) -> Any:
         """A recording's level, `video.loudness.RATE` values a second in its own time; None with no sound."""
         if recording.label not in self._levels:
-            if self.levels is not None:
+            if not recording.here:
+                found = None
+            elif self.levels is not None:
                 found = self.levels(recording)
             else:
                 from ..video.loudness import levels
@@ -180,10 +187,12 @@ class Shoot:
         return self._levels[recording.label]
 
     @classmethod
-    def load(cls, name: str) -> Shoot:
+    def load(cls, name: str, *, fetch: bool = True) -> Shoot:
         """The take called `name`, from the engine's database: its placed recordings, who wore which, and each
-        one's words from its transcript."""
+        one's words from its transcript. Without `fetch`, a recording whose file is kept only in the cloud
+        (`cloud.in_cloud`) is marked as not here: its words are used, its file is never read."""
         from .. import db, takes
+        from ..cloud import in_cloud
 
         try:
             take = takes.find(name)
@@ -212,7 +221,7 @@ class Shoot:
                 seconds=float(member.duration_s) if member.duration_s is not None else None,
                 picture=member.medium == "video", sound=bool(member.has_audio), role=member.role,
                 primary=bool(member.is_primary), wearer=tuple(w for w in wearer if w), names=(path,) if path else (),
-                key=member.asset_id))
+                key=member.asset_id, here=fetch or not in_cloud(file)))
         return cls(take.name, recordings, words=_transcript, unplaced=tuple(unplaced))
 
 
@@ -271,7 +280,7 @@ def camera(shoot: Shoot, asked: str | None, start: float, end: float, line: int)
 
 def _auto(shoot: Shoot, start: float, end: float, line: int) -> tuple[Recording, str]:
     primary = shoot.primary
-    if primary is not None and primary.picture and primary.covers(start, end):
+    if primary is not None and primary.picture and primary.here and primary.covers(start, end):
         return primary, "the primary"
     rolling = [c for c in shoot.cameras if c.covers(start, end)]
     if rolling:
@@ -311,7 +320,7 @@ def sound(shoot: Shoot, asked: str, start: float, end: float, line: int, who: st
             return wanted, f"{who}'s mic:", notes
         notes.append(f"line {line}: {who}'s mic {wanted.shown} was not recording at {clock(start)}-{clock(end)}")
     persona = character.get("persona") or character.get("voice") or character.get("speaker")
-    worn = [r for r in shoot.recordings if r.sound and _wore(r, who, persona) and r.covers(start, end)]
+    worn = [r for r in shoot.recordings if r.sound and r.here and _wore(r, who, persona) and r.covers(start, end)]
     if len(worn) == 1:
         return worn[0], f"worn by {who}", notes
     microphones = [r for r in shoot.microphones if r.covers(start, end)]
@@ -328,7 +337,7 @@ def sound(shoot: Shoot, asked: str, start: float, end: float, line: int, who: st
         return (board or unworn)[0], "the board feed" if board else "the take's one unworn microphone", notes
     if picture.sound:
         return picture, "the camera's own sound", notes
-    rest = [r for r in shoot.recordings if r.sound and r.covers(start, end)]
+    rest = [r for r in shoot.recordings if r.sound and r.here and r.covers(start, end)]
     if rest:
         return rest[0], "the one recording with sound then", notes
     notes.append(f"line {line}: nothing of take {shoot.name} was recording sound at {clock(start)}-{clock(end)}")

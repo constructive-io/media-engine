@@ -830,6 +830,110 @@ What it says, line by line:
   trim it with `in:` and `out:`. A pause played through after a line its camera stopped in is cut
   instead. A label the take lacks, or two recordings a label could be, is an error naming them.
 
+## Many cuts, unattended
+
+`media shorts run plan.toml` makes cuts until its budget is spent, by the local editor, with no one in the
+loop. The plan is a TOML file you write and edit:
+
+```toml
+seed = 7
+folder = "out"                       # where everything goes (default: beside the plan)
+
+[budget]
+hours = 12
+outputs = 0                          # 0: no limit on the count
+disk_gb = 25                         # at most this much written
+free_gb = 40                         # start nothing new while the disk has less than this free
+floor_wait_min = 30                  # and stop when that lasts this long
+
+[run]
+workers = 4                          # cuts made at once (default: a quarter of the cores)
+lock = "/tmp/gpu.lock"               # taken with mkdir around each cut's questions; none by default
+yield_s = 8                          # after letting go, wait this long so others waiting get in
+memory_gb = 8                        # start no cut while less memory than this is free (0: no check)
+large_at_once = 1                    # cuts of footage larger than 4K made at a time (0: no limit)
+encoder = "auto"                     # the machine's hardware encoder when its ffmpeg has one; libx264 by default
+hardware = true                      # read the recordings through the video decoder too
+judge = true                         # the editor rates each cut, 1 to 10
+local_only = true                    # never read a file kept only in the cloud
+
+[text]                               # the editor: the text slot as set, unless named here
+extra = { keep_alive = "30m" }       # sent with every question (here: keep a local model loaded)
+
+[vary]                               # what each cut is drawn from: a list evenly, a table by weight
+aspect = { "9:16" = 4, "4:5" = 1 }
+seconds = [20, 60]                   # each cut's length is drawn inside this
+look = ["looks/show.look", "looks/other.look"]
+model = { true = 5, false = 1 }      # the editor on, or picked by counting
+widen = [9]                          # a take's cut to the wide
+
+[[source]]
+name = "panel"
+take = "panel-01"                    # or file = "talk.mp4" with script = "talk.conv" and words = "talk.words.json"
+ranges = ["12:00-48:00"]             # only these stretches (take time)
+weight = 2
+vary = { frame = { "follow:HOST" = 2, "" = 1 } }   # a source's own variations
+
+[[source]]
+name = "written"
+convs = "drafts/"                    # scripts someone else wrote: each made as it is
+skip = ["not-for-posting"]           # scripts whose path holds any of these are left alone
+
+[[reel]]
+name = "party"
+scout = "party/scout"                # a `media reel scout` folder, or footage = ["party/"]
+music = "beds/"                      # a bed, or a folder of them
+vary = { seconds = [20, 35] }
+```
+
+What it does:
+
+- **Picks, one cut at a time.** Each cut draws its source (by `weight`), its variations and a stretch of
+  the source for the editor to read (six times its longest length, two to eight minutes; stretches already
+  used are drawn less often), all from the plan's `seed` and the cut's number, and keeps them in `jobs.json`:
+  the same plan draws the same, and any cut can be made again from what was kept. The editor (`The editor`
+  above) chooses the cut's sentences, the opening pass reorders them, and then the editor rates the cut from 1
+  to 10 for a hook, one idea, standing alone and a finished ending. With `lock` set, these questions are asked
+  holding that folder (made with `mkdir`, the way a shell loop `until mkdir LOCK; do sleep 20; done` takes
+  it), and it is let go of after each cut, never held for the run. With no model set, cuts are counted and
+  nothing is locked.
+- **Never the same cut twice.** A pick whose stretches share more than `overlap` (0.6) of the shorter one's
+  time with an earlier pick of the same source is kept as a duplicate and not made. When every source has
+  been picked over, a new round starts with a new seed and the run goes on until its budget is spent; a
+  round that found nothing new is followed by a rest, so it never spins.
+- **Made side by side.** `workers` cuts are made at once, the best rated first (a little less for each cut
+  already made from the same source), each in a process of its own under `cuts/ID/`: its script written
+  from the pick (`[frame]`, captions and a `#` note of the job, the seed, the editor's reasons and rating),
+  framed and made as a small copy (`.small.mp4`, 540 wide) with its stills (`.sheet.jpg`, a fifth, a half and
+  four fifths in). The full size is made later, from the script, with `media shorts render`; `keep_full`
+  keeps it now. `backlog` (six per worker) is how many picks wait before picking pauses.
+- **Left alone.** A cut that fails or runs past `timeout_min` is told of and skipped. It stops at its
+  budget: `hours` of running (counted across runs), `outputs` cuts, `disk_gb` written. While the disk has
+  less than `free_gb` free (swap and other programs make it come and go), nothing new is started; the run
+  stops when that lasts `floor_wait_min`. With `memory_gb`, a cut waits to start until that much memory is
+  free, and with `large_at_once`, only that many cuts of footage larger than 4K are made at once: a cut is
+  made with a decoder for each of its lines, and at 6K a few such cuts fill the memory. It also stops when
+  someone makes `STOP` in its folder, letting the cuts being made
+  finish (the file is taken away then, so the next run goes on). Run it again and it continues: a cut being
+  made when it stopped is made again. Only files on this disk are read: a recording a cloud drive keeps only
+  as a placeholder (`cloud.in_cloud`) is left out, and in a take it keeps its words but is never seen or
+  heard (`Shoot.load(fetch=False)`). A script in a `convs` folder whose footage is not here yet is looked at
+  again every five minutes.
+- **The review page.** `index.html` and `index.md` are written as each cut is made: the cuts best first,
+  each with its three stills (a link to the small copy), its length, where it came from and its
+  variations, the editor's rating and reasons, and the engine's warnings. The rank is the rating (as tens;
+  50 unrated), less 40 for anything said off the record, 25 for money, 8 each for a framing problem, a zoom
+  carried into a new shot, or a sliver, 5 for a cut picked by counting; plus 3 for a length a phone suits
+  (25 to 50 s). The page also says how many cuts an hour, how many by the end, and how much is written.
+- **Changed while it runs.** The plan is read again when its file changes: new weights, variations, sources,
+  budget and lock are used from the next cut on (`workers` waits for the next run).
+- **Seeing what it would do.** `media shorts run plan.toml --dry-run --count 20` prints the first cuts it
+  would draw (source, stretch, variations) and makes nothing.
+- **Encoding.** `encoder = "auto"` makes the cuts with the machine's hardware encoder (VideoToolbox on a
+  Mac) and `hardware = true` reads the recordings through its video decoder, which leaves the processor
+  to framing and captions; either falls back to libx264 in software, with a note. `media shorts render
+  --encoder auto --hardware` does the same for one short.
+
 ## Better, and slower
 
 The fast way counts; it does not understand. The editor reads the conversation for hooks and order

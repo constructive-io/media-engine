@@ -19,6 +19,8 @@ class MoneyWords(unittest.TestCase):
             "It cost two million dollars.": ["a sum of money"],
             "Series B next year, pre-seed done.": ["a round", "a round"],
             "They were burning cash.": ["burn"],
+            "We give 10,000 free credits and a 40k matching grant.": ["a grant or credits", "a grant or credits"],
+            "So it's a 50k package.": ["a grant or credits"],
         }
         for text, kinds in cases.items():
             with self.subTest(text=text):
@@ -28,7 +30,8 @@ class MoneyWords(unittest.TestCase):
         from constructive_media import money
 
         for text in ("Raise your hand if you use a database.", "The next round of drinks is on us.",
-                     "We round the numbers down.", "A burn mark on the table.", "It raised a question."):
+                     "We round the numbers down.", "A burn mark on the table.", "It raised a question.",
+                     "Thanks to the 3 credits in the film.", "We ran 2,000 tests a day."):
             with self.subTest(text=text):
                 self.assertEqual(money.found(text), [])
 
