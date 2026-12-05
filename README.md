@@ -584,7 +584,8 @@ It deletes nothing.
 `media tidy` shows where the space went: the temporary folders, and each
 folder of the work folder with its size. Every temporary folder the engine
 makes is in one place (`constructive-media` in the system's temporary folder,
-or `CONSTRUCTIVE_MEDIA_SCRATCH_DIR`) and named `PID-WHAT-…` for the process
+`constructive-media-UID` where every user shares it, as `/tmp`, or
+`CONSTRUCTIVE_MEDIA_SCRATCH_DIR`) and named `PID-WHAT-…` for the process
 that made it. It is removed when its command is done, fails, or is stopped
 with Ctrl-C, `kill` or a closed terminal; one a command killed outright left
 (`kill -9`, the machine going down) is removed by the next command, once an

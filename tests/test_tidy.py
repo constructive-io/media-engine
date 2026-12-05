@@ -215,8 +215,13 @@ class SettingsTest(unittest.TestCase):
         self.assertTrue(settings.scratch_keep)
         plain = Settings.from_env({})
         self.assertEqual(plain.cap("proxies"), 20 << 30)
-        self.assertEqual(plain.scratch, Path(tempfile.gettempdir()) / "constructive-media")
+        self.assertEqual(plain.scratch.parent, Path(tempfile.gettempdir()))
+        self.assertRegex(plain.scratch.name, r"^constructive-media(-\d+)?$")
         self.assertFalse(plain.scratch_keep)
+        with tempfile.TemporaryDirectory() as shared:
+            os.chmod(shared, 0o1777)        # as /tmp is: every user's, with its sticky bit
+            with mock.patch.object(tempfile, "tempdir", shared):
+                self.assertEqual(Settings.from_env({}).scratch.name, f"constructive-media-{os.getuid()}")
         with self.assertRaisesRegex(SettingsError, "WORK_CAP_GB is a size in GB"):
             Settings.from_env({"CONSTRUCTIVE_MEDIA_WORK_CAP_GB": "lots"})
 

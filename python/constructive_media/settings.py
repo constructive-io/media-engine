@@ -20,7 +20,7 @@ lives, or which adapter to use, asks for a `Settings`.
 | `CONSTRUCTIVE_MEDIA_LIBRARY_INDEX`    | Where libraries are found by name: folders or git addresses, with commas between; `none` for nowhere | `constructive-io/media-engine-libraries` |
 | `CONSTRUCTIVE_MEDIA_BOILERPLATES`     | Where `media init` finds what a project starts from: a folder or a git address | `constructive-io/media-engine-boilerplates` |
 | `CONSTRUCTIVE_MEDIA_HEARINGS`         | `off` to keep no hearing, so every recording is heard every time (`transcription.hearings`) | kept |
-| `CONSTRUCTIVE_MEDIA_SCRATCH_DIR`      | Where temporary folders are made, each named for its process (`scratch`) | `constructive-media` in the system's temporary folder |
+| `CONSTRUCTIVE_MEDIA_SCRATCH_DIR`      | Where temporary folders are made, each named for its process (`scratch`) | `constructive-media` in the system's temporary folder (`constructive-media-UID` in a shared one, as `/tmp`) |
 | `CONSTRUCTIVE_MEDIA_SCRATCH_KEEP`     | `on` to leave every temporary folder where it is, to look into | off |
 | `CONSTRUCTIVE_MEDIA_WORK_CAP_GB`      | How big each trimmed cache in the work folder may grow, in GB; `off` for no limit (`tidy`) | `20` |
 | `CONSTRUCTIVE_MEDIA_WORK_CAP_<KIND>_GB` | The same for one cache, such as `WORK_CAP_PROXIES_GB` | `WORK_CAP_GB` |
@@ -32,6 +32,7 @@ and `PGDATABASE` are used, and the database is called `media`.
 from __future__ import annotations
 
 import os
+import stat
 import tempfile
 from collections.abc import Mapping
 from dataclasses import dataclass, field
@@ -57,6 +58,17 @@ SCRATCH_NAME = "constructive-media"
 DEFAULT_WORK_CAP_GB = 20.0
 _CAP = ENV_PREFIX + "WORK_CAP_"
 _OFF = ("off", "no", "none", "0", "false")
+
+
+def default_scratch() -> Path:
+    """`constructive-media` in the system's temporary folder; in one every user shares (`/tmp`, with its sticky
+    bit), `constructive-media-UID`, so one user's folder is never in another's way."""
+    temp = Path(tempfile.gettempdir())
+    try:
+        shared = bool(temp.stat().st_mode & stat.S_ISVTX) and hasattr(os, "getuid")
+    except OSError:
+        shared = False
+    return temp / (f"{SCRATCH_NAME}-{os.getuid()}" if shared else SCRATCH_NAME)
 
 
 def _gb(name: str, raw: str | None, default: float | None) -> float | None:
@@ -195,7 +207,7 @@ class Settings:
             boilerplates=value("BOILERPLATES") or DEFAULT_BOILERPLATES,
             readers=tuple(one.strip() for one in (value("READERS") or "").split(",") if one.strip()),
             hearings=(value("HEARINGS") or "on").strip().lower() not in _OFF,
-            scratch_dir=path("SCRATCH_DIR", Path(tempfile.gettempdir()) / SCRATCH_NAME),
+            scratch_dir=path("SCRATCH_DIR", default_scratch()),
             scratch_keep=(value("SCRATCH_KEEP") or "off").strip().lower() not in _OFF,
             work_cap_gb=_gb(_CAP + "GB", value("WORK_CAP_GB"), DEFAULT_WORK_CAP_GB),
             work_caps=MappingProxyType({
@@ -208,7 +220,7 @@ class Settings:
     @property
     def scratch(self) -> Path:
         """The folder every temporary folder is made in."""
-        return self.scratch_dir or Path(tempfile.gettempdir()) / SCRATCH_NAME
+        return self.scratch_dir or default_scratch()
 
     def cap(self, kind: str) -> int | None:
         """How many bytes the work folder's `kind` cache may hold, or None for no limit."""
