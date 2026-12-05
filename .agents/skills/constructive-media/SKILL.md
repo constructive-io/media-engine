@@ -947,6 +947,13 @@ media shorts sentences take:panel-01 --from 180 --to 340   # the numbered senten
   for one run (a hosted one only by choice). A model that fails falls back to
   counting; the run never fails for want of one. A thinking model needs room:
   `CONSTRUCTIVE_MEDIA_EXTRA_TEXT={"max_tokens": 6000, "reasoning_effort": "low"}`.
+- **The opening:** each short, the model's or counted, then opens on its strongest
+  sentence and `[cut]`s back to how the thought began (a claim said later in an
+  answer, as an editor cuts it): the model is asked once more per short (3 at most a
+  run), counting decides without one. A `#` note says what moved; `--no-opening`
+  keeps the order said, and `--spans` keeps yours. A recording's slides are shown to
+  the model beside the sentences when the reader's model is here (40 sentences a
+  run, or what `sentences --screen` read and kept).
 - **You as the editor (an agent):** `media shorts sentences take:NAME` (or
   `RECORDING --script S.conv`) prints each sentence numbered and as a `.conv` line,
   plus the script's head; `--json` adds each word's time, and `--screen` what a

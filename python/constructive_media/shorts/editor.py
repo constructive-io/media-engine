@@ -21,6 +21,12 @@ The model is given little to do, and can do little harm, as with a story (`edit.
   such sentences are dropped from its start. One too long loses sentences from its end; one too short, or one
   that shares a moment with a short already chosen, is not used.
 - **Its reasons are kept**: in each short's script as `#` notes with its name, and in shorts.json.
+- **The opening is looked at again** (`opened`): a model seldom opens on a strong line said later, as an editor does.
+  The model is asked which of the short's own sentences opens it best (OPENING, one small ask a short, OPENING_ASKS
+  in a run); without one, the one counted best (`opening_score`) is moved there when it clearly beats the opening
+  the short has. The short then cuts back to how the thought began, and is checked again (`made`).
+- **What is on screen** at each sentence (a slide) is shown to it from one recording, when it can be read here
+  (`screen_of`).
 - **It is never needed.** When none is set, or it cannot be reached, or nothing it answers can be used, the
   picks are counted instead, and that is said in one line; a run never fails for want of a model.
 
@@ -57,6 +63,16 @@ SHORT_BY = 0.8
 TITLE, WHY = 60, 160
 #: How long an editor is given to answer one ask, in seconds: a local model reading a long listing is slow.
 ASK_TIMEOUT = 900.0
+#: The most small asks the opening pass makes in a run, one for each short chosen, apart from MOST_ASKS.
+OPENING_ASKS = 3
+#: How much more an opening must score (`opening_score`) than the one a short has before it is moved there by
+#: counting, and the least it must score at all.
+OPEN_BY, OPEN_AT_LEAST = 1.5, 1.5
+#: The most sentences whose slide is read for an editor in one run when it is not kept already: one frame each,
+#: about a second each on this machine's processor.
+SCREEN_MOST = 40
+#: The most letters of what is on screen an editor is shown beside a sentence.
+SCREEN_LETTERS = 120
 
 PROMPT = """You are a video editor cutting short vertical videos (TikTok, Reels, Shorts) from a recorded \
 conversation. Below are the sentences you may use, numbered, each with when it was said, how long it runs and \
@@ -78,6 +94,19 @@ Leave out greetings, thanks, housekeeping and anything that only makes sense in 
 Answer ONLY with a JSON object:
 {{"shorts": [{{"title": "a few words", "spans": [[first, last], [first, last]], "hook": "what it opens on, a few \
 words", "why": "why it works, fifteen words at most", "strength": 1 to 10}}]}}
+
+SENTENCES:
+{listing}"""
+
+
+OPENING = """You are a video editor. A short vertical video is cut from the numbered sentences below, played in \
+this order: {order}. It now opens on [{current}]: "{opening}"
+
+Which ONE of these sentences should open it, so that a viewer stays? The strongest opening is often said later in \
+an answer: a bold claim ("you can't...", "nobody..."), a surprising number, a sharp question. The short then cuts \
+back to how the thought began. Weak openings hedge ("I think", "probably"), set the scene, or need what came \
+before. Sentences marked (no opening) cannot open it.{suggested}
+Answer ONLY with a JSON object: {{"open": number, "why": "why, ten words at most"}}
 
 SENTENCES:
 {listing}"""
@@ -116,11 +145,18 @@ def numbered(found: Sequence[dict[str, Any]], secret: Sequence[dict[str, Any]] =
 
 
 def listed(shown: Sequence[dict[str, Any]], name: Callable[[str], str] = lambda who: who) -> str:
-    """Numbered sentences as an editor reads them: `[12] 3:12.3 (4.5 s) HOST: What was said.`"""
+    """Numbered sentences as an editor reads them: `[12] 3:12.3 (4.5 s) HOST: What was said.`, with what is on
+    screen (`screen`, a slide's words) where it changes: `(on screen: Every table has a policy)`."""
     from . import _clock
 
-    return "\n".join(f"[{s['n']}] {_clock(s['start'])} ({s['end'] - s['start']:.1f} s) {name(s['who'])}: {s['text']}"
-                     + ("" if s["opens"] else " (no opening)") for s in shown)
+    out, before = [], ""
+    for s in shown:
+        screen = _short(s.get("screen") or "", SCREEN_LETTERS) if s.get("screen") else ""
+        out.append(f"[{s['n']}] {_clock(s['start'])} ({s['end'] - s['start']:.1f} s) {name(s['who'])}: {s['text']}"
+                   + ("" if s["opens"] else " (no opening)")
+                   + (f" (on screen: {screen})" if screen and screen != before else ""))
+        before = screen or before
+    return "\n".join(out)
 
 
 def asked(shown: Sequence[dict[str, Any]], count: int, shortest: float, longest: float,
@@ -344,6 +380,13 @@ def made(proposal: dict[str, Any], shown: Sequence[dict[str, Any]], found: Seque
     spans: list[dict[str, Any]] = []
     for run in runs:
         start, end = edges(run)
+        # Two spans of sentences side by side in the recording, played apart, share only the room kept around
+        # their words (`shorts._room`): each keeps its own side of it.
+        for s in spans:
+            if s["first"] == next(x["n"] for x in shown if x["at"] == run[-1]) + 1 and s["start"] < end <= s["start"] + 0.5:
+                end = s["start"]
+            if s["last"] == next(x["n"] for x in shown if x["at"] == run[0]) - 1 and s["end"] - 0.5 <= start < s["end"]:
+                start = s["end"]
         if any(start < s["end"] and s["start"] < end for s in spans):
             # Two of its own spans would play the same moment twice: the later one is left out.
             told.append(f"left out {_clock(start)}-{_clock(end)}: it plays again what an earlier span plays")
@@ -387,13 +430,215 @@ def _clock(seconds: float) -> str:
     return clock(seconds)
 
 
+# ---------------------------------------------------------------------------------- the opening
+
+#: Words that make a claim a viewer stays for, as whole words or phrases.
+CLAIMS = re.compile(r"\b(can't|cannot|can not|won't|never|nobody|no one|the only|the problem|the reason|the secret|"
+                    r"the truth|the trick|the mistake|most people|every single|unless|what if|imagine|here's|"
+                    r"the first|the biggest|the hardest|the worst|the best)\b")
+#: Words that soften a claim, so it opens less well.
+HEDGES = ("i think", "i guess", "i mean", "i feel like", "kind of", "sort of", "you know", "probably", "maybe")
+#: Words for a number.
+NUMBERS = {"two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "twenty", "fifty",
+           "hundred", "hundreds", "thousand", "thousands", "million", "millions", "billion", "billions", "percent",
+           "half", "twice", "double", "triple", "figures", "dozen"}
+#: A question that only asks to be agreed with ("…, right?"), which is a statement.
+TAGGED = re.compile(r",\s*(right|you know|no|yeah|isn't it|aren't they|don't you think)\?\s*$", re.IGNORECASE)
+
+
+def opening_score(text: str, opens: bool = True) -> tuple[float, list[str]]:
+    """How well a sentence opens a short, by what can be counted in it, and why: a claim ("you can't", "never",
+    "the only"), a number, words that carry one (`shorts.STRONG`) and a real question count for it; a sentence that
+    hedges ("I think"), carries on from before ("And so…"), or is very short or very long counts against it. A
+    sentence a short may not open on (`hook`) scores nothing."""
+    from . import CARRIED, STRONG, _bare_words
+
+    if not opens:
+        return -9.0, ["not a sentence to open on"]
+    low = " ".join(text.lower().replace("’", "'").split())
+    words = _bare_words(text)
+    said, why = 0.0, []
+    claims = sorted(set(CLAIMS.findall(low)))
+    if claims:
+        said += 1.5 + 0.5 * (len(claims) > 1)
+        why.append("claims: " + ", ".join(claims[:3]))
+    if any(any(c.isdigit() for c in w) for w in words) or any(w in NUMBERS for w in words):
+        said += 1.0
+        why.append("a number")
+    strong = sorted({w for w in words if w in STRONG})
+    if strong:
+        said += 0.5 * min(len(strong), 2)
+        why.append("strong words: " + ", ".join(strong[:3]))
+    if low.rstrip().endswith("?") and not TAGGED.search(low) and len(words) >= 5:
+        said += 1.0
+        why.append("a question")
+    hedges = [h for h in HEDGES if re.search(rf"\b{re.escape(h)}\b", low)]
+    if hedges:
+        said -= 0.5 * min(len(hedges), 2)
+        why.append("hedges: " + ", ".join(hedges[:2]))
+    if words and words[0] in CARRIED:
+        said -= 0.5
+        why.append(f"starts \"{words[0]}\"")
+    if len(words) < 6:
+        said -= 1.0
+        why.append("very short")
+    elif len(words) > 45:
+        said -= 0.5
+        why.append("long")
+    return round(said, 2), why
+
+
+def _runs_of(short: dict[str, Any], shown: Sequence[dict[str, Any]]) -> list[tuple[int, int]]:
+    """A short's spans as runs of numbered sentences, in the order seen: its own (an editor's), or else the
+    sentences inside its stretch (a counted pick)."""
+    if short.get("spans") and all("first" in s for s in short["spans"]):
+        return [(s["first"], s["last"]) for s in short["spans"]]
+    inside = [s["n"] for s in shown if s["start"] >= short["start"] - 0.05 and s["end"] <= short["end"] + 0.05]
+    return [(inside[0], inside[-1])] if inside else []
+
+
+def opened(short: dict[str, Any], shown: Sequence[dict[str, Any]], found: Sequence[dict[str, Any]],
+           lines: Sequence[dict[str, Any]], *, shortest: float, longest: float, heard: Any = None,
+           taken: Sequence[tuple[float, float]] = (), by: Any = None, name: Callable[[str], str] = lambda who: who
+           ) -> tuple[dict[str, Any], str, bool]:
+    """A short with its strongest opening moved to the front, then cut back to how the thought began, as an editor
+    cuts one; what was done, in a line; and whether a model was asked. The opening is one of the short's own
+    sentences that a short may open on (`hook`). With `by`, a text model, it is asked which (`OPENING`: the short's
+    sentences, numbered, and the opening it has); its answer is used only when it names one of them. Without one,
+    or when it answers nothing usable, the one counted best (`opening_score`) is moved there when it scores OPEN_BY
+    more than the opening it has, and OPEN_AT_LEAST. The short is made again from its new spans (`made`), so every
+    check holds; when that fails, or it would take more than SPANS spans, the short is kept as it was."""
+    runs = _runs_of(short, shown)
+    by_n = {s["n"]: s for s in shown}
+    members = [n for a, b in runs for n in range(a, b + 1) if n in by_n]
+    if len(members) < 2:
+        return short, "", False
+    current = members[0]
+    # Not the short's last sentence, nor a question whose answer does not follow it in the short: an opening is
+    # followed by what it opens.
+    candidates = [n for n, after in zip(members[1:], members[2:]) if by_n[n]["opens"]
+                  and (not _question(by_n[n]["text"]) or after == n + 1)]
+    if not candidates:
+        return short, "", False
+    model = str(getattr(by, "model", "") or getattr(by, "name", "a model")) if by is not None else ""
+    choice, why, asked, chooser = None, "", False, "counting"
+    scored = {n: opening_score(by_n[n]["text"], by_n[n]["opens"]) for n in members}
+    # Counting moves a claim, never a question: a question moved first plays apart from its answer.
+    best = max(candidates, key=lambda n: scored[n][0] - 9.0 * _question(by_n[n]["text"]))
+    mine = scored[current][0] if by_n[current]["opens"] else -9.0
+    if by is not None:
+        asked = True
+        listing = listed([by_n[n] for n in sorted(members)], name)
+        order = ", then ".join(f"[{a}]" if a == b else f"[{a}]-[{b}]" for a, b in runs)
+        # Counting's choice, as a clue the model may take or leave.
+        suggested = (f"\nCounting the words suggests [{best}] ({'; '.join(scored[best][1])})."
+                     if scored[best][0] >= max(OPEN_AT_LEAST, mine + OPEN_BY) and not _question(by_n[best]["text"]) else "")
+        prompt = OPENING.format(order=order, current=current, opening=by_n[current]["text"], listing=listing,
+                                suggested=suggested)
+        try:
+            reply = by.write(prompt, limit=400, as_json=True)
+            answer = _answer_open(reply)
+        except Exception as error:   # noqa: BLE001 - a model that cannot be asked leaves the opening to counting
+            answer, why = None, f"{model} could not be asked ({_first(error)})"
+        if answer is not None:
+            number, reason = answer
+            if number == current:
+                return short, f"{model} kept its opening" + (f": {reason}" if reason else ""), True
+            if number in candidates:
+                choice, why = number, f"{model} chose it" + (f": {reason}" if reason else "")
+                chooser = "model"
+            else:
+                why = f"{model} named [{number}], not one of its sentences to open on"
+        elif not why:
+            why = f"{model} answered nothing usable"
+    if choice is None:
+        if scored[best][0] < max(OPEN_AT_LEAST, mine + OPEN_BY) or _question(by_n[best]["text"]):
+            return short, why, asked
+        choice = best
+        why = (f"{why}; counted instead: " if why else "counted: ") + "; ".join(scored[best][1]) \
+            + f" ({scored[best][0]:g} against {mine:g})"
+    # Just after the opening it has: that opening is left out, not cut back to; else the short cuts back to it.
+    following = choice == members[1] and runs[0][0] < choice
+    spans = [(choice, runs[0][1]), *runs[1:]] if following else [(choice, choice), *runs]
+    proposal = {"title": short.get("title"), "spans": spans, "why": None, "strength": short.get("score", 0.0)}
+    again, told = made(proposal, shown, found, lines, shortest=shortest, longest=longest, heard=heard, taken=taken,
+                       by=short.get("by", ""))
+    moved_to = by_n[choice]["at"]
+    if again is None or len(again["spans"]) > SPANS or again["spans"][0]["first"] != choice:
+        return short, f"not opened on [{choice}] ({told or 'it would take more than ' + str(SPANS) + ' spans'})", asked
+    said = _short(found[moved_to]["text"], 72)
+    note = (f"opens on [{choice}] \"{said}\", leaving out [{current}] before it ({why})" if following else
+            f"opens on [{choice}] \"{said}\", then cuts back ({why})")
+    out = {**short, "start": again["start"], "end": again["end"], "seconds": again["seconds"], "lines": again["lines"],
+           "spans": again["spans"], "speakers": again["speakers"],
+           "why": [w for w in short.get("why", []) if not w.startswith("opens on ")] + [f"opens on \"{_short(said, 72)}\""],
+           "told": [*short.get("told", []), *([told] if told else []), note],
+           "opening": {"sentence": choice, "from": current, "by": chooser, "why": why}}
+    if not short.get("by"):
+        out["by"] = "counting"
+    from . import _title
+
+    if short.get("title") == _title(by_n[current]["text"]):
+        out["title"] = _title(found[moved_to]["text"])          # a title that was its old opening's words
+    return out, note, asked
+
+
+def _question(text: str) -> bool:
+    """Whether a sentence asks something, not only to be agreed with ("…, right?")."""
+    return _asks(text) and not TAGGED.search(" ".join(text.split()))
+
+
+def _answer_open(reply: str | None) -> tuple[int, str | None] | None:
+    """The sentence a model says should open a short, and why; None when it says none that can be read."""
+    from .. import text
+
+    found = text.read(reply or "") or {}
+    if not isinstance(found, dict):
+        return None
+    number = _number(found.get("open", found.get("opening")))
+    return (number, _line(found.get("why"), WHY)) if number is not None else None
+
+
+def screen_of(shown: Sequence[dict[str, Any]], video: Any, *, reader: Any = None, settings: Any = None,
+              most: int = SCREEN_MOST) -> str:
+    """What is on screen at each sentence, read from one frame in its middle (`reading.frames`), as each
+    sentence's `screen`, so an editor knows what the slide behind a line says; and a line saying why it was not, or
+    not all of it. Nothing is fetched: a reader whose model is not here reads nothing. Up to `most` sentences are
+    read; past that, only what was read before and kept (`media shorts sentences --screen` reads them all)."""
+    from ..reading import frames
+
+    try:
+        if reader is None:
+            from ..reading import reader as chosen
+
+            reader = chosen(settings=settings)
+        ready = getattr(reader, "ready", None)
+        if ready is not None and not ready():
+            return "slides not shown to the editor: the reader's model is not here yet (`media read` any picture once)"
+        moments = [(s["start"] + s["end"]) / 2 for s in shown]
+        kept = len(shown) > most
+        got = frames.on_screen(video, moments, reader=reader, settings=settings, kept_only=kept)
+    except Exception as error:   # noqa: BLE001 - what is on screen is extra, never a reason to fail
+        return f"slides not shown to the editor ({_first(error)[:160]})"
+    read = 0
+    for sentence, one in zip(shown, got):
+        if one is not None and " ".join(one.text.split()):
+            sentence["screen"] = " ".join(one.text.split())
+            read += 1
+    if kept:
+        return (f"slides: {read} of {len(shown)} sentences' read before and kept, shown to the editor; "
+                f"more than {most} are not read in a run (`media shorts sentences --screen` reads them all)")
+    return f"slides: read at {len(shown)} sentences, words on screen at {read}" if read else ""
+
+
 # ---------------------------------------------------------------------------------- choosing
 
 
 def choose(lines: Sequence[dict[str, Any]], count: int, *, shortest: float, longest: float, heard: Any = None,
            left_out: list[dict[str, Any]] | None = None, by: Any = None, spans: str | None = None,
            name: Callable[[str], str] = lambda who: who, budget: int = BUDGET,
-           progress: Callable[[str], None] | None = None, secret: Sequence[dict[str, Any]] | None = None
+           progress: Callable[[str], None] | None = None, secret: Sequence[dict[str, Any]] | None = None,
+           opening: bool = True, screen: Callable[[list[dict[str, Any]]], str] | None = None
            ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     """The `count` shorts of a script's lines, and how they were picked: `{picked_by, editor, notes}`.
 
@@ -402,15 +647,55 @@ def choose(lines: Sequence[dict[str, Any]], count: int, *, shortest: float, long
     written by number (`spans_said`), in place of asking anyone. Shorts the editor chose too few of are filled
     from the counted picks that share no moment with them. `name` is how a speaker is shown to the model.
     `secret` are the stretches said off the record, found in the whole script (`shorts.pick`); by default, in
-    `lines`. Nothing in them is shown or used. The model is asked MOST_ASKS times at most, in all."""
-    from . import off_record, pick, sentences
+    `lines`. Nothing in them is shown or used. The model is asked MOST_ASKS times at most, in all.
+
+    With `opening`, each short chosen by the model or by counting then opens on its strongest sentence (`opened`):
+    the model is asked once more for each, OPENING_ASKS times at most in a run; without one, it is counted. Shorts
+    chosen by hand (`spans`) keep the order they were given in. `screen` fills in what is on screen at each
+    numbered sentence (`screen_of`) before the model reads them, and says in a line how much it read."""
+    from . import off_record, sentences
 
     found = sentences(lines, heard)
     secret = off_record(found) if secret is None else list(secret)
+    shown = numbered(found, secret)
+    if by is not None and spans is None and screen is not None:
+        said = screen(shown)
+        if said and progress:
+            progress(said)
+    chosen, how = _choose(lines, count, found, shown, secret, shortest=shortest, longest=longest, heard=heard,
+                          left_out=left_out, by=by, spans=spans, name=name, budget=budget, progress=progress)
+    if screen is not None and by is not None and spans is None:
+        how["screen"] = sum(1 for s in shown if s.get("screen"))
+    if not opening or spans is not None or not chosen:
+        return chosen, how
+    asked = 0
+    out: list[dict[str, Any]] = []
+    for k, short in enumerate(chosen):
+        taken = [(s["start"], s["end"]) for c in [*out, *chosen[k + 1:]] for s in (c.get("spans") or [c])]
+        ask = by if by is not None and asked < OPENING_ASKS else None
+        if ask is not None and progress:
+            progress(f"asking {getattr(by, 'model', 'the model')} what \"{_short(short.get('title') or '', 40)}\" "
+                     "opens on")
+        short, note, was_asked = opened(short, shown, found, lines, shortest=shortest, longest=longest, heard=heard,
+                                        taken=taken, by=ask, name=name)
+        asked += was_asked
+        if note:
+            how.setdefault("notes", []).append(f"\"{short.get('title')}\": {note}")
+        out.append(short)
+    how["openings"] = asked
+    return out, how
+
+
+def _choose(lines: Sequence[dict[str, Any]], count: int, found: list[dict[str, Any]], shown: list[dict[str, Any]],
+            secret: list[dict[str, Any]], *, shortest: float, longest: float, heard: Any, left_out: Any, by: Any,
+            spans: str | None, name: Callable[[str], str], budget: int, progress: Callable[[str], None] | None
+            ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """`choose`, before the opening pass."""
+    from . import pick
+
     counted = pick(lines, count, shortest=shortest, longest=longest, heard=heard, left_out=left_out, secret=secret)
     if by is None and spans is None:
         return counted, {"picked_by": "counting (no model)", "editor": None, "notes": []}
-    shown = numbered(found, secret)
     notes: list[str] = []
     model = "by hand" if spans is not None else str(getattr(by, "model", "") or getattr(by, "name", "a model"))
     asks = 0

@@ -464,7 +464,7 @@ def make(
     shortest: float = 25.0, longest: float = 60.0, captions: bool = True, font: str | Path | None = None,
     loud: float = LOUD, finder: Any = None, speaker: bool = True, settings: Settings | None = None,
     progress: Callable[[str], None] | None = None, words: Any = None, editor: Any = None,
-    spans: str | None = None, start: float | None = None, end: float | None = None,
+    spans: str | None = None, start: float | None = None, end: float | None = None, opening: bool = True,
 ) -> dict[str, Any]:
     """Make `count` shorts from `video` into `folder`, and say what was made. With `speaker`, following
     whoever is talking (`constructive_media.reframe`) is one of the framings tried. `words` are the recording's
@@ -474,7 +474,9 @@ def make(
 
     `editor` is a text model (`text.Writer`) that chooses each short's sentences (`editor`); with none, or when
     it cannot be used, the picks are counted. `spans` are shorts chosen by number in its place
-    (`editor.spans_said`). `start` and `end` keep the picks to that stretch of the recording, in seconds."""
+    (`editor.spans_said`). `start` and `end` keep the picks to that stretch of the recording, in seconds. With
+    `opening`, each short opens on its strongest sentence and cuts back (`editor.opened`); an editor is shown what
+    is on screen at each sentence when the slides can be read (`editor.screen_of`)."""
     source, out = Path(video).expanduser(), Path(folder).expanduser()
     if not source.is_file():
         raise ShortsError(f"{source}: no such video")
@@ -504,7 +506,8 @@ def make(
     from . import editor as editing
 
     picks, how = editing.choose(lines, count, shortest=shortest, longest=longest, heard=heard, left_out=left_out,
-                                by=editor, spans=spans, progress=progress, secret=secret)
+                                by=editor, spans=spans, progress=progress, secret=secret, opening=opening,
+                                screen=lambda shown: editing.screen_of(shown, source, settings=settings))
     for note in how["notes"]:
         if progress:
             progress(note)
@@ -603,7 +606,8 @@ def _spans_told(chosen: dict[str, Any]) -> dict[str, Any]:
     if not chosen.get("by"):
         return {}
     return {"by": chosen["by"], "spans": [{"start": s["start"], "end": s["end"], "sentences": [s["first"], s["last"]]}
-                                         for s in chosen["spans"]], "edited": chosen.get("told", [])}
+                                         for s in chosen["spans"]], "edited": chosen.get("told", []),
+            **({"opening": chosen["opening"]} if chosen.get("opening") else {})}
 
 
 def _words(source: Path, words: Any) -> tuple[list[dict[str, Any]] | None, str | None]:
