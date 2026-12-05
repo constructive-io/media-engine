@@ -44,14 +44,20 @@ True`, as the whisper.cpp adapter says). Any other is asked every time, as befor
 
 ## The sound copy
 
-Every recording heard leaves a copy of its sound in the work folder
+A recording heard by a recogniser that hears at 16,000 samples a second (`listens_at`, as
+whisper.cpp does) leaves a copy of its sound in the work folder
 (`<work>/sound/<fingerprint>.flac`): one channel at 16,000 samples a second, in FLAC, about
-80 MB an hour. That is exactly what Whisper listens to, losslessly: a recogniser that hears at
-16,000 (`listens_at`, as whisper.cpp does) is given the copy, and writes the same words it
-would from the original. Everything after the first hearing (a second hearing, finding the
-voices in `media transcript`) reads the copy, so a recording kept only in the cloud can be
-let go once it has been heard. Like everything in the work folder, the copies can be deleted;
-they are made again the next time a recording is heard.
+80 MB an hour. That is exactly what Whisper listens to, losslessly, so the recogniser is given
+the copy and writes the same words it would from the original. Another recogniser is given the
+original, and leaves no copy.
+
+Once there is a copy, a second hearing and the voices `media transcript` finds read it, not
+the original, so a recording kept only in the cloud need not be brought down again to be heard
+or voiced. What still reads the original: a command's first look at the file (its size and its
+first and last megabyte, and ffprobe's look at its header: a few megabytes, even from the
+cloud), and anything that needs its picture (stills, framing, rendering). Like everything in
+the work folder, the copies can be deleted: the words are kept in the database, and voices are
+then found in the original.
 
 ## What looks first
 
@@ -61,9 +67,11 @@ they are made again the next time a recording is heard.
 "heard before" in one line when it finds a hearing, and "heard … in N s; kept" when it makes
 one.
 
-Hearing again: `--again` on `media transcript`, `media captions` and `media shorts`;
-`--force` on `media transcribe`; and `media relisten` always hears anew. The new hearing is
-kept in place of the old one made the same way.
+Hearing again: `--again` on `media transcript`, `media captions` and `media shorts` (not on a
+take, whose words are its recordings' transcripts: `media transcribe --force`); `--force` on
+`media transcribe`; and `media relisten` always hears anew. The new
+hearing is kept in place of the old one made the same way. `media fillers` has no switch of its
+own: `media heard` names what it kept, and `CONSTRUCTIVE_MEDIA_HEARINGS=off` hears anew.
 
 ## Switched off
 

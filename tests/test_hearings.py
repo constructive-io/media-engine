@@ -137,6 +137,21 @@ class Hear(unittest.TestCase):
         self.hear(moved, listener, again=True)
         self.assertEqual(len(listener.heard), 2)
 
+    def test_a_hearing_only_tried_is_neither_looked_up_nor_kept(self):
+        path = self.recording()
+        listener = Listener()
+        self.hear(path, listener)
+        self.hear(path, listener, keep=False)
+        self.assertEqual(len(listener.heard), 2)
+        self.store.hearings.clear()
+        self.hear(path, listener, keep=False)
+        self.assertEqual(self.store.hearings, {})
+
+    def test_a_store_that_cannot_be_read_means_no_sound_copy(self):
+        path = self.recording()
+        with mock.patch.object(hearings, "store", side_effect=RuntimeError("the database went away")):
+            self.assertIsNone(hearings.copy_of(path, self.settings))
+
     def test_another_model_language_or_prompt_is_heard_anew(self):
         path = self.recording()
         listener = Listener()
@@ -315,6 +330,13 @@ class Callers(unittest.TestCase):
         self.assertEqual(first, second)
         self.assertEqual(len(listener.heard), 2)
         self.assertIn("heard before: talk.mov", said.getvalue())
+
+    def test_again_is_refused_for_a_take(self):
+        from constructive_media.cli import main
+
+        with redirect_stderr(io.StringIO()) as said:
+            self.assertEqual(main(["shorts", "take:made-up", str(self.folder / "out"), "--again"]), 1)
+        self.assertIn("media transcribe --force", said.getvalue())
 
     def test_a_short_rendered_with_transcribe_and_again_hears_anew(self):
         from constructive_media.shorts import edit

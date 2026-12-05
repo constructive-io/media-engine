@@ -526,8 +526,9 @@ a list of questions. Two recordings not on one clock take a time each:
 looks first for a hearing kept in the database by the recording's
 content and how it is heard, and says "heard before" in a line when it finds
 one: a copy, a move or a rename is found again. Don't work around it with words
-files of your own; `--again` (or `media relisten`) hears anew. `media heard
-FOLDER` says what has been heard. See `docs/HEARINGS.md`.
+files of your own. To hear one anew: `--again` on `transcript`, `captions`
+and `shorts`, `--force` on `transcribe`; `media relisten` always does.
+`media heard FOLDER` says what has been heard. See `docs/HEARINGS.md`.
 
 **Words in doubt.** A word a recogniser is unsure of comes out differently when
 it is heard again. `media hear-again RECORDING` hears it (or a stretch,

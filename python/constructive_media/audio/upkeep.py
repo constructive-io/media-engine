@@ -353,7 +353,7 @@ def relisten(
         prompt = ", ".join(transcripts.terms(its_project)) if vocabulary else ""
         # Listening again is the point: heard now, and kept in place of any hearing made the same way.
         heard = clean(hearings.hear(Path(source), transcriber=transcriber, language=language, prompt=prompt or None,
-                                    again=True, settings=settings), prompt or None)
+                                    again=True, keep=keep, settings=settings), prompt or None)
         sure = sureness(heard)
         wins = better(was_sure, was_segments, sure, len(heard))
         if wins and keep:

@@ -376,7 +376,7 @@ def copy_of(recording: str | Path, settings: Settings | None = None) -> Path | N
     settings = settings or Settings.from_env()
     try:
         kept = sound_path(fingerprint(recording, store=store(settings)), settings)
-    except OSError:
+    except Exception:  # noqa: BLE001 - a file or a store that cannot be read: no copy, and the original is used
         return None
     return kept if kept.is_file() else None
 
@@ -393,9 +393,10 @@ def _listen(transcriber: Any, audio: Path, language: str, prompt: str | None) ->
 
 def hear(recording: str | Path, *, transcriber: Any = None, language: str = "en", prompt: str | None = None,
          again: bool = False, settings: Settings | None = None, say: Say | None = None,
-         store_: Any = None) -> list[Segment]:
+         store_: Any = None, keep: bool = True) -> list[Segment]:
     """What the recogniser writes for `recording`: found from before, said in one line ("heard before"), or heard
-    now and kept. With `again`, heard now whatever was kept, and kept in its place.
+    now and kept. With `again`, heard now whatever was kept, and kept in its place. With `keep` off, heard now and
+    nothing is looked up or written: for a hearing that is only being tried.
 
     A transcriber that hears at 16,000 samples a second (`listens_at`, as Whisper does) is given the recording's
     sound copy, made now when there is none: the same sound it would have taken from the original. The graphics
@@ -407,6 +408,8 @@ def hear(recording: str | Path, *, transcriber: Any = None, language: str = "en"
     say = say or _stderr
     listens = transcriber if transcriber is not None else default_transcriber(settings=settings)
     source = Path(recording).expanduser()
+    if not keep:
+        return _listen(listens, source, language, prompt)
     keeping = store_ if store_ is not None else (store(settings, say=say) if remembers(listens) else None)
     if keeping is None:
         return _listen(listens, source, language, prompt)

@@ -61,7 +61,8 @@ def register(commands: Any) -> None:
                     "language, the names listened for), so a recording moved, renamed or copied is found again "
                     "and no command hears it twice: `media transcribe`, `media transcript`, `media captions`, "
                     "`media shorts`, `media fillers` and the rest look there first and say \"heard before\". "
-                    "Their --again (and `media relisten`) hear it anew. With folders or files, say for each "
+                    "To hear one anew: --again on `media transcript`, `media captions` and `media shorts`, "
+                    "--force on `media transcribe`; `media relisten` always does. With folders or files, say for each "
                     "recording in them whether it has been heard the way the transcription slot hears now; with "
                     "none, list every hearing kept, newest first.",
     )

@@ -114,6 +114,9 @@ def run_shorts(arguments: argparse.Namespace) -> int | None:
         if arguments.words:
             raise shorts.ShortsError("a take's words are each recording's own transcript; --words is for one "
                                      "recording")
+        if arguments.again:
+            raise shorts.ShortsError("a take's words are each recording's transcript in the database; to hear one "
+                                     "again, `media transcribe --force --match NAME`")
         told = cameras.make(arguments.video[5:].strip(), arguments.folder, script_file=arguments.script,
                             count=arguments.count, aspect=arguments.aspect, shortest=arguments.shortest,
                             longest=arguments.longest, captions=arguments.captions, font=arguments.font,
