@@ -56,9 +56,9 @@ def analyse(clip: Path, out: Path, *, model: str, say=print) -> list[Token]:
     x = listenable(clip)
     parts = asr.pieces(x)
     say(f"listening: {len(x) / 16000:.0f}s in {len(parts)} pieces")
-    plain = asr.transcribe(x, parts, model=model, prompt=None)
+    plain = _heard(clip, x, parts, model, None, say)
     say(f"  plain Whisper: {len(plain)} words ({time.time() - t0:.0f}s)")
-    verbatim = asr.transcribe(x, parts, model=model, prompt=asr.VERBATIM_PROMPT)
+    verbatim = _heard(clip, x, parts, model, asr.VERBATIM_PROMPT, say)
     say(f"  verbatim Whisper: {len(verbatim)} words, {sum(w.is_filler for w in verbatim)} fillers "
         f"({time.time() - t0:.0f}s)")
     heard = acoustic.listen(x)
@@ -69,6 +69,21 @@ def analyse(clip: Path, out: Path, *, model: str, say=print) -> list[Token]:
     out.mkdir(parents=True, exist_ok=True)
     cache.write_text(json.dumps({"stamp": stamp, "tokens": [{**asdict(t), "votes": sorted(t.votes)} for t in tokens]}))
     return tokens
+
+
+def _heard(clip: Path, x: np.ndarray, parts: Sequence[asr.Piece], model: str, prompt: str | None, say) -> list:
+    """One pass of Whisper over the pieces, kept by the clip's content (`transcription.hearings`): a clip heard this
+    way before is not heard again."""
+    from ..transcription import hearings
+    from .words import Word
+
+    what = {"adapter": "fillers-whisper", "model": model, "prompt": prompt,
+            "settings": {"pieces": [[p.start, p.end] for p in parts], "version": __version__}}
+    kept = hearings.remember(
+        clip, what, lambda: [{**asdict(w), "heard_by": sorted(w.heard_by)}
+                             for w in asr.transcribe(x, list(parts), model=model, prompt=prompt)],
+        say=lambda line: say(f"  {line}"))
+    return [Word(**{**w, "heard_by": set(w.get("heard_by") or ())}) for w in kept]
 
 
 def _spare_the_room(clip, tokens, edits, chosen, say) -> tuple[list[int], list[dict]]:

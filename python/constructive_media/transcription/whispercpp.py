@@ -139,6 +139,11 @@ class WhisperCpp:
     """
 
     name = "whispercpp"
+    #: The same sound, model, language and prompt always give the same words: a hearing may be kept
+    #: (`transcription.hearings`).
+    remembers = True
+    #: What it listens to: one channel at this rate, so a sound copy kept at it is heard as the original is.
+    listens_at = SAMPLE_RATE
 
     def __init__(
         self,
@@ -160,6 +165,11 @@ class WhisperCpp:
         self.program = program
         self.speech_program = speech_program
         self._models_dir = settings.models_dir / "transcription"
+
+    @property
+    def heard_with(self) -> dict[str, Any]:
+        """What else changes the words it writes: whether only the speech is heard."""
+        return {"speech_only": self.speech_only}
 
     def weights(self) -> Path:
         """The model file, downloading a known model if needed."""

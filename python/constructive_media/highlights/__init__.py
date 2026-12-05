@@ -97,18 +97,22 @@ def transcribe_words(recording: str | Path, *, voices: int | None = None, transc
     """Every word of `recording`, timed, with who said it: VOICE1, VOICE2... as `media transcript` names them."""
     from ..speakers import embedder as default_embedder
     from ..speakers import voices as found
+    from ..transcription import hearings
     from ..transcription import transcriber as default_transcriber
 
     recording = Path(recording)
     listens = transcriber if transcriber is not None else default_transcriber(settings=settings)
-    segments = [s for s in listens.transcribe(recording, language=language) if s.text.strip()]
+    segments = [s for s in hearings.hear(recording, transcriber=listens, language=language, settings=settings)
+                if s.text.strip()]
+    sound = hearings.copy_of(recording, settings) if hearings.remembers(listens) else None
+    listened = sound or recording
     if not segments:
         return []
     hears = embedder if embedder is not None else default_embedder(settings=settings)
     spans = found.lay([(s.start, s.end) for s in segments])
-    sounds = found.cuts(recording, [(start, end) for _, start, end in spans[0] + spans[1]])
+    sounds = found.cuts(listened, [(start, end) for _, start, end in spans[0] + spans[1]])
     telling = found.tell([(s.start, s.end) for s in segments], sounds, spans, hears, voices=voices)
-    pieces = found.by_word(recording, segments, telling, hears)
+    pieces = found.by_word(listened, segments, telling, hears)
     named = lambda voice: f"VOICE{voice + 1}" if voice is not None else "UNKNOWN"  # noqa: E731
     words: list[dict[str, Any]] = []
     for segment, runs in zip(segments, pieces):

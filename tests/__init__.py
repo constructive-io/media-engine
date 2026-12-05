@@ -14,3 +14,7 @@ CHOICES = ("ADAPTER", "MODEL", "URL", "KEY", "EXTRA")
 for _name in [name for name in os.environ
               if name.startswith(tuple(f"CONSTRUCTIVE_MEDIA_{choice}_" for choice in CHOICES))]:
     del os.environ[_name]
+
+# A hearing is kept in the engine's database (`transcription.hearings`); the tests keep none there, and a test
+# of keeping gives a store of its own.
+os.environ["CONSTRUCTIVE_MEDIA_HEARINGS"] = "off"

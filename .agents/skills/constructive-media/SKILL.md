@@ -505,6 +505,7 @@ media transcript talk.mp4 talk.conv --glossary names.txt --save-words talk.words
 media transcript talk.conv mended.conv --glossary names.txt   # a script already written, mended without hearing it
 media hear-again talk.mp4 --model large-v3 --from 240 --to 300   # the words a second hearing writes differently, with when
 media hear-again talk.mp4 --with voices.wav --model large-v3      # the second hearing of a cleaner copy of the sound
+media heard footage/                              # each recording heard or not (a recording is heard once, kept by its content)
 media captions talk.mp4 out.mp4 --save-words talk.words.json   # the words drawn on it as they are said
 media captions short.mp4 short-cap.mp4 --words talk.words.json --from 61 --to 105 --upper   # a stretch, in capitals
 media captions short.mp4 short-card.mp4 --words talk.words.json --style card --accent "#e4572e"   # words on a box
@@ -519,6 +520,14 @@ one loudness so the louder is not heard as the better, ten seconds in all at
 most. Name it for what to listen for (`--name`), so a folder of slices reads as
 a list of questions. Two recordings not on one clock take a time each:
 `--at 12 14.35`.
+
+**Heard once.** Every command that transcribes a recording (`transcribe`,
+`transcript`, `captions`, `shorts`, `highlights`, `hear-again`, `fillers`)
+looks first for a hearing kept in the database by the recording's
+content and how it is heard, and says "heard before" in a line when it finds
+one: a copy, a move or a rename is found again. Don't work around it with words
+files of your own; `--again` (or `media relisten`) hears anew. `media heard
+FOLDER` says what has been heard. See `docs/HEARINGS.md`.
 
 **Words in doubt.** A word a recogniser is unsure of comes out differently when
 it is heard again. `media hear-again RECORDING` hears it (or a stretch,

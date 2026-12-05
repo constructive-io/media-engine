@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 from typing import Any
 
@@ -52,6 +53,27 @@ def register(commands: Any) -> None:
                          help="write this beside every line, for a microphone only one person wore")
     command.add_argument("--adapter", help="the transcription adapter to use")
     command.set_defaults(run=run_transcribe)
+
+    command = commands.add_parser(
+        "heard", help="what has been heard, and what not: each recording is heard once, and kept by its content",
+        description="Every recording heard is kept in the engine's database by its fingerprint (its size and a hash "
+                    "of its first and last megabyte) and by how it was heard (the recogniser, its model, the "
+                    "language, the names listened for), so a recording moved, renamed or copied is found again "
+                    "and no command hears it twice: `media transcribe`, `media transcript`, `media captions`, "
+                    "`media shorts`, `media fillers` and the rest look there first and say \"heard before\". "
+                    "Their --again (and `media relisten`) hear it anew. With folders or files, say for each "
+                    "recording in them whether it has been heard the way the transcription slot hears now; with "
+                    "none, list every hearing kept, newest first.",
+    )
+    command.add_argument("paths", nargs="*", metavar="path", help="a recording, or a folder of them")
+    command.add_argument("--not-heard", action="store_true", help="list only the recordings not heard yet")
+    command.add_argument("--no-read", dest="read", action="store_false",
+                         help="read no file to find its fingerprint: a recording not seen where it is now is "
+                              "listed as unknown (a file kept only in the cloud stays there)")
+    command.add_argument("--language", default="en", help="the language it is heard in (default: en)")
+    command.add_argument("--limit", type=int, metavar="N", help="with no paths: list no more than this many")
+    command.add_argument("--json", action="store_true", help="print it as JSON")
+    command.set_defaults(run=run_heard)
 
     command = commands.add_parser(
         "vocabulary", help="list the words to listen for, add some, or say what one is misheard as",
@@ -226,6 +248,55 @@ def run_transcribe(arguments: argparse.Namespace) -> None:
     for name, count in done:
         print(f"  {count:>5} segments  {name}")
     print(f"{len(done)} recordings transcribed with {listener.name} ({listener.model})")
+
+
+def run_heard(arguments: argparse.Namespace) -> int | None:
+    import json
+
+    from ..transcription import hearings
+
+    if not arguments.paths:
+        kept = hearings.store()
+        if kept is None:
+            print("media: no hearings are kept here (no database with them, or CONSTRUCTIVE_MEDIA_HEARINGS=off)",
+                  file=sys.stderr)
+            return 1
+        every = kept.every(arguments.limit)
+        if arguments.json:
+            print(json.dumps([{"fingerprint": h.fingerprint, "adapter": h.adapter, "model": h.model,
+                               "language": h.language, "prompt": h.prompt, "seconds": h.seconds,
+                               "heard_at": str(h.heard_at), "seen_at": where} for h, where in every], indent=2))
+            return None
+        for hearing, where in every:
+            print(f"  {_length(hearing.seconds):>8}  {hearing.model or hearing.adapter:<20} "
+                  f"{str(hearing.heard_at)[:16]}  {where or hearing.fingerprint[:16]}")
+        hours = sum(h.seconds or 0 for h, _ in every) / 3600
+        print(f"{len(every)} hearings kept, {hours:.1f} hours of recording")
+        return None
+    missing = [given for given in arguments.paths if not os.path.exists(os.path.expanduser(given))]
+    if missing:
+        print(f"media: {missing[0]}: no such file or folder", file=sys.stderr)
+        return 2
+    told = hearings.status(arguments.paths, language=arguments.language, read=arguments.read)
+    shown = [row for row in told if not arguments.not_heard or row["state"] != "heard"]
+    if arguments.json:
+        print(json.dumps(shown, indent=2, default=str))
+        return None
+    for row in shown:
+        this = next((h for h in row["hearings"] if h["this_way"]), row["hearings"][0] if row["hearings"] else None)
+        how = f"{this['model']}, {_length(this['seconds'])}" if this else ""
+        print(f"  {row['state']:<17} {how:<30} {'cloud only  ' if row['online_only'] else ''}{row['path']}")
+    counts = {state: sum(row["state"] == state for row in told) for state in dict.fromkeys(r["state"] for r in told)}
+    print(", ".join(f"{count} {state}" for state, count in counts.items()) or "no recordings there")
+    return None
+
+
+def _length(seconds: float | None) -> str:
+    if not seconds:
+        return "?"
+    minutes, rest = divmod(int(round(seconds)), 60)
+    hours, minutes = divmod(minutes, 60)
+    return f"{hours}:{minutes:02d}:{rest:02d}" if hours else f"{minutes}:{rest:02d}"
 
 
 def run_vocabulary(arguments: argparse.Namespace) -> int | None:

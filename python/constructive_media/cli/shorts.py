@@ -48,6 +48,9 @@ def register(commands: argparse._SubParsersAction) -> None:
                          "the recording, when there is one")
     command.add_argument("--transcribe", action="store_true", help="with `render`: with no words file, hear the "
                          "recording once for its words and keep them beside it as RECORDING.words.json")
+    command.add_argument("--again", action="store_true", help="hear the recording again, though it was heard "
+                         "before (a recording is heard once and kept by its content: `media heard`); with `render`, "
+                         "the words file beside it is written anew")
     command.add_argument("--shortest-shot", type=float, default=2.0, metavar="SECONDS", help="with `take:NAME`: "
                          "the shortest a camera is held, and is cut to, in seconds (2)")
     command.add_argument("--widen", type=float, default=None, metavar="SECONDS", help="with `take:NAME`: someone "
@@ -122,7 +125,7 @@ def run_shorts(arguments: argparse.Namespace) -> int | None:
                            aspect=arguments.aspect, shortest=arguments.shortest, longest=arguments.longest,
                            captions=arguments.captions, speaker=arguments.speaker, font=arguments.font,
                            loud=arguments.loud, words=arguments.words, progress=lambda line: print(line, file=sys.stderr),
-                           **picking)
+                           again=arguments.again, **picking)
     if arguments.json:
         print(json.dumps(told, indent=2, ensure_ascii=False))
         return
@@ -368,7 +371,7 @@ def _render(script: Path, target: Path, arguments: argparse.Namespace, edit: Any
     try:
         told = edit.render(script, target, video=arguments.recording, font=arguments.font,
                            captions=arguments.captions, words=arguments.words, transcribe=arguments.transcribe,
-                           progress=lambda line: print(line, file=sys.stderr))
+                           again=arguments.again, progress=lambda line: print(line, file=sys.stderr))
         if arguments.preview:
             told["preview"] = str(edit.preview(told["output"]))
     except edit.EditError as error:

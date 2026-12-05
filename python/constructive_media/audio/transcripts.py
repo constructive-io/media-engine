@@ -19,7 +19,8 @@ from typing import Any
 
 from .. import db
 from ..settings import Settings
-from ..transcription import Segment, Transcriber, TranscriptionError, clean, transcriber as default_transcriber
+from ..transcription import Segment, Transcriber, TranscriptionError, clean, hearings
+from ..transcription import transcriber as default_transcriber
 
 
 def terms(project: str | None = None) -> list[str]:
@@ -104,8 +105,9 @@ def transcribe(
     done = []
     for asset_id, path, its_own, its_project in waiting:
         prompt = ", ".join(terms(vocabulary_of or its_project)) if vocabulary else ""
-        heard = clean(transcriber.transcribe(Path(source or its_own), language=language, prompt=prompt or None),
-                      prompt or None)
+        # Heard before the same way, by its content wherever it was: not heard again unless forced.
+        heard = clean(hearings.hear(Path(source or its_own), transcriber=transcriber, language=language,
+                                    prompt=prompt or None, again=force, settings=settings), prompt or None)
         if force:
             rewrite(asset_id, heard, transcriber.model, speaker)
         else:

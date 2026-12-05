@@ -87,9 +87,12 @@ def write(
     recording: str | Path, target: str | Path, *, voices: int | None = None, transcriber: Any = None,
     embedder: Any = None, library: Any = None, settings: Any = None, language: str = "en",
     by_word: bool = True, word_settings: dict[str, float] | None = None, glossary: Any = None,
-    words: str | Path | None = None,
+    words: str | Path | None = None, again: bool = False,
 ) -> dict[str, Any]:
     """Transcribe `recording`, find its voices, and write the script to `target`.
+
+    A recording heard before the same way is not heard again (`transcription.hearings`), unless `again`; its
+    voices are found in its sound copy when there is one, and the original is not read.
 
     Each word goes to whoever said it (`speakers.voices.by_word`, tuned by
     `word_settings`); `by_word=False` gives each recognised sentence to one voice.
@@ -104,24 +107,28 @@ def write(
     from ..speakers import embedder as default_embedder
     from ..speakers import library as voice_library
     from ..speakers import voices as found
+    from ..transcription import hearings
     from ..transcription import transcriber as default_transcriber
     from .parse import parse
 
     recording, target = Path(recording), Path(target)
     listens = transcriber if transcriber is not None else default_transcriber(settings=settings)
-    if glossary is not None and glossary.prompt:
+    prompt = glossary.prompt if glossary is not None and glossary.prompt else None
+    heard = hearings.hear(recording, transcriber=listens, language=language, prompt=prompt, again=again,
+                          settings=settings)
+    if prompt:
         from ..transcription import echoes
 
-        heard = listens.transcribe(recording, language=language, prompt=glossary.prompt)
-        heard = [segment for segment in heard if not echoes(segment.text, glossary.prompt)]
-    else:
-        heard = listens.transcribe(recording, language=language)
+        heard = [segment for segment in heard if not echoes(segment.text, prompt)]
+    # The voices are found in the sound copy when the hearing left one: the same sound, never the original again.
+    sound = hearings.copy_of(recording, settings) if hearings.remembers(listens) else None
+    listened = sound or recording
     if glossary is not None:
         heard = glossary.mend_segments(heard)
     segments = [segment for segment in heard if segment.text.strip()]
     hears = embedder if embedder is not None else default_embedder(settings=settings)
     spans = found.lay([(segment.start, segment.end) for segment in segments])
-    sounds = found.cuts(recording, [(start, end) for _, start, end in spans[0] + spans[1]])
+    sounds = found.cuts(listened, [(start, end) for _, start, end in spans[0] + spans[1]])
     telling = found.tell([(segment.start, segment.end) for segment in segments], sounds, spans, hears, voices=voices)
     if library is None:
         try:
@@ -132,7 +139,7 @@ def write(
               for n, voice in enumerate(telling.voices)}
     # A segment can hold the end of one person and the start of the next: each word goes to whoever said it.
     if by_word:
-        split = [piece for pieces in found.by_word(recording, segments, telling, hears, **(word_settings or {}))
+        split = [piece for pieces in found.by_word(listened, segments, telling, hears, **(word_settings or {}))
                  for piece in pieces]
     else:
         split = [(voice, segment.start, segment.end, segment.text)

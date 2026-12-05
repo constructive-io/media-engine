@@ -19,6 +19,7 @@ lives, or which adapter to use, asks for a `Settings`.
 | `CONSTRUCTIVE_MEDIA_READERS`          | The readers `media read` reads a page with, the main reader first, with commas between (`http:a-model,onnx`) | a served model, if the reading slot names one, and `onnx` |
 | `CONSTRUCTIVE_MEDIA_LIBRARY_INDEX`    | Where libraries are found by name: folders or git addresses, with commas between; `none` for nowhere | `constructive-io/media-engine-libraries` |
 | `CONSTRUCTIVE_MEDIA_BOILERPLATES`     | Where `media init` finds what a project starts from: a folder or a git address | `constructive-io/media-engine-boilerplates` |
+| `CONSTRUCTIVE_MEDIA_HEARINGS`         | `off` to keep no hearing, so every recording is heard every time (`transcription.hearings`) | kept |
 
 Without a database URL the standard `PGHOST`, `PGPORT`, `PGUSER`, `PGPASSWORD`
 and `PGDATABASE` are used, and the database is called `media`.
@@ -117,6 +118,9 @@ class Settings:
     boilerplates: str = DEFAULT_BOILERPLATES
     #: The readers a page is read with, the main reader first, as `ADAPTER[:MODEL][@URL]`.
     readers: tuple[str, ...] = ()
+    #: Whether each recording heard is kept, by its content, so it is never heard twice (`transcription.hearings`).
+    #: Settings made by hand keep none unless told; those read from the environment do, unless it says `off`.
+    hearings: bool = False
 
     @classmethod
     def from_env(cls, env: Mapping[str, str] | None = None) -> Settings:
@@ -156,6 +160,7 @@ class Settings:
             indexes=indexes,
             boilerplates=value("BOILERPLATES") or DEFAULT_BOILERPLATES,
             readers=tuple(one.strip() for one in (value("READERS") or "").split(",") if one.strip()),
+            hearings=(value("HEARINGS") or "on").strip().lower() not in ("off", "no", "none", "0", "false"),
         )
 
     def adapter(self, slot: str) -> str | None:
