@@ -1037,6 +1037,15 @@ def caption_track(timed: Sequence[tuple[Any, ...]], span: float, size: tuple[int
     """Captions (start, end, words; seconds from 0) as pictures and how long each shows, for ffmpeg's concat.
     With `highlight`, the longest word of each is drawn in that colour; `at` is where their middle is, as a share
     of the height. `under` and `over` are as `overlay_track` takes them."""
+    shown = caption_drawers(timed, size, font, px=px, colour=colour, highlight=highlight, at=at, upper=upper)
+    return overlay_track(shown, span, size, work, under=under, over=over)
+
+
+def caption_drawers(timed: Sequence[tuple[Any, ...]], size: tuple[int, int], font: str | Path | None, *,
+                    px: int | None = None, colour: tuple[int, int, int] = (255, 255, 255),
+                    highlight: tuple[int, int, int] | None = None, at: float | None = None,
+                    upper: bool = False) -> list[tuple[float, float, Callable[[], Any]]]:
+    """Captions (start, end, words) as `overlay_track` shows them: each with how it is drawn, when first needed."""
     from PIL import Image, ImageDraw
 
     width, height = size
@@ -1063,19 +1072,19 @@ def caption_track(timed: Sequence[tuple[Any, ...]], span: float, size: tuple[int
         return drawn
 
     # A piece may say where its own middle is (a fourth value), as beside a picture shown whole.
-    shown = [(start, end, drawer(words.upper() if upper else words, *where[:1]))
-             for start, end, words, *where in timed]
-    return overlay_track(shown, span, size, work, under=under, over=over)
+    return [(start, end, drawer(words.upper() if upper else words, *where[:1])) for start, end, words, *where in timed]
 
 
 def overlay_track(shown: Sequence[tuple[float, float, Callable[[], Any]]], span: float, size: tuple[int, int],
-                  work: Path, *, under: Any = None, over: Sequence[tuple[float, float, Any]] = ()) -> Path:
+                  work: Path, *, under: Any = None, over: Sequence[tuple[float, float, Any]] = (),
+                  shaded: Sequence[tuple[float, float]] | None = None) -> Path:
     """Pictures to lay over a video, as a list for ffmpeg's concat of each picture and how long it shows.
 
     `shown` (start, end, draw; seconds from 0) are shown one at a time: each from its own start, and one that is
     still showing when the next starts (lines spoken over each other) gives way to it there. `draw()` makes its
-    picture, the size of the video, when it is first needed. `under` (a picture) is beneath them from 0 to `span`;
-    `over` (start, end, picture) are on top of them while they last."""
+    picture, the size of the video, when it is first needed. `under` (a picture) is beneath them from 0 to `span`,
+    or only through `shaded` (start, end) when that is given; `over` (start, end, picture) are on top of them while
+    they last."""
     from PIL import Image
 
     placed, reached = [], 0.0
@@ -1088,8 +1097,10 @@ def overlay_track(shown: Sequence[tuple[float, float, Callable[[], Any]]], span:
         placed.append((start, end, drawn))
         reached = end
     on_top = [(max(a, 0.0), min(b, span), p) for a, b, p in over if min(b, span) > max(a, 0.0)]
-    times = sorted({0.0, span, *(t for a, b, _ in placed for t in (a, b)), *(t for a, b, _ in on_top for t in (a, b))})
-    made: dict[tuple[int | None, tuple[int, ...]], Path] = {}
+    beneath = None if shaded is None else [(max(a, 0.0), min(b, span)) for a, b in shaded if min(b, span) > max(a, 0.0)]
+    times = sorted({0.0, span, *(t for a, b, _ in placed for t in (a, b)), *(t for a, b, _ in on_top for t in (a, b)),
+                    *(t for a, b in beneath or () for t in (a, b))})
+    made: dict[tuple[int | None, tuple[int, ...], bool], Path] = {}
     listed: list[list[Any]] = []
     for a, b in zip(times, times[1:]):
         if b - a <= 1e-6 or a >= span:
@@ -1097,15 +1108,16 @@ def overlay_track(shown: Sequence[tuple[float, float, Callable[[], Any]]], span:
         middle = (a + b) / 2
         showing = next((n for n, (s, e, _) in enumerate(placed) if s <= middle < e), None)
         above = tuple(n for n, (s, e, _) in enumerate(on_top) if s <= middle < e)
-        key = (showing, above)
+        dark = under is not None and (beneath is None or any(s <= middle < e for s, e in beneath))
+        key = (showing, above, dark)
         if key not in made:
-            picture = under.copy() if under is not None else Image.new("RGBA", size, (0, 0, 0, 0))
+            picture = under.copy() if dark else Image.new("RGBA", size, (0, 0, 0, 0))
             drawn = placed[showing][2]() if showing is not None else None
             if drawn is not None:
                 picture = Image.alpha_composite(picture, drawn)
             for n in above:
                 picture = Image.alpha_composite(picture, on_top[n][2])
-            made[key] = work / ("blank.png" if key == (None, ()) else f"c{len(made):04d}.png")
+            made[key] = work / ("blank.png" if key == (None, (), False) else f"c{len(made):04d}.png")
             picture.save(made[key])
         if listed and listed[-1][0] == made[key]:
             listed[-1][1] += b - a

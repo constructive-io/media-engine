@@ -2,7 +2,8 @@
 
 The conformance files of the [`.conv` format](https://github.com/constructive-io/conversation-format),
 copied as they are from its `__fixtures__` folder at commit `0fba64a`;
-`scenes/respell.*` comes from the change that added `{written|said}`. They are
+`scenes/respell.*` comes from the change that added `{written|said}`, and
+`scenes/caption-line.*` and `errors/caption-line.*` from the one that added `caption:` on a line. They are
 MIT licensed; the license is beside this file.
 
 - `scenes/X.conv` must parse to exactly `scenes/X.json`.
