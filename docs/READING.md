@@ -7,14 +7,14 @@ the text with a report of what to look at.
 
 ```sh
 pip install ".[reading]"
-media read lease.pdf lease.md
+media read scan.pdf scan.md
 ```
 
 ```
 87 pages: 2 from the PDF's own text, 85 read by http:olmOCR-2-7B-1025-mlx-8bit, http:PaddleOCR-VL-1.6-5bit, onnx:ppocrv6_small
   180 disagreements, 110 to look at; 4 loops; 16 readings far from the others' count; 1 of 3 totals do not add up; 26 lines read unsurely
   pages to look at: 1, 4, 5, 6, 32, 35, 44, 55, 59, 60, 61, 62, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 85
-lease.md; checks in lease.checks/report.md
+scan.md; checks in scan.checks/report.md
 ```
 
 That is a real run, on a scanned legal document of 87 typewritten pages with
@@ -24,11 +24,11 @@ of its words; most of the rest were the hand transcription's own choices
 (headings, form boxes left out). Of the 110 disagreements to look at, 5 were
 on the 54 pages of body text; the others were on the signature and notary
 pages (handwriting) and the plans. Every word the fast second reader had
-quietly put right (a "lease" read as "least", a name spelled as it is more
-often spelled) was settled by the witness for the main reader and the page.
+quietly put right (a "from" the page misspells read as "form", a name spelled
+as it is more often spelled) was settled by the witness for the main reader and the page.
 The second reader looped on four plan sheets, each caught, and the table's
-total was checked three times: two readers add up, and the third read "12.00"
-as "12 00", which the report names. Reading it again took four seconds.
+total was checked three times: two readers add up, and the third read a decimal
+point as a space, which the report names. Reading it again took four seconds.
 
 ## What it does with each page
 
@@ -84,7 +84,7 @@ and the report says so; the run goes on.
 | Word by word | Where the main and second reader disagree, the witnesses say which they read, with two words either side. A disagreement the witnesses settle for the main reader is counted and not shown; one they settle for the second, or do not settle, is listed with a crop of the page |
 | Words counted | A reader with far more words than the others' median (a fifth more, and at least 12 words) has very likely looped; far fewer, it dropped text |
 | Loops | The same words over and over, or a model that stopped for want of room |
-| Sums | A row that says it is a total is added up from the rows above it, column by column; a row with more numbers than the others (a number read as two, "12 00" for 12.00) is named |
+| Sums | A row that says it is a total is added up from the rows above it, column by column; a row with more numbers than the others (a number read as two, "45 00" for 45.00) is named |
 | Hard to read | Lines the built-in reader was unsure of, with a crop each: handwriting, stamps, smudges. No reader reads handwriting reliably: read those by eye |
 
 A page number one reader writes and another leaves out is not a disagreement.

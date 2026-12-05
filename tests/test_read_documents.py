@@ -41,7 +41,7 @@ def text_pdf(path: Path, lines) -> Path:
     return path
 
 
-def drawn_page(path: Path, rows=("ARTICLE ONE", "The rent is due at lease thirty days ahead.")) -> Path:
+def drawn_page(path: Path, rows=("ARTICLE ONE", "Return the from within ten days of the notice.")) -> Path:
     from PIL import Image, ImageDraw
 
     image = Image.new("RGB", (600, 300), "white")
@@ -115,25 +115,25 @@ class PagesTest(unittest.TestCase):
 class CheckTest(unittest.TestCase):
     def test_what_a_model_wrote_is_put_in_one_plain_form(self):
         written = ("---\nprimary_language: en\n---\n# Title\n\n**Section 1.1** “Owner” — the\\_owner\n\n"
-                   "<table><tr><td>Unit</td><td>Area</td></tr><tr><td>101</td><td>889</td></tr></table>\n"
+                   "<table><tr><td>Room</td><td>Area</td></tr><tr><td>A</td><td>250</td></tr></table>\n"
                    "Contents .............. 4")
         self.assertEqual([w.text for w in check.words(check.clean(written))],
-                         ["Title", "Section", "1.1", '"Owner"', "-", "the_owner", "Unit", "Area", "101", "889",
+                         ["Title", "Section", "1.1", '"Owner"', "-", "the_owner", "Room", "Area", "A", "250",
                           "Contents", "4"])
 
     def test_a_word_the_second_reader_put_right_is_settled_by_the_witness(self):
-        main = Reading("Notice at lease thirty (30) days before.")
-        second = Reading("Notice at least thirty (30) days before.")
-        witness = Reading("Notice at lease thirty (30) days before.")
+        main = Reading("Return the from within ten days.")
+        second = Reading("Return the form within ten days.")
+        witness = Reading("Return the from within ten days.")
         (difference,) = check.compare(main, second, {"witness": witness})
-        self.assertEqual((difference.main, difference.second), ("lease", "least"))
+        self.assertEqual((difference.main, difference.second), ("from", "form"))
         self.assertTrue(difference.settled)
         self.assertEqual(difference.for_main, ["witness"])
 
     def test_the_main_reader_alone_against_the_witness_is_for_a_person_to_look_at(self):
-        main = Reading("The mortgage holder shall be told.")
-        second = Reading("The mortgagee holder shall be told.")
-        (difference,) = check.compare(main, second, {"witness": Reading("The mortgagee holder shall be told.")})
+        main = Reading("The tenant must be told in writing.")
+        second = Reading("The tenants must be told in writing.")
+        (difference,) = check.compare(main, second, {"witness": Reading("The tenants must be told in writing.")})
         self.assertFalse(difference.settled)
         self.assertIn("main reader may have put it wrong", difference.why)
 
@@ -164,19 +164,19 @@ class CheckTest(unittest.TestCase):
         self.assertEqual(check.loop(Reading("fine words", cut_off=True)), "it stopped where it ran out of room")
 
     def test_a_total_is_added_up_from_the_rows_above_and_an_odd_row_named(self):
-        table = "\n".join(["Unit Lot Area %", "101 87 889 9.98", "201 88 872 9.79", "202 89 1,069 12 00",
-                           "TOTAL 2,830 31.77"])
+        table = "\n".join(["Room Floor Area %", "1 10 250 25.00", "2 11 300 30.00", "3 12 2,450 45 00",
+                           "TOTAL 3,000 100.00"])
         (found,) = check.sums("a", Reading(table))
         self.assertFalse(found.right)
-        self.assertEqual(found.odd, ["202 89 1,069 12 00"])
-        (good,) = check.sums("a", Reading(table.replace("12 00", "12.00")))
+        self.assertEqual(found.odd, ["3 12 2,450 45 00"])
+        (good,) = check.sums("a", Reading(table.replace("45 00", "45.00")))
         self.assertTrue(good.right)
-        self.assertEqual(good.added, [2830.0, 31.77])
-        self.assertEqual(check.numbers("($12) 1,069 7% x2"), [-12.0, 1069.0, 7.0])
+        self.assertEqual(good.added, [3000.0, 100.0])
+        self.assertEqual(check.numbers("($12) 2,450 7% x2"), [-12.0, 2450.0, 7.0])
 
     def test_a_table_written_a_cell_to_a_line_is_added_up_and_a_total_in_a_sentence_is_not(self):
-        cells = "<table>\n<tr>\n<td>101</td>\n<td>889</td>\n</tr>\n<tr>\n<td>102</td>\n<td>11</td>\n</tr>\n" \
-                "<tr>\n<th>TOTAL</th>\n<th>900</th>\n</tr>\n</table>"
+        cells = "<table>\n<tr>\n<td>A</td>\n<td>250</td>\n</tr>\n<tr>\n<td>B</td>\n<td>11</td>\n</tr>\n" \
+                "<tr>\n<th>TOTAL</th>\n<th>261</th>\n</tr>\n</table>"
         (found,) = check.sums("a", Reading(cells))
         self.assertTrue(found.right)
         prose = "Rows 1 2 3\n4 5 6\nThe total of the shares of 12 owners is set out in Section 4.2 for 2025."
@@ -201,9 +201,9 @@ class ReadDocumentTest(unittest.TestCase):
             self.page.write_bytes(b"made up")
 
     def readers(self):
-        return [StandIn("http", "org/main-model", "ARTICLE ONE\nThe rent is due at lease thirty days ahead."),
-                StandIn("http", "fast-model", "ARTICLE ONE\nThe rent is due at least thirty days ahead.\n12"),
-                StandIn("onnx", "small", "ARTICLE ONE\nThe rent is due at lease thirty days ahead.", boxes=True)]
+        return [StandIn("http", "org/main-model", "ARTICLE ONE\nReturn the from within ten days of the notice."),
+                StandIn("http", "fast-model", "ARTICLE ONE\nReturn the form within ten days of the notice.\n12"),
+                StandIn("onnx", "small", "ARTICLE ONE\nReturn the from within ten days of the notice.", boxes=True)]
 
     def test_a_page_is_read_by_each_reader_checked_and_written_with_its_report(self):
         made = self.readers()
@@ -212,12 +212,12 @@ class ReadDocumentTest(unittest.TestCase):
                              built=made, kept=self.kept)
         self.assertEqual(told["readers"], ["http:main-model", "http:fast-model", "onnx:small"])
         self.assertEqual((told["read"], told["differences"], told["to_look_at"]), (1, 1, 0))
-        self.assertEqual(out.read_text(), "<!-- page 1 -->\n\nARTICLE ONE\nThe rent is due at lease thirty days ahead.\n")
+        self.assertEqual(out.read_text(), "<!-- page 1 -->\n\nARTICLE ONE\nReturn the from within ten days of the notice.\n")
         report = (out.parent / "doc.checks" / "report.md").read_text()
         self.assertIn("http:main-model (main), http:fast-model (second), onnx:small (witness)", report)
         data = json.loads((out.parent / "doc.checks" / "report.json").read_text())
         (difference,) = data["pages_done"][0]["checks"]["differences"]
-        self.assertEqual((difference["main"], difference["second"], difference["settled"]), ("lease", "least", True))
+        self.assertEqual((difference["main"], difference["second"], difference["settled"]), ("from", "form", True))
 
     def test_reading_again_reads_nothing_already_read(self):
         made = self.readers()
@@ -232,9 +232,9 @@ class ReadDocumentTest(unittest.TestCase):
 
     @unittest.skipUnless(HAVE_PIL, "needs pillow")
     def test_a_disagreement_to_look_at_comes_with_a_crop_of_the_page(self):
-        made = [StandIn("http", "main", "ARTICLE ONE\nThe rent is due at lease thirty days ahead."),
-                StandIn("http", "fast", "ARTICLE ONE\nThe rent is due at least thirty days ahead."),
-                StandIn("onnx", "small", "ARTICLE ONE\nThe rent is due at least thirty days ahead.", boxes=True)]
+        made = [StandIn("http", "main", "ARTICLE ONE\nReturn the from within ten days of the notice."),
+                StandIn("http", "fast", "ARTICLE ONE\nReturn the form within ten days of the notice."),
+                StandIn("onnx", "small", "ARTICLE ONE\nReturn the form within ten days of the notice.", boxes=True)]
         out = self.folder / "doc.md"
         told = document.read(self.page, out, readers=["a", "b", "c"], settings=self.settings, built=made,
                              kept=self.kept)

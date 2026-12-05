@@ -7,8 +7,8 @@ reader and, when there is one, a witness, and what they read is compared:
   witnesses are asked which of the two they read, with a word either side. A
   disagreement no witness settles, or one where the witnesses side with the
   second reader against the main, is for a person to look at, with a crop of
-  the page. A fast model that quietly puts a word right ("lease" read as
-  "least") is caught here: the others read the page as printed.
+  the page. A fast model that quietly puts a word right (a misspelt "from"
+  read as "form") is caught here: the others read the page as printed.
 - **Words counted.** A reader that read far more words than the others has
   very likely gone round in a loop; far fewer, it has dropped some.
 - **Loops.** The same words over and over, or a reader that stopped for want
@@ -103,7 +103,7 @@ class Sum:
     rows: int
     told: list[float]
     added: list[float]
-    #: Rows above it with more numbers than most: a number read as two ("12 00" for 12.00) or a stray mark.
+    #: Rows above it with more numbers than most: a number read as two ("45 00" for 45.00) or a stray mark.
     odd: list[str] = field(default_factory=list)
 
     @property
@@ -252,7 +252,7 @@ _NUMBER = re.compile(r"(?<![\w.])[-(]?\$?\d[\d,]*(?:\.\d+)?\)?%?(?![\w])")
 
 
 def numbers(row: str) -> list[float]:
-    """The numbers in a row of a table, as written there: `1,069` is 1069, `(12)` is -12, `$5` is 5."""
+    """The numbers in a row of a table, as written there: `2,450` is 2450, `(12)` is -12, `$5` is 5."""
     out = []
     for found in _NUMBER.findall(row):
         plain = found.replace("$", "").replace(",", "").rstrip("%")
