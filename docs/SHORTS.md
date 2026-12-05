@@ -8,12 +8,20 @@ media shorts talk.mp4 out/ --count 5 --longest 45
 media shorts talk.mp4 out/ --aspect original --longest 90     # the picture as it is
 media shorts talk.mp4 out/ --script talk.conv                # a script you have already, or have corrected
 media shorts talk.mp4 out/ --words talk.words.json           # cut on sentences by when each word was said
+media shorts talk.mp4 out/ --from 600 --to 1500              # pick only from that stretch
+media shorts talk.mp4 out/ --no-model                        # counted, even with a text model set
+media shorts sentences take:panel-01 --json                  # the numbered sentences, for any other editor
 ```
+
+With a text model set, a model you run yourself by default, it chooses each short's sentences
+([The editor](#the-editor)); with none, they are counted ([The fast way](#the-fast-way)). Either way
+the run works, and says in a line which it was.
 
 ## The fast way
 
-`media shorts` asks no model anything, so it is quick and costs nothing: three shorts from a
-23-minute conversation took 20 seconds, once its script was written.
+With no text model set, or with `--no-model`, `media shorts` asks no model anything, so it is quick
+and costs nothing: three shorts from a 23-minute conversation took 20 seconds, once its script was
+written. The editor, when there is one, starts from the same sentences and is checked by the same rules.
 
 1. **The script.** `media transcript` writes who said what and when; the first run makes it and
    keeps it as `script.conv` in the folder, so later runs start at once. A script you have corrected
@@ -93,6 +101,88 @@ media shorts talk.mp4 out/ --words talk.words.json           # cut on sentences 
 7. **The sound.** Made as loud as a phone expects: -14 LUFS (`--loud`).
 
 Each short is one pass of ffmpeg.
+
+## The editor
+
+Counting finds stretches of whole sentences that open on something. It cannot tell a hook from a
+well-formed reply, put the line that makes a viewer stay first, or leave out the minute of small talk in
+the middle of a good answer. An editor does, and when the text slot is set, `media shorts` asks one:
+
+```sh
+export CONSTRUCTIVE_MEDIA_URL_TEXT=http://localhost:11434/v1          # a model on this machine (Ollama)
+export CONSTRUCTIVE_MEDIA_MODEL_TEXT=gpt-oss:20b
+export CONSTRUCTIVE_MEDIA_EXTRA_TEXT='{"max_tokens": 6000, "reasoning_effort": "low"}'
+media shorts take:panel-01 out/ --from 180 --to 340 --count 2
+```
+
+```
+editing with gpt-oss:20b on this machine (--no-model to pick by counting)
+asking gpt-oss:20b to edit 35 sentences, 3:08.1-5:34.2
+```
+
+1. **What it is shown.** The script's sentences, read as above, numbered, each with when it was said, how
+   long it runs and who said it. Nothing said off the record is shown, wherever the model runs; with
+   `--from`, what was flagged before the stretch starts still counts.
+   Sentences a short may not open on (a reply, a filler, an answer to the question just before, a
+   sentence that starts by pointing back, "So that's where…") are marked so. A long recording is
+   shown in pieces of about 4000 tokens, each overlapping the last by `--longest`, where counting rates
+   the recording best, and their shorts are taken strongest first. A piece a model thinks through all
+   its tokens over, answering nothing, is asked again in halves, once. A run asks six times at most.
+2. **What it answers.** Shorts, best first, each one to three spans of sentences by their first and
+   last number, in the order they are to be seen: a strong line said later may open, then cut back to
+   how the thought began. With a title, what it opens on, why, and how strong it is.
+3. **What is checked.** Only sentences it was shown in that ask are used, so it cannot make up a moment or move an
+   edge: each span starts and ends on whole sentences, cut on the words heard. A span with something it
+   was not shown inside it is cut there. Two spans side by side are one; a span that would play a moment
+   an earlier one plays is left out. An opening it may not open on is dropped; one too long loses
+   sentences from its end; one too short runs on a sentence at a time; a question left hanging at the
+   end runs on to its answer, or is left out;
+   one that shares a moment with a short already chosen, or still too short, is not used. Fewer usable
+   shorts than `--count` are filled from the counted picks.
+4. **What is written.** The same plain `.conv` as ever (captions, never a name card), the spans in its
+   order with `[cut]` between them and a `# span 2 of 2: …, sentences 12-15` note above each, the model's
+   name and reasons in its head, and what was changed of what it chose. `shorts.json` keeps `picked_by`,
+   each short's `by` and `spans`, and the `editor`'s notes, asks and seconds; `index.md` says the same.
+5. **When it cannot.** No model set, a server that does not answer, or nothing it chose that can be used:
+   the picks are counted, and that is said in a line. A run never fails for want of a model.
+
+Which model, and how fast: a 20B open model with its reasoning set low answered in 6 seconds for two
+and a half minutes of conversation and in 24 seconds for eighteen; at its default effort it took 30 to
+100 seconds, and with a long listing could think through all 6000 tokens it was allowed and answer
+nothing, which falls back to counting. A model that thinks must be allowed room to answer
+(`max_tokens`) or told to think less (`reasoning_effort`), as the text slot's settings say. A model
+told not to think at all answered in seconds but could not add up lengths, so most of its shorts ran
+on or were not used. The model's context must hold the listing and its answer: about 12000 tokens
+(with Ollama, `OLLAMA_CONTEXT_LENGTH=16384`).
+
+**Another model, by choice.** The editor is whatever the text slot names. A hosted model is used only
+when it is named, for good in the settings (with `CONSTRUCTIVE_MEDIA_KEY_TEXT` for its key), or for one
+run:
+
+```sh
+media shorts take:panel-01 out/ --text-url https://api.example.com/v1 --text-model a-large-model
+```
+
+**An editor the engine does not call.** An agent, another program or a person edits the same way.
+`media shorts sentences` prints what a model is shown, each sentence as a line of a `.conv`, with the
+head a short's script starts with; `--json` gives the same with each word's time:
+
+```sh
+media shorts sentences take:panel-01 --from 180 --to 340
+```
+
+```
+#   [source take:panel-01]
+#   [sound best]
+#   ...
+[24] HOST[start:4:34.90, end:4:39.68]: So once you remove the CI bottleneck, where's the next bottleneck?
+[27] GUEST[start:4:46.12, end:4:54.48]: Yeah, so the next bottleneck that we found was review.   # no opening
+```
+
+Then either write the short's `.conv` from those lines, `[cut]` between spans, and make it with `media
+shorts render`; or give the numbers back, with the same `--from` and `--to`, and the engine checks and
+writes them as it does a model's: `media shorts take:panel-01 out/ --from 180 --to 340 --spans "24-26,
+31-33; 9-15"` is two shorts.
 
 ## Shot by shot
 
@@ -635,7 +725,8 @@ What it says, line by line:
 
 ## Better, and slower
 
-The fast way counts; it does not understand. A model reading the conversation for hooks, tension and
-humour (`media highlights`) and captions a word at a time (`media captions`) each make a short better
-at the cost of time, and take the place of their fast counterparts as they come. Following whoever is
-talking (`media reframe`) already has: it is one of the framings graded.
+The fast way counts; it does not understand. The editor reads the conversation for hooks and order
+([The editor](#the-editor)); a model reading it for tension and humour (`media highlights`) and captions
+a word at a time (`media captions`) each make a short better at the cost of time, and take the place of
+their fast counterparts as they come. Following whoever is talking (`media reframe`) already has: it is
+one of the framings graded.

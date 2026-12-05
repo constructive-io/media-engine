@@ -887,11 +887,31 @@ media reframe talk.mp4 talk-square.mp4 --aspect 1:1 --follow faces
 ```sh
 media shorts talk.mp4 out/ --count 3                 # 9:16 for TikTok, Reels, Shorts
 media shorts talk.mp4 out/ --aspect original --longest 90
+media shorts take:panel-01 out/ --from 180 --to 340   # only that stretch, in take time
+media shorts sentences take:panel-01 --from 180 --to 340   # the numbered sentences, to edit yourself
 ```
 
-- **Fast and cheap:** no model; picks are counted from the script (back and forth,
-  questions, openings that start a thought, claims, pace). Seconds, once the script
-  exists (`script.conv` in the folder; `--script` takes one you corrected).
+- **Edited by a local model, when one is set:** with the text slot set
+  (`CONSTRUCTIVE_MEDIA_URL_TEXT`, `_MODEL_TEXT`; a model on this machine by
+  default), it chooses each short from numbered whole sentences: opens on a hook,
+  stitches 2–3 spans with `[cut]`, skips what was said off the record (never sent).
+  Its reasons and name are `#` notes in each `.conv`; `shorts.json` has `picked_by`
+  and the `editor`'s notes. The first stderr line says which editor, or "picking by
+  counting" and why. `--no-model` counts; `--text-model`/`--text-url` name another
+  for one run (a hosted one only by choice). A model that fails falls back to
+  counting; the run never fails for want of one. A thinking model needs room:
+  `CONSTRUCTIVE_MEDIA_EXTRA_TEXT={"max_tokens": 6000, "reasoning_effort": "low"}`.
+- **You as the editor (an agent):** `media shorts sentences take:NAME` (or
+  `RECORDING --script S.conv`) prints each sentence numbered and as a `.conv` line,
+  plus the script's head; `--json` adds each word's time. Either write the short's
+  `.conv` from those lines (`[cut]` between spans, captions only, no `[name]`) and
+  `media shorts render` it, or pass the numbers back with the same `--from/--to`:
+  `media shorts take:NAME out/ --spans "24-26,31-33; 9-15"` (two shorts), checked as
+  a model's choice is.
+- **Fast and cheap:** with no model (none set, or `--no-model`), picks are counted
+  from the script (back and forth, questions, openings that start a thought, claims,
+  pace). Seconds, once the script exists (`script.conv` in the folder; `--script`
+  takes one you corrected).
 - **Whole sentences:** a short starts and ends on a sentence, across the script's
   lines (a transcriber often splits turns mid-sentence), and never opens on a reply
   ("Yeah.") or an answer to the question just before. Keep the recording's words

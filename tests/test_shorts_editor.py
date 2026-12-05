@@ -1,0 +1,522 @@
+"""The editor: a text model choosing each short's sentences, and everything that keeps it in its place.
+
+No model runs here. A stand-in writer answers as each test tells it to, and one test points the real client at a
+small server on this machine (`test_text.Served`).
+"""
+
+import contextlib
+import importlib.util
+import io
+import json
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from .support import HAVE_FFMPEG, make_video
+from .test_text import Served
+
+HAVE_PIL = importlib.util.find_spec("PIL") is not None
+
+
+def line(who, start, end, text):
+    return {"who": who, "start": start, "end": end, "text": text}
+
+
+# Each line one sentence. What GUEST says from 24.2 s to 40 s is said off the record.
+TALK = [
+    line("HOST", 0.0, 6.0, "Thanks so much for having me here today."),
+    line("GUEST", 6.2, 14.0, "We spent forty thousand dollars a month on servers nobody used."),
+    line("GUEST", 14.2, 22.0, "So we turned half of them off in one weekend."),
+    line("HOST", 22.2, 24.0, "Yeah."),
+    line("GUEST", 24.2, 32.0, "This is off the record, but the vendor never noticed a thing."),
+    line("GUEST", 32.2, 40.0, "The bill dropped by half the very next month."),
+    line("HOST", 40.2, 48.0, "Why did nobody catch that any sooner?"),
+    line("GUEST", 48.2, 58.0, "Because every team thought another team owned the servers."),
+    line("GUEST", 58.2, 66.0, "And so that was the end of the story for us."),
+]
+
+
+class Writer:
+    """A stand-in text model: answers with what it is given, and keeps what it was asked."""
+
+    name = "stand-in"
+
+    def __init__(self, *answers, model="made-up-editor"):
+        self.answers, self.asked, self.model = list(answers), [], model
+
+    def write(self, prompt, *, limit=200, as_json=False):
+        self.asked.append(prompt)
+        answer = self.answers.pop(0) if len(self.answers) > 1 else self.answers[0]
+        if isinstance(answer, Exception):
+            raise answer
+        answer = answer(prompt) if callable(answer) else answer
+        return answer if isinstance(answer, str) else json.dumps(answer)
+
+
+def shown():
+    from constructive_media.shorts import editor, off_record, sentences
+
+    found = sentences(TALK)
+    return editor.numbered(found, off_record(found)), found
+
+
+def n(listing, start):
+    """The number of the sentence that starts with these words."""
+    return next(s["n"] for s in listing if s["text"].startswith(start))
+
+
+class Shown(unittest.TestCase):
+    def test_sentences_are_numbered_without_what_was_said_off_the_record(self):
+        from constructive_media.shorts import editor
+
+        listing, _ = shown()
+        texts = [s["text"] for s in listing]
+        self.assertEqual([s["n"] for s in listing], list(range(len(listing))))
+        self.assertFalse([t for t in texts if "vendor" in t or "bill dropped" in t])
+        self.assertIn("Why did nobody catch that any sooner?", texts)
+        self.assertFalse(next(s for s in listing if s["text"] == "Yeah.")["opens"])
+        self.assertTrue(next(s for s in listing if s["text"].startswith("We spent"))["opens"])
+        prompt = editor.asked(listing, 2, 20, 40)
+        self.assertNotIn("vendor", prompt)
+        self.assertIn("[3] 0:22.2 (1.8 s) HOST: Yeah. (no opening)", prompt)
+        self.assertIn("4 or fewer", prompt)        # two wanted, and two more to stand in
+
+    def test_a_long_listing_is_read_in_pieces_that_overlap(self):
+        from constructive_media.shorts import editor
+
+        many = [{"n": k, "at": k, "start": 10.0 * k, "end": 10.0 * k + 9, "who": "HOST",
+                 "text": f"Sentence number {k} is said here and it runs on for a while.", "opens": True}
+                for k in range(60)]
+        pieces = editor.parts(many, budget=1200, overlap=25)
+        self.assertGreater(len(pieces), 2)
+        self.assertEqual(pieces[0][0]["n"], 0)
+        self.assertEqual(pieces[-1][-1]["n"], 59)
+        for one, other in zip(pieces, pieces[1:]):
+            self.assertLessEqual(len(editor.listed(one)), 1200)
+            self.assertLess(other[0]["n"], one[-1]["n"])          # they overlap
+            self.assertGreater(other[0]["n"], one[0]["n"])        # and move on
+
+
+class Answers(unittest.TestCase):
+    def test_spans_are_read_however_they_are_written_and_the_rest_is_left_out(self):
+        from constructive_media.shorts import editor
+
+        found = editor.proposals(json.dumps({"shorts": [
+            {"title": "  The  bill ", "spans": [[4, 2], "5-6", {"from": 7, "to": 8}, 9], "strength": "8",
+             "why": "a number first", "hook": "forty thousand dollars"},
+            {"title": "no spans"}, {"spans": "1-2"}, {"spans": [["a", "b"]]}, "not a short"]}))
+        self.assertEqual(len(found), 1)
+        self.assertEqual(found[0]["spans"], [(2, 4), (5, 6), (7, 8)])          # three at most, each in order
+        self.assertEqual((found[0]["title"], found[0]["strength"]), ("The bill", 8.0))
+        for nothing in (None, "", "I would rather not.", '{"picks": [1, 2]}', '{"shorts": "two"}'):
+            with self.subTest(reply=nothing):
+                self.assertEqual(editor.proposals(nothing), [])
+
+    def test_a_model_that_thinks_aloud_is_read_for_its_answer(self):
+        from constructive_media.shorts import editor
+
+        reply = ('We must answer as {"shorts": [...]}. Maybe {"spans": [[1, 1]]}? No, longer.\n'
+                 '{"shorts": [{"title": "Draft", "spans": [[1, 1]]}]}\nBetter:\n'
+                 '{"shorts": [{"title": "Final", "spans": [[1, 2]]}]}')
+        self.assertEqual([p["title"] for p in editor.proposals(reply)], ["Final"])
+
+    def test_shorts_written_by_number(self):
+        from constructive_media.shorts import editor
+
+        self.assertEqual([p["spans"] for p in editor.spans_said("12-15, 3-4; 40-48;;")], [[(12, 15), (3, 4)], [(40, 48)]])
+
+
+class Made(unittest.TestCase):
+    def made(self, spans, *, shortest=10.0, longest=40.0, taken=()):
+        from constructive_media.shorts import editor
+
+        listing, found = shown()
+        proposal = {"title": "A short", "spans": [(n(listing, a), n(listing, b)) for a, b in spans], "why": "why",
+                    "hook": None, "strength": 7.0}
+        return editor.made(proposal, listing, found, TALK, shortest=shortest, longest=longest, taken=taken,
+                           by="made-up-editor")
+
+    def test_spans_in_the_order_chosen_opening_on_a_later_line(self):
+        short, told = self.made([("Why did nobody", "Because every"), ("We spent", "So we turned")])
+        self.assertEqual(told, "")
+        self.assertEqual([(s["start"], s["end"]) for s in short["spans"]], [(40.2, 58.0), (6.2, 22.0)])
+        self.assertEqual(short["lines"][0]["text"], "Why did nobody catch that any sooner?")
+        self.assertAlmostEqual(short["seconds"], 33.6)
+        self.assertEqual((short["start"], short["end"]), (6.2, 58.0))
+        self.assertIn("edited by made-up-editor", short["why"])
+
+    def test_a_span_across_what_was_not_shown_is_cut_there(self):
+        short, _ = self.made([("So we turned", "Why did nobody")], shortest=5)
+        self.assertEqual([(s["start"], s["end"]) for s in short["spans"]], [(14.2, 24.0), (40.2, 58.0)])   # on to the answer
+        for span in short["spans"]:
+            self.assertFalse(span["start"] < 40.0 and 24.2 < span["end"])      # nothing off the record
+
+    def test_it_never_opens_on_a_reply(self):
+        short, told = self.made([("Yeah.", "Because every")], shortest=5)
+        self.assertEqual(short["lines"][0]["text"], "Why did nobody catch that any sooner?")
+        self.assertIn('dropped its opening "Yeah."', told)
+
+    def test_too_long_loses_its_end_too_short_runs_on_and_spans_side_by_side_are_one(self):
+        short, told = self.made([("We spent", "Yeah.")], shortest=5, longest=12)
+        self.assertEqual([line["text"][:8] for line in short["lines"]], ["We spent"])
+        self.assertIn("cut 2 sentences from its end", told)
+        short, told = self.made([("Why did nobody", "Why did nobody")], shortest=15)
+        self.assertEqual(len(short["lines"]), 2)
+        self.assertIn("ran on 1 sentence", told)
+        short, _ = self.made([("We spent", "We spent"), ("So we turned", "So we turned")])
+        self.assertEqual(len(short["spans"]), 1)
+
+    def test_it_does_not_end_on_a_question_left_hanging(self):
+        short, told = self.made([("So we turned", "So we turned"), ("Why did nobody", "Why did nobody")], shortest=10)
+        self.assertEqual(short["lines"][-1]["text"], "Because every team thought another team owned the servers.")
+        self.assertIn("ran on to the answer", told)
+        short, told = self.made([("We spent", "So we turned"), ("Why did nobody", "Why did nobody")], shortest=10,
+                                longest=25)
+        self.assertEqual(short["lines"][-1]["text"], "So we turned half of them off in one weekend.")
+        self.assertIn("left out the question it ended on", told)
+
+    def test_numbers_far_out_of_range_and_spans_that_play_a_moment_twice(self):
+        from constructive_media.shorts import editor
+
+        listing, found = shown()
+        short, _ = editor.made({"spans": [(0, 10 ** 12)]}, listing, found, TALK, shortest=5, longest=200)
+        self.assertEqual(short["lines"][0]["text"], "Thanks so much for having me here today.")
+        talk = [line("HOST", 0.0, 10.0, "The first version shipped with no tests at all."),
+                line("GUEST", 2.0, 12.0, "Nobody on the team had ever written one before."),
+                line("HOST", 12.5, 30.0, "So we wrote them all in one long weekend and it worked.")]
+        from constructive_media.shorts import sentences
+
+        found = sentences(talk)
+        listing = editor.numbered(found)
+        short, told = editor.made({"spans": [(1, 1), (0, 0), (2, 2)]}, listing, found, talk, shortest=5, longest=60)
+        self.assertEqual(len(short["spans"]), 2)
+        self.assertIn("plays again what an earlier span plays", told)
+
+    def test_a_number_from_outside_its_ask_is_not_used(self):
+        from constructive_media.shorts import editor
+
+        listing, found = shown()
+        short, told = editor.made({"spans": [(1, 2)], "scope": {5, 6}}, listing, found, TALK, shortest=5, longest=40)
+        self.assertIsNone(short)
+
+    def test_what_cannot_be_used_is_not(self):
+        from constructive_media.shorts import editor
+
+        short, told = self.made([("Because every", "And so")], shortest=30)
+        self.assertIsNone(short)
+        self.assertIn("under 30 s", told)
+        short, told = self.made([("We spent", "So we turned")], taken=[(20.0, 30.0)])
+        self.assertIsNone(short)
+        self.assertIn("shares", told)
+        listing, found = shown()
+        short, told = editor.made({"spans": [(40, 50)]}, listing, found, TALK, shortest=5, longest=40)
+        self.assertIsNone(short)
+
+
+class Chosen(unittest.TestCase):
+    def choose(self, by=None, count=2, **more):
+        from constructive_media.shorts import editor
+
+        notes = []
+        picks, how = editor.choose(TALK, count, shortest=10, longest=40, by=by, progress=notes.append, **more)
+        return picks, how, notes
+
+    def test_the_editors_shorts_with_its_reasons(self):
+        listing, _ = shown()
+        writer = Writer({"shorts": [
+            {"title": "Who owned the servers", "spans": [[n(listing, "Why did nobody"), n(listing, "Because every")],
+                                                         [n(listing, "We spent"), n(listing, "So we turned")]],
+             "why": "a question, then what it cost", "hook": "the question", "strength": 9},
+            {"title": "Made up", "spans": [[40, 44]]}]})
+        picks, how, said = self.choose(writer, count=1)
+        self.assertEqual(len(writer.asked), 1)
+        self.assertNotIn("vendor", writer.asked[0])
+        (short,) = picks
+        self.assertEqual((short["title"], short["by"], len(short["spans"])), ("Who owned the servers", "made-up-editor", 2))
+        self.assertTrue(how["picked_by"].startswith("made-up-editor (a text model)"))
+        self.assertEqual((how["asks"], how["editor"]), (1, "made-up-editor"))
+        self.assertTrue(any("asking made-up-editor" in line for line in said))
+
+    def test_with_too_few_of_its_own_the_rest_are_counted(self):
+        listing, _ = shown()
+        writer = Writer({"shorts": [{"title": "Who owned them", "spans": [[n(listing, "Why did nobody"),
+                                                                           n(listing, "And so")]]}]})
+        picks, how, _ = self.choose(writer, count=2)
+        self.assertEqual([p.get("by") for p in picks], ["made-up-editor", None])
+        self.assertIn("1 more picked by counting", " ".join(how["notes"]))
+        self.assertFalse(picks[1]["start"] < picks[0]["end"] and picks[0]["start"] < picks[1]["end"])
+
+    def test_without_an_editor_or_when_it_fails_the_picks_are_counted(self):
+        from constructive_media.text import TextError
+
+        counted, how, _ = self.choose(None)
+        self.assertEqual((how["picked_by"], how["notes"]), ("counting (no model)", []))
+        for answer, said in ((TextError("the text model at http://127.0.0.1:9/v1 did not answer"), "could not be asked"),
+                             ("I would rather not say.", "nothing made-up-editor chose could be used"),
+                             ({"shorts": [{"spans": [[99, 99]]}]}, "nothing made-up-editor chose")):
+            with self.subTest(answer=answer):
+                picks, how, _ = self.choose(Writer(answer))
+                self.assertEqual(how["picked_by"], "counting (no model)")
+                self.assertEqual(picks, counted)
+                self.assertIn(said, " ".join(how["notes"]))
+
+    def test_shorts_chosen_by_hand_by_number(self):
+        listing, _ = shown()
+        spans = f"{n(listing, 'Why did nobody')}-{n(listing, 'Because every')}, {n(listing, 'We spent')}"
+        picks, how, _ = self.choose(None, count=1, spans=spans)
+        self.assertEqual(how["picked_by"], "by hand, by number")
+        self.assertEqual([s["start"] for s in picks[0]["spans"]], [40.2, 6.2])
+
+    def test_a_long_recording_is_asked_in_pieces_strongest_first_and_no_more_than_allowed(self):
+        from constructive_media.shorts import editor
+
+        talk = [line("GUEST", 10.0 * k, 10.0 * k + 9, f"Point number {k} is a claim that stands up on its own.")
+                for k in range(80)]
+        def first(prompt):
+            import re
+
+            return int(re.search(r"^\[(\d+)\]", prompt, re.M)[1])
+
+        writer = Writer(lambda p: {"shorts": [{"title": "weak", "spans": [[first(p), first(p) + 2]], "strength": 3}]},
+                        lambda p: {"shorts": [{"title": "strong", "spans": [[first(p) + 1, first(p) + 3]], "strength": 9}]},
+                        {"shorts": []})
+        with mock.patch.object(editor, "MOST_ASKS", 2):
+            picks, how = editor.choose(talk, 2, shortest=20, longest=40, by=writer, budget=1500)
+        self.assertEqual(len(writer.asked), 2)
+        # A retry counts as an ask: the most asked in all is MOST_ASKS.
+        from constructive_media.text import Spent
+
+        retried = Writer(Spent("used all"), {"shorts": []})
+        with mock.patch.object(editor, "MOST_ASKS", 2):
+            editor.choose(talk, 2, shortest=20, longest=40, by=retried, budget=1500)
+        self.assertEqual(len(retried.asked), 2)
+        self.assertEqual(how["asks"], 2)
+        self.assertIn("read 2 of", " ".join(how["notes"]))
+        self.assertEqual(picks[0]["title"], "strong")
+
+
+class Halved(unittest.TestCase):
+    def test_a_piece_a_model_thinks_too_long_over_is_asked_again_in_halves(self):
+        from constructive_media.shorts import editor
+        from constructive_media.text import Spent
+
+        talk = [line("GUEST", 10.0 * k, 10.0 * k + 9, f"Point number {k} is a claim that stands up on its own.")
+                for k in range(50)]
+        writer = Writer(Spent("used all 100 tokens"), {"shorts": [{"title": "early", "spans": [[2, 4]], "strength": 4}]},
+                        {"shorts": [{"title": "late", "spans": [[30, 32]], "strength": 8}]})
+        picks, how = editor.choose(talk, 2, shortest=20, longest=40, by=writer)
+        self.assertEqual(len(writer.asked), 3)
+        self.assertLess(len(writer.asked[1]), len(writer.asked[0]))
+        self.assertEqual([p["title"] for p in picks], ["late", "early"])           # the strongest first
+        self.assertIn("asked again in 2 pieces", " ".join(how["notes"]))
+        # A half it thinks too long over too is not halved again.
+        writer = Writer(Spent("used all 100 tokens"))
+        picks, how = editor.choose(talk, 1, shortest=20, longest=40, by=writer)
+        self.assertEqual((len(writer.asked), how["picked_by"]), (3, "counting (no model)"))
+
+
+class Reached(Served):
+    def test_a_model_on_a_server_edits_through_the_usual_client(self):
+        from constructive_media.shorts import editor
+
+        listing, _ = shown()
+        answer = {"shorts": [{"title": "The servers", "spans": [[n(listing, "We spent"), n(listing, "So we turned")]]}]}
+        self.server.answer = (200, {"choices": [{"message": {"content": json.dumps(answer)}, "finish_reason": "stop"}]})
+        found, why = editor.writer("made-up-editor", self.url, settings=self.settings())
+        self.assertIsNone(why)
+        self.assertEqual((found.timeout_s, editor.where(found)), (editor.ASK_TIMEOUT, "on this machine"))
+        picks, how = editor.choose(TALK, 1, shortest=10, longest=40, by=found)
+        self.assertEqual(picks[0]["title"], "The servers")
+        (path, _, body), = self.server.asked
+        self.assertEqual((path, body["model"]), ("/v1/chat/completions", "made-up-editor"))
+        self.assertNotIn("vendor", body["messages"][0]["content"])
+
+    def test_with_no_model_set_there_is_no_editor_and_it_is_said_why(self):
+        from constructive_media.settings import Settings
+        from constructive_media.shorts import editor
+
+        found, why = editor.writer(settings=Settings.from_env({}))
+        self.assertIsNone(found)
+        self.assertIn("CONSTRUCTIVE_MEDIA_URL_TEXT", why)
+
+    def test_where_a_model_runs(self):
+        from constructive_media.shorts import editor
+
+        self.assertEqual(editor.where(mock.Mock(url="https://api.example.com/v1")), "at api.example.com")
+        self.assertEqual(editor.where(object()), "through its adapter")
+
+
+class Written(unittest.TestCase):
+    def picked(self):
+        listing, _ = shown()
+        writer = Writer({"shorts": [{"title": "Who owned the servers", "why": "a question, then the cost",
+                                     "spans": [[n(listing, "Why did nobody"), n(listing, "Because every")],
+                                               [n(listing, "We spent"), n(listing, "So we turned")]]}]})
+        from constructive_media.shorts import editor
+
+        picks, _ = editor.choose(TALK, 1, shortest=10, longest=40, by=writer)
+        return picks[0]
+
+    def test_a_stitched_short_is_written_span_by_span_with_a_cut_between(self):
+        from constructive_media.conv import parse
+        from constructive_media.shorts import edit
+
+        with tempfile.TemporaryDirectory() as folder:
+            target = edit.write(Path(folder) / "short.conv", video=Path(folder) / "talk.mp4", chosen=self.picked(),
+                                characters={}, aspect="9:16", size=(1080, 1920), loud=-14, captions=True,
+                                framing="face", note="picked for: edited by made-up-editor")
+            text = target.read_text(encoding="utf-8")
+        self.assertIn("# picked for: edited by made-up-editor", text)
+        self.assertIn("# span 2 of 2: 6.20-22.00", text)
+        self.assertNotIn("[name", text)
+        scene = parse(text)
+        kinds = [item["type"] if item["type"] == "line" else item.get("kind") for item in scene["items"]]
+        self.assertIn("cut", kinds)
+        starts = [item["overrides"]["start"] for item in scene["items"] if item["type"] == "line"]
+        self.assertEqual(starts, [40.2, 48.2, 6.2, 14.2])
+
+    def test_from_a_take_each_line_keeps_its_camera_and_the_spans_are_cut(self):
+        from constructive_media.conv import parse
+        from constructive_media.shorts import cameras
+
+        chosen = self.picked()
+        seen = [("CAM1", "the one camera rolling")] * len(chosen["lines"])
+        heard = [("LAV1", "the wearer's mic")] * len(chosen["lines"])
+        with tempfile.TemporaryDirectory() as folder:
+            target = cameras.write(Path(folder) / "short.conv", take="panel-01", chosen=chosen, cast={}, seen=seen,
+                                   heard=heard, aspect="9:16", size=(1080, 1920), loud=-14, captions=True)
+            text = target.read_text(encoding="utf-8")
+        self.assertEqual(text.count("[cut]"), 1)
+        self.assertLess(text.index("Why did nobody"), text.index("[cut]"))
+        self.assertLess(text.index("[cut]"), text.index("We spent"))
+        lines = [item for item in parse(text)["items"] if item["type"] == "line"]
+        self.assertEqual([l["overrides"]["camera"] for l in lines], ["CAM1"] * 4)
+
+
+class OffTheRecordBeforeTheStretch(unittest.TestCase):
+    def test_what_is_flagged_before_the_stretch_still_counts(self):
+        from constructive_media.shorts import editor, off_record, sentences, within
+
+        secret = off_record(sentences(TALK))
+        lines, _ = within(TALK, None, 30.0, 70.0)          # starts after the words that flag it
+        writer = Writer({"shorts": [{"spans": [[0, 3]]}]})
+        picks, how = editor.choose(lines, 1, shortest=10, longest=40, by=writer, secret=secret)
+        self.assertNotIn("bill dropped", writer.asked[0])
+        for short in picks:
+            self.assertNotIn("bill dropped", " ".join(l["text"] for l in short["lines"]))
+        counted, _ = editor.choose(lines, 2, shortest=10, longest=40, secret=secret)
+        for short in counted:
+            self.assertNotIn("bill dropped", " ".join(l["text"] for l in short["lines"]))
+
+
+class Within(unittest.TestCase):
+    def test_picks_are_kept_to_a_stretch(self):
+        from constructive_media.shorts import ShortsError, within
+
+        lines, heard = within(TALK, [{"start": 7.0, "end": 7.5, "text": "We"}, {"start": 50, "end": 51, "text": "x"}],
+                              6.0, 30.0)
+        self.assertEqual([l["start"] for l in lines], [6.2, 14.2, 22.2])
+        self.assertEqual(len(heard), 1)
+        self.assertEqual(within(TALK, None)[0], TALK)
+        for start, end in ((100.0, 200.0), (30.0, 10.0)):
+            with self.subTest(start=start), self.assertRaises(ShortsError):
+                within(TALK, None, start, end)
+
+
+class Command(unittest.TestCase):
+    def script(self, folder):
+        path = Path(folder) / "talk.conv"
+        path.write_text("@characters\nHOST: { persona: host }\nGUEST: { persona: guest }\n---\n[source talk.mp4]\n"
+                        + "\n".join(f"{l['who']}[start:{l['start']:.2f}, end:{l['end']:.2f}]: {l['text']}" for l in TALK)
+                        + "\n", encoding="utf-8")
+        return path
+
+    def run_main(self, *arguments):
+        from constructive_media.cli import main
+
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = main(list(arguments))
+        return code, out.getvalue(), err.getvalue()
+
+    def test_the_numbered_sentences_for_any_editor(self):
+        with tempfile.TemporaryDirectory() as folder:
+            script = self.script(folder)
+            video = str(Path(folder) / "talk.mp4")
+            _, out, _ = self.run_main("shorts", "sentences", video, "--script", str(script), "--json")
+            told = json.loads(out)
+            self.assertEqual(told["withheld"][0]["said"], "off the record")
+            self.assertIn(f"[source {video}]", told["head"])
+            self.assertFalse([s for s in told["sentences"] if "vendor" in s["text"]])
+            _, out, _ = self.run_main("shorts", "sentences", video, "--script", str(script), "--from", "30")
+            self.assertNotIn("bill dropped", out)               # flagged before 30 s, and still left out
+            _, out, _ = self.run_main("shorts", "sentences", video, "--script", str(script), "--from", "40")
+        self.assertIn("[0] HOST[start:40.20, end:48.00]: Why did nobody catch that any sooner?", out)
+        self.assertIn("media shorts render", out)
+
+    def test_the_editor_is_the_model_set_or_named_and_otherwise_counting(self):
+        from constructive_media.shorts import editor
+
+        asked = {}
+
+        def make(video, folder, **how):
+            asked.update(how)
+            return {"shorts": [], "left_out": [], "folder": folder}
+
+        from constructive_media import shorts
+
+        found = Writer("{}", model="local-editor")
+        found.url = "http://localhost:11434/v1"
+        with mock.patch.object(shorts, "make", make), \
+                mock.patch.object(editor, "writer", lambda model=None, url=None: (found, None)) as _:
+            _, _, err = self.run_main("shorts", "talk.mp4", "out", "--from", "10", "--to", "50")
+        self.assertIs(asked["editor"], found)
+        self.assertEqual((asked["start"], asked["end"]), (10.0, 50.0))
+        self.assertIn("editing with local-editor on this machine", err)
+        with mock.patch.object(shorts, "make", make), \
+                mock.patch.object(editor, "writer", lambda model=None, url=None: (None, "nothing says where")):
+            _, _, err = self.run_main("shorts", "talk.mp4", "out")
+        self.assertIsNone(asked["editor"])
+        self.assertIn("no text model to edit with, picking by counting: nothing says where", err)
+        with mock.patch.object(shorts, "make", make):
+            _, _, err = self.run_main("shorts", "talk.mp4", "out", "--no-model")
+            self.assertIsNone(asked["editor"])
+            self.run_main("shorts", "talk.mp4", "out", "--spans", "1-2, 0")
+            self.assertEqual((asked["editor"], asked["spans"]), (None, "1-2, 0"))
+            for wrong in (["--no-model", "--text-model", "m"], ["--spans", "1-2", "--text-url", "http://x"]):
+                with self.subTest(wrong=wrong):
+                    code, _, err = self.run_main("shorts", "talk.mp4", "out", *wrong)
+                    self.assertEqual(code, 1)
+                    self.assertTrue("--no-model picks by counting" in err or "--spans are the shorts" in err, err)
+
+
+@unittest.skipUnless(HAVE_FFMPEG and HAVE_PIL, "ffmpeg and Pillow are needed")
+class MadeFromARecording(unittest.TestCase):
+    def test_a_stitched_short_is_made_from_its_script_and_told(self):
+        from constructive_media import ffmpeg, shorts
+
+        from .test_shorts import Finder
+
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            video = make_video(root / "talk.mp4", colours=("0x305080",), seconds=66.0, size="640x360")
+            script = Command().script(folder)
+            listing, _ = shown()
+            writer = Writer({"shorts": [{"title": "Who owned the servers", "why": "a question, then the cost",
+                                         "spans": [[n(listing, "Why did nobody"), n(listing, "Because every")],
+                                                   [n(listing, "We spent"), n(listing, "So we turned")]]}]})
+            told = shorts.make(video, root / "out", script=script, count=1, shortest=10, longest=40, finder=Finder(),
+                               captions=False, editor=writer)
+            (short,) = told["shorts"]
+            self.assertEqual((short["by"], len(short["spans"])), ("made-up-editor", 2))
+            self.assertAlmostEqual(ffmpeg.probe(short["file"]).duration_s, short["seconds"], delta=0.5)
+            self.assertIn("[cut]", Path(short["script"]).read_text(encoding="utf-8"))
+            self.assertTrue(told["picked_by"].startswith("made-up-editor"))
+            index = (root / "out" / "index.md").read_text(encoding="utf-8")
+            self.assertIn("0:40.2 to 0:58.0, cut to 0:06.2 to 0:22.0", index)
+            self.assertIn("chosen by made-up-editor", index)
+
+
+if __name__ == "__main__":
+    unittest.main()

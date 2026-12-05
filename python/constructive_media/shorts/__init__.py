@@ -38,6 +38,7 @@ captions a word at a time come from `media highlights`, `media reframe` and `med
 from __future__ import annotations
 
 import json
+import math
 import re
 import statistics
 import subprocess
@@ -335,15 +336,17 @@ def score(window: Sequence[dict[str, Any]], *, aim: float) -> tuple[float, list[
 
 
 def pick(lines: Sequence[dict[str, Any]], count: int, *, shortest: float, longest: float,
-         heard: Sequence[dict[str, Any]] | None = None, left_out: list[dict[str, Any]] | None = None
-         ) -> list[dict[str, Any]]:
+         heard: Sequence[dict[str, Any]] | None = None, left_out: list[dict[str, Any]] | None = None,
+         secret: Sequence[dict[str, Any]] | None = None) -> list[dict[str, Any]]:
     """The `count` best stretches of whole sentences that do not overlap, best first. `heard` are the recording's
     words with when each was said (`captions.words_of`), to find the sentences' edges by; without them each line's
     time is spread over its letters. No stretch holds anything said off the record (`off_record`); the best
-    stretch left out for it, each time, is added to `left_out`, with why."""
+    stretch left out for it, each time, is added to `left_out`, with why. `secret` are the stretches said off the
+    record, when they were found in more of the script than `lines` (`within` keeps a stretch of it, and the
+    words that flag one may be said before it starts)."""
     aim = (shortest + longest) / 2
     found = sentences(lines, heard)
-    secret = off_record(found)
+    secret = off_record(found) if secret is None else list(secret)
     runs = [(first, last, _pieces(found, first, last, lines)) for first, last in _runs(found, shortest, longest)]
     ranked = sorted(((score(window, aim=aim), first, last, window) for first, last, window in runs),
                     key=lambda s: -s[0][0])
@@ -400,13 +403,18 @@ def make(
     video: str | Path, folder: str | Path, *, script: str | Path | None = None, count: int = 3, aspect: str = "9:16",
     shortest: float = 25.0, longest: float = 60.0, captions: bool = True, font: str | Path | None = None,
     loud: float = LOUD, finder: Any = None, speaker: bool = True, settings: Settings | None = None,
-    progress: Callable[[str], None] | None = None, words: Any = None,
+    progress: Callable[[str], None] | None = None, words: Any = None, editor: Any = None,
+    spans: str | None = None, start: float | None = None, end: float | None = None,
 ) -> dict[str, Any]:
     """Make `count` shorts from `video` into `folder`, and say what was made. With `speaker`, following
     whoever is talking (`constructive_media.reframe`) is one of the framings tried. `words` are the recording's
     words with when each was said, to cut on the edges of sentences by: a list (`captions.words_of`), a words
     file, or False for none; by default the words file beside the recording (`edit.words_file`), when there is
-    one. Without them, each line's time is spread over its letters."""
+    one. Without them, each line's time is spread over its letters.
+
+    `editor` is a text model (`text.Writer`) that chooses each short's sentences (`editor`); with none, or when
+    it cannot be used, the picks are counted. `spans` are shorts chosen by number in its place
+    (`editor.spans_said`). `start` and `end` keep the picks to that stretch of the recording, in seconds."""
     source, out = Path(video).expanduser(), Path(folder).expanduser()
     if not source.is_file():
         raise ShortsError(f"{source}: no such video")
@@ -426,11 +434,20 @@ def make(
             if progress:
                 progress("writing the recording's script (once; it is kept as script.conv)")
             written.write(source, script, settings=settings)
-    lines = lines_of(script)
     characters = _characters(script)
     heard, kept = _words(source, words)
+    every = lines_of(script)
+    # What was said off the record is found in the whole script: what flags it may be said before the stretch.
+    secret = off_record(sentences(every, heard))
+    lines, heard = within(every, heard, start, end)
     left_out: list[dict[str, Any]] = []
-    picks = pick(lines, count, shortest=shortest, longest=longest, heard=heard, left_out=left_out)
+    from . import editor as editing
+
+    picks, how = editing.choose(lines, count, shortest=shortest, longest=longest, heard=heard, left_out=left_out,
+                                by=editor, spans=spans, progress=progress, secret=secret)
+    for note in how["notes"]:
+        if progress:
+            progress(note)
     if not picks:
         raise ShortsError(f"no stretch of whole sentences lasts {shortest:g} to {longest:g} s in {Path(script).name}"
                           + (" and holds nothing said off the record" if left_out else ""))
@@ -446,8 +463,18 @@ def make(
         from . import edit
 
         note = f"picked for: {'; '.join(chosen['why'][:4])}"
-        planned = _shots(source, shown, chosen, aspect, finder, settings, speaker) if finder is not None else None
-        if planned is not None:
+        stitched = len(chosen.get("spans") or ()) > 1
+        planned = _shots(source, shown, chosen, aspect, finder, settings, speaker) \
+            if finder is not None and not stitched else None
+        if stitched:
+            # Stitched from spans: made from its script, `[cut]` between them, framed shot by shot as it is made.
+            framing = "middle" if aspect == "original" or finder is None else "face"
+            written = edit.write(out / f"{name}.conv", video=source, chosen=chosen, characters=characters,
+                                 aspect=aspect, size=size, loud=loud, captions=captions, framing=framing, note=note,
+                                 font=font)
+            edit.render(written, target, finder=finder, captions=captions, settings=settings)
+            crop = {"how": f"from its script, {len(chosen['spans'])} spans cut together", "grades": []}
+        elif planned is not None:
             # Shot by shot: the script says each shot's framing, and the short is made from the script.
             if progress:
                 progress(f"{name}: framed shot by shot: {shots.told(planned, chosen['start'])}")
@@ -472,18 +499,51 @@ def make(
         ffmpeg.run(ffmpeg.FFMPEG, "-hide_banner", "-loglevel", "error", "-y", "-ss", f"{min(1.0, (chosen['end'] - chosen['start']) / 2):.3f}", "-i", target,
                    "-frames:v", "1", "-q:v", "3", still)
         made.append({"file": str(target), "still": str(still), "title": chosen["title"], "start": chosen["start"],
-                     "end": chosen["end"], "seconds": round(chosen["end"] - chosen["start"], 2),
+                     "end": chosen["end"], "seconds": chosen.get("seconds", round(chosen["end"] - chosen["start"], 2)),
                      "score": chosen["score"], "why": chosen["why"], "speakers": chosen["speakers"],
                      "framed": crop["how"], "framings": crop["grades"], "shots": crop.get("shots", []),
-                     "script": str(written),
+                     "script": str(written), **_spans_told(chosen),
                      "text": " ".join(line["text"] for line in chosen["lines"])})
     told = {"video": str(source), "script": str(script), "folder": str(out), "aspect": aspect, "size": list(size),
-            "picked_by": "counting (no model)", "edges": "sentences, by the words heard" + (f" ({kept})" if kept else "")
+            "picked_by": how["picked_by"], "editor": {k: v for k, v in how.items() if k != "picked_by"},
+            "edges": "sentences, by the words heard" + (f" ({kept})" if kept else "")
             if heard else "sentences, each line's time spread over its letters", "shorts": made,
-            "off_record": off_record(sentences(lines, heard)), "left_out": left_out}
+            "off_record": _overlapping(secret, lines), "left_out": left_out}
     (out / "shorts.json").write_text(json.dumps(told, indent=2, ensure_ascii=False), encoding="utf-8")
     (out / "index.md").write_text(_index(told), encoding="utf-8")
     return told
+
+
+def within(lines: Sequence[dict[str, Any]], heard: Sequence[dict[str, Any]] | None, start: float | None = None,
+           end: float | None = None) -> tuple[list[dict[str, Any]], list[dict[str, Any]] | None]:
+    """A script's lines, and the words heard, kept to those said from `start` to `end` (seconds; either may be
+    None, for the recording's start or end)."""
+    if start is None and end is None:
+        return list(lines), (list(heard) if heard is not None else None)
+    first, last = (start if start is not None else -math.inf) - 0.01, (end if end is not None else math.inf) + 0.01
+    if last <= first:
+        raise ShortsError("the end of the stretch to pick from comes after its start")
+    kept = [line for line in lines if line["start"] >= first and line["end"] <= last]
+    if not kept:
+        raise ShortsError(f"nothing is said from {_clock(max(first, 0))} to {_clock(last)}" if end is not None
+                          else f"nothing is said after {_clock(max(first, 0))}")
+    return kept, ([w for w in heard if w["start"] >= first and w["end"] <= last] if heard is not None else None)
+
+
+def _overlapping(secret: Sequence[dict[str, Any]], lines: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The stretches said off the record that reach into the lines picked from."""
+    if not lines:
+        return []
+    first, last = min(l["start"] for l in lines), max(l["end"] for l in lines)
+    return [o for o in secret if o["start"] < last and first < o["end"]]
+
+
+def _spans_told(chosen: dict[str, Any]) -> dict[str, Any]:
+    """What shorts.json says of a short an editor chose: who chose it, and its spans in the order seen."""
+    if not chosen.get("by"):
+        return {}
+    return {"by": chosen["by"], "spans": [{"start": s["start"], "end": s["end"], "sentences": [s["first"], s["last"]]}
+                                         for s in chosen["spans"]], "edited": chosen.get("told", [])}
 
 
 def _words(source: Path, words: Any) -> tuple[list[dict[str, Any]] | None, str | None]:
@@ -1066,11 +1126,16 @@ def _index(told: dict[str, Any]) -> str:
     out = [f"# Shorts from {Path(told['video']).name}", "",
            f"{len(told['shorts'])} shorts at {told['aspect']} ({told['size'][0]}x{told['size'][1]}), picked by "
            f"{told['picked_by']}.", ""]
+    out += [f"- {note}" for note in (told.get("editor") or {}).get("notes", [])]
+    if (told.get("editor") or {}).get("notes"):
+        out.append("")
     minutes = _clock
     for number, short in enumerate(told["shorts"], start=1):
+        spans = short.get("spans") or [short]
         out += [f"## {number}. {short['title']}", "",
                 f"- **File:** `{Path(short['file']).name}` ({short['seconds']:.0f} s, from "
-                f"{minutes(short['start'])} to {minutes(short['end'])})",
+                + ", cut to ".join(f"{minutes(s['start'])} to {minutes(s['end'])}" for s in spans) + ")"
+                + (f"; chosen by {short['by']}" if short.get("by") else ""),
                 f"- **Why:** {'; '.join(short['why'])}",
                 f"- **Speakers:** {', '.join(short['speakers'])}; framed {short['framed']}", "",
                 f"> {short['text']}", ""]
