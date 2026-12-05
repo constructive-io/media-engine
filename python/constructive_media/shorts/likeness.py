@@ -16,6 +16,9 @@ when it is like it by MATCH or more, or by NEAR_MATCH where they were a moment b
 is less like itself). Those faces are given one track, SUBJECT, so `shots.plan` follows them and nobody else; where
 they are out of view the whole picture is shown.
 
+In a take, a character with no `face:` has their face found by their voice (`voiced`): of the faces in their own lines,
+put together by likeness, the one whose mouth and head and hands move most while they talk. That face is the reference, and they are followed as with `face:`.
+
 The faces are found at the recording's own size (up to FULL_WIDTH), since a face across a stage in 4K is 3-5% of
 the picture's height and is missed in a smaller copy.
 """
@@ -23,6 +26,7 @@ the picture's height and is missed in a smaller copy.
 from __future__ import annotations
 
 import math
+import statistics
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
@@ -44,6 +48,13 @@ LEARN = 0.5
 FULL_WIDTH = 3840
 #: Looks a second: a big picture is slow to look at whole.
 RATE = 2.0
+#: A face is someone's by their voice (`voiced`) when it moves this many times more while they talk than any other
+#: face does ...
+VOICED = 1.3
+#: ... measured against its own while others talk too, when there are this many looks of that.
+CONTRAST = 6
+#: ... and when it is seen in this share of the looks while they talk, at least.
+SEEN = 0.3
 
 
 class LikenessError(RuntimeError):
@@ -202,3 +213,65 @@ def mark(looks: Sequence[Sequence[Any]], ref: Any, rate: float) -> int:
         if best is not None and best[0] <= NEAR_SHARE:
             best[1].track = SUBJECT
     return sum(1 for look in looks if any(getattr(f, "track", -1) == SUBJECT for f in look))
+
+
+def voiced(theirs: Sequence[Sequence[Any]], others: Sequence[Sequence[Any]] = ()) -> tuple[Any, str] | None:
+    """A character's face found by their voice, when no `face:` says which it is: the faces in `theirs` (looks while
+    they talk) and `others` (while someone else does) are put together by likeness, one person's looks as one, and
+    the one that moves most while they talk is theirs: their mouth, and their head and hands (a microphone can hide a
+    mouth, and a mouth seen twice a second is a rough measure; someone talking also moves as they talk). Each is
+    measured as the middle of its looks against the middle of everyone's, and, with enough looks while others talk
+    (CONTRAST), against the face's own while they do, so one who moves all the time is not taken for the one talking.
+    Theirs when it moves clearly the most (VOICED times the next). Its numbers, and in a few words why; None when no
+    face is clearly theirs."""
+    import numpy as np
+
+    groups: list[dict[str, Any]] = []
+    for side, looks in (("theirs", theirs), ("others", others)):
+        for n, look in enumerate(looks):
+            for face in look:
+                numbers = _numbers(face)
+                if numbers is None:
+                    continue
+                unit = _unit(numbers)
+                alike = [(float(np.dot(unit, _unit(g["sum"]))), g) for g in groups]
+                top = max(alike, key=lambda pair: pair[0], default=None)
+                if top is not None and top[0] >= MATCH:
+                    group = top[1]
+                    group["sum"] = group["sum"] + unit
+                else:
+                    group = {"sum": unit, "theirs": [], "others": [], "seen": set()}
+                    groups.append(group)
+                group[side].append(face)
+                if side == "theirs":
+                    group["seen"].add(n)
+    seen = [g for g in groups if len(g["seen"]) >= max(SEEN * len(theirs), 3)]
+    if not seen:
+        return None
+    measures = {"mouth": lambda f: getattr(f, "mouth", None) if getattr(f, "patch", None) is not None else None,
+                "head and hands": lambda f: getattr(f, "stir", None)}
+    scores = {id(g): 1.0 for g in seen}
+    used = []
+    for what, measure in measures.items():
+        talk = {}
+        for group in seen:
+            values = [v for v in map(measure, group["theirs"]) if v is not None]
+            if len(values) >= 3:
+                talk[id(group)] = float(statistics.median(values))
+        if len(talk) != len(seen) or not any(talk.values()):
+            continue
+        middle = float(statistics.median(talk.values())) or 1e-9
+        used.append(what)
+        for group in seen:
+            scores[id(group)] *= max(talk[id(group)], 1e-9) / middle
+            quiet = [v for v in map(measure, group["others"]) if v is not None]
+            if len(others) >= CONTRAST and len(quiet) >= 3:
+                scores[id(group)] *= max(talk[id(group)], 1e-9) / max(float(statistics.median(quiet)), 1e-9)
+    if not used:
+        return None
+    ranked = sorted(seen, key=lambda g: -scores[id(g)])
+    if len(ranked) > 1 and scores[id(ranked[0])] < VOICED * scores[id(ranked[1])]:
+        return None
+    best = ranked[0]
+    return _unit(best["sum"]), (f"the face whose {' and '.join(used)} moved most while they talked, seen in "
+                                f"{len(best['seen'])} of {len(theirs)} looks")

@@ -289,6 +289,17 @@ The render says, for each line, in how many looks they were seen. A `face:` that
 moment, a still with none, a seat with no shot of two or more people) is said in the notes, and they are followed as
 before.
 
+**In a take, with no `face:`.** A short cut from a take knows who says each line, and often which microphone they
+wore (`media wear`). So a character followed by name with no `face:` has their face found by their voice: their
+lines in the short (those heard through the microphone they wore, when there are any) are looked at, faces put
+together by likeness (one person, one group), and the face that moves most while they talk, clearly more than
+anyone else's, is theirs: its mouth, and its head and hands (a microphone can hide a mouth, and someone talking moves
+as they talk), each against everyone's, and against its own while others talk when the short has enough of that, so
+someone who fidgets throughout is not taken for them. That face is then followed by likeness, as one given by `face:` is, on whichever camera a line is
+seen through: on a wide shot of a four-person panel in 4K, the frame stays on them, zoomed in, where following by
+the faces framed the banner between two people. The render says where their face came from; when no face is clearly
+theirs (they say one line, or two mouths move alike), it says so and follows the faces as before. Give a `face:` then.
+
 ### Never half a face
 
 Framed shot by shot, a face beside the one the frame is on is never left cut at the frame's edge: the frame moves
@@ -633,7 +644,7 @@ How it is made, in one pass of ffmpeg:
   reached with its ease (`in-out` unless said). A key at a word falls when the word is said (above). The window is moved over the picture every frame (a `perspective` warp), so moves
   are smooth. `x` and `y` move the window by half its size per unit from whoever it follows, or across
   the room it has when it follows `centre`.
-- **Following someone by name** with `face:` on the character is by likeness to that face ([above](#following-one-person-by-their-face)). Without it, it needs the engine to tell whose face is whose: each voice matched to
+- **Following someone by name** with `face:` on the character is by likeness to that face ([above](#following-one-person-by-their-face)); in a take, without it, by likeness to the face their voice comes from (the same). Otherwise, it needs the engine to tell whose face is whose: each voice matched to
   the face whose mouth moves while it speaks, across all the lines of the short, so a listener can be
   followed too. That is `media reframe`'s matching; without it, a name is followed by the faces, and
   the render says so. Either way the frame is held for each shot ([Shot by shot](#shot-by-shot)), so it
