@@ -1,0 +1,6 @@
+@characters
+HOST: { persona: host }
+---
+HOST[start:1, end:2, source:intro.mp4]: Before the take, still a take's script.
+[source take:panel-01]
+HOST[start:3, end:4, source:intro.mp4]: A take's lines are the take's.

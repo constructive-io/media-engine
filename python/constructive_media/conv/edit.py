@@ -901,6 +901,9 @@ def _gather(scene: dict[str, Any], problem: Callable[[dict[str, Any], str], None
             problem({"type": "mark", "line": line, "kind": "face", "data": {}}, face)
         else:
             character["face"] = face
+    # A script cut from a take anywhere takes no line from a file of its own, wherever that line is.
+    take_script = any(item["type"] == "mark" and item["kind"] == "source" and "take" in item["data"]
+                      for item in scene["items"])
     for item in scene["items"]:
         if item["type"] == "mark" and item["kind"] == "source":
             take = "take" in item["data"]
@@ -954,7 +957,7 @@ def _gather(scene: dict[str, Any], problem: Callable[[dict[str, Any], str], None
                 if re.match(r"take:", said.strip(), re.IGNORECASE):
                     problem(item, f"`source:{said}` — a line's own source is a recording file; a take is the script's "
                                   "`[source take:NAME]`")
-                elif take:
+                elif take_script:
                     problem(item, f"`source:{said}` — a short is cut from a take or from recordings, not both: this "
                                   "script's lines are the take's")
                 elif o.get("start") is None or o.get("end") is None:

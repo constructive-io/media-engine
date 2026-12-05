@@ -1,0 +1,12 @@
+[
+  {
+    "line": 4,
+    "text": "HOST[start:1, end:2, source:intro.mp4]: Before the take, still a take's script.",
+    "message": "`source:intro.mp4` — a short is cut from a take or from recordings, not both: this script's lines are the take's"
+  },
+  {
+    "line": 6,
+    "text": "HOST[start:3, end:4, source:intro.mp4]: A take's lines are the take's.",
+    "message": "`source:intro.mp4` — a short is cut from a take or from recordings, not both: this script's lines are the take's"
+  }
+]

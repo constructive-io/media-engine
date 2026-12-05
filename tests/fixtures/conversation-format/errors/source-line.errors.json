@@ -8,10 +8,5 @@
     "line": 6,
     "text": "HOST[start:1, end:2, source:take:panel-02]: A take is a script's own source.",
     "message": "`source:take:panel-02` — a line's own source is a recording file; a take is the script's `[source take:NAME]`"
-  },
-  {
-    "line": 8,
-    "text": "HOST[start:3, end:4, source:intro.mp4]: A take's lines are the take's.",
-    "message": "`source:intro.mp4` — a short is cut from a take or from recordings, not both: this script's lines are the take's"
   }
 ]
