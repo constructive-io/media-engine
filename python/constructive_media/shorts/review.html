@@ -1,0 +1,258 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Cut review</title>
+<style>
+:root{--bg:#f7f7f5;--panel:#fff;--fg:#1b1b1a;--muted:#6b6b66;--line:#deded9;--accent:#2457c5;
+  --keep:#1f7a3a;--maybe:#9a6a00;--kill:#b3261e;--chip:#eeeee9;--warn:#9a4a00;--warnbg:#fdf0d8}
+@media (prefers-color-scheme:dark){:root{--bg:#121211;--panel:#1c1c1b;--fg:#ececea;--muted:#9a9a94;--line:#30302e;
+  --accent:#7ea2ff;--keep:#5fcf80;--maybe:#e3b341;--kill:#ff7a70;--chip:#2a2a28;--warn:#f0b35a;--warnbg:#33250d}}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.4 system-ui,-apple-system,sans-serif}
+body{padding:12px 16px calc(16px + env(safe-area-inset-bottom))}
+header{display:flex;gap:12px;align-items:baseline;flex-wrap:wrap;margin-bottom:10px}
+header h1{font-size:16px;margin:0;font-weight:600}
+.muted{color:var(--muted)}
+.bar{flex:1;min-width:120px;height:6px;background:var(--line);border-radius:3px;overflow:hidden;align-self:center}
+.bar i{display:block;height:100%;background:var(--accent);width:0}
+main{display:grid;grid-template-columns:minmax(0,420px) minmax(0,1fr);gap:16px;align-items:start}
+main.pairs{grid-template-columns:minmax(0,1fr)}
+.player{background:#000;border-radius:8px;overflow:hidden;display:flex;justify-content:center}
+.player video{width:100%;max-height:72vh;display:block;background:#000}
+.sheet{width:100%;border-radius:6px;display:block;margin-top:8px}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:12px}
+.title{font-size:18px;font-weight:650;margin:0 0 4px;overflow-wrap:anywhere}
+.meta{color:var(--muted);font-size:13px}
+.score{font-weight:650;color:var(--fg)}
+.tag{display:inline-block;font-size:12px;padding:0 6px;border-radius:3px;background:var(--chip);color:var(--muted);margin-right:4px}
+.check{display:inline-block;font-size:12px;padding:0 6px;border-radius:3px;background:var(--warnbg);color:var(--warn);margin:4px 4px 0 0}
+.why,.note{font-size:13px;color:var(--muted);margin-top:2px}
+.note{color:var(--warn)}
+.lines{margin-top:10px;max-height:34vh;overflow:auto;border-top:1px solid var(--line);padding-top:8px;font-size:14px}
+.lines p{margin:0 0 6px}.lines b{font-weight:600;color:var(--muted);font-size:12px;margin-right:4px}
+.lines .cut{color:var(--muted);font-size:12px;text-align:center}
+.answers{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+button{font:inherit;color:inherit;background:var(--chip);border:1px solid var(--line);border-radius:8px;padding:10px 14px;
+  cursor:pointer;min-height:44px;touch-action:manipulation}
+button:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+button.big{flex:1;font-weight:650;font-size:16px;min-width:0}
+button.keep{color:var(--keep);border-color:var(--keep)}button.maybe{color:var(--maybe);border-color:var(--maybe)}
+button.kill{color:var(--kill);border-color:var(--kill)}
+button.on{background:var(--fg);color:var(--bg);border-color:var(--fg)}
+button.keep.on{background:var(--keep);color:var(--bg)}button.maybe.on{background:var(--maybe);color:var(--bg)}
+button.kill.on{background:var(--kill);color:var(--bg)}
+.stars,.chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}
+.stars button{min-width:44px;padding:8px}
+.chips button{padding:6px 10px;min-height:36px;font-size:13px;border-radius:16px}
+input[type=text]{width:100%;margin-top:10px;font:inherit;padding:10px;border-radius:8px;border:1px solid var(--line);
+  background:var(--panel);color:var(--fg)}
+.nav{display:flex;gap:8px;margin-top:10px}
+.nav button{flex:1}
+.fix{margin-top:10px;font-size:12px;color:var(--muted);word-break:break-all}
+.fix code{background:var(--chip);padding:1px 4px;border-radius:3px}
+.keys{font-size:12px;color:var(--muted);margin-top:10px}
+kbd{font:12px ui-monospace,monospace;border:1px solid var(--line);border-radius:3px;padding:0 4px;background:var(--panel)}
+.side{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.side .panel{padding:8px}
+.side .title{font-size:15px}
+.side .player video{max-height:60vh}
+.side .lines{max-height:22vh}
+.side h2{margin:0 0 6px;font-size:13px;color:var(--muted);font-weight:600}
+.chosen{outline:3px solid var(--accent)}
+.stick{position:sticky;bottom:0;margin:0;padding:8px 0;background:var(--bg)}
+.stick button.big{background:var(--panel)}.stick button.big.on{background:var(--fg)}
+.toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--kill);color:#fff;padding:8px 14px;
+  border-radius:6px;display:none}
+.done{text-align:center;padding:40px 10px}
+@media (max-width:760px){body{padding-left:16px;padding-right:16px}main{grid-template-columns:minmax(0,1fr);gap:10px}
+  .player video{max-height:52vh}.sheet{display:none}.side{gap:6px}.side .player video{max-height:40vh}
+  .side .lines,.side .why,.side .note,.side .fix{display:none}.keys,kbd{display:none}button.big{padding:10px 6px}
+  .bar{flex-basis:100%;order:3}}
+</style>
+</head>
+<body>
+<header><h1 id="run">Cut review</h1><div class="bar"><i id="bar"></i></div>
+<span class="muted" id="count"></span></header>
+<main id="main"></main>
+<div class="toast" id="toast"></div>
+<script>
+const R = /*{{review}}*/null;
+const $ = (s, el = document) => el.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"})[c]);
+let at = 0, stars = null, reason = null;
+const given = {};             // what was answered here, by position: shown again when going back
+document.getElementById("run").textContent = R.mode === "pairs" ? `Which one? ${R.run}` : `Cut review: ${R.run}`;
+
+function lines(cut) {
+  return cut.lines.map(l => l.text === "[cut]" && !l.who ? `<p class="cut">[cut]</p>`
+    : `<p>${l.who ? `<b>${esc(l.who)}</b>` : ""}${esc(l.text)}</p>`).join("");
+}
+function about(cut) {
+  return `<div class="title">${esc(cut.title)}</div>
+  <div class="meta"><span class="score">${esc(cut.score)}</span> · #${esc(cut.rank)} · ${esc(Math.round(cut.seconds || 0))} s ·
+    ${esc(cut.source)}${cut.where ? " " + esc(cut.where) : ""}</div>
+  <div class="meta"><span class="tag">${esc(cut.aspect)}</span><span class="tag">${esc(cut.look)}</span>
+    <span class="tag">${esc(cut.kind)}</span><span class="tag">${esc(cut.id)}</span></div>
+  ${cut.reasons.map(r => `<div class="why">${esc(r)}</div>`).join("")}
+  ${cut.checks.map(c => `<span class="check">${esc(c)}</span>`).join("")}
+  ${cut.notes.map(n => `<div class="note">${esc(n)}</div>`).join("")}`;
+}
+function video(cut, auto) {
+  if (!cut.video) return `<div class="player"><p class="muted">no small copy of this cut</p></div>`;
+  return `<div class="player"><video src="${esc(cut.video)}" controls playsinline preload="auto" ${auto ? "autoplay" : ""}
+    ></video></div>`;
+}
+function fix(cut) {
+  return cut.conv ? `<div class="fix">fix it: open <code>${esc(cut.conv)}</code>
+    <button type="button" data-copy="${esc(cut.conv)}" style="min-height:28px;padding:2px 8px;font-size:12px">copy path</button>
+    then <code>media shorts render</code> it</div>` : "";
+}
+function extras() {
+  return `<div class="chips">${R.chips.map(c => `<button type="button" data-chip="${esc(c)}"
+      class="${reason === c ? "on" : ""}">${esc(c)}</button>`).join("")}</div>
+    <input type="text" id="note" placeholder="a note (n), Enter to leave it" autocomplete="off" enterkeyhint="done">`;
+}
+
+function show() {
+  const items = R.items, main = $("#main");
+  $("#count").textContent = `${Math.min(at + 1, items.length)} of ${items.length} · ${R.judged} judged in this run`;
+  $("#bar").style.width = `${items.length ? 100 * Object.keys(given).length / items.length : 0}%`;
+  if (at >= items.length) {
+    main.className = "";
+    main.innerHTML = `<div class="panel done" style="grid-column:1/-1"><div class="title">That is all of them.</div>
+      <p class="muted">${Object.keys(given).length} answered here, kept in verdicts.jsonl in the run's folder.
+      The numbers: <code>media shorts review FOLDER --report</code>.</p>
+      ${items.length ? `<button type="button" id="back">go back</button>` : ""}</div>`;
+    $("#back")?.addEventListener("click", () => go(-1));
+    return;
+  }
+  const was = given[at] || {};
+  stars = was.stars ?? null; reason = was.reason ?? null;
+  if (R.mode === "pairs") return showPair(items[at], was);
+  const cut = items[at];
+  main.className = "";
+  main.innerHTML = `<div>${video(cut, true)}${cut.sheet ? `<img class="sheet" src="${esc(cut.sheet)}" alt="three stills of the cut">` : ""}</div>
+  <div class="panel">${about(cut)}
+    <div class="answers">
+      <button type="button" class="big keep ${was.verdict === "keep" ? "on" : ""}" data-verdict="keep">Keep <kbd>k</kbd></button>
+      <button type="button" class="big maybe ${was.verdict === "maybe" ? "on" : ""}" data-verdict="maybe">Maybe <kbd>m</kbd></button>
+      <button type="button" class="big kill ${was.verdict === "kill" ? "on" : ""}" data-verdict="kill">Kill <kbd>x</kbd></button>
+    </div>
+    <div class="stars">${[1,2,3,4,5].map(n => `<button type="button" data-stars="${n}" class="${stars === n ? "on" : ""}">${"★".repeat(n)}</button>`).join("")}</div>
+    ${extras()}
+    <div class="nav"><button type="button" data-go="-1">← back <kbd>j</kbd></button><button type="button" data-go="1">skip → <kbd>l</kbd></button></div>
+    ${fix(cut)}
+    <div class="lines">${lines(cut)}</div>
+    <div class="keys"><kbd>k</kbd> keep · <kbd>m</kbd> maybe · <kbd>x</kbd> kill · <kbd>1</kbd>–<kbd>5</kbd> stars, then answer ·
+      <kbd>n</kbd> note · <kbd>space</kbd> play/pause · <kbd>r</kbd> from the start · <kbd>j</kbd>/<kbd>←</kbd> back · <kbd>l</kbd>/<kbd>→</kbd> skip</div>
+  </div>`;
+  $("#note").value = was.note || "";
+  preload(items[at + 1]);
+}
+
+function showPair(pair, was) {
+  const main = $("#main");
+  main.className = "pairs";
+  const side = (cut, key) => `<div class="panel ${was.chose === key ? "chosen" : ""}" data-side="${key}">
+    <h2>${key === "a" ? "A" : "B"} <kbd>${key}</kbd></h2>${video(cut, key === "a")}${about(cut)}${fix(cut)}<div class="lines">${lines(cut)}</div></div>`;
+  main.innerHTML = `<div class="side">${side(pair.a, "a")}${side(pair.b, "b")}</div>
+  <div class="answers stick">
+      <button type="button" class="big ${was.chose === "a" ? "on" : ""}" data-chose="a">A is better <kbd>a</kbd></button>
+      <button type="button" class="big ${was.chose === "same" ? "on" : ""}" data-chose="same">Same <kbd>s</kbd></button>
+      <button type="button" class="big ${was.chose === "b" ? "on" : ""}" data-chose="b">B is better <kbd>b</kbd></button>
+    </div>
+  <div class="panel">${extras()}
+    <div class="nav"><button type="button" data-go="-1">← back <kbd>j</kbd></button><button type="button" data-go="1">skip → <kbd>l</kbd></button></div>
+    <div class="keys"><kbd>a</kbd> / <kbd>b</kbd> the better one · <kbd>s</kbd> the same · <kbd>n</kbd> note ·
+      <kbd>space</kbd> play/pause · <kbd>j</kbd>/<kbd>←</kbd> back · <kbd>l</kbd>/<kbd>→</kbd> skip · A plays, then B</div></div>`;
+  $("#note").value = was.note || "";
+  const [va, vb] = main.querySelectorAll("video");
+  if (va && vb) {
+    va.addEventListener("ended", () => vb.play().catch(() => {}));
+    va.addEventListener("play", () => vb.pause());
+    vb.addEventListener("play", () => va.pause());
+  }
+}
+
+let ahead = null;
+function preload(cut) {
+  if (!cut || !cut.video) return;
+  ahead = ahead || Object.assign(document.createElement("video"), {preload: "auto", muted: true});
+  ahead.src = cut.video;
+}
+
+function go(step) { at = Math.max(0, Math.min(R.items.length, at + step)); show(); }
+
+function toast(text) {
+  const t = $("#toast"); t.textContent = text; t.style.display = "block";
+  clearTimeout(toast.timer); toast.timer = setTimeout(() => t.style.display = "none", 4000);
+}
+
+let sending = false;
+async function send(body, kept) {
+  if (sending) return;
+  sending = true;
+  const note = $("#note")?.value.trim() || null;
+  try {
+    const response = await fetch("/api/verdict", {method: "POST", headers: {"Content-Type": "application/json",
+      "X-Token": R.token}, body: JSON.stringify({...body, reason, note})});
+    const told = await response.json();
+    if (!response.ok) throw new Error(told.error || response.statusText);
+    R.judged = told.judged;
+    given[at] = {...kept, reason, note};
+    go(1);
+  } catch (error) {
+    toast(`not kept: ${error.message}`);
+  } finally { sending = false; }
+}
+function verdict(v) { const cut = R.items[at]; if (cut && R.mode !== "pairs") send({cut: cut.id, verdict: v, stars}, {verdict: v, stars}); }
+function chose(c) { const p = R.items[at]; if (p && R.mode === "pairs") send({pair: [p.a.id, p.b.id], chose: c}, {chose: c}); }
+function setStars(n) {
+  stars = stars === n ? null : n;
+  document.querySelectorAll("[data-stars]").forEach(b => b.classList.toggle("on", Number(b.dataset.stars) === stars));
+}
+function setChip(c) {
+  reason = reason === c ? null : c;
+  document.querySelectorAll("[data-chip]").forEach(b => b.classList.toggle("on", b.dataset.chip === reason));
+}
+
+document.addEventListener("click", event => {
+  const b = event.target.closest("button");
+  if (!b) return;
+  if (b.dataset.verdict) verdict(b.dataset.verdict);
+  else if (b.dataset.chose) chose(b.dataset.chose);
+  else if (b.dataset.stars) setStars(Number(b.dataset.stars));
+  else if (b.dataset.chip) setChip(b.dataset.chip);
+  else if (b.dataset.go) go(Number(b.dataset.go));
+  else if (b.dataset.copy) navigator.clipboard?.writeText(b.dataset.copy).then(() => b.textContent = "copied", () => toast(b.dataset.copy));
+});
+
+document.addEventListener("keydown", event => {
+  if (event.metaKey || event.ctrlKey || event.altKey) return;
+  const typing = event.target.matches?.("input, textarea");
+  if (typing) {
+    if (event.key === "Enter" || event.key === "Escape") event.target.blur();
+    return;
+  }
+  const key = event.key, v = document.querySelector("#main video");
+  const pairs = R.mode === "pairs";
+  if (!pairs && key === "k") verdict("keep");
+  else if (!pairs && key === "m") verdict("maybe");
+  else if (!pairs && key === "x") verdict("kill");
+  else if (!pairs && /^[1-5]$/.test(key)) setStars(Number(key));
+  else if (pairs && (key === "a" || key === "b" || key === "s")) chose(key === "s" ? "same" : key);
+  else if (key === "j" || key === "ArrowLeft") go(-1);
+  else if (key === "l" || key === "ArrowRight") go(1);
+  else if (key === "n") { event.preventDefault(); $("#note")?.focus(); }
+  else if (key === " " && v) { event.preventDefault(); const playing = [...document.querySelectorAll("#main video")].find(x => !x.paused);
+    playing ? playing.pause() : v.play().catch(() => {}); }
+  else if (key === "r" && v) { v.currentTime = 0; v.play().catch(() => {}); }
+  else return;
+});
+
+show();
+</script>
+</body>
+</html>
