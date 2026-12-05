@@ -5,6 +5,7 @@ HOST: { persona: host }
 [sound best at:3]
 [sound mix.wav at:soon]
 [sound mix.wav at:]
+[sound mix.wav at:--3]
 [source take:panel-01]
 [sound LAV1 at:12]
 [sound mix at:12]

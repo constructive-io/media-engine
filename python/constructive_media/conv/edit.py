@@ -182,9 +182,11 @@ def _seconds(value: str) -> float:
 def _signed_seconds(value: str) -> float:
     """Seconds or m:ss, with a minus before them for a moment before zero."""
     said = value.strip()
-    if said.startswith("-"):
-        return -_seconds(said[1:])
-    return _seconds(said[1:] if said.startswith("+") else said)
+    sign = -1 if said.startswith("-") else 1
+    rest = said[1:] if said[:1] in ("+", "-") else said
+    if rest.lstrip()[:1] in ("+", "-"):         # one sign at most: `--3` is no time
+        return math.nan
+    return sign * _seconds(rest)
 
 
 def _in_range(key: str, said: str, shown: str) -> float | str:

@@ -15,22 +15,27 @@
     "message": "`at:` — where the file starts on the recording's timeline: seconds or m:ss, e.g. `at:12.5`, or `at:-3` for a file started before it"
   },
   {
-    "line": 9,
+    "line": 8,
+    "text": "[sound mix.wav at:--3]",
+    "message": "`at:--3` — where the file starts on the recording's timeline: seconds or m:ss, e.g. `at:12.5`, or `at:-3` for a file started before it"
+  },
+  {
+    "line": 10,
     "text": "[sound LAV1 at:12]",
     "message": "`at:12` says where a file of sound starts on the take's timeline, as in `[sound mix.wav at:12.5]`; `LAV1` is read as a recording of the take: name a file of sound with its ending (`.wav`)"
   },
   {
-    "line": 10,
+    "line": 11,
     "text": "[sound mix at:12]",
     "message": "`at:12` says where a file of sound starts on the take's timeline, as in `[sound mix.wav at:12.5]`"
   },
   {
-    "line": 11,
+    "line": 12,
     "text": "[sound LAV1 under:-12 at:1]",
     "message": "`under:-12` plays the take's own sound under a file of sound, as in `[sound mix.wav under:-14]`; `LAV1` is read as a recording of the take: name a file of sound with its ending (`.wav`)"
   },
   {
-    "line": 11,
+    "line": 12,
     "text": "[sound LAV1 under:-12 at:1]",
     "message": "`at:1` says where a file of sound starts on the take's timeline, as in `[sound mix.wav at:12.5]`; `LAV1` is read as a recording of the take: name a file of sound with its ending (`.wav`)"
   }
