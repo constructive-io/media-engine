@@ -43,13 +43,13 @@ from __future__ import annotations
 
 import json
 import os
-import tempfile
 from pathlib import Path
 from typing import Any
 
 from .. import ffmpeg, gpu
 from ..settings import Settings
 from . import GenerateError, Request
+from .. import scratch
 
 DEFAULT_MODEL = "Wan-AI/Wan2.1-T2V-1.3B-Diffusers"
 #: The size Wan's smallest model was trained at. Sides are multiples of 16.
@@ -203,7 +203,7 @@ def written(frames: Any, fps: int, target: Path) -> Path:
 
     _, height, width, _ = frames.shape
     target.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(prefix="frames-") as folder:
+    with scratch.folder("frames") as folder:
         raw = Path(folder) / "frames.rgb"
         with open(raw, "wb") as file:
             for frame in frames:

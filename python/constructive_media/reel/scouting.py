@@ -47,12 +47,12 @@ import json
 import math
 import os
 import statistics
-import tempfile
 from collections.abc import Callable, Iterator, Sequence
 from pathlib import Path
 from typing import Any
 
 from .. import ffmpeg
+from .. import scratch
 
 #: The endings of video files a folder is scouted for.
 VIDEOS = {".mp4", ".mov", ".m4v", ".mkv", ".avi", ".mts", ".webm"}
@@ -253,7 +253,7 @@ def faces_of(finder: Any, picture: Any) -> list[Any]:
     try:
         if hasattr(finder, "faces"):
             return list(finder.faces(picture))
-        with tempfile.TemporaryDirectory(prefix="reel-faces-") as work:
+        with scratch.folder("reel-faces") as work:
             held = Path(work) / "frame.png"
             picture.save(held)
             return list(finder.find([held])[0])

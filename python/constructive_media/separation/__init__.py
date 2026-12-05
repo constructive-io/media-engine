@@ -28,13 +28,13 @@ from __future__ import annotations
 
 import re
 import shutil
-import tempfile
 import time
 from pathlib import Path
 from typing import Any, Protocol, runtime_checkable
 
 from .. import adapters
 from ..settings import Settings
+from .. import scratch
 
 #: The part every separator writes, and the name of everything else when it is kept as one.
 VOICE = "voice"
@@ -99,7 +99,7 @@ def apart(
     does = separator if separator is not None else globals()["separator"](adapter, settings=settings)
     whole = mix.loudness(pcm.read(source, stereo=False))
     parts: list[dict[str, Any]] = []
-    with tempfile.TemporaryDirectory(prefix="separate-") as work:
+    with scratch.folder("separate", settings=settings) as work:
         began = time.perf_counter()
         made = does.separate(source, Path(work))
         took = time.perf_counter() - began

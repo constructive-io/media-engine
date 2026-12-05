@@ -55,7 +55,6 @@ from __future__ import annotations
 import json
 import shutil
 import subprocess
-import tempfile
 import time
 import zipfile
 from dataclasses import dataclass
@@ -63,7 +62,7 @@ from datetime import date
 from pathlib import Path
 from typing import Any
 
-from .. import gpu
+from .. import gpu, scratch
 from ..settings import Settings
 from . import GenerateError
 from . import mflux as painted
@@ -227,7 +226,7 @@ def train(
         return taught
 
     target.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(prefix=f"teach-{name}-", dir=target.parent) as place:
+    with scratch.folder(f"teach-{name}", settings=settings) as place:
         work = Path(place)
         data = work / "photographs"
         data.mkdir()

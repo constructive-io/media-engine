@@ -20,6 +20,10 @@ lives, or which adapter to use, asks for a `Settings`.
 | `CONSTRUCTIVE_MEDIA_LIBRARY_INDEX`    | Where libraries are found by name: folders or git addresses, with commas between; `none` for nowhere | `constructive-io/media-engine-libraries` |
 | `CONSTRUCTIVE_MEDIA_BOILERPLATES`     | Where `media init` finds what a project starts from: a folder or a git address | `constructive-io/media-engine-boilerplates` |
 | `CONSTRUCTIVE_MEDIA_HEARINGS`         | `off` to keep no hearing, so every recording is heard every time (`transcription.hearings`) | kept |
+| `CONSTRUCTIVE_MEDIA_SCRATCH_DIR`      | Where temporary folders are made, each named for its process (`scratch`) | `constructive-media` in the system's temporary folder (`constructive-media-UID` in a shared one, as `/tmp`) |
+| `CONSTRUCTIVE_MEDIA_SCRATCH_KEEP`     | `on` to leave every temporary folder where it is, to look into | off |
+| `CONSTRUCTIVE_MEDIA_WORK_CAP_GB`      | How big each trimmed cache in the work folder may grow, in GB; `off` for no limit (`tidy`) | `20` |
+| `CONSTRUCTIVE_MEDIA_WORK_CAP_<KIND>_GB` | The same for one cache, such as `WORK_CAP_PROXIES_GB` | `WORK_CAP_GB` |
 
 Without a database URL the standard `PGHOST`, `PGPORT`, `PGUSER`, `PGPASSWORD`
 and `PGDATABASE` are used, and the database is called `media`.
@@ -27,11 +31,16 @@ and `PGDATABASE` are used, and the database is called `media`.
 
 from __future__ import annotations
 
+import math
 import os
+import re
+import stat
+import tempfile
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from types import MappingProxyType
+from typing import Any
 from urllib.parse import unquote, urlsplit
 
 ENV_PREFIX = "CONSTRUCTIVE_MEDIA_"
@@ -46,6 +55,38 @@ DEFAULT_DATABASE = "media"
 DEFAULT_INDEX = "constructive-io/media-engine-libraries"
 #: Where `media init` finds its templates when it is not told.
 DEFAULT_BOILERPLATES = "constructive-io/media-engine-boilerplates"
+#: The folder in the system's temporary folder that every temporary folder is made in, unless told otherwise.
+SCRATCH_NAME = "constructive-media"
+#: How big each trimmed cache in the work folder may grow, in GB, unless told otherwise.
+DEFAULT_WORK_CAP_GB = 20.0
+_CAP = ENV_PREFIX + "WORK_CAP_"
+_OFF = ("off", "no", "none", "0", "false")
+
+
+def default_scratch() -> Path:
+    """`constructive-media` in the system's temporary folder; in one every user shares (`/tmp`, with its sticky
+    bit), `constructive-media-UID`, so one user's folder is never in another's way."""
+    temp = Path(tempfile.gettempdir())
+    try:
+        shared = bool(temp.stat().st_mode & stat.S_ISVTX) and hasattr(os, "getuid")
+    except OSError:
+        shared = False
+    return temp / (f"{SCRATCH_NAME}-{os.getuid()}" if shared else SCRATCH_NAME)
+
+
+def _gb(name: str, raw: str | None, default: float | None) -> float | None:
+    """A size in GB as it was written, None for no limit (`off`), or the default when nothing was written."""
+    if raw is None or not raw.strip():
+        return default
+    if raw.strip().lower() in ("off", "none", "no"):
+        return None
+    try:
+        gb = float(raw)
+    except ValueError:
+        raise SettingsError(f"{name} is a size in GB, or off; {raw!r} is neither") from None
+    if not math.isfinite(gb) or gb < 0 or gb > 1 << 30:
+        raise SettingsError(f"{name} is a size in GB, or off; {raw!r} is neither")
+    return gb
 
 
 class SettingsError(ValueError):
@@ -121,6 +162,14 @@ class Settings:
     #: Whether each recording heard is kept, by its content, so it is never heard twice (`transcription.hearings`).
     #: Settings made by hand keep none unless told; those read from the environment do, unless it says `off`.
     hearings: bool = False
+    #: Where temporary folders are made (`scratch`); None for `constructive-media` in the system's temporary folder.
+    scratch_dir: Path | None = None
+    #: Leave every temporary folder where it is, to look into, instead of removing it.
+    scratch_keep: bool = False
+    #: How big each trimmed cache in the work folder may grow, in GB (`tidy`); None for no limit.
+    work_cap_gb: float | None = DEFAULT_WORK_CAP_GB
+    #: The same for one cache by name (`proxies`), where it differs.
+    work_caps: Mapping[str, float | None] = field(default_factory=_frozen)
 
     @classmethod
     def from_env(cls, env: Mapping[str, str] | None = None) -> Settings:
@@ -160,8 +209,42 @@ class Settings:
             indexes=indexes,
             boilerplates=value("BOILERPLATES") or DEFAULT_BOILERPLATES,
             readers=tuple(one.strip() for one in (value("READERS") or "").split(",") if one.strip()),
-            hearings=(value("HEARINGS") or "on").strip().lower() not in ("off", "no", "none", "0", "false"),
+            hearings=(value("HEARINGS") or "on").strip().lower() not in _OFF,
+            **cls._scratch(env),
+            work_cap_gb=_gb(_CAP + "GB", value("WORK_CAP_GB"), DEFAULT_WORK_CAP_GB),
+            work_caps=MappingProxyType({
+                key[len(_CAP):-len("_GB")].lower(): _gb(key, raw, None)
+                for key, raw in env.items()
+                if key.startswith(_CAP) and key.endswith("_GB") and len(key) > len(_CAP + "_GB") and raw.strip()
+            }),
         )
+
+    @staticmethod
+    def _scratch(env: Mapping[str, str]) -> dict[str, Any]:
+        raw = env.get(ENV_PREFIX + "SCRATCH_DIR") or None
+        if raw and re.search(r"[\s'\"\\]", raw):
+            # Programs the engine runs are handed paths in it inside their own command lines.
+            raise SettingsError(f"{ENV_PREFIX}SCRATCH_DIR names a folder with no spaces, quotes or backslashes: {raw!r}")
+        keep = (env.get(ENV_PREFIX + "SCRATCH_KEEP") or "off").strip().lower() not in _OFF
+        return {"scratch_dir": Path(raw).expanduser() if raw else default_scratch(), "scratch_keep": keep}
+
+    @classmethod
+    def for_scratch(cls, env: Mapping[str, str] | None = None) -> Settings:
+        """Settings with only where temporary folders go read from `env`: for the scratch folder, when another
+        setting is wrong and the command that reads it is the one to say so."""
+        env = os.environ if env is None else env
+        home = Path(DEFAULT_HOME).expanduser()
+        return cls(home=home, work_dir=home / "work", models_dir=home / "models", **cls._scratch(env))
+
+    @property
+    def scratch(self) -> Path:
+        """The folder every temporary folder is made in."""
+        return self.scratch_dir or default_scratch()
+
+    def cap(self, kind: str) -> int | None:
+        """How many bytes the work folder's `kind` cache may hold, or None for no limit."""
+        gb = self.work_caps[kind] if kind in self.work_caps else self.work_cap_gb
+        return None if gb is None else int(gb * (1 << 30))
 
     def adapter(self, slot: str) -> str | None:
         """The adapter chosen for `slot`, or None to use the slot's default."""

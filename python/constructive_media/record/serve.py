@@ -25,7 +25,6 @@ from __future__ import annotations
 import json
 import re
 import sys
-import tempfile
 import threading
 from datetime import datetime, timezone
 from http import HTTPStatus
@@ -35,6 +34,7 @@ from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
 from . import RecordError
+from .. import scratch
 
 PAGE = Path(__file__).resolve().parent / "page"
 NAME = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
@@ -216,7 +216,7 @@ class Recorder:
                 from ..settings import Settings
 
                 self._synthesizer = speech.synthesizer(settings=Settings.from_env())
-            with tempfile.TemporaryDirectory(prefix="record-") as folder:
+            with scratch.folder("record") as folder:
                 try:
                     out = self._synthesizer.say(words, Path(folder) / "said.wav", voice=voice, seed=seed)
                 except speech.SpeechError as error:

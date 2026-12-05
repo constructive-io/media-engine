@@ -31,13 +31,11 @@ from __future__ import annotations
 
 import math
 import os
-import shutil
-import tempfile
 from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any
 
-from .. import ffmpeg
+from .. import ffmpeg, scratch
 from . import beats as heard
 from .script import Reel, Shot, clock
 
@@ -521,7 +519,7 @@ def render(reel: Reel, target: str | Path, *, beside: str | Path | None = None, 
     for written in (target, target.with_name(target.stem + ".small.mp4")):
         if written.resolve() in sources:
             raise ReelError(f"{written} is one of the reel's own clips or its music: write the reel somewhere else")
-    work = Path(tempfile.mkdtemp(prefix="reel-"))
+    work = scratch.make("reel")
     try:
         parts = []
         # Each shot ends on the frame nearest where its beat falls, so the cuts stay on the beat.
@@ -568,7 +566,7 @@ def render(reel: Reel, target: str | Path, *, beside: str | Path | None = None, 
             made["preview"] = str(small)
         return made
     finally:
-        shutil.rmtree(work, ignore_errors=True)
+        scratch.release(work)
 
 
 #: How a shot is encoded before the shots are joined (near lossless), and the reel once they are. Every shot

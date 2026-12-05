@@ -86,7 +86,8 @@ def evict(path: str | Path, *, runner: list[str] | None = None) -> tuple[bool, s
     not. Only for a file the caller brought down itself, that was kept only in the cloud before: one that was
     already here is the person's to keep. Anywhere it cannot be done it does nothing and says why."""
     import subprocess
-    import tempfile
+
+    from . import scratch
 
     if runner is None:
         runner, why = evicting()
@@ -96,7 +97,7 @@ def evict(path: str | Path, *, runner: list[str] | None = None) -> tuple[bool, s
     if not target.is_file():
         return False, f"{target} is not a file"
     try:
-        with tempfile.TemporaryDirectory(prefix="evict-") as folder:
+        with scratch.folder("evict") as folder:
             script = Path(folder) / "evict.swift"
             script.write_text(EVICT, encoding="utf-8")
             done = subprocess.run([*runner, str(script), str(target)], capture_output=True, text=True,

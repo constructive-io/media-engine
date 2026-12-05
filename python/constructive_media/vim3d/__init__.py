@@ -46,7 +46,6 @@ from __future__ import annotations
 import json
 import shutil
 import subprocess
-import tempfile
 import time
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
@@ -56,6 +55,7 @@ from .. import ffmpeg, render
 from ..render import Limits, Rendered, RenderError, RenderJob
 from ..settings import Settings
 from ..visuals import VisualsError
+from .. import scratch
 
 VISUALS_SETTING = "CONSTRUCTIVE_MEDIA_EXTRA_VISUALS"
 #: The scene drawn when none is given.
@@ -97,7 +97,7 @@ def abilities(program: Path) -> dict[str, bool]:
     except subprocess.TimeoutExpired:
         pass
     if able["check"]:
-        with tempfile.TemporaryDirectory(prefix="vim3d-able-") as work:
+        with scratch.folder("vim3d-able") as work:
             probe, written = Path(work) / "probe.vim3d", Path(work) / "probe.json"
             probe.write_text(f"add geo\nexport {written} 1 quit\n", encoding="utf-8")
             try:
@@ -176,7 +176,7 @@ class Vim3D:
             raise VisualsError("every channel is to have the same number of values, and more than none")
         count = frames.pop()
         drawn = Path(scene).expanduser() if scene is not None else STAGE
-        with tempfile.TemporaryDirectory(prefix="vim3d-") as work:
+        with scratch.folder("vim3d", settings=self._settings) as work:
             try:
                 program = self.binary()
                 shots = self._record(program, drawn, channels, Path(work), count, width, height,
@@ -203,7 +203,7 @@ class Vim3D:
                                        f"{self.limits.frames} it may draw in a job")
         if first:
             notes.append(f"Vim3D plays a scene from frame 0, so frames 0 to {first - 1} were drawn and not kept")
-        with tempfile.TemporaryDirectory(prefix="vim3d-") as work:
+        with scratch.folder("vim3d", settings=self._settings) as work:
             began = time.perf_counter()
             try:
                 program = self.binary(self.render_options()["binary"])
@@ -236,7 +236,7 @@ class Vim3D:
             raise RenderError("limit", f"Vim3D steps every frame from 0, and {last + 1} is more than the "
                                        f"{self.limits.frames} it may in a job")
         lux = self.render_options()["lux"] or gltf.LUX
-        with tempfile.TemporaryDirectory(prefix="vim3d-") as work:
+        with scratch.folder("vim3d", settings=self._settings) as work:
             folder = Path(work)
             written = folder / "export.json"
             try:

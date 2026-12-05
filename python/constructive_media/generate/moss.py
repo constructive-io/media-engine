@@ -137,6 +137,7 @@ class Moss:
         self.check(request)
         target = Path(target)
         target.parent.mkdir(parents=True, exist_ok=True)
+        # Beside the target, not in scratch: what is made there is moved onto it, which needs the same disk.
         with tempfile.TemporaryDirectory(prefix="sound-", dir=target.parent) as folder:
             out = Path(folder) / f"sound{target.suffix}"
             command = self.command(request, out)

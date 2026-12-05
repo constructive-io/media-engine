@@ -10,7 +10,7 @@ from fractions import Fraction
 from pathlib import Path
 from unittest import mock
 
-from constructive_media import derive, ffmpeg, ingest
+from constructive_media import derive, ffmpeg, ingest, scratch
 from constructive_media.edit import EditError, render, timelines
 from constructive_media.edit.render import Batch, Loudness, Plan, Recording, Stretch
 from constructive_media.edit.timelines import Clip
@@ -383,9 +383,9 @@ class BuildTest(Media):
 
     def build(self, made, name="out.mp4", **options):
         out = self.root / self._testMethodName / name
-        encoder = render.build(made, out, self.root / "work", **options)
+        encoder = render.build(made, out, **options)
         self.assertIn(encoder, ffmpeg.h264_candidates())
-        self.assertEqual(list((self.root / "work").iterdir()), [], "nothing is left behind in the work folder")
+        self.assertEqual(list(scratch.root().glob(f"{os.getpid()}-render-*")), [], "nothing is left behind")
         return out
 
     def test_a_cutaway_changes_the_picture_and_leaves_the_sound_alone(self):

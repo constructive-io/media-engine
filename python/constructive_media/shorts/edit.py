@@ -76,7 +76,6 @@ import math
 import os
 import re
 import statistics
-import tempfile
 from collections.abc import Callable, Sequence
 from fractions import Fraction
 from pathlib import Path
@@ -84,6 +83,7 @@ from typing import Any
 
 from .. import ffmpeg
 from ..settings import Settings
+from .. import scratch
 
 #: Two lines that follow each other in the recording, with no join written between them, play through a
 #: pause up to this long; `[cut]` between them cuts it out.
@@ -985,7 +985,7 @@ def _paths(source: Path, clip: dict[str, Any], wanted: set[str], picture: tuple[
                 out[how] = framed
     if "group" in rest or any(w not in out for w in wanted):
         share = window[0] / picture[0]
-        with tempfile.TemporaryDirectory(prefix="shorts-edit-") as work:
+        with scratch.folder("shorts-edit", settings=settings) as work:
             try:
                 looked = _looked(source, {"start": clip["a"], "end": max(clip["b"], clip["a"] + 1.0)}, finder,
                                  Path(work))
@@ -1396,7 +1396,7 @@ def render(script: str | Path, target: str | Path, *, video: str | Path | None =
         notes.append(f"{who}: their face found by their voice ({why}, in {len(theirs)} of their lines{heard_through})")
         return True
 
-    with tempfile.TemporaryDirectory(prefix="shorts-edit-") as work:
+    with scratch.folder("shorts-edit", settings=settings) as work:
         sounds = _sounds(made, Path(work), notes, progress)
         for k, clip in enumerate(clips):
             file, offset = clip["seen"]["file"], clip["seen"]["offset"]

@@ -87,9 +87,9 @@ def faces_in(finder: Any, picture: Any) -> list[Any]:
     """The faces a finder sees in one picture, with their numbers."""
     if hasattr(finder, "faces"):
         return list(finder.faces(picture))
-    import tempfile
+    from .. import scratch
 
-    with tempfile.TemporaryDirectory(prefix="likeness-") as work:
+    with scratch.folder("likeness") as work:
         held = Path(work) / "frame.png"
         picture.save(held)
         return list(finder.find([held])[0])
