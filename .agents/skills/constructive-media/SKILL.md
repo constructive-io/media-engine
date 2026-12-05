@@ -954,6 +954,8 @@ media shorts talk.mp4 out/ --aspect original --longest 90
 media shorts take:panel-01 out/ --from 180 --to 340   # only that stretch, in take time
 media shorts sentences take:panel-01 --from 180 --to 340   # the numbered sentences, to edit yourself
 media shorts run plan.toml                            # many cuts, unattended, until its budget is spent
+media shorts review out/                              # go through a run's cuts: k keep, m maybe, x kill
+media shorts review out/ --report                     # the keep rate of the top, by source, aspect, look
 ```
 
 - **Edited by a local model, when one is set:** with the text slot set
@@ -1041,6 +1043,18 @@ media shorts run plan.toml                            # many cuts, unattended, u
   what it would draw. `[run] encoder = "auto"` and `hardware = true` (also
   `media shorts render --encoder auto --hardware`) encode and decode on the
   machine's video hardware, falling back to software.
+- **Reviewing a run (`media shorts review FOLDER`):** a page on 127.0.0.1:8793
+  (`--host 0.0.0.0` for a phone on the network) plays one cut at a time with its
+  title, score, source, notes and script lines. `k`/`m`/`x` keep, maybe, kill and
+  go on; `1`–`5` stars, one reason chip (the run's `chips.txt`, or a default
+  list) and `n` a note come before it; `j`/`l` back and skip. It shows 60 not yet
+  judged (`--count`): half the top, a quarter where the score is least sure, a
+  quarter at random, spread across sources and looks; `--all` walks every one,
+  `--pairs` asks which of two cuts of one recording is better. Each answer is a
+  line in `verdicts.jsonl` in the run's folder, with the cut's source, fingerprint,
+  spans and variations. `--report` prints the keep rate of the top 30, by sample,
+  source, aspect and look, the reasons, and whether the higher score won pairs.
+  Hand the person the review; never answer for them.
 - **Read `index.md`** in the folder: each short's title, times and why it was
   picked. Watch a short before calling it good: counting finds lively stretches,
   not always the best ones.

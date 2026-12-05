@@ -22,12 +22,13 @@ def register(commands: argparse._SubParsersAction) -> None:
     command.add_argument("video", help="the recording to cut from; `take:NAME`, a take's cameras and microphones "
                          "(as `media takes` lists them); `render`, to make a short from its script; `frame`, to "
                          "write a short's framing into its script, shot by shot; `sentences`, to print the "
-                         "numbered sentences an editor chooses from; or `run`, to make many cuts unattended from a "
-                         "plan (PLAN.toml)")
+                         "numbered sentences an editor chooses from; `run`, to make many cuts unattended from a "
+                         "plan (PLAN.toml); or `review`, to go through a run's cuts on a page and keep what you say "
+                         "of each")
     command.add_argument("folder", help="where the shorts, shorts.json and index.md go; with `render`, a short's "
                          ".conv, or a folder of them; with `frame`, a short's .conv; with `sentences`, the "
                          "recording or `take:NAME`; with `run`, the plan (.toml), then where its cuts go (default: "
-                         "the plan's `folder`, else beside it)")
+                         "the plan's `folder`, else beside it); with `review`, the folder a run made")
     command.add_argument("more", nargs="*", metavar="target", help="with `render`: the video to write, as in "
                          "`media shorts render short-01.conv short-01.mp4`; or more scripts and folders, each made "
                          "beside its script (short-01.conv makes short-01.mp4)")
@@ -35,7 +36,8 @@ def register(commands: argparse._SubParsersAction) -> None:
                          "of the script's [source]")
     command.add_argument("--script", metavar="FILE", help="its script (.conv), as media transcript writes; made and "
                          "kept as script.conv in the folder when not given")
-    command.add_argument("--count", type=int, default=3, help="how many shorts (default: 3)")
+    command.add_argument("--count", type=int, default=None, help="how many shorts (default: 3); with `review`, how "
+                         "many cuts (60) or pairs (30) to show")
     command.add_argument("--aspect", choices=list(ASPECTS), default="9:16",
                          help="9:16 for TikTok, Reels and Shorts; 1:1; 4:5; or original (default: 9:16)")
     command.add_argument("--shortest", type=float, default=25.0, help="the shortest a short may be, in seconds (25)")
@@ -67,7 +69,15 @@ def register(commands: argparse._SubParsersAction) -> None:
     command.add_argument("--preview", action="store_true", help="with `render`: also a small copy of each short, "
                          "540 wide, beside it as SHORT.small.mp4, to send to a phone")
     command.add_argument("--all", dest="every", action="store_true", help="with `frame`: frame the lines framed by "
-                         "hand too (their zoom:, offset:, follow:)")
+                         "hand too (their zoom:, offset:, follow:); with `review`, every cut not judged yet, best "
+                         "first, in place of a sample")
+    command.add_argument("--pairs", action="store_true", help="with `review`: two cuts of the same recording side by "
+                         "side, to say which is better")
+    command.add_argument("--report", action="store_true", help="with `review`: print what was said of the run's "
+                         "cuts (the keep rate of the top, by source, aspect and look; the reasons) and serve nothing")
+    command.add_argument("--host", default="127.0.0.1", help="with `review`: where to listen (127.0.0.1, this "
+                         "machine only; 0.0.0.0 lets a phone on the same network in)")
+    command.add_argument("--port", type=int, default=None, help="with `review`: the page's port (8793)")
     command.add_argument("--from", dest="start", type=float, metavar="SECONDS", help="pick only from what is "
                          "said after this (take time, for a take)")
     command.add_argument("--to", dest="end", type=float, metavar="SECONDS", help="pick only from what is said "
@@ -112,6 +122,10 @@ def run_shorts(arguments: argparse.Namespace) -> int | None:
         return run_sentences(arguments)
     if arguments.video == "run":
         return run_plan(arguments)
+    if arguments.video == "review":
+        return run_review(arguments)
+    if arguments.count is None:
+        arguments.count = 3
     if arguments.more:
         raise shorts.ShortsError("media shorts takes a recording and a folder; to make a short from its script, "
                                  "`media shorts render SHORT.conv OUT.mp4`")
@@ -193,7 +207,7 @@ def run_plan(arguments: argparse.Namespace) -> int:
         told = run.one(run.load(arguments.folder, folder), arguments.one)
         return 0 if told.get("status") == "done" else 1
     if arguments.dry:
-        jobs = run.dry(arguments.folder, folder, count=arguments.count)
+        jobs = run.dry(arguments.folder, folder, count=arguments.count if arguments.count is not None else 3)
         if arguments.json:
             print(json.dumps(jobs, indent=2, ensure_ascii=False))
             return 0
@@ -213,6 +227,36 @@ def run_plan(arguments: argparse.Namespace) -> int:
         print(json.dumps(told, indent=2, ensure_ascii=False))
     else:
         print(f"{told['made']} cuts made ({told['why']}); {told['page']} shows them, best first")
+    return 0
+
+
+def run_review(arguments: argparse.Namespace) -> int:
+    """`media shorts review RUN`: a run's cuts on a page, one at a time, each answer kept in its verdicts.jsonl;
+    with --report, the numbers of what was said."""
+    from ..shorts import review
+
+    if arguments.more:
+        raise review.ReviewError("media shorts review takes the folder a run made: `media shorts review out/`")
+    if arguments.report:
+        told = review.report(arguments.folder)
+        print(json.dumps(told, indent=2, ensure_ascii=False) if arguments.json else "\n".join(review.report_lines(told)))
+        return 0
+    count = arguments.count if arguments.count is not None else review.PAIRS if arguments.pairs else review.COUNT
+    if arguments.every and arguments.pairs:
+        raise review.ReviewError("--all walks every cut; --pairs shows them two at a time: one or the other")
+    served = review.Review(arguments.folder, count=count, whole=arguments.every, paired=arguments.pairs,
+                           host=arguments.host, port=arguments.port if arguments.port is not None else review.PORT)
+    what = "pairs" if arguments.pairs else "cuts"
+    print(f"{len(served.queue)} {what} to go through, of {len(served.every)} made ({len(served.answered)} judged "
+          f"before); answers go to {served.folder / review.VERDICTS}")
+    print(f"serving {served.address}" + (f", and {near} on this network" if (near := served.nearby()) else "")
+          + " (Ctrl-C to stop)", flush=True)
+    try:
+        served.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        served.close()
     return 0
 
 

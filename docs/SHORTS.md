@@ -934,6 +934,49 @@ What it does:
   to framing and captions; either falls back to libx264 in software, with a note. `media shorts render
   --encoder auto --hardware` does the same for one short.
 
+### Going through the cuts: `media shorts review`
+
+A run makes more cuts than anyone can watch. `media shorts review out/` serves a page over the run's folder
+(on this machine, port 8793) to go through them fast, and keeps what you say of each:
+
+```sh
+media shorts review out/                    # 60 cuts not judged yet: 30 from the top, 15 unsure, 15 at random
+media shorts review out/ --count 20         # fewer
+media shorts review out/ --all              # every cut not judged yet, best first
+media shorts review out/ --pairs            # two cuts of one recording side by side: which one?
+media shorts review out/ --host 0.0.0.0     # a phone on the same network can open it too
+media shorts review out/ --report           # the numbers, and nothing served (--json for all of them)
+```
+
+- **One cut at a time.** Its small copy plays, beside its title, score and rank, where it came from (source and
+  spans), its shape, look and kind, the editor's rating and reasons, the engine's checks and warnings, the lines
+  its script says, and the path of its script, to open and fix by hand (`media shorts render` makes it again).
+- **Keys, or taps.** `k` keep, `m` maybe, `x` kill: the answer is kept and the next cut plays. Before it,
+  `1`–`5` give it stars, one reason may be tapped, and `n` writes a note (Enter leaves the note). `j`/`←` goes
+  back (answering again counts the new answer), `l`/`→` skips, space plays and pauses, `r` starts it again. In
+  pairs, `a` or `b` is the better one, `s` the same; A plays, then B.
+- **Which cuts.** Half from the top of the score, a quarter where the score is least sure (nearest the run's
+  middle score), a quarter at random: each part spread so no source, and no shape and look, gives more than
+  twice its share, and shown mixed, so the order says nothing of the score. A cut judged before is not shown
+  again. Pairs are of the same recording, those sharing the most of their time first (the same moment cut two
+  ways), each cut in one pair at most.
+- **The reasons.** `chips.txt` in the run's folder, one a line, when there is one; otherwise dull, weak opening,
+  bad ending, cut mid-word, face cut off, captions wrong, too long, too short, repeats another, wrong look, audio
+  bad, needs someone's OK, confidential, great hook, would post this.
+- **Where the answers go.** `verdicts.jsonl` in the run's folder, a line for each answer, never changed after:
+  the cut, the answer (`keep`, `maybe`, `kill`; for a pair, `a`, `b` or `same` and the winner), stars, reason,
+  note and when; and what made the cut, so the answers stand on their own: its rank and score then, the part of
+  the sample it was shown from, its source, the recording and its fingerprint (as `media heard` keys it, when the
+  file is on this disk), its spans and the stretch read, its length, shape and look, and its variations from
+  jobs.json (with the editor and its rating). A cut counts by its last answer.
+- **The numbers (`--report`).** How many judged, of how many; the keep rate of the top 30 by score (the number
+  that matters: it should rise as the picking gets better); the keep rate of each part of the sample, and by
+  source, shape and look; how often each reason was given; the stars on keeps; the average score of what was
+  kept and killed; and in pairs, how often the higher score won.
+- **Who can reach it.** Only this machine by default. With `--host 0.0.0.0` anyone on the network can watch the
+  cuts; an answer is kept only from the page the server gave (it carries a token), and only when the page was
+  reached by an address, never by a name another page could point here.
+
 ## Better, and slower
 
 The fast way counts; it does not understand. The editor reads the conversation for hooks and order

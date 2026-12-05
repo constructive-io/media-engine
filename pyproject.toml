@@ -46,6 +46,6 @@ version = { attr = "constructive_media.__version__" }
 where = ["python"]
 
 [tool.setuptools.package-data]
-# The pages the engine serves: the stage, talking with a model, going through photographs, and recording a voice;
-# and the scene Vim3D draws when it is given none.
-constructive_media = ["stage/page/*", "talk/page/*", "photos/page/*", "record/page/*", "record/page/assets/*", "vim3d/*.vim3d", "vim3d/library/*.vim3d"]
+# The pages the engine serves: the stage, talking with a model, going through photographs, recording a voice, and
+# reviewing a run's cuts; and the scene Vim3D draws when it is given none.
+constructive_media = ["shorts/review.html", "stage/page/*", "talk/page/*", "photos/page/*", "record/page/*", "record/page/assets/*", "vim3d/*.vim3d", "vim3d/library/*.vim3d"]
