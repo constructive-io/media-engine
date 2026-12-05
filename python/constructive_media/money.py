@@ -15,6 +15,8 @@ What is looked for (`MONEY`), matched as whole words in any case:
 - a valuation: "valuation", "valued at", "pre-money", "post-money", "cap table"
 - investors: "investor", "investors", "VC", "venture capital"
 - a sum: "$2M", "$ 40,000", "two million dollars", "a billion dollars"
+- a grant or credits: an amount given away or won, "a 40k matching grant", "10,000 free credits", "a 50k package"
+  (a figure in thousands or more, with grant, credits, package, prize, stipend or check a few words on)
 
 What a slide shows is read too: `media shorts render` reads one frame of each line with the reading slot's reader
 (`constructive_media.shorts.screen_notes`), so a figure on a slide is found as a figure said is. One frame a line
@@ -40,6 +42,8 @@ MONEY: tuple[tuple[str, str], ...] = (
     ("runway", r"\brunways?\b"),
     ("a valuation", r"\bvaluations?\b|\bvalued at\b|\b(?:pre|post)-money\b|\bcap table\b"),
     ("investors", r"\binvestors?\b|\bvcs?\b|\bventure capital(?:ists?)?\b"),
+    ("a grant or credits", r"\b(?:\d{1,3}(?:,\d{3})+|\d+(?:\.\d+)?\s?(?:k|m|mm|b|bn)|\d+(?:\.\d+)?\s+" + _SIZE + r")\b"
+                           r"(?=(?:\s+[\w-]+){0,2}?\s+(?:grants?|credits?|package|prizes?|stipends?|checks?|cheques?)\b)"),
     ("a sum of money", _SUM + r"|\b(?:\d[\d,.]*|a|one|two|three|four|five|six|seven|eight|nine|ten|\w+ty|hundred)\s+"
                        + _SIZE + r"(?:\s+\w+)?\s+dollars?\b|\b" + _SIZE + r"\s+dollars?\b"),
 )

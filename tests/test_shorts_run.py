@@ -478,6 +478,24 @@ class Runs(unittest.TestCase):
             jobs = {j["id"]: j["status"] for j in json.loads(state.file.read_text(encoding="utf-8"))["jobs"]}
             self.assertEqual(jobs, {"c00000": "picked", "c00001": "failed"})
 
+    def test_cuts_made_before_are_checked_again_when_a_run_starts(self):
+        from constructive_media.shorts import run
+
+        with tempfile.TemporaryDirectory() as folder:
+            plan = run.load(plan_in(folder, self.url))
+            script = Path(folder) / "made.conv"
+            script.write_text("---\n[source talk.mp4]\nHOST[start:0, end:4]: We give a 40k matching grant.\n",
+                              encoding="utf-8")
+            state = run.State(plan.folder)
+            state.add({"id": "c00000", "kind": "file", "status": "done", "source": "talk", "judge": {"score": 8},
+                       "pick": {"picked_by": "a model"}, "made": {"conv": str(script), "small": str(script.with_suffix(".small.mp4")),
+                                                                   "title": "A grant", "seconds": 30, "notes": [],
+                                                                   "score": 83, "checks": []}})
+            (plan.folder / "STOP").touch()
+            run.Runner(plan).go()
+            made = json.loads(state.file.read_text(encoding="utf-8"))["jobs"][0]["made"]
+            self.assertEqual((made["score"], made["checks"]), (58, ["money"]))
+
     def test_with_no_model_it_still_runs_by_counting(self):
         from constructive_media.shorts import run
 

@@ -953,6 +953,7 @@ class Runner:
                 job.setdefault("error", "the run stopped while it was being made, twice")
             self.state.run["runs"] = self.state.run.get("runs", 0) + 1
             self.state.save()
+        self.rescored()
         self.by, self.why_no_model = writer(self.plan)
         self.log(f"run {self.state.run['runs']} of {self.plan.path.name}: seed {self.plan.seed}, "
                  f"{self.plan.workers} workers, lock {self.plan.lock or 'none'}, editor "
@@ -998,6 +999,28 @@ class Runner:
         self.log(f"stopped: {self.why_stopped}; {len(done)} cuts made")
         return {"folder": str(self.plan.folder), "made": len(done), "why": self.why_stopped,
                 "page": str(self.plan.folder / "index.html")}
+
+    def rescored(self) -> None:
+        """Each cut already made checked again for words said off the record and money, as the engine finds them
+        now, and scored again: a check made better since is not missed by the cuts made before it."""
+        from . import money_notes, off_record_notes
+
+        changed = 0
+        with self.state.lock:
+            for job in self.state.of("done"):
+                made, script = job.get("made") or {}, Path((job.get("made") or {}).get("conv") or "")
+                if not script.suffix == ".conv" or not script.is_file():
+                    continue
+                kept = [n for n in made.get("notes", []) if not re.search(r"off the\s+record|: money \(", n)]
+                notes = off_record_notes(script) + money_notes(script) + kept
+                if notes != made.get("notes"):
+                    made["notes"] = notes
+                    made["score"], made["checks"] = score(job, made)
+                    changed += 1
+            if changed:
+                self.state.save()
+        if changed:
+            self.log(f"{changed} cuts made before checked again for money and what is off the record, and scored again")
 
     def page(self) -> None:
         with self.page_lock:
@@ -1266,7 +1289,7 @@ def write_page(plan: Plan, state: State, spent: float, stopped: str = "") -> Non
             return f"{j['source']}: {Path(j['script']).name}"
         if j["kind"] == "reel":
             return f"{j['source']}, to {Path(j['music']).stem}"
-        spans = ", cut to ".join(f"{_clock(a)}-{_clock(b)}" for a, b in j["pick"]["spans"])
+        spans = ", cut to ".join(f"{_clock(a)}-{_clock(b)}" for a, b in (j.get("pick") or {}).get("spans", []))
         return f"{j['source']} {spans}"
 
     def reasons(j: dict[str, Any]) -> list[str]:
@@ -1288,6 +1311,7 @@ def write_page(plan: Plan, state: State, spent: float, stopped: str = "") -> Non
                                        f"widen {vary['widen']}" if j["kind"] == "take" and vary.get("widen") else "",
                                        vary.get("frame") or "", f"grade {m.get('grade')}" if m.get("grade") else ""]
                           if x)
+        m.setdefault("small", m.get("conv", "")); m.setdefault("conv", ""); m.setdefault("seconds", 0)
         rows_md.append(f"## {rank}. {m.get('title')} ({m.get('score')})\n\n"
                        f"![]({rel(m.get('sheet'))})\n\n"
                        f"- **Cut:** [{Path(m['small']).name}]({rel(m['small'])}), {m['seconds']:.0f} s; "
