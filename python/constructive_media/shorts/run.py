@@ -32,6 +32,16 @@ again), stops at its budget (hours, cuts, gigabytes written), or when the disk's
 and a cut that fails is told of and skipped. Only footage already on this disk is read (`cloud.in_cloud`): a take's
 recording kept only in the cloud keeps its words and is never read. Each cut is kept as its script and a small
 copy; the full size is made later from the script (`media shorts render`), when it is wanted.
+
+**Heard through the take's microphones.** A take's lines are heard through its microphones, never silently through
+a camera's own sound (`shoot.sound`). A take whose microphone is kept only in the cloud is not cut from with the
+cameras' sound in its place: with `fetch_cloud = true` the run brings that microphone down (`cloud.fetch`, keeping
+`free_gb` free) and gives it back to the drive when it stops (`cloud.evict`, only what it brought down); without it,
+the take is left out, said in run.log and on the review page. A microphone of a take that `media sync` has not
+placed is said too. `camera_sound = "allow"` cuts from such a take with the cameras' sound all the same. A cut with a
+line heard through a camera's own sound in a take that has microphones is warned of and scored down. A script
+written elsewhere from one camera's file of a take whose microphones are here is made as a cut from the take
+(`as_take`): the same lines, in take time, seen through that camera and heard through the microphones.
 """
 
 from __future__ import annotations
@@ -144,6 +154,10 @@ class Plan:
     judge: bool
     local_only: bool
     text: dict[str, Any]
+    #: Bring down a take's microphone kept only in the cloud, and give it back when the run stops.
+    fetch_cloud: bool = False
+    #: What a take's line no microphone can be had for is heard through (`shoot.CAMERA_SOUND`).
+    camera_sound: str = "refuse"
 
 
 def _seconds(said: Any) -> float:
@@ -234,6 +248,11 @@ def load(path: str | Path, folder: str | Path | None = None) -> Plan:
         raise RunError(f"{where.name}: a plan names at least one source or reel")
     cores = os.cpu_count() or 4
     lock = run.get("lock") or None
+    from .shoot import CAMERA_SOUND
+
+    camera_sound = str(run.get("camera_sound", "refuse"))
+    if camera_sound not in CAMERA_SOUND:
+        raise RunError(f"{where.name}: camera_sound is {' or '.join(CAMERA_SOUND)}, not {camera_sound!r}")
     out = Path(folder).expanduser() if folder else _path(said.get("folder", "."), base)
     return Plan(
         path=where, folder=out.resolve(), seed=int(said.get("seed", 1)), sources=sources, reels=reels,
@@ -246,7 +265,8 @@ def load(path: str | Path, folder: str | Path | None = None) -> Plan:
         timeout_s=float(run.get("timeout_min", 30)) * 60, encoder=run.get("encoder") or None,
         hardware=bool(run.get("hardware", False)), keep_full=bool(run.get("keep_full", False)),
         judge=bool(run.get("judge", True)), local_only=bool(run.get("local_only", True)),
-        text={k: text[k] for k in ("model", "url", "extra") if text.get(k)})
+        text={k: text[k] for k in ("model", "url", "extra") if text.get(k)},
+        fetch_cloud=bool(run.get("fetch_cloud", False)), camera_sound=camera_sound)
 
 
 # ------------------------------------------------------------------------------------------------ sampling
@@ -589,6 +609,7 @@ class Runner:
         self.plan_read = plan.path.stat().st_mtime if plan.path.exists() else 0.0
         self.memory_told = 0.0
         self.scanned = -math.inf
+        self.ready: dict[str, str] = {}
 
     # -- log and budget --
 
@@ -648,6 +669,10 @@ class Runner:
                 if source.kind == "file" and self.plan.local_only and not _on_disk([Path(source.target)]):
                     raise RunError(f"{source.target}: not on this disk (kept only in the cloud, or not there); "
                                    "left out")
+                if source.kind == "take":
+                    why = self.microphones(source.target)
+                    if why:
+                        raise RunError(why)
                 with _DATABASE:
                     self.said[source.name] = Said(source, self.plan.local_only)
                 found = self.said[source.name]
@@ -846,28 +871,128 @@ class Runner:
                 files, take, labels = script_reads(script)
                 missing = [str(f) for f in files if not f.is_file()]
                 away = [str(f) for f in files if f.is_file() and f not in _on_disk([f])]
+                moved = None if take or missing or len(files) != 1 else self.of_take(files[0])
+                if moved:
+                    take, labels = moved, []        # made from the take, heard through its microphones
                 if take and labels:
                     away += self.take_away(take, labels)
+                if take and not missing and not away:
+                    unheard = self.microphones(take)
+                    if unheard:
+                        away.append(unheard)
                 if missing or (away and self.plan.local_only):
                     # Looked at again next time: it may be written, or fetched, by then.
                     if known is None:
                         why = f"not there: {', '.join(missing)}" if missing else f"in the cloud: {', '.join(away)}"
                         self.state.add({"id": f"v{self.convs() + 1:05d}", "kind": "conv", "source": source.name,
-                                        "script": str(script), "key": key, "take": take, "status": "skipped",
+                                        "script": str(script), "key": key, "take": take, "as_take": bool(moved),
+                                        "status": "skipped",
                                         "why": why[:400], "attempts": 0, "vary": {}, "epoch": self.state.run["epoch"]})
                     continue
                 if known is not None:
-                    self.state.update(known["id"], status="picked", why="")
+                    self.state.update(known["id"], status="picked", why="", take=take, as_take=bool(moved))
                     self.log(f"{known['id']} picked: {script}, its footage here now")
                     continue
                 ident = f"v{self.convs() + 1:05d}"
                 self.state.add({"id": ident, "kind": "conv", "source": source.name, "script": str(script),
-                                "key": key, "take": take, "status": "picked", "attempts": 0, "vary": {},
+                                "key": key, "take": take, "as_take": bool(moved), "status": "picked", "attempts": 0,
+                                "vary": {},
                                 "epoch": self.state.run["epoch"]})
                 self.log(f"{ident} picked: {script}")
 
+    def of_take(self, file: Path) -> str | None:
+        """The take a script's one file is a camera of, when that take has microphones placed: the script is made
+        from the take, so it is heard through them. None otherwise."""
+        from .shoot import Shoot, ShootError, member
+
+        try:
+            with _DATABASE:
+                take = member(file)
+                if take is None:
+                    return None
+                shot = Shoot.load(take, fetch=False)
+        except (ShootError, Exception):  # noqa: BLE001 - a file whose take cannot be read is made as it is
+            return None
+        try:
+            found = shot.find(str(file))
+        except ShootError:
+            return None
+        if not found.picture or not any(r.microphone for r in shot.recordings):
+            return None
+        return take
+
     def convs(self) -> int:
         return sum(1 for j in self.state.jobs.values() if j.get("kind") == "conv")
+
+    def microphones(self, take: str) -> str:
+        """Why `take` is not to be cut from, for its sound, or nothing: its microphones kept only in the cloud are
+        brought down when the plan says `fetch_cloud` (and given back when the run stops); without that, or when
+        one cannot be, the take is left out unless the plan says `camera_sound = "allow"`. Its microphones not
+        placed are said. Looked at once a take, and kept for the review page (`run.sound`)."""
+        if take in self.ready:
+            return self.ready[take]
+        from ..cloud import fetch
+        from .shoot import Shoot, ShootError
+
+        try:
+            with _DATABASE:
+                shot = Shoot.load(take, fetch=False)
+        except ShootError as error:
+            return str(error)
+        told: list[str] = []
+        if shot.unplaced_microphones:
+            told.append(f"warning: take {take}: its microphone {', '.join(shot.unplaced_microphones)} is not placed "
+                        f"on its timeline, so it is not heard (`media sync {take}` places it)")
+        away = shot.away if self.plan.local_only else []
+        failed = []
+        if away and self.plan.fetch_cloud:
+            for recording in away:
+                self.log(f"take {take}: bringing {recording.shown} down from the cloud ({recording.file})")
+                done, why = fetch(recording.file, keep_free=self.plan.free_gb * 1e9)
+                if done:
+                    with self.state.lock:
+                        fetched = self.state.run.setdefault("fetched", [])
+                        if str(recording.file) not in fetched:
+                            fetched.append(str(recording.file))
+                        self.state.save()
+                    told.append(f"take {take}: {recording.shown} brought down from the cloud; given back when the "
+                                "run stops")
+                else:
+                    failed.append(f"{recording.shown} ({why})")
+        elif away:
+            failed = [f"{r.shown} (kept only in the cloud)" for r in away]
+        why = ""
+        if failed:
+            if self.plan.camera_sound == "allow":
+                told.append(f"warning: take {take}: its microphone {', '.join(failed)} is not heard; its lines are "
+                            "heard through the cameras' own sound, as the plan allows")
+            else:
+                why = (f"take {take}: its microphone {', '.join(failed)} cannot be heard; left out rather than heard "
+                       "through the cameras' own sound (`fetch_cloud = true` brings it down; `camera_sound = "
+                       "\"allow\"` cuts with the cameras' sound)")
+                told.append(f"warning: {why}")
+        for line in told:
+            self.log(line)
+        with self.state.lock:
+            self.state.run.setdefault("sound", {})[take] = told
+            self.state.save()
+        self.ready[take] = why
+        return why
+
+    def give_back(self) -> None:
+        """Give the files the run brought down back to the cloud drive (`cloud.evict`): only those it brought down."""
+        from ..cloud import evict
+
+        with self.state.lock:
+            fetched = list(self.state.run.get("fetched", []))
+        for path in fetched:
+            done, why = evict(path)
+            self.log(f"{Path(path).name}: " + ("given back to the cloud drive" if done else
+                                               f"not given back ({why}); it stays on this disk"))
+            if done:
+                with self.state.lock:
+                    self.state.run["fetched"] = [p for p in self.state.run.get("fetched", []) if p != path]
+                    self.state.save()
 
     def take_away(self, take: str, labels: Sequence[str]) -> list[str]:
         """The recordings of `take` named by `labels` that are kept only in the cloud."""
@@ -1073,6 +1198,7 @@ class Runner:
         with self.state.lock:
             self.state.run["spent_s"] = round(self.spent(), 1)
             self.state.save()
+        self.give_back()
         self.page()
         done = self.done()
         if self.why_stopped.startswith("a STOP file"):
@@ -1198,7 +1324,7 @@ def _one_short(plan: Plan, job: dict[str, Any], folder: Path, say: Callable[[str
         from . import cameras
         from .shoot import Shoot
 
-        shot = Shoot.load(source.target, fetch=not plan.local_only)
+        shot = Shoot.load(source.target, fetch=not plan.local_only, camera_sound=plan.camera_sound)
         told = cameras.make(source.target, folder, shoot=shot,
                             **({"widen": float(vary["widen"])} if vary.get("widen") is not None else {}), **common)
     else:
@@ -1265,12 +1391,24 @@ def _render(script: Path, plan: Plan, say: Callable[[str], None], *, shoot: Any 
 def _one_conv(plan: Plan, job: dict[str, Any], folder: Path, say: Callable[[str], None]) -> dict[str, Any]:
     script = Path(job["script"])
     shot = None
+    made_from = script
     if job.get("take"):
         from .shoot import Shoot
 
-        shot = Shoot.load(job["take"], fetch=not plan.local_only)
-    shutil.copy2(script, folder / script.name)
-    made = _render(script, plan, say, shoot=shot, target=folder / f"{job['id']}-{script.stem}.mp4")
+        shot = Shoot.load(job["take"], fetch=not plan.local_only, camera_sound=plan.camera_sound)
+    if job.get("as_take") and shot is not None:
+        # One camera's file of a take with microphones: made from the take, heard through them.
+        from .shoot import as_take
+
+        files = script_reads(script)[0]
+        moved = as_take(script.read_text(encoding="utf-8"), shot, shot.find(str(files[0]))) if files else None
+        if moved is not None:
+            made_from = folder / script.name
+            made_from.write_text(moved, encoding="utf-8")
+            say(f"made from take {shot.name}: {made_from}")
+    if made_from == script:
+        shutil.copy2(script, folder / script.name)
+    made = _render(made_from, plan, say, shoot=shot, target=folder / f"{job['id']}-{script.stem}.mp4")
     title = next((line[2:].split(":")[0] for line in script.read_text(encoding="utf-8").splitlines()
                   if line.startswith("# ")), script.stem)
     return {**made, "conv": str(folder / script.name), "written": str(script), "title": title[:120]}
@@ -1325,6 +1463,7 @@ def stills(video: Path, target: Path, seconds: float, *, tall: int = 400) -> Pat
 #: What each of the engine's warnings takes off a cut's score, and the words that find it in a note.
 CHECKS = [
     ("off the record", 40, re.compile(r"off the\s+record", re.I)),
+    ("camera sound", 30, re.compile(r"camera's own sound", re.I)),
     ("money", 25, re.compile(r": money \(|money shown|figures? on (a|the) slide", re.I)),
     ("carried zoom", 8, re.compile(r"carried|held into", re.I)),
     ("sliver", 8, re.compile(r"sliver", re.I)),
@@ -1433,11 +1572,22 @@ def write_page(plan: Plan, state: State, spent: float, stopped: str = "") -> Non
             + "".join(f"<div class=note>{html.escape(w)}</div>" for w in warnings(j))
             + f"<div class=meta><a href=\"{html.escape(rel(m['conv']) if str(m['conv']).startswith(str(plan.folder)) else 'file://' + m['conv'])}\">script</a></div></td></tr>")
     failed = [j for j in jobs if j["status"] == "failed"]
+    # What the takes are heard through: microphones left out, brought down or not placed, and the cuts that were heard
+    # through a camera's own sound in a take with microphones.
+    with state.lock:
+        sound = [line for told in (state.run.get("sound") or {}).values() for line in told]
+    cameras = [j["id"] for j in done if any(c.startswith("camera sound") for c in j["made"].get("checks") or [])]
+    if cameras:
+        sound.append(f"warning: {len(cameras)} cuts have lines heard through a camera's own sound in a take with "
+                     f"microphones: {', '.join(cameras[:20])}{' and more' if len(cameras) > 20 else ''}")
+    sound_md = ["## Sound", "", *[f"- {line}" for line in sound], ""] if sound else []
+    sound_html = ("<h2>Sound</h2><ul>" + "".join(f"<li class=note>{html.escape(line)}</li>" for line in sound)
+                  + "</ul>") if sound else ""
     tail_md = ["", "## Failed", ""] + [f"- {j['id']} ({j.get('source')}): {j.get('error', '')[:200]}" for j in failed] \
         if failed else []
     how = (f"Stop it: `touch {plan.folder / 'STOP'}` (the cuts being made finish first). Go on: run "
            f"`media shorts run {plan.path}` again. Make a cut full size: `media shorts render SCRIPT.conv`.")
-    md = "\n".join([f"# Cuts from {plan.path.name}", "", status, "", how, "", *rows_md, *tail_md, ""])
+    md = "\n".join([f"# Cuts from {plan.path.name}", "", status, "", how, "", *sound_md, *rows_md, *tail_md, ""])
     page = f"""<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="refresh" content="120"><title>Cut review</title><style>
 :root{{--bg:#fafafa;--fg:#1a1a1a;--muted:#666;--line:#ddd;--warn:#b54708;--warnbg:#fef0c7}}
@@ -1450,7 +1600,7 @@ img{{max-width:100%;height:auto;max-height:240px;border-radius:4px}}.n{{width:3e
 .note{{color:var(--warn);font-size:12px}}code{{font-size:12px}}a{{color:inherit}}
 @media (max-width:700px){{td{{display:block;border:0}}tr{{display:block;border-top:1px solid var(--line)}}.n{{text-align:left}}}}
 </style></head><body><h1>Cuts from {html.escape(plan.path.name)}</h1><p>{html.escape(status)}</p>
-<p class=meta>{html.escape(how)}</p><table>{''.join(rows_html)}</table>
+<p class=meta>{html.escape(how)}</p>{sound_html}<table>{''.join(rows_html)}</table>
 {('<h2>Failed</h2><ul>' + ''.join(f'<li>{j["id"]} ({html.escape(str(j.get("source")))}): {html.escape(str(j.get("error", ""))[:200])}</li>' for j in failed) + '</ul>') if failed else ''}
 </body></html>"""
     for name, text in (("index.md", md), ("index.html", page)):

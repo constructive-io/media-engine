@@ -1049,6 +1049,12 @@ media shorts review out/ --report                     # the keep rate of the top
   round with a new seed when the sources are picked over, starts nothing new while
   the disk is under `free_gb` (stopping if that lasts `floor_wait_min`) or memory
   under `memory_gb`, stops at its budget or when `touch FOLDER/STOP`, and never reads a file kept only in the cloud.
+  A take is heard through its microphones, never silently through a camera's own sound: a take whose
+  microphone is kept only in the cloud is left out (said in run.log and on the page) unless `[run]
+  fetch_cloud = true` (brought down, given back when the run stops) or `camera_sound = "allow"`; a cut with
+  a line heard through a camera in a take with microphones is warned of and scored down. Before a run, check
+  `media takes NAME`: a microphone `not placed` is not heard until `media sync NAME` places it. A script in
+  a `convs` folder cut from one camera of a take with microphones is made from the take, heard through them.
   `index.html`/`index.md` there rank the cuts (3 stills, length, source, the
   editor's reasons and 1–10 rating, the warnings); `--dry-run --count 20` shows
   what it would draw. `[run] encoder = "auto"` and `hardware = true` (also

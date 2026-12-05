@@ -292,8 +292,15 @@ def _show(take: Any) -> None:
     from ..takes import sync
 
     print(f"{take.name}" + (f"  ({take.project})" if take.project else ""))
-    for placement in sync.verify(takes.members(take.id), {}):
+    placements = sync.verify(takes.members(take.id), {})
+    for placement in placements:
         print(f"  {_line(placement, checked=False)}")
+    # A microphone left unplaced is never heard: a short falls back to a camera's own sound, or refuses the line.
+    unheard = [p.member.label for p in placements
+               if not p.member.is_primary and not p.placed and p.member.role in ("lav", "board")]
+    if unheard:
+        print(f"warning: {', '.join(unheard)} {'is' if len(unheard) == 1 else 'are'} not placed, so not heard in a "
+              f"cut from {take.name}; `media sync {take.name}` places {'it' if len(unheard) == 1 else 'them'}")
 
 
 def run_overlap(arguments: argparse.Namespace) -> int:

@@ -653,14 +653,18 @@ def make(take: str, folder: str | Path, *, script_file: str | Path | None = None
                 seen += mine
             if chosen.get("spans"):
                 chosen["lines"] = [line for span in chosen["spans"] for line in span["lines"]]
-            heard = []
+            heard, warned = [], []
             people = {character_name(n["who"]): {"persona": n["persona"], **({"mic": n["mic"]} if n.get("mic") else {})}
                       for n in cast.values()}
             for k, line in enumerate(chosen["lines"]):
                 camera = shot.find(seen[k][0])
-                recording, why, _ = shooting.sound(shot, "best", line["start"], line["end"], 0,
-                                                   character_name(line["who"]), people, camera)
+                recording, why, told = shooting.sound(shot, "best", line["start"], line["end"], k + 1,
+                                                      character_name(line["who"]), people, camera)
                 heard.append((recording.shown if recording else camera.shown, why))
+                # A camera's own sound in a take with microphones is said at the head of the script, and again by
+                # the render's notes.
+                warned += [t.replace(f"line {k + 1}:", f"line {k + 1} of the short:", 1) for t in told
+                           if t.startswith("warning")]
         except ShootError as error:
             raise ShortsError(str(error)) from None
         note = f"picked for: {'; '.join(chosen['why'][:4])}"
@@ -683,7 +687,7 @@ def make(take: str, folder: str | Path, *, script_file: str | Path | None = None
                 marks = [f"[grade log camera:{_word(label)}]" for label in known]
         written = write(out / f"{name}.conv", take=take, chosen=chosen, cast=cast, seen=seen, heard=heard,
                         aspect=aspect, size=size, loud=loud, captions=captions, note=note, font=font, marks=marks,
-                        look=look, notes=graded)
+                        look=look, notes=graded + warned)
         target = out / f"{name}.mp4"
         still = out / f"{name}.jpg"
         told = {"notes": [], "heard": []}

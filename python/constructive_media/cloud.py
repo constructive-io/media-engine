@@ -4,8 +4,9 @@ A synced folder may hold a file by name alone: its contents stay with the drive 
 reading it fetches all of it. What runs unattended reads only what is already here (`in_cloud` says which is not),
 so a night's work never downloads footage or fills the disk.
 
-What does bring one down on purpose (`media scout`) can give its space back once done with it: `evict`, on macOS,
-asks the drive to keep the contents again and leave the name. Only a file the caller brought down is given back.
+What does bring one down on purpose (`fetch`: `media scout`, a run whose plan says `fetch_cloud`) can give its
+space back once done with it: `evict`, on macOS, asks the drive to keep the contents again and leave the name.
+Only a file the caller brought down is given back.
 """
 
 from __future__ import annotations
@@ -35,6 +36,38 @@ def in_cloud(path: str | Path) -> bool:
     if flags & COMPRESSED or found.st_size < LARGE or not hasattr(found, "st_blocks"):
         return False
     return found.st_blocks * 512 < found.st_size * HELD
+
+
+# Bringing a file down
+
+#: How much of a file is read at a time to bring it down, in bytes.
+CHUNK = 8 << 20
+
+
+def fetch(path: str | Path, *, keep_free: float = 0.0) -> tuple[bool, str]:
+    """Bring a file kept only in the cloud down to this disk, by reading it through: the drive fetches what is read.
+    Not when doing so would leave less than `keep_free` bytes free. Whether it is here now, and why not."""
+    import shutil
+
+    target = Path(path).expanduser()
+    if not target.is_file():
+        return False, f"{target} is not a file"
+    if not in_cloud(target):
+        return True, ""
+    size = target.stat().st_size
+    free = shutil.disk_usage(target.parent).free
+    if free - size < keep_free:
+        return False, (f"bringing it down ({size / 1e9:.1f} GB) would leave {max(0.0, free - size) / 1e9:.0f} GB "
+                       f"free, under the {keep_free / 1e9:.0f} GB to keep")
+    try:
+        with open(target, "rb") as stream:
+            while stream.read(CHUNK):
+                pass
+    except OSError as error:
+        return False, f"it could not be read: {error.strerror or error}"
+    if in_cloud(target):
+        return False, "it was read, but the drive keeps it only in the cloud still"
+    return True, ""
 
 
 # Giving a file's space back

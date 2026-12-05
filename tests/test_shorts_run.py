@@ -262,13 +262,80 @@ class InTheCloud(unittest.TestCase):
         camera = shoot.Recording("CAM", Path("/nowhere/cam.mov"), 0.0, 100.0, picture=True, sound=True)
         far = shoot.Recording("FAR", Path("/nowhere/far.mov"), 0.0, 100.0, picture=True, sound=True, here=False)
         shot = shoot.Shoot("made-up", [board, camera, far], words=lambda r: [{"start": 1, "end": 2, "text": "hi"}])
-        self.assertEqual((shot.cameras, shot.microphones), ([camera], []))
-        heard, why, _ = shoot.sound(shot, "best", 10, 12, 1, "HOST", {}, camera)
+        self.assertEqual((shot.cameras, shot.microphones, shot.away), ([camera], [], [board]))
+        # Its only microphone is not here: the camera's own sound is refused, not fallen back to in silence.
+        with self.assertRaisesRegex(shoot.ShootError, "BOARD kept only in the cloud"):
+            shoot.sound(shot, "best", 10, 12, 1, "HOST", {}, camera)
+        allowed = shoot.Shoot("made-up", [board, camera, far], camera_sound="allow")
+        heard, why, notes = shoot.sound(allowed, "best", 10, 12, 1, "HOST", {}, camera)
         self.assertEqual((heard, why), (camera, "the camera's own sound"))
+        self.assertEqual(notes, ["warning: line 1: heard through the camera's own sound (CAM): no microphone of take "
+                                 "made-up could be heard at 0:10.0-0:12.0 (BOARD kept only in the cloud)"])
         self.assertIsNone(shot.level_of(board))
         self.assertEqual(shot.words_of(board), [{"start": 1.0, "end": 2.0, "text": "hi"}])
         self.assertEqual(shoot.camera(shot, None, 10, 12, 1)[0], camera)
         self.assertEqual(shoot.sound(shot, "BOARD", 10, 12, 1, "HOST", {}, camera)[0], board)   # named: as asked
+
+
+    def test_a_file_is_brought_down_only_with_room_to_spare(self):
+        from constructive_media import cloud
+
+        with tempfile.TemporaryDirectory() as folder:
+            hollow, whole = Path(folder) / "hollow.wav", Path(folder) / "whole.wav"
+            with open(hollow, "wb") as out:
+                out.truncate(64 << 20)
+            whole.write_bytes(b"made up")
+            self.assertEqual(cloud.fetch(whole), (True, ""))                # here already: nothing to do
+            self.assertFalse(cloud.fetch(Path(folder) / "not-there.wav")[0])
+            if not cloud.in_cloud(hollow):
+                self.skipTest("this file system does not keep sparse files")
+            done, why = cloud.fetch(hollow, keep_free=1e18)
+            self.assertFalse(done)
+            self.assertIn("would leave", why)
+
+    def test_a_take_whose_microphone_is_in_the_cloud_is_left_out_brought_down_or_allowed(self):
+        from constructive_media.shorts import run, shoot
+
+        board = shoot.Recording("BOARD", Path("/nowhere/board.wav"), 0.0, 100.0, sound=True, role="board",
+                                primary=True, here=False)
+        camera = shoot.Recording("CAM", Path("/nowhere/cam.mov"), 0.0, 100.0, picture=True, sound=True)
+        made = lambda *_, **__: shoot.Shoot("made-up", [board, camera], unplaced=("LAV9",),  # noqa: E731
+                                            unplaced_microphones=("LAV9",))
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(shoot.Shoot, "load", made):
+            path = plan_in(folder)
+            runner = run.Runner(run.load(path))
+            why = runner.microphones("made-up")
+            self.assertIn("take made-up: its microphone BOARD (kept only in the cloud) cannot be heard; left out", why)
+            self.assertEqual(runner.microphones("made-up"), why)              # looked at once
+            log = (runner.plan.folder / "run.log").read_text(encoding="utf-8")
+            self.assertIn("warning: take made-up: its microphone LAV9 is not placed", log)
+            run.write_page(runner.plan, runner.state, 60.0)
+            page = (runner.plan.folder / "index.md").read_text(encoding="utf-8")
+            self.assertIn("## Sound", page)
+            self.assertIn("left out rather than heard through the cameras' own sound", page)
+
+            path.write_text(path.read_text(encoding="utf-8").replace("[run]", '[run]\ncamera_sound = "allow"'),
+                            encoding="utf-8")
+            runner = run.Runner(run.load(path))
+            self.assertEqual(runner.microphones("made-up"), "")
+            self.assertIn("heard through the cameras' own sound, as the plan allows",
+                          " ".join(runner.state.run["sound"]["made-up"]))
+
+            path.write_text(path.read_text(encoding="utf-8").replace('camera_sound = "allow"', "fetch_cloud = true"),
+                            encoding="utf-8")
+            runner = run.Runner(run.load(path))
+            with mock.patch("constructive_media.cloud.fetch", return_value=(True, "")) as fetched:
+                self.assertEqual(runner.microphones("made-up"), "")
+            fetched.assert_called_once()
+            self.assertEqual(runner.state.run["fetched"], [str(board.file)])
+            with mock.patch("constructive_media.cloud.evict", return_value=(True, "")) as given:
+                runner.give_back()
+            given.assert_called_once_with(str(board.file))
+            self.assertEqual(runner.state.run["fetched"], [])
+            with self.assertRaisesRegex(run.RunError, "camera_sound is refuse or allow"):
+                path.write_text(path.read_text(encoding="utf-8").replace("[run]", '[run]\ncamera_sound = "maybe"'),
+                                encoding="utf-8")
+                run.load(path)
 
 
 class Scripts(unittest.TestCase):
@@ -320,6 +387,9 @@ class Scored(unittest.TestCase):
             "warning: HOST at 0:12.0 says \"$40,000\": money (a sum of money); is the short for this audience?",
             "warning: line 3's zoom 1.3 is carried into a new framing"]})
         self.assertEqual(clean, (83, []))
+        camera = run.score(job, {"seconds": 30, "notes": [
+            "warning: line 4: heard through the camera's own sound (CAM): no microphone of take t could be heard"]})
+        self.assertEqual(camera, (83 - 30, ["camera sound"]))
         self.assertEqual(warned, (83 - 25 - 8, ["money", "carried zoom"]))
         self.assertEqual(run.score({"kind": "file", "pick": {"picked_by": "counting (no model)"}},
                                    {"seconds": 70, "notes": ["warning: A says \"x\": what follows may be off the "

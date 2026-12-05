@@ -818,7 +818,14 @@ What it says, line by line:
   `@characters`; else the microphone `media wear` says they wore (their name or persona is the wearer's,
   as `jo-example` is Jo Example's); else the microphone that heard the line loudest against its own loud
   level, as `media microphones` measures it; else the take's board feed, or the one microphone nobody
-  wore; else the camera's own sound. `[sound mix]` mixes the take's microphones to follow whoever speaks,
+  wore; else any other microphone recording then, the one that heard the line best (a line too short to
+  measure is measured with a little of what is around it); and only then the camera's own sound, which
+  hears the room. In a take that has microphones, a line heard through a camera's own sound is a
+  `warning:` in the notes (a run scores the cut down for it), and when a microphone that could have been
+  heard is kept only in the cloud or not placed by `media sync`, the line is refused instead, unless the
+  take is loaded with `camera_sound="allow"` (a run's `camera_sound = "allow"`). A line whose `sound:`
+  names a camera is heard through it as asked, with the same warning when a microphone was recording.
+  `[sound mix]` mixes the take's microphones to follow whoever speaks,
   as `media render --mix` does. `[sound LAV2]` hears every line after it through one recording, and
   `sound:` does any of these for one line. A microphone that was not recording through a line gives way
   to the next choice, said in the notes. When lines are heard through different microphones, each is
@@ -856,6 +863,8 @@ encoder = "auto"                     # the machine's hardware encoder when its f
 hardware = true                      # read the recordings through the video decoder too
 judge = true                         # the editor rates each cut, 1 to 10
 local_only = true                    # never read a file kept only in the cloud
+fetch_cloud = false                  # true: bring down a take's microphone kept only in the cloud, give it back after
+camera_sound = "refuse"              # "allow": cut a take whose microphone cannot be heard with the cameras' sound
 
 [text]                               # the editor: the text slot as set, unless named here
 extra = { keep_alive = "30m" }       # sent with every question (here: keep a local model loaded)
@@ -919,10 +928,20 @@ What it does:
   as a placeholder (`cloud.in_cloud`) is left out, and in a take it keeps its words but is never seen or
   heard (`Shoot.load(fetch=False)`). A script in a `convs` folder whose footage is not here yet is looked at
   again every five minutes.
+- **Heard through the take's microphones.** A take's lines are never heard through a camera's own sound in
+  silence. A take whose microphone (a lav, a board feed) is kept only in the cloud is left out, said in
+  `run.log` and in a Sound section at the top of the review page, rather than cut with the cameras' sound in
+  its place; with `fetch_cloud = true` the run brings that microphone down instead (keeping `free_gb` free)
+  and gives it back to the cloud drive when it stops (`cloud.evict`, only what it brought down), and with
+  `camera_sound = "allow"` it cuts with the cameras' sound and says so. A microphone of a take that `media
+  sync` has not placed is said the same way. A script in a `convs` folder cut from one camera's file of a
+  take that has microphones placed is made as a cut from the take: its lines moved into take time, seen
+  through that camera and heard through the microphones (`shoot.as_take`).
 - **The review page.** `index.html` and `index.md` are written as each cut is made: the cuts best first,
   each with its three stills (a link to the small copy), its length, where it came from and its
   variations, the editor's rating and reasons, and the engine's warnings. The rank is the rating (as tens;
-  50 unrated), less 40 for anything said off the record, 25 for money, 8 each for a framing problem, a zoom
+  50 unrated), less 40 for anything said off the record, 30 for a line heard through a camera's own sound in a
+  take with microphones, 25 for money, 8 each for a framing problem, a zoom
   carried into a new shot, or a sliver, 5 for a cut picked by counting; plus 3 for a length a phone suits
   (25 to 50 s). The page also says how many cuts an hour, how many by the end, and how much is written.
 - **Changed while it runs.** The plan is read again when its file changes: new weights, variations, sources,
