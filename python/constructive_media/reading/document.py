@@ -154,7 +154,10 @@ def read(source: str | Path, out: str | Path | None = None, *, readers: Sequence
         out.parent.mkdir(parents=True, exist_ok=True)
         out.write_text(markdown(done), encoding="utf-8")
         report = _report_folder(out)
-        _crops(done, report)
+        try:
+            _crops(done, report)
+        except ModuleNotFoundError as error:
+            told["notes"].append(f"no crops of the pages: {error.name} is not installed")
         (report / "report.md").write_text(report_markdown(done, told, out), encoding="utf-8")
         (report / "report.json").write_text(json.dumps(report_json(done, told), indent=1, ensure_ascii=False),
                                             encoding="utf-8")

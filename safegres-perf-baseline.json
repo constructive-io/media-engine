@@ -81,6 +81,12 @@
     },
     {
       "code": "X8",
+      "schema": "media_image",
+      "table": "readings",
+      "subject": "created_at"
+    },
+    {
+      "code": "X8",
       "schema": "media_video",
       "table": "audio_quality",
       "subject": "computed_at"
