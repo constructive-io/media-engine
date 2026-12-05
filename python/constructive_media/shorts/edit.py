@@ -239,6 +239,8 @@ def plan(script: str | Path, *, video: str | Path | None = None,
                       "camera": o.get("camera", camera), "heard_as": o.get("sound", heard_as),
                       "dubbed": None if own is not None else dubbed,
                       "graded": (graded, by_camera, _line_grade(o.get("grade"), path, item["line"]))})
+        if "sound" in o:
+            clips[-1]["dubbed"] = None                      # a line's own `sound:` wins over a file of sound in force
         join = None
         written += len(clips[-1]["overlays"])
     if not clips:

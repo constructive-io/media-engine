@@ -68,9 +68,10 @@ class Planned(unittest.TestCase):
             script.write_text(HEAD.replace("[source talk.mp4]", "[source take:panel-01]")
                               + "[sound mix.wav under:-12 at:-1]\nA[start:5, end:6]: one\n[sound LAV2]\n"
                               "A[start:6, end:7]: two\n[sound stem.wav]\nA[start:7, end:8]: three\n"
-                              "[sound best]\nA[start:8, end:9]: four\n", encoding="utf-8")
+                              "A[start:7.5, end:8, sound:LAV2]: own\n[sound best]\nA[start:8, end:9]: four\n", encoding="utf-8")
             made = edit.plan(script, shoot=shoot())
-        one, two, three, four = made["clips"]
+        one, two, three, owned, four = made["clips"]
+        self.assertIsNone(owned["dubbed"])                                       # a line's own sound: wins
         self.assertEqual((Path(one["dubbed"]["file"]).name, one["dubbed"]["under"], one["dubbed"]["at"], one["heard_as"]),
                          ("mix.wav", -12, -1.0, "best"))
         self.assertEqual((two["dubbed"], two["heard"]["recording"].label), (None, "LAV2"))
