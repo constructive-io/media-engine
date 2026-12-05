@@ -63,7 +63,7 @@ then found in the original.
 
 `media transcribe` (the database's transcripts), `media transcript`, `media captions`,
 `media shorts` and `media shorts render --transcribe`, `media highlights`, `media hear-again`
-(both hearings) and `media fillers` (its two passes of Whisper). Each says
+(both hearings), `media fillers` (its two passes of Whisper) and `media scout`. Each says
 "heard before" in one line when it finds a hearing, and "heard … in N s; kept" when it makes
 one.
 
@@ -78,3 +78,52 @@ own: `media heard` names what it kept, and `CONSTRUCTIVE_MEDIA_HEARINGS=off` hea
 `CONSTRUCTIVE_MEDIA_HEARINGS=off` keeps nothing, and every recording is heard every time. With
 no database, or one whose `media-video` module predates the hearings table, nothing is kept
 either, and that is said once.
+
+## Scouting a folder tree
+
+`media scout` goes through every video under the folders it is given, one at a time, and
+finds the clips worth cutting from all of them:
+
+```sh
+media scout footage/ more/ --out scouted/ --skip Archive --not-for-posting "*/updates/*"
+media scout footage/ --out scouted/ --list        # what it would go through: length, size, where
+touch scouted/STOP                                 # stop before the next recording
+```
+
+For each recording with speech in it:
+
+1. it is heard, or found heard before, which leaves its sound copy;
+2. its script is written from that copy (`media transcript`'s, who speaks when), and its
+   words kept in `recordings/NAME/words.json`;
+3. the editor picks candidate clips from its sentences, as `media shorts` does: the text model
+   when one is set (local by default), counting otherwise; about one for every six minutes,
+   between one and ten;
+4. each candidate is written as a `.conv` in `candidates/`, ready for `media shorts render`,
+   its `[source]` the original recording by its whole path, with three stills taken while the
+   picture is at hand, and a line in `candidates.jsonl` (its score, why, its warnings, and
+   whether the recording was kept only in the cloud);
+5. `index.html` ranks every clip found so far, across every recording, best first, each clip
+   once (one found again in another copy of a recording is listed with the better): where it is
+   from, when, how long, its title, why it was picked, its stills, and what to look out for:
+   money talked of, something said off the record, footage marked not for posting.
+
+Candidates are ranked on one yardstick, whoever picked them: the counted score of their lines
+(`shorts.score`), plus the text model's strength when it picked them.
+
+Nothing is rendered. A person, or a runner, renders the ones chosen.
+
+- **Started again**, it goes on where it stopped (`state.json`); what is done is not done
+  again, and a recording heard before is not heard again.
+- **The order** is the recordings already on this machine first, then those kept only in the
+  cloud, smallest first; each group shuffled by `--seed`, the same way each run.
+- **Stopping**: a file called `STOP` in the output folder stops it before the next recording;
+  so does less free space on the disk than `--stop-below` (10 GB by default). A recording
+  already on the machine costs only a few megabytes (its sound copy and stills).
+- **Files kept only in the cloud** are brought down by being read, one at a time, and only when
+  they leave `--floor` free (45 GB by default); the rest are listed as left out. With `--release COMMAND`, the
+  command is run with the path of each one brought down, once its sound copy and stills are
+  made, to give its space back. Only a file that was kept only in the cloud when the run first
+  saw it is ever released (`state.json` keeps which).
+- **The graphics card** is shared: each recording's hearing and picking hold the engine's lock,
+  and `--lock FOLDER`, a lock other programs on the machine take with `mkdir`, is held around
+  them too, one recording at a time, so other jobs get their turn in between.

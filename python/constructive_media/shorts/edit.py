@@ -2019,7 +2019,8 @@ def write(target: str | Path, *, video: str | Path, chosen: dict[str, Any], char
           aspect: str, size: tuple[int, int], loud: float, captions: bool, framing: str, note: str = "",
           font: str | Path | None = None, shots: Sequence[Any] | None = None, picture: tuple[int, int] | None = None,
           window: tuple[float, float] | None = None, heard: Sequence[dict[str, Any]] | None = None,
-          marks: Sequence[str] = (), look: str | Path | None = None, notes: Sequence[str] = ()) -> Path:
+          marks: Sequence[str] = (), look: str | Path | None = None, notes: Sequence[str] = (),
+          absolute: bool = False) -> Path:
     """The script of a short `media shorts` made: its lines, framing, captions and output, to edit and make
     again with `media shorts render`. `marks` are written after its `[output]` (a `[grade log]`), then `[look
     LOOK]` (named from the script's folder), whose captions are used in place of the plain ones; `notes` go in its
@@ -2033,13 +2034,15 @@ def write(target: str | Path, *, video: str | Path, chosen: dict[str, Any], char
 
     A short stitched from spans (`chosen["spans"]`, as `editor` chooses them) is written span by span, in the
     order chosen, `[cut]` between them, each span's lines in time order; its framing is the script's `[frame]`.
-    `chosen["told"]` are notes for its head, such as what an editor changed of what it chose."""
+    `chosen["told"]` are notes for its head, such as what an editor changed of what it chose. The recording is named
+    relative to the script, or by its whole path with `absolute`, for a script that may be moved."""
     from ..conv.plugins import name_in_source
     from ..conv.written import _MARKUP, _clock
 
     target = Path(target)
     # Relative to the script, as the recording was named (a link is kept as a link).
-    where = os.path.relpath(os.path.abspath(Path(video).expanduser()), os.path.abspath(target.parent))
+    where = os.path.abspath(Path(video).expanduser()) if absolute else \
+        os.path.relpath(os.path.abspath(Path(video).expanduser()), os.path.abspath(target.parent))
     # Following whoever is talking is written as each line following its own speaker, by name.
     speaking = framing == "speaker"
     follow = {"face": "faces", "group": "group", "middle": "centre", "fit": "fit"}.get(framing, "faces")
