@@ -82,6 +82,10 @@ class RunError(ShortsError):
     """A plan could not be read, or a run could not be made from it."""
 
 
+#: The engine's database is one connection: the run's threads read takes through it one at a time.
+_DATABASE = threading.Lock()
+
+
 # ------------------------------------------------------------------------------------------------ the plan
 
 
@@ -626,7 +630,8 @@ class Runner:
                 if source.kind == "file" and self.plan.local_only and not _on_disk([Path(source.target)]):
                     raise RunError(f"{source.target}: not on this disk (kept only in the cloud, or not there); "
                                    "left out")
-                self.said[source.name] = Said(source, self.plan.local_only)
+                with _DATABASE:
+                    self.said[source.name] = Said(source, self.plan.local_only)
                 found = self.said[source.name]
                 self.log(f"source {source.name}: {len(found.lines)} lines"
                          + (f"; not read, kept only in the cloud: {', '.join(found.away)}" if found.away else ""))
@@ -658,7 +663,7 @@ class Runner:
             return job
         said = self.source_said(entry)
         if said is None:
-            return None
+            return self.sample(n, epoch)      # left out now: drawn again from the sources that are left
         length = float(vary.get("window") or 0) * 60 or \
             min(max(WINDOW_TIMES * vary["longest"], WINDOW_LEAST), WINDOW_MOST)
         taken = [s for j in self.state.jobs.values() if j.get("source") == entry.name and j.get("epoch") == epoch
@@ -844,7 +849,8 @@ class Runner:
         from .shoot import Shoot, ShootError
 
         try:
-            shot = Shoot.load(take, fetch=False)
+            with _DATABASE:
+                shot = Shoot.load(take, fetch=False)
         except ShootError:
             return []
         out = []
@@ -904,7 +910,8 @@ class Runner:
                 from .shoot import Shoot, ShootError
 
                 try:
-                    self.cameras[take] = [r.file for r in Shoot.load(take, fetch=False).cameras]
+                    with _DATABASE:
+                        self.cameras[take] = [r.file for r in Shoot.load(take, fetch=False).cameras]
                 except ShootError:
                     self.cameras[take] = []
             files += self.cameras[take]

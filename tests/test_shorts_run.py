@@ -149,6 +149,17 @@ class Sampling(unittest.TestCase):
             other.write_text(other.read_text(encoding="utf-8").replace("seed = 7", "seed = 8"), encoding="utf-8")
             self.assertNotEqual([j["vary"] for j in run.dry(other, count=6)], [j["vary"] for j in first])
 
+    def test_a_source_that_cannot_be_read_is_left_out_and_the_draw_goes_on(self):
+        from constructive_media.shorts import run
+
+        with tempfile.TemporaryDirectory() as folder:
+            script_in(folder)
+            (Path(folder) / "talk.mp4").write_bytes(b"x")
+            path = plan_in(folder, more='\n[[source]]\nname = "gone"\nfile = "gone.mp4"\nscript = "gone.conv"\n'
+                                       'weight = 50\n')
+            jobs = run.dry(path, count=4)
+            self.assertEqual({j["source"] for j in jobs}, {"talk"})
+
     def test_a_stretch_already_taken_is_drawn_less_often(self):
         import random
 
