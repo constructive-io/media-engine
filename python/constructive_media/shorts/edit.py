@@ -273,8 +273,11 @@ def plan(script: str | Path, *, video: str | Path | None = None,
             clip["recording"] = None
             continue
         if clip["source"] not in where:
+            # A video given in place of the `[source]` is named from where the command runs; a `[source]`, from the
+            # script's folder.
             held = Path(video if video is not None else clip["source"]).expanduser()
-            where[clip["source"]] = held if held.is_absolute() else Path(os.path.abspath(path.parent / held))
+            where[clip["source"]] = held if held.is_absolute() else Path(
+                os.path.abspath(held if video is not None else path.parent / held))
         clip["recording"] = where[clip["source"]]
     if take is None:
         recording = clips[0]["recording"]
@@ -1621,6 +1624,14 @@ def loudness(file: Path, first: float, seconds: float) -> float | None:
     return level if level is not None and level > -70 else None
 
 
+def together(levels: Sequence[tuple[float, float]]) -> float:
+    """How loud several stretches are together, in LUFS, from each one's loudness and length (seconds): the power of
+    them all, each by how long it is, so a long quiet line counts for more than a short loud one, and a stretch read
+    as one line or as nine gives the same."""
+    seconds = sum(length for _, length in levels)
+    return 10 * math.log10(sum(length * 10 ** (level / 10) for level, length in levels) / seconds)
+
+
 def _even(heard: list[dict[str, Any] | None], clips: Sequence[dict[str, Any]], notes: list[str],
           progress: Callable[[str], None] | None) -> None:
     """A short cut from several recordings: each recording's sound turned up or down toward the middle of their
@@ -1633,12 +1644,11 @@ def _even(heard: list[dict[str, Any] | None], clips: Sequence[dict[str, Any]], n
         progress(f"evening out the sound of {len(files)} recordings")
     levels: dict[Path, float] = {}
     for file in files:
-        mine = [loudness(file, c["a"] - h.get("offset", 0.0), c["b"] - c["a"]) for c, h in zip(clips, heard)
-                if h is not None and h["file"] == file]
-        known = [level for level in mine if level is not None]
+        mine = [(loudness(file, c["a"] - h.get("offset", 0.0), c["b"] - c["a"]), c["b"] - c["a"])
+                for c, h in zip(clips, heard) if h is not None and h["file"] == file]
+        known = [(level, seconds) for level, seconds in mine if level is not None and seconds > 0]
         if known:
-            # The power of the lines together, not the middle of their numbers.
-            levels[file] = 10 * math.log10(sum(10 ** (level / 10) for level in known) / len(known))
+            levels[file] = together(known)
     if len(levels) < 2:
         return
     middle = statistics.median(levels.values())

@@ -524,11 +524,13 @@ keys, so a file with one in its name is named with a `[source]` mark instead.
 
 It is one short, made in one pass: the captions run across all of it in one style, and the sound is made loud
 once, after each recording's sound is turned up or down (at most 12 dB) toward the middle of their loudness,
-measured over the lines heard from each, so a talk recorded quietly is not quieter than the interview after it;
+measured over the lines heard from each, each line counting by how long it is, so a talk recorded quietly is not
+quieter than the interview after it;
 the render says by how much. Each line's words are timed by its own recording's words file
 (`intro.words.json` beside `intro.mp4`), the pause between two lines is played only when they are from the
 same recording, and each recording is framed on its own picture, at its own size. A short is cut from one take
-or from recordings, not both; `--video` stands in for the `[source]` of a short cut from one recording only, and
+or from recordings, not both; `--video` stands in for the `[source]` of a short cut from one recording only (a `[source]` is found from the
+script's folder, `--video` from where the command runs), and
 `--words` gives one recording's words, so with several keep each beside its recording.
 
 A framing key holds across lines, and so across recordings: a `zoom:2` written for the talk is still in force on
