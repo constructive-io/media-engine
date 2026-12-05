@@ -242,24 +242,48 @@ over and over.
 Two detectors are built in.
 
 `onnx`, the default, runs transformer detectors through ONNX Runtime. It knows
-two [D-FINE](https://github.com/Peterande/D-FINE) models by name and downloads
+two [D-FINE](https://github.com/Peterande/D-FINE) models and three
+[RF-DETR](https://github.com/roboflow/rf-detr) models by name and downloads
 the one you choose on first use, checked against a pinned hash. It also runs
 any model exported in the same shape: point `CONSTRUCTIVE_MEDIA_MODEL_DETECTION`
-at a folder holding `model.onnx` and its `config.json`.
+at a folder holding `model.onnx` and its `config.json`, and the
+`preprocessor_config.json` it was published with if its pictures are not 640
+pixels square.
+
+All of them are trained on COCO's 80 classes: people, cars, trucks, buses,
+motorcycles, bicycles, animals, bags, furniture and things on a table. A class
+outside those, such as a parcel or a tripod, is not found by any of them. Two
+families name a few classes differently (`motorbike` and `motorcycle`, `sofa`
+and `couch`, `tvmonitor` and `tv`), and each detection is kept with the name
+its model gave.
 
 `torchvision` runs any detection model torchvision can build by name. Use it
 when PyTorch is already part of your setup.
 
-Measured on 60 frames on one Apple silicon desktop, reading the files included.
-Accuracy is the COCO box AP each model's authors publish, not something
-measured here:
+The `onnx` models were measured here, through this adapter, on 500 pictures
+drawn at random from COCO's validation set, on the CPU of one Apple silicon
+desktop, reading the files included. AP is COCO's box AP over all classes, and
+then over people and over road vehicles alone (bicycle, car, motorcycle, bus,
+truck). Published is what each model's authors report on the whole set:
 
-| Adapter | Model | Frames a second | Published AP |
-| --- | --- | --- | --- |
-| `onnx` | `dfine_n` (default) | 48 on the CPU | 42.8 |
-| `onnx` | `dfine_s` | 27 on the CPU | 48.5 |
-| `torchvision` | `fasterrcnn_resnet50_fpn_v2` (default) | 9 on the GPU, 1 on the CPU | 46.7 |
-| `torchvision` | `fasterrcnn_mobilenet_v3_large_320_fpn` | 65 on the GPU, 9 on the CPU | 22.8 |
+| Model | Frames a second | AP | People | Vehicles | Published AP |
+| --- | --- | --- | --- | --- | --- |
+| `dfine_n` (default) | 45 | 44.1 | 54.4 | 46.7 | 42.8 |
+| `dfine_s` | 26 | 50.0 | 60.0 | 51.9 | 48.5 |
+| `rfdetr_nano` | 30 | 50.0 | 58.0 | 51.4 | 48.4 |
+| `rfdetr_small` | 17 | 54.7 | 62.5 | 55.9 | 53.0 |
+| `rfdetr_medium` | 11 | 56.0 | 64.3 | 55.8 | 54.7 |
+
+RF-DETR also answers with fewer boxes for one thing: at the usual bar of 0.35
+it gave 6 to 7 boxes a picture where D-FINE gave 11 to 12, for a higher AP.
+
+`torchvision` was measured on 60 frames on the same desktop, and its accuracy
+is the published one:
+
+| Model | Frames a second | Published AP |
+| --- | --- | --- |
+| `fasterrcnn_resnet50_fpn_v2` (default) | 9 on the GPU, 1 on the CPU | 46.7 |
+| `fasterrcnn_mobilenet_v3_large_320_fpn` | 65 on the GPU, 9 on the CPU | 22.8 |
 
 ## Reading
 

@@ -212,7 +212,7 @@ def builtins() -> Iterator[Adapter]:
         name="onnx",
         factory=lazy("constructive_media.detection.onnx:OnnxDetector"),
         license="MIT",
-        summary="Objects and people with D-FINE and other ONNX detectors, real-time on a CPU",
+        summary="Objects and people with D-FINE, RF-DETR and other ONNX detectors, real-time on a CPU",
     )
     yield Adapter(
         slot="detection",

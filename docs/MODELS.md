@@ -55,10 +55,22 @@ under Apache-2.0, and so are its COCO models
 are those models exported to ONNX; the pages they are published at name the
 model each was made from and state no license of their own.
 
+[RF-DETR](https://github.com/roboflow/rf-detr)'s code and its COCO models from
+nano to large are published under Apache-2.0
+([nano](https://huggingface.co/Roboflow/rf-detr-nano),
+[small](https://huggingface.co/Roboflow/rf-detr-small),
+[medium](https://huggingface.co/Roboflow/rf-detr-medium)). The files are those
+models exported to ONNX, on pages that state Apache-2.0. Its smallest and its
+two largest detection models are under a license of their publisher's own and
+are not named here.
+
 | Name | What it is | License | Published at |
 | --- | --- | --- | --- |
-| `dfine_n` (default) | D-FINE nano, trained on COCO: the fastest | Apache-2.0 | [onnx-community/dfine_n_coco-ONNX](https://huggingface.co/onnx-community/dfine_n_coco-ONNX) |
+| `dfine_n` (default) | D-FINE nano, trained on COCO: the fastest | Apache-2.0 | [onnx-community/dfine-nano-coco-ONNX](https://huggingface.co/onnx-community/dfine-nano-coco-ONNX) |
 | `dfine_s` | D-FINE small, trained on COCO: finds more, at about half the speed | Apache-2.0 | [onnx-community/dfine_s_coco-ONNX](https://huggingface.co/onnx-community/dfine_s_coco-ONNX) |
+| `rfdetr_nano` | RF-DETR nano, trained on COCO: finds as much as D-FINE small, a little faster | Apache-2.0 | [onnx-community/rfdetr_nano-ONNX](https://huggingface.co/onnx-community/rfdetr_nano-ONNX) |
+| `rfdetr_small` | RF-DETR small, trained on COCO: finds more than either D-FINE, at about a third of the speed of the fastest | Apache-2.0 | [onnx-community/rfdetr_small-ONNX](https://huggingface.co/onnx-community/rfdetr_small-ONNX) |
+| `rfdetr_medium` | RF-DETR medium, trained on COCO: finds the most, at about a quarter of the speed of the fastest | Apache-2.0 | [onnx-community/rfdetr_medium-ONNX](https://huggingface.co/onnx-community/rfdetr_medium-ONNX) |
 
 The second detection adapter, `torchvision`, takes any detection model
 [torchvision](https://github.com/pytorch/vision) knows by name, such as
