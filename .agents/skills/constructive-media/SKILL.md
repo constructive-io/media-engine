@@ -927,7 +927,8 @@ media shorts sentences take:panel-01 --from 180 --to 340   # the numbered senten
   `CONSTRUCTIVE_MEDIA_EXTRA_TEXT={"max_tokens": 6000, "reasoning_effort": "low"}`.
 - **You as the editor (an agent):** `media shorts sentences take:NAME` (or
   `RECORDING --script S.conv`) prints each sentence numbered and as a `.conv` line,
-  plus the script's head; `--json` adds each word's time. Either write the short's
+  plus the script's head; `--json` adds each word's time, and `--screen` what a
+  slide behind each sentence says. Either write the short's
   `.conv` from those lines (`[cut]` between spans, captions only, no `[name]`) and
   `media shorts render` it, or pass the numbers back with the same `--from/--to`:
   `media shorts take:NAME out/ --spans "24-26,31-33; 9-15"` (two shorts), checked as
@@ -955,8 +956,12 @@ media shorts sentences take:panel-01 --from 180 --to 340   # the numbered senten
 - **Money talk:** `media shorts render` also warns of a company's money in a
   line's words: a raise, a round ("seed round", "Series A"), burn, runway, a
   valuation, investors, a sum ("$2M", "two million dollars")
-  (`constructive_media/money.py`). Only the words: a slide's small print is not
-  read, so look at the slides of a short cut from a deck or an investor update.
+  (`constructive_media/money.py`), and of money shown on screen: one frame of
+  each line is read by the reading slot (`--no-screen` skips it; until
+  `media read` has fetched the reader's models once, the render says the
+  slides were not read). One frame a
+  line can miss a slide shown briefly, so still look at the slides of a short
+  cut from a deck or an investor update.
 - **A zoom carried into a new shot:** a `zoom:`/`offset:` holds across lines,
   so a `zoom:2` on one line holds into the next. The render warns when such a
   key is carried into a line that follows something else (faces after centre)

@@ -179,6 +179,10 @@ media shorts sentences take:panel-01 --from 180 --to 340
 [27] GUEST[start:4:46.12, end:4:54.48]: Yeah, so the next bottleneck that we found was review.   # no opening
 ```
 
+With `--screen` (a recording, not a take), what is on screen is read from one frame of each sentence and
+printed above the sentence where it changes (`#   on screen: ...`), and given as each sentence's `screen`
+with `--json`: an editor then knows what the slide behind a line says.
+
 Then either write the short's `.conv` from those lines, `[cut]` between spans, and make it with `media
 shorts render`; or give the numbers back, with the same `--from` and `--to`, and the engine checks and
 writes them as it does a model's: `media shorts take:panel-01 out/ --from 180 --to 340 --spans "24-26,
@@ -566,9 +570,14 @@ How it is made, in one pass of ffmpeg:
   investor update that may be shared wider than its film: a raise ("fundraising", "raised $2M", "raising a
   seed round"; not "raise your hand"), a round ("seed round", "funding round", "Series A", "pre-seed"), burn
   ("burn rate", "our burn"), runway, a valuation ("valued at", "post-money", "cap table"), investors, and a sum
-  ("$40,000", "$2M", "two million dollars"). The list is `constructive_media/money.py`. Only the words are
-  read: the engine has no text recognition, so a figure in a slide's small print is not found. Look at the
-  slides of a short cut from a deck before it is shared.
+  ("$40,000", "$2M", "two million dollars"). The list is `constructive_media/money.py`. What is on screen is
+  read too: one frame from the middle of each line goes to the [reading slot](./ADAPTERS.md#reading) (the
+  built-in reader, on this machine), and a slide that shows "$40 billion" is warned of though nobody says it.
+  What was read is kept, so a short made again reads nothing again; `--no-screen` reads nothing. Nothing is
+  fetched for it: until the built-in reader's models are here (`media read` any picture once fetches them), the
+  short says in a line that its slides were not read. One frame a
+  line can miss a slide shown for a moment, and small print can be misread: look at the slides of a short cut
+  from a deck before it is shared. A short whose slides cannot be read (no reader installed) says so in a line.
 - **A zoom carried into a new framing.** A key holds across lines, so a `zoom:2` written on one line holds
   into the lines after it. That is often meant (one push-in over two lines), and sometimes a surprise: the
   next line is a close-up, and the zoom cuts off a forehead. The render warns when a zoom of 1.3 or more, or

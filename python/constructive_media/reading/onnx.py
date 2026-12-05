@@ -124,6 +124,14 @@ class OnnxReader:
             )
         return folder
 
+    def ready(self) -> bool:
+        """Whether the models are here, so reading fetches nothing."""
+        if self.model in KNOWN:
+            folder = self._models_dir / "reading" / self.model
+            return all((folder / name).is_file() for name in KNOWN[self.model].files)
+        folder = Path(self.model).expanduser()
+        return all((folder / name).is_file() for name in (DET, REC, REC_CONFIG))
+
     def _load(self) -> tuple[Any, Any]:
         if self._det is None:
             runtime.available()

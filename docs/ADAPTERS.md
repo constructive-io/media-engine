@@ -294,6 +294,11 @@ included. `CONSTRUCTIVE_MEDIA_EXTRA_READING={"prompt": "..."}` sets your own.
 A model that runs out of room before it finishes has very likely gone round in
 a loop, and its reading says so.
 
+The same reader reads a frame of a video: `media shorts render` reads one frame
+of each line of a short for money shown on a slide, and `media shorts sentences
+--screen` says what is on screen behind each sentence. Frames read are kept in
+the work folder, so nothing is read twice.
+
 Several readers are named at once as `ADAPTER[:MODEL][@URL]`:
 `onnx`, `onnx:ppocrv6_small`, `http:a-model`, `http:a-model@http://127.0.0.1:8091/v1`.
 

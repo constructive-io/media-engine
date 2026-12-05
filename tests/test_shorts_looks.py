@@ -293,7 +293,8 @@ class Made(Folder):
         body = "[output 1:1 size:240x240]\n[captions off]\n[frame centre]\nA[start:1, end:2]: one\n"
         one = self.script(body, "shorts/one.conv")
         self.script(body, "shorts/one.before.conv")
-        status, out, err = run("shorts", "render", str(self.root / "shorts"))
+        # No slides to read: what the render says of them is a line of its own.
+        status, out, err = run("shorts", "render", str(self.root / "shorts"), "--no-screen")
         self.assertEqual(status, 0, err)
         self.assertEqual(len(out.strip().splitlines()), 1, out)               # one short, one line
         self.assertTrue(one.with_suffix(".mp4").is_file())
