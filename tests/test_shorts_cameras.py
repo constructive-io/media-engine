@@ -121,6 +121,91 @@ class WhichCamera(unittest.TestCase):
         self.assertTrue(held[2][1].startswith("held: B has been on 0.8 s"))
 
 
+class Widened(unittest.TestCase):
+    """Someone talking alone at length on the tight camera, cut away to the wide and back at sentences' ends."""
+
+    TIGHT = {"tight": 1.2, "wide": 0.3, "faces": 1.0, "face": 0.4}
+    WIDE = {"tight": 0.6, "wide": 0.9, "faces": 3.0, "face": 0.12}
+
+    def answer(self):
+        # Twenty seconds of one person: four lines, two sentences each, a word every half second.
+        lines, words = [], []
+        for n in range(4):
+            first = n * 5.0
+            text = f"This is sentence {2 * n} here. And this is sentence {2 * n + 1}."
+            lines.append({"who": "GUEST", "start": first, "end": first + 4.9, "text": text})
+            for k, word in enumerate(text.split()):
+                at = first + 0.1 + 0.45 * k + (0.3 if k >= 5 else 0.0)
+                words.append({"start": round(at, 3), "end": round(at + 0.35, 3), "text": word})
+        return lines, words
+
+    def test_a_sentence_ends_where_its_last_word_is_heard(self):
+        from constructive_media.shorts import cameras
+
+        lines, words = self.answer()
+        parts = cameras.sentences_of(lines[0], words)
+        self.assertEqual([p["text"] for p in parts], ["This is sentence 0 here.", "And this is sentence 1."])
+        self.assertEqual(parts[0]["start"], 0.0)
+        self.assertEqual(parts[1]["end"], 4.9)
+        self.assertGreater(parts[0]["end"], 2.25)                      # after "here." ends ...
+        self.assertLess(parts[0]["end"], 2.65)                         # ... before "And" starts
+        self.assertEqual(parts[0]["end"], parts[1]["start"])
+
+    def test_a_long_answer_cuts_to_the_wide_and_back_at_sentences_ends(self):
+        from constructive_media.shorts import cameras
+
+        lines, words = self.answer()
+        seen = [("TIGHT", "tight on GUEST talking alone")] * 4
+        grades = [{"TIGHT": self.TIGHT, "WIDE": self.WIDE}] * 4
+        out, cams = cameras.widened(lines, seen, grades, words, after=9.0, shortest=2.0, wide_for=3.0)
+        # 10 s on the tight camera at line 3's start: the wide from there, held past its next sentence's end (2.4 s
+        # in, under 3 s), and back at line 4.
+        self.assertEqual([c for c, _ in cams], ["TIGHT", "TIGHT", "WIDE", "TIGHT"])
+        self.assertTrue(cams[2][1].startswith("wide: cut away from TIGHT after 10 s of GUEST talking alone"), cams[2])
+        self.assertTrue(cams[3][1].startswith("back to TIGHT"))
+        # After 7 s: the wide from line 2's second sentence, and back at line 3's second: both lines split there.
+        out, cams = cameras.widened(lines, seen, grades, words, after=7.0, shortest=2.0, wide_for=3.0)
+        self.assertEqual([c for c, _ in cams], ["TIGHT", "TIGHT", "WIDE", "WIDE", "TIGHT", "TIGHT"])
+        self.assertEqual([l["text"] for l in out[1:5]], ["This is sentence 2 here.", "And this is sentence 3.",
+                                                         "This is sentence 4 here.", "And this is sentence 5."])
+        self.assertEqual(out[1]["start"], 5.0)
+        self.assertEqual(out[1]["end"], out[2]["start"])
+        self.assertEqual(out[4]["end"], 14.9)
+        self.assertEqual(" ".join(l["text"] for l in out), " ".join(l["text"] for l in lines))   # no word lost
+        for line in out:
+            self.assertLess(line["start"], line["end"])
+
+    def test_left_as_it_is_when_it_cannot_be_widened(self):
+        from constructive_media.shorts import cameras
+
+        lines, words = self.answer()
+        seen = [("TIGHT", "tight")] * 4
+        both = [{"TIGHT": self.TIGHT, "WIDE": self.WIDE}] * 4
+        for grades, after in (([{}] * 4, 9.0),                                   # one camera rolling
+                              ([{"TIGHT": self.TIGHT, "WIDE": {**self.TIGHT, "tight": 1.0}}] * 4, 9.0),  # no wider
+                              (both, 0.0),                                        # widening off
+                              (both, 30.0)):                                      # not that long
+            out, cams = cameras.widened(lines, seen, grades, words, after=after)
+            self.assertEqual((out, cams), (lines, seen))
+        # A wider shot of the same people (as many faces, each much smaller) is the wide too.
+        same = [{"TIGHT": {**self.TIGHT, "faces": 3.0}, "WIDE": self.WIDE}] * 4
+        _, cams = cameras.widened(lines, seen, same, words, after=9.0)
+        self.assertIn("WIDE", [c for c, _ in cams])
+        # A wide whose faces are too small to find in the small copy it was graded on is counted again at its size.
+        unseen = [{"TIGHT": self.TIGHT, "WIDE": {**self.WIDE, "faces": 0.0, "face": 0.0}}] * 4
+        asked = []
+        _, cams = cameras.widened(lines, seen, unseen, words, after=9.0,
+                                  recount=lambda c, a, b: asked.append((c, a, b)) or (3.0, 0.05))
+        self.assertEqual(asked, [("WIDE", 0.0, 19.9)])
+        self.assertIn("WIDE", [c for c, _ in cams])
+        _, cams = cameras.widened(lines, seen, unseen, words, after=9.0)
+        self.assertNotIn("WIDE", [c for c, _ in cams])
+        # Back and forth between two people is not widened: it is the wide's already, or held.
+        talk = [{**line, "who": "GUEST" if n % 2 else "HOST"} for n, line in enumerate(lines)]
+        out, _ = cameras.widened(talk, seen, both, words, after=9.0)
+        self.assertEqual(out, talk)
+
+
 class Written(unittest.TestCase):
     def test_the_script_says_each_lines_camera_and_sound_and_why_and_reads_back(self):
         from constructive_media.conv import parse
@@ -223,6 +308,10 @@ class Command(unittest.TestCase):
             main(["shorts", "take:panel-01", "out", "--shortest-shot", "3", "--count", "1"])
         self.assertEqual((asked["take"], asked["folder"], asked["shortest_shot"], asked["count"]), ("panel-01", "out", 3.0, 1))
         self.assertIn("1:02.5 JO_HOST: WIDE (the one camera rolling), heard through LAV1 (JO_HOST's mic:)", out.getvalue())
+        self.assertNotIn("widen", asked)                          # the engine's own, unless said
+        with mock.patch.object(cameras, "make", make), contextlib.redirect_stdout(io.StringIO()):
+            main(["shorts", "take:panel-01", "out", "--widen", "6"])
+        self.assertEqual(asked["widen"], 6.0)
 
 
 if __name__ == "__main__":

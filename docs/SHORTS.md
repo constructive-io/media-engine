@@ -692,6 +692,7 @@ Then let `media shorts` pick and cut them:
 ```sh
 media shorts take:panel-01 out/ --count 3                 # 9:16, each line through its best camera and microphone
 media shorts take:panel-01 out/ --shortest-shot 3         # hold each camera at least 3 s
+media shorts take:panel-01 out/ --widen 12                # a long answer cut to the wide after 12 s (9; 0 never)
 media shorts take:panel-01 out/ --script out/script.conv  # pick again from a script you have corrected
 ```
 
@@ -710,6 +711,14 @@ media shorts take:panel-01 out/ --script out/script.conv  # pick again from a sc
   within a second) goes to the camera that frames a face tightest and best; quick back and forth, or
   two talking at once, to the one that sees the most people. A camera is held at least
   `--shortest-shot` seconds (2), and is not cut to for less.
+- **A long answer, cut to the wide.** An editor does not hold a close-up through a minute of one person: after
+  `--widen` seconds (9) of someone talking alone on the tight camera, at the end of the next sentence, the short
+  cuts to the wide, the camera that sees more of the people (or the same people, their faces clearly smaller:
+  counted again at the recording's own size, since faces across a stage in 4K are too small to find in the copy a
+  camera is graded on). It is held at least 3 s, and goes back to the tight camera at the end of the sentence after
+  that. A line is split where its camera changes, between the words either side, each part a line of its own with
+  its own times and `camera:`, under a note saying why; never a shot under `--shortest-shot`. `--widen 0` holds the
+  tight camera throughout.
 - **The script says why.** Each short's `.conv` has every line's `camera:` and `sound:`, under a note:
 
   ```

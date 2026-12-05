@@ -17,6 +17,8 @@ wearer of the microphone that won it; else the voice `media diarize` heard. Only
 holds the faces in it. A line one person says at length goes to the camera that frames a face tightest and best;
 a line in quick back and forth, or said over someone else, to the one that holds the most people well. A camera is
 held at least `shortest_shot` seconds, and is not cut to for less: no flash of a shot between two others.
+Someone talking alone at length on the tight camera is cut away to the wide and back at sentences' ends (`widened`),
+as an editor cuts a long answer; the line is split there.
 
 What is written is a script for each short, `[source take:NAME]` with each line's `camera:` and `sound:` and a `#`
 note saying why, made into the short by `media shorts render` (`edit.render`), so a camera or a microphone is
@@ -44,6 +46,14 @@ ALONE, GAP = 3.0, 1.0
 UNKNOWN = "speaker"
 #: How much of a line other transcripts' lines may cover and still be added to fill a stretch nobody won.
 FILL_OVER = 0.3
+#: Someone talking alone on the tight camera this long, in seconds, is cut away to the wide at the next sentence's
+#: end (`widened`), as an editor cuts a long answer; 0 for never.
+WIDEN = 9.0
+#: The least the wide is held before going back to the tight one, at the next sentence's end after it.
+WIDE_FOR = 3.0
+#: A camera that sees as many people as the tight one is a wider shot of them when their faces are this share of the
+#: size, or smaller.
+WIDER = 0.75
 
 
 # ------------------------------------------------------------------------------------------- what was said
@@ -275,10 +285,29 @@ def looks(shoot: Shoot, camera: Recording, start: float, end: float, finder: Any
     return [faces for _, faces, _ in seen]
 
 
+def recounted(shoot: Shoot, label: str, start: float, end: float, finder: Any) -> tuple[float, float]:
+    """How many faces a camera sees from `start` to `end` (take time), and how tall the biggest is, as middles of a
+    few looks at the recording's own size (`likeness.FULL_WIDTH` at most): once a second, for six seconds at most."""
+    from . import likeness
+    from . import shots as shooting
+
+    camera = shoot.find(label)
+    try:
+        seen = shooting.look(camera.file, start - camera.offset, min(end - start, 6.0), finder, rate=1.0,
+                             look_width=likeness.FULL_WIDTH)
+    except Exception:   # noqa: BLE001 - a camera that cannot be looked at sees nothing
+        return 0.0, 0.0
+    if not seen:
+        return 0.0, 0.0
+    return (float(statistics.median(len(look) for look in seen)),
+            float(statistics.median(max((f.h for f in look), default=0.0) for look in seen)))
+
+
 def cameras_for(shoot: Shoot, lines: Sequence[dict[str, Any]], finder: Any, share: float,
-                shortest: float = SHORTEST_SHOT, progress: Callable[[str], None] | None = None
-                ) -> list[tuple[str, str]]:
-    """Each line's camera, and why: the best of those rolling through it, held (`hold`)."""
+                shortest: float = SHORTEST_SHOT, progress: Callable[[str], None] | None = None,
+                grades: list[dict[str, dict[str, float]]] | None = None) -> list[tuple[str, str]]:
+    """Each line's camera, and why: the best of those rolling through it, held (`hold`). Each line's cameras as
+    graded (`grade`; empty with one rolling) are added to `grades`, when it is given."""
     rolling, preferred = [], []
     for k, line in enumerate(lines):
         here = [c for c in shoot.cameras if c.covers(line["start"], line["end"])]
@@ -288,12 +317,142 @@ def cameras_for(shoot: Shoot, lines: Sequence[dict[str, Any]], finder: Any, shar
         rolling.append([c.shown for c in here])
         if len(here) == 1:
             preferred.append((here[0].shown, "the one camera rolling"))
+            if grades is not None:
+                grades.append({})
             continue
         if progress:
             progress(f"  {clock(line['start'])}: looking at {', '.join(c.shown for c in here)}")
         graded = {c.shown: grade(looks(shoot, c, line["start"], line["end"], finder), share) for c in here}
+        if grades is not None:
+            grades.append(graded)
         preferred.append(prefer(lines, k, graded))
     return hold(lines, preferred, rolling, shortest)
+
+
+def _ends(text: str) -> bool:
+    """Whether a piece of what was said ends a sentence: its last word ends in `.`, `?` or `!`."""
+    return re.search(r"[.?!][\"')\]”’]*$", text.strip()) is not None
+
+
+def sentences_of(line: dict[str, Any], heard: Sequence[dict[str, Any]] | None) -> list[dict[str, Any]]:
+    """A line in its sentences, `{start, end, text}` each: split after each word that ends one (`.`, `?`, `!`),
+    in the middle of the pause before the next, timed by the words heard (`edit.timed`; else by their letters)."""
+    from .edit import timed
+
+    words = line["text"].split()
+    if len(words) < 2:
+        return [{"start": line["start"], "end": line["end"], "text": line["text"]}]
+    said = timed(words, line["start"], line["end"], heard)
+    out, first, start = [], 0, line["start"]
+    for k, word in enumerate(words[:-1]):
+        if not _ends(word):
+            continue
+        at = round((said[k][1] + said[k + 1][0]) / 2, 3)
+        if not start < at < line["end"]:
+            continue
+        out.append({"start": start, "end": at, "text": " ".join(words[first:k + 1])})
+        first, start = k + 1, at
+    out.append({"start": start, "end": line["end"], "text": " ".join(words[first:])})
+    return out
+
+
+def _wide(grades: Sequence[dict[str, dict[str, float]]], run: Sequence[int], tight: str,
+          recount: Callable[[str], tuple[float, float]] | None = None) -> str | None:
+    """The wide camera for a run of lines held on `tight`: of those rolling through all of it, one that sees more
+    people than `tight` does, or as many with their faces clearly smaller (WIDER), a wider shot of the same people;
+    the one that sees the most, and of those the widest. A camera that seems to see fewer is counted again with
+    `recount` (its faces, and its biggest face's height, looked for at the recording's own size: in a wide shot of a
+    stage the faces are too small to find in the small copy a camera is graded on). None when there is none."""
+    rolling = [g for g in (grades[k] for k in run) if g]
+    if len(rolling) != len(run) or not rolling or any(tight not in g for g in rolling):
+        return None
+    shared = set.intersection(*(set(g) for g in rolling)) - {tight}
+
+    def middle(label: str, what: str) -> float:
+        return float(statistics.median(g[label][what] for g in rolling))
+
+    many, big = middle(tight, "faces"), middle(tight, "face")
+    seen: dict[str, tuple[float, float]] = {}
+    for camera in shared:
+        seen[camera] = (middle(camera, "faces"), middle(camera, "face"))
+        if seen[camera][0] < many and recount is not None:
+            seen[camera] = recount(camera)
+    wider = [c for c, (faces, face) in seen.items() if faces > many or (faces >= many > 0 and face <= WIDER * big)]
+    if not wider:
+        return None
+    return max(wider, key=lambda c: (min(seen[c][0], 4), -seen[c][1]))
+
+
+def widened(lines: Sequence[dict[str, Any]], seen: Sequence[tuple[str, str]],
+            grades: Sequence[dict[str, dict[str, float]]], heard: Sequence[dict[str, Any]] | None, *,
+            after: float = WIDEN, shortest: float = SHORTEST_SHOT, wide_for: float = WIDE_FOR,
+            recount: Callable[[str, float, float], tuple[float, float]] | None = None
+            ) -> tuple[list[dict[str, Any]], list[tuple[str, str]]]:
+    """Someone talking alone at length on the tight camera, cut away to the wide and back, as an editor cuts a long
+    answer: after `after` seconds on the tight one, at the end of a sentence, to the camera that sees the most people
+    (`_wide`), held at least `wide_for` (and `shortest`) seconds, then back at the end of the next sentence. A line is
+    split where its camera changes, each part its own line with its own times. Never a shot under `shortest`. The lines
+    and their cameras, as `seen` gives them. `recount(camera, start, end)` counts a camera's faces again at the
+    recording's own size (`_wide`)."""
+    if after <= 0:
+        return list(lines), list(seen)
+    out_lines: list[dict[str, Any]] = []
+    out_seen: list[tuple[str, str]] = []
+    k = 0
+    while k < len(lines):
+        label, who = seen[k][0], lines[k]["who"]
+        last = k
+        while last + 1 < len(lines) and seen[last + 1][0] == label and _same(lines[last + 1]["who"], who) \
+                and lines[last + 1]["start"] - lines[last]["end"] < GAP:
+            last += 1
+        run = list(range(k, last + 1))
+        start, end = lines[k]["start"], max(lines[n]["end"] for n in run)
+        long_enough = alone(lines, k) and end - start >= after + max(wide_for, shortest)
+        wide = _wide(grades, run, label, (lambda c: recount(c, start, end)) if recount else None) \
+            if long_enough and len(grades) == len(lines) else None
+        if wide is None:
+            out_lines += [lines[n] for n in run]
+            out_seen += [seen[n] for n in run]
+            k = last + 1
+            continue
+        # Each sentence of the run, and the camera it is seen through.
+        parts = [(n, piece) for n in run for piece in sentences_of(lines[n], heard)]
+        on, since, chosen = label, start, []
+        for n, (_, piece) in enumerate(parts):
+            at = piece["start"]
+            # A cut only where a sentence has ended: a transcript's line often ends at a comma.
+            if n == 0 or not _ends(parts[n - 1][1]["text"]):
+                chosen.append(None)
+            elif on == label and at - since >= after and end - at >= max(wide_for, shortest):
+                chosen.append((wide, f"wide: cut away from {label} after {at - since:.0f} s of "
+                                     f"{character_name(who)} talking alone, at a sentence's end"))
+                on, since = wide, at
+            elif on == wide and at - since >= max(wide_for, shortest) and end - at >= shortest:
+                on, since = label, at
+                chosen.append((label, f"back to {label} after the wide, at a sentence's end"))
+            else:
+                chosen.append(None)
+        # Each line, in parts where its camera changes.
+        why_of = {n: seen[n] for n in run}
+        current = seen[k]
+        for n in run:
+            mine = [(piece, c) for (m, piece), c in zip(parts, chosen) if m == n]
+            pieces: list[tuple[dict[str, Any], tuple[str, str]]] = []
+            for piece, c in mine:
+                if c is not None:
+                    current = c
+                elif not pieces and n != k:
+                    current = why_of[n] if current[0] == label else (current[0], "the wide, held until a sentence ends")
+                if pieces and pieces[-1][1][0] == current[0]:
+                    pieces[-1] = ({**pieces[-1][0], "end": piece["end"],
+                                   "text": pieces[-1][0]["text"] + " " + piece["text"]}, pieces[-1][1])
+                else:
+                    pieces.append((dict(piece), current))
+            for piece, c in pieces:
+                out_lines.append({**lines[n], "start": piece["start"], "end": piece["end"], "text": piece["text"]})
+                out_seen.append(c)
+        k = last + 1
+    return out_lines, out_seen
 
 
 # ------------------------------------------------------------------------------------------- the shorts
@@ -416,12 +575,15 @@ def make(take: str, folder: str | Path, *, script_file: str | Path | None = None
          font: str | Path | None = None, loud: float = -14.0, finder: Any = None, shortest_shot: float = SHORTEST_SHOT,
          settings: Any = None, progress: Callable[[str], None] | None = None, shoot: Shoot | None = None,
          said: Callable[[Recording], Sequence[dict[str, Any]] | None] = segments, editor: Any = None,
-         spans: str | None = None, start: float | None = None, end: float | None = None) -> dict[str, Any]:
+         spans: str | None = None, start: float | None = None, end: float | None = None,
+         widen: float = WIDEN) -> dict[str, Any]:
     """Make `count` shorts from take `take` into `folder`, and say what was made: picked from what was said, once
     (`transcript`, kept as script.conv), each line seen through the camera that shows it best and heard through its
     speaker's microphone. `shoot` is the take, read from the engine's database unless given; `said` gives each
     recording's transcript. `editor`, `spans`, `start` and `end` are as `shorts.make` takes them: a text model
-    that chooses each short's sentences, shorts chosen by number, and the stretch to pick from, in take time."""
+    that chooses each short's sentences, shorts chosen by number, and the stretch to pick from, in take time.
+    `widen` is how long someone talking alone is held on the tight camera before a cut to the wide (`widened`; 0 for
+    never)."""
     from . import (ASPECTS, ShortsError, _finder, _index, _overlapping, _shown_size, _spans_told, off_record,
                    sentences, within)
     from . import edit, editor as editing
@@ -468,9 +630,18 @@ def make(take: str, folder: str | Path, *, script_file: str | Path | None = None
         for line in chosen["lines"]:
             line["who"] = by_name.get(character_name(line["who"]), {}).get("who", line["who"])
         try:
-            # Each span its own cameras, held within it: a `[cut]` between spans is a cut anyway.
-            seen = [c for span in (chosen.get("spans") or [chosen])
-                    for c in cameras_for(shot, span["lines"], finder, share, shortest_shot, progress)]
+            # Each span its own cameras, held within it: a `[cut]` between spans is a cut anyway. Someone talking
+            # alone at length on the tight camera is cut away to the wide and back (`widened`), the lines split there.
+            seen = []
+            for span in chosen.get("spans") or [chosen]:
+                grades: list[dict[str, dict[str, float]]] = []
+                mine = cameras_for(shot, span["lines"], finder, share, shortest_shot, progress, grades)
+                span["lines"], mine = widened(span["lines"], mine, grades, heard_words or None, after=widen,
+                                              shortest=shortest_shot, recount=lambda c, a, b: recounted(shot, c, a, b,
+                                                                                                         finder))
+                seen += mine
+            if chosen.get("spans"):
+                chosen["lines"] = [line for span in chosen["spans"] for line in span["lines"]]
             heard = []
             people = {character_name(n["who"]): {"persona": n["persona"], **({"mic": n["mic"]} if n.get("mic") else {})}
                       for n in cast.values()}
