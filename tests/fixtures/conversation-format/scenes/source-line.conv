@@ -1,0 +1,11 @@
+# One line cut from another recording; the lines after it come from the [source] before it again.
+@characters
+HOST:  { persona: host }
+GUEST: { persona: guest }
+---
+[source talk.mp4]
+[output 9:16]
+HOST[start:1:02.5, end:1:09]: Welcome, everyone.
+GUEST[start:4.2, end:9, source:interview.mp4]: I said yes before I knew what it was.
+HOST[start:1:12, end:1:15]: And here we are.
+GUEST[start:20, end:24, in:21, source:clips/take %5B2%5D.mp4]: Again, from the top.

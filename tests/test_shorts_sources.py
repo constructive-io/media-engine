@@ -59,6 +59,46 @@ class Planned(unittest.TestCase):
         with self.assertRaisesRegex(EditError, r"say which recording with `\[source FILE\]`"):
             plan("A[start:1, end:2]: one\n[source two.mp4]\nA[start:2, end:3]: two\n")
 
+    def test_a_line_with_its_own_source_is_cut_from_it_and_the_next_from_the_mark_again(self):
+        asked = []
+
+        def words(recording):
+            asked.append(recording.name)
+            return [{"start": 5.2, "end": 5.6, "text": "aside"}] if recording.name == "aside.mp4" else None
+
+        made, folder = plan("[source talk.mp4]\nA[start:1, end:2]: one\nB[start:5, end:6, source:clips/aside.mp4]: aside\n"
+                            "A[start:2.5, end:3]: two\n", words=words)
+        one, aside, two = made["clips"]
+        self.assertEqual([Path(c["recording"]).parts[-2:] for c in made["clips"]],
+                         [(folder.name, "talk.mp4"), ("clips", "aside.mp4"), (folder.name, "talk.mp4")])
+        self.assertEqual(aside["timed"], [(5.2, 5.6)])                       # timed by its own recording's words
+        self.assertEqual(sorted(asked), ["aside.mp4", "talk.mp4"])
+        self.assertEqual(one["b"], 2.0)                  # not played on into another recording's line
+        self.assertEqual([Path(v).name for v in made["videos"]], ["talk.mp4", "aside.mp4"])
+
+    def test_a_line_from_another_recording_is_heard_as_itself_under_a_file_of_sound(self):
+        with tempfile.TemporaryDirectory() as folder:
+            from constructive_media.shorts import edit
+
+            root = Path(folder)
+            (root / "mix.wav").write_bytes(b"")
+            script = root / "short.conv"
+            script.write_text(HEAD + "[source talk.mp4]\n[sound mix.wav under:-14]\nA[start:1, end:2]: one\n"
+                              "B[start:5, end:6, source:aside.mp4]: aside\nA[start:3, end:4]: two\n", encoding="utf-8")
+            made = edit.plan(script, words=False)
+        one, aside, two = made["clips"]
+        self.assertEqual(Path(one["dubbed"]["file"]).name, "mix.wav")
+        self.assertIsNone(aside["dubbed"])
+        self.assertEqual(Path(two["dubbed"]["file"]).name, "mix.wav")
+
+    def test_a_line_source_in_a_take_or_naming_a_take_is_refused(self):
+        from constructive_media.shorts.edit import EditError
+
+        with self.assertRaisesRegex(EditError, "not both: this script's lines are the take's"):
+            plan("[source take:panel-01]\nA[start:1, end:2, source:intro.mp4]: one\n")
+        with self.assertRaisesRegex(EditError, "a line's own source is a recording file"):
+            plan("[source talk.mp4]\nA[start:1, end:2, source:take:panel-02]: one\n")
+
 
 def clip(path: Path, colour: str, size: str, hertz: int, volume: float) -> Path:
     from constructive_media import ffmpeg
@@ -100,6 +140,31 @@ class Made(unittest.TestCase):
         rms = lambda a: float(np.sqrt(np.mean(a ** 2)))  # noqa: E731
         first, second = rms(sound[3200:20000]), rms(sound[28000:44000])
         self.assertLess(abs(20 * np.log10(first / second)), 2.0)               # 20 dB apart as made; even now
+
+    def test_one_line_from_another_recording_is_cut_into_the_short(self):
+        import numpy as np
+
+        from constructive_media import ffmpeg
+        from constructive_media.shorts import edit
+
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            clip(root / "talk.mp4", "red", "320x240", 440, -12)
+            clip(root / "aside.mp4", "blue", "640x360", 660, -12)
+            script = root / "short.conv"
+            script.write_text(HEAD + "[frame fit]\n[source talk.mp4]\nA[start:0, end:1]: one\n[cut]\n"
+                              "B[start:1, end:2, source:aside.mp4]: two\n[cut]\nA[start:2, end:3]: three\n",
+                              encoding="utf-8")
+            told = edit.render(script, root / "short.mp4")
+            raw = ffmpeg.run(ffmpeg.FFMPEG, "-v", "error", "-i", told["output"], "-vf", "fps=4", "-f", "rawvideo",
+                             "-pix_fmt", "rgb24", "-", binary=True).stdout
+            frames = np.frombuffer(raw, dtype=np.uint8).reshape(-1, 240, 240, 3).astype(float)
+        middle = frames[:, 120, 120]
+        red = [m[0] > m[2] + 80 for m in middle]
+        blue = [m[2] > m[0] + 80 for m in middle]
+        self.assertTrue(red[1] and blue[6] and red[-1], middle.tolist())    # talk, the aside, the talk again
+        self.assertEqual([Path(v).name for v in told["videos"]], ["talk.mp4", "aside.mp4"])
+        self.assertAlmostEqual(told["seconds"], 3.0, places=2)
 
 
 if __name__ == "__main__":

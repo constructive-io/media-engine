@@ -492,6 +492,20 @@ SPEAKER[start:1:30, end:1:41.75, follow:centre, zoom:2, offset:0.2/0.6]: One age
 GUEST[start:51.35, end:57.10, follow:faces, zoom:1]: We just happen to have to build a database to do what we do.
 ```
 
+One line from another recording needs no mark of its own: `source:FILE` on the line cuts that line from it, and the
+lines after it come from the `[source]` before it again. It is found from the script's folder too, timed by its own
+words file and heard as itself (a `[sound FILE]` before it is the other recording's):
+
+```
+[source ../talk.mp4]
+SPEAKER[start:1:30, end:1:41.75]: One agent can send thousands of requests a second.
+GUEST[start:51.35, end:57.10, source:../interview.mp4]: We just happen to have to build a database to do what we do.
+SPEAKER[start:1:44, end:1:50]: So the database has to say no.
+```
+
+A line's own source is a file, never a take, and a short cut from a take takes no such line. A comma parts a line's
+keys, so a file with one in its name is named with a `[source]` mark instead.
+
 It is one short, made in one pass: the captions run across all of it in one style, and the sound is made loud
 once, after each recording's sound is turned up or down (at most 12 dB) toward the middle of their loudness,
 measured over the lines heard from each, so a talk recorded quietly is not quieter than the interview after it;
@@ -550,6 +564,7 @@ captions, over them and under the name cards.
 | one camera of a take, or one line | `[grade log camera:WIDE]`, `[grade off camera:SCREEN]`; `grade:off`, `grade:log` or `grade:warm.cube` on a line |
 | hear cleaned voices or a stem instead | `[sound ../cleaned/mix.wav under:-14]`: the file on the recording's timeline, its own sound 14 dB under; `[sound best]` its own again |
 | cut from several recordings | `[source ../talk.mp4]` again where the lines change recording; captions and loudness run across the whole short |
+| one line from another recording | `source:../interview.mp4` on the line; the lines after it from the `[source]` before it |
 | the size and loudness | `[output 1:1 loud:-16]` |
 
 How it is made, in one pass of ffmpeg:
