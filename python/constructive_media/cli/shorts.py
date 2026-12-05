@@ -69,6 +69,9 @@ def register(commands: argparse._SubParsersAction) -> None:
                          "before this")
     command.add_argument("--no-model", dest="model", action="store_false", help="pick by counting, even with a "
                          "text model set (by default the text model, when one is set, chooses each short's sentences)")
+    command.add_argument("--no-opening", dest="opening", action="store_false", help="keep each short in the "
+                         "order it was said: by default the strongest sentence of a short opens it, then it cuts back "
+                         "to how the thought began (asked of the text model, or counted)")
     command.add_argument("--text-model", metavar="NAME", help="this run's editor: the text model to ask, in place "
                          "of CONSTRUCTIVE_MEDIA_MODEL_TEXT")
     command.add_argument("--text-url", metavar="URL", help="where it is, in place of CONSTRUCTIVE_MEDIA_URL_TEXT: "
@@ -96,7 +99,8 @@ def run_shorts(arguments: argparse.Namespace) -> int | None:
         raise shorts.ShortsError("--widen is for a take (`take:NAME`): seconds on the tight camera, 0 for never")
 
     editor = _editor(arguments)
-    picking = {"editor": editor, "spans": arguments.spans, "start": arguments.start, "end": arguments.end}
+    picking = {"editor": editor, "spans": arguments.spans, "start": arguments.start, "end": arguments.end,
+               "opening": arguments.opening}
     if arguments.video.lower().startswith("take:"):
         from ..shorts import cameras
 

@@ -576,12 +576,13 @@ def make(take: str, folder: str | Path, *, script_file: str | Path | None = None
          settings: Any = None, progress: Callable[[str], None] | None = None, shoot: Shoot | None = None,
          said: Callable[[Recording], Sequence[dict[str, Any]] | None] = segments, editor: Any = None,
          spans: str | None = None, start: float | None = None, end: float | None = None,
-         widen: float = WIDEN) -> dict[str, Any]:
+         widen: float = WIDEN, opening: bool = True) -> dict[str, Any]:
     """Make `count` shorts from take `take` into `folder`, and say what was made: picked from what was said, once
     (`transcript`, kept as script.conv), each line seen through the camera that shows it best and heard through its
     speaker's microphone. `shoot` is the take, read from the engine's database unless given; `said` gives each
-    recording's transcript. `editor`, `spans`, `start` and `end` are as `shorts.make` takes them: a text model
-    that chooses each short's sentences, shorts chosen by number, and the stretch to pick from, in take time.
+    recording's transcript. `editor`, `spans`, `start`, `end` and `opening` are as `shorts.make` takes them: a text
+    model that chooses each short's sentences, shorts chosen by number, the stretch to pick from, in take time, and
+    the opening pass. A take's slides are not read for the editor: which camera shows them is not known.
     `widen` is how long someone talking alone is held on the tight camera before a cut to the wide (`widened`; 0 for
     never)."""
     from . import (ASPECTS, ShortsError, _finder, _index, _overlapping, _shown_size, _spans_told, off_record,
@@ -608,7 +609,7 @@ def make(take: str, folder: str | Path, *, script_file: str | Path | None = None
     left_out: list[dict[str, Any]] = []
     picks, how = editing.choose(lines, count, shortest=shortest, longest=longest, heard=heard_words or None,
                                 left_out=left_out, by=editor, spans=spans, name=character_name, progress=progress,
-                                secret=secret)
+                                secret=secret, opening=opening)
     for note in how["notes"]:
         if progress:
             progress(note)

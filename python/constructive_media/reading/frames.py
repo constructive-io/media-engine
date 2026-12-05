@@ -29,9 +29,9 @@ def _key(video: Path, at: float, reader: Any) -> str:
 
 
 def on_screen(video: str | Path, moments: Sequence[float], *, reader: Any = None,
-              settings: Settings | None = None) -> list[Reading | None]:
+              settings: Settings | None = None, kept_only: bool = False) -> list[Reading | None]:
     """What is written on the screen at each moment of `video`, in seconds: a reading for each, or None where the
-    video has no frame then."""
+    video has no frame then. With `kept_only`, only what was read before and kept: None for the rest."""
     from . import reader as reader_for
 
     reader = reader if reader is not None else reader_for(settings=settings)
@@ -47,6 +47,9 @@ def on_screen(video: str | Path, moments: Sequence[float], *, reader: Any = None
                 continue
             except (OSError, ValueError):
                 pass
+            if kept_only:
+                out.append(None)
+                continue
             still = Path(work) / f"frame-{k}.png"
             ffmpeg.run(ffmpeg.FFMPEG, "-hide_banner", "-loglevel", "error", "-y", "-ss", f"{max(0.0, at):.3f}",
                        "-i", video, "-frames:v", "1", "-update", "1", still)

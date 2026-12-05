@@ -10,6 +10,7 @@ media shorts talk.mp4 out/ --script talk.conv                # a script you have
 media shorts talk.mp4 out/ --words talk.words.json           # cut on sentences by when each word was said
 media shorts talk.mp4 out/ --from 600 --to 1500              # pick only from that stretch
 media shorts talk.mp4 out/ --no-model                        # counted, even with a text model set
+media shorts talk.mp4 out/ --no-opening                      # each short in the order it was said
 media shorts sentences take:panel-01 --json                  # the numbered sentences, for any other editor
 ```
 
@@ -139,11 +140,31 @@ asking gpt-oss:20b to edit 35 sentences, 3:08.1-5:34.2
    end runs on to its answer, or is left out;
    one that shares a moment with a short already chosen, or still too short, is not used. Fewer usable
    shorts than `--count` are filled from the counted picks.
-4. **What is written.** The same plain `.conv` as ever (captions, never a name card), the spans in its
+4. **The opening.** A model seldom opens on a line said later, as an editor does: a panelist's "you can't create
+   a table unless you choose its policy" said a minute into an answer opens the short, then it cuts back to how the
+   answer began. So each short is looked at once more. The model is asked which one of the short's own sentences
+   should open it (its sentences, numbered, the opening it has, and the one counting would choose), one small ask
+   for each short and no more than three in a run, apart from the six above. Its answer is used only when it names
+   a sentence of that short that may open one, is not its last, and is not a question whose answer does not follow
+   it. Without a model, or when it answers nothing usable, counting decides: a claim ("you can't", "never", "the
+   only", "unless"), a number, words that carry one and a real question count for a sentence; hedging ("I think",
+   "probably"), carrying on ("And so…"), and being very short or very long count against it ("…, right?" is not a
+   question). It is moved only when it counts 1.5 more than the opening the short has, and 2 at least; counting never moves a question, which would play apart from its answer. A strong
+   sentence just after a weak opening opens it, and the weak one is left out; else the short opens on it and
+   `[cut]`s back. The short is then checked again as above, and kept as it was when that fails. Counted shorts get
+   the same, with no model asked; `--no-opening` keeps the order said, and shorts given by number (`--spans`) keep
+   theirs. The script says what moved (`# opens on [58] "…", then cuts back (…)`), and `shorts.json` keeps each
+   short's `opening`.
+5. **What is on screen.** From one recording, with the reader's model here (the [reading slot](./ADAPTERS.md#reading);
+   nothing is fetched), the model is shown what a slide behind a sentence says, beside it where it changes
+   (`(on screen: …)`), so it can pick around the slides. One frame in the middle of each sentence is read, for 40
+   sentences a run at most; past that only what was read before and kept is shown, and `media shorts sentences
+   --screen` reads them all once. A take's slides are not read: which camera shows them is not known.
+6. **What is written.** The same plain `.conv` as ever (captions, never a name card), the spans in its
    order with `[cut]` between them and a `# span 2 of 2: …, sentences 12-15` note above each, the model's
    name and reasons in its head, and what was changed of what it chose. `shorts.json` keeps `picked_by`,
    each short's `by` and `spans`, and the `editor`'s notes, asks and seconds; `index.md` says the same.
-5. **When it cannot.** No model set, a server that does not answer, or nothing it chose that can be used:
+7. **When it cannot.** No model set, a server that does not answer, or nothing it chose that can be used:
    the picks are counted, and that is said in a line. A run never fails for want of a model.
 
 Which model, and how fast: a 20B open model with its reasoning set low answered in 6 seconds for two

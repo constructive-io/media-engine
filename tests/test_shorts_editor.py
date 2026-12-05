@@ -219,6 +219,7 @@ class Chosen(unittest.TestCase):
         from constructive_media.shorts import editor
 
         notes = []
+        more.setdefault("opening", False)        # the opening pass is tested on its own (Opened)
         picks, how = editor.choose(TALK, count, shortest=10, longest=40, by=by, progress=notes.append, **more)
         return picks, how, notes
 
@@ -282,18 +283,181 @@ class Chosen(unittest.TestCase):
                         lambda p: {"shorts": [{"title": "strong", "spans": [[first(p) + 1, first(p) + 3]], "strength": 9}]},
                         {"shorts": []})
         with mock.patch.object(editor, "MOST_ASKS", 2):
-            picks, how = editor.choose(talk, 2, shortest=20, longest=40, by=writer, budget=1500)
+            picks, how = editor.choose(talk, 2, shortest=20, longest=40, by=writer, budget=1500, opening=False)
         self.assertEqual(len(writer.asked), 2)
         # A retry counts as an ask: the most asked in all is MOST_ASKS.
         from constructive_media.text import Spent
 
         retried = Writer(Spent("used all"), {"shorts": []})
         with mock.patch.object(editor, "MOST_ASKS", 2):
-            editor.choose(talk, 2, shortest=20, longest=40, by=retried, budget=1500)
+            editor.choose(talk, 2, shortest=20, longest=40, by=retried, budget=1500, opening=False)
         self.assertEqual(len(retried.asked), 2)
         self.assertEqual(how["asks"], 2)
         self.assertIn("read 2 of", " ".join(how["notes"]))
         self.assertEqual(picks[0]["title"], "strong")
+
+
+# A setup said first, the claim a short should open on said later.
+SETUP = [
+    line("GUEST", 0.0, 8.0, "We started out in a small office a while back."),
+    line("GUEST", 8.2, 16.0, "Our builds were slow and the bill kept growing every month."),
+    line("GUEST", 16.2, 24.0, "You can't ship a table here unless it has a policy on it."),
+    line("GUEST", 24.2, 32.0, "That rule came out of a long weekend of outages."),
+    line("GUEST", 32.2, 40.0, "Now every team writes the policy before the table itself."),
+]
+
+
+class Opened(unittest.TestCase):
+    def test_what_opens_a_short_well_is_counted(self):
+        from constructive_media.shorts import editor
+
+        claim, _ = editor.opening_score("You can't ship a table here unless it has a policy on it.")
+        hedged, why = editor.opening_score("So I think there will probably be some other new products.")
+        self.assertGreater(claim, hedged)
+        self.assertIn("hedges: i think, probably", why)
+        asked, _ = editor.opening_score("What would you build if the servers cost nothing?")
+        tagged, _ = editor.opening_score("We moved the whole thing over to our own servers, right?")
+        self.assertGreater(asked, tagged)                       # "…, right?" asks nothing
+        self.assertEqual(editor.opening_score("You can't ship that.", opens=False)[0], -9.0)
+
+    def test_counted_a_short_opens_on_its_claim_then_cuts_back_to_the_setup(self):
+        from constructive_media.shorts import editor
+
+        picks, how = editor.choose(SETUP, 1, shortest=30, longest=45)
+        (short,) = picks
+        self.assertEqual([(s["first"], s["last"]) for s in short["spans"]], [(2, 2), (0, 1), (3, 4)])
+        self.assertEqual((short["by"], short["opening"]["by"], short["opening"]["from"]), ("counting", "counting", 0))
+        self.assertTrue(short["title"].startswith("You can't ship a table"))
+        self.assertIn("then cuts back", " ".join(short["told"]))
+        self.assertIn("opens on [2]", " ".join(how["notes"]))
+        self.assertEqual(how["openings"], 0)
+        # Asked not to, or given by hand, the order is kept.
+        kept, _ = editor.choose(SETUP, 1, shortest=30, longest=45, opening=False)
+        self.assertNotIn("spans", kept[0])
+        by_hand, _ = editor.choose(SETUP, 1, shortest=30, longest=45, spans="0-4")
+        self.assertEqual([(s["first"], s["last"]) for s in by_hand[0]["spans"]], [(0, 4)])
+
+    def test_cut_back_by_the_words_heard_each_span_keeps_its_own_side_of_the_room(self):
+        from constructive_media.shorts import editor
+
+        heard = []
+        for l in SETUP:
+            words = l["text"].split()
+            step = (l["end"] - l["start"]) / len(words)
+            heard += [{"start": l["start"] + k * step, "end": l["start"] + (k + 0.8) * step, "text": w}
+                      for k, w in enumerate(words)]
+        picks, _ = editor.choose(SETUP, 1, shortest=30, longest=45, heard=heard)
+        spans = picks[0]["spans"]
+        self.assertEqual([(s["first"], s["last"]) for s in spans], [(2, 2), (0, 1), (3, 4)])
+        self.assertLessEqual(spans[1]["end"], spans[0]["start"])         # side by side, not played twice
+        self.assertLessEqual(spans[0]["end"], spans[2]["start"])
+
+    def test_a_strong_sentence_just_after_a_weak_opening_leaves_it_out(self):
+        from constructive_media.shorts import editor, sentences
+
+        found = sentences(SETUP)
+        listing = editor.numbered(found)
+        short, _ = editor.made({"spans": [(1, 4)]}, listing, found, SETUP, shortest=20, longest=45)
+        moved, note, asked = editor.opened(short, listing, found, SETUP, shortest=20, longest=45)
+        self.assertFalse(asked)
+        self.assertEqual([(s["first"], s["last"]) for s in moved["spans"]], [(2, 4)])
+        self.assertIn("leaving out [1]", note)
+
+    def test_the_model_is_asked_what_opens_and_held_to_the_shorts_own_sentences(self):
+        from constructive_media.shorts import editor
+
+        writer = Writer({"shorts": [{"title": "Policies first", "spans": [[0, 4]], "strength": 8}]}, {"open": 3,
+                        "why": "the outage story"})
+        picks, how = editor.choose(SETUP, 1, shortest=30, longest=45, by=writer)
+        self.assertEqual(len(writer.asked), 2)
+        # The clue: the opening it has, and its own sentences only.
+        self.assertIn('It now opens on [0]: "We started out in a small office', writer.asked[1])
+        self.assertNotIn("SENTENCES:\n[5]", writer.asked[1])
+        self.assertEqual(picks[0]["spans"][0]["first"], 3)
+        self.assertEqual(picks[0]["opening"]["by"], "model")
+        self.assertEqual(how["openings"], 1)
+        # A number that is not one of its own, or one it may not open on, is not used: counting decides.
+        for answer in ({"open": 42}, "no idea"):
+            with self.subTest(answer=answer):
+                writer = Writer({"shorts": [{"title": "Policies first", "spans": [[0, 4]]}]}, answer)
+                picks, how = editor.choose(SETUP, 1, shortest=30, longest=45, by=writer)
+                self.assertEqual(picks[0]["spans"][0]["first"], 2)
+                self.assertEqual(picks[0]["opening"]["by"], "counting")
+        # Keeping its opening is an answer too.
+        writer = Writer({"shorts": [{"title": "Policies first", "spans": [[0, 4]]}]}, {"open": 0})
+        picks, how = editor.choose(SETUP, 1, shortest=30, longest=45, by=writer)
+        self.assertNotIn("opening", picks[0])
+        self.assertIn("kept its opening", " ".join(how["notes"]))
+
+    def test_no_more_than_opening_asks_in_a_run(self):
+        from constructive_media.shorts import editor
+
+        talk = [*SETUP, *({**l, "start": l["start"] + 50, "end": l["end"] + 50} for l in SETUP)]
+        writer = Writer({"shorts": [{"title": "One", "spans": [[0, 4]]}, {"title": "Two", "spans": [[5, 9]]}]},
+                        {"open": 2})
+        with mock.patch.object(editor, "OPENING_ASKS", 1):
+            picks, how = editor.choose(talk, 2, shortest=30, longest=45, by=writer)
+        self.assertEqual((len(writer.asked), how["openings"]), (2, 1))
+        self.assertEqual([p["spans"][0]["first"] for p in picks], [2, 7])      # the second, by counting
+
+
+class Screen(unittest.TestCase):
+    def test_what_is_on_screen_is_shown_beside_a_sentence_where_it_changes(self):
+        from constructive_media.shorts import editor
+
+        listing, _ = shown()
+        listing[0]["screen"] = listing[1]["screen"] = "Every table has a policy"
+        listing[2]["screen"] = "Thank you"
+        said = editor.listed(listing[:3])
+        self.assertEqual(said.count("(on screen: Every table has a policy)"), 1)
+        self.assertIn("(on screen: Thank you)", said)
+
+    def test_slides_are_read_for_the_editor_only_with_a_reader_that_is_here(self):
+        from constructive_media.shorts import editor
+
+        listing, _ = shown()
+        reading = mock.Mock(text="Every  table\nhas a policy")
+        with mock.patch("constructive_media.reading.frames.on_screen", return_value=[reading] * len(listing)) as read:
+            said = editor.screen_of(listing, "talk.mp4", reader=mock.Mock(ready=lambda: True))
+        self.assertEqual(listing[0]["screen"], "Every table has a policy")
+        self.assertFalse(read.call_args.kwargs["kept_only"])
+        self.assertIn("words on screen at", said)
+        with mock.patch("constructive_media.reading.frames.on_screen", return_value=[None] * len(listing)) as read:
+            said = editor.screen_of(listing, "talk.mp4", reader=mock.Mock(ready=lambda: True), most=2)
+        self.assertTrue(read.call_args.kwargs["kept_only"])                    # past `most`, only what is kept
+        self.assertIn("more than 2 are not read", said)
+        said = editor.screen_of(listing, "talk.mp4", reader=mock.Mock(ready=lambda: False))
+        self.assertIn("model is not here yet", said)
+
+    def test_the_editor_reads_the_slides_given_to_it(self):
+        from constructive_media.shorts import editor
+
+        def screen(shown):
+            for s in shown:
+                s["screen"] = "Forty thousand a month"
+            return "slides: read"
+
+        listing, _ = shown()
+        writer = Writer({"shorts": [{"title": "Servers", "spans": [[n(listing, "We spent"), n(listing, "So we turned")]]}]})
+        picks, how = editor.choose(TALK, 1, shortest=10, longest=40, by=writer, screen=screen, opening=False)
+        self.assertIn("(on screen: Forty thousand a month)", writer.asked[0])
+        self.assertEqual(how["screen"], len(listing))
+
+
+class Kept(unittest.TestCase):
+    def test_only_what_was_read_before_is_given_when_asked_for_that(self):
+        from constructive_media.reading import frames
+        from constructive_media.settings import Settings
+
+        with tempfile.TemporaryDirectory() as work:
+            video = Path(work) / "talk.mp4"
+            video.write_bytes(b"not read")
+            reader = mock.Mock(name="r", model="m", recipe="")
+            reader.name, reader.model = "made-up", "made-up-reader"
+            settings = Settings.from_env({"CONSTRUCTIVE_MEDIA_WORK_DIR": work})
+            self.assertEqual(frames.on_screen(video, [1.0, 2.0], reader=reader, settings=settings, kept_only=True),
+                             [None, None])
+            reader.read.assert_not_called()
 
 
 class Halved(unittest.TestCase):
@@ -305,14 +469,14 @@ class Halved(unittest.TestCase):
                 for k in range(50)]
         writer = Writer(Spent("used all 100 tokens"), {"shorts": [{"title": "early", "spans": [[2, 4]], "strength": 4}]},
                         {"shorts": [{"title": "late", "spans": [[30, 32]], "strength": 8}]})
-        picks, how = editor.choose(talk, 2, shortest=20, longest=40, by=writer)
+        picks, how = editor.choose(talk, 2, shortest=20, longest=40, by=writer, opening=False)
         self.assertEqual(len(writer.asked), 3)
         self.assertLess(len(writer.asked[1]), len(writer.asked[0]))
         self.assertEqual([p["title"] for p in picks], ["late", "early"])           # the strongest first
         self.assertIn("asked again in 2 pieces", " ".join(how["notes"]))
         # A half it thinks too long over too is not halved again.
         writer = Writer(Spent("used all 100 tokens"))
-        picks, how = editor.choose(talk, 1, shortest=20, longest=40, by=writer)
+        picks, how = editor.choose(talk, 1, shortest=20, longest=40, by=writer, opening=False)
         self.assertEqual((len(writer.asked), how["picked_by"]), (3, "counting (no model)"))
 
 
@@ -326,7 +490,7 @@ class Reached(Served):
         found, why = editor.writer("made-up-editor", self.url, settings=self.settings())
         self.assertIsNone(why)
         self.assertEqual((found.timeout_s, editor.where(found)), (editor.ASK_TIMEOUT, "on this machine"))
-        picks, how = editor.choose(TALK, 1, shortest=10, longest=40, by=found)
+        picks, how = editor.choose(TALK, 1, shortest=10, longest=40, by=found, opening=False)
         self.assertEqual(picks[0]["title"], "The servers")
         (path, _, body), = self.server.asked
         self.assertEqual((path, body["model"]), ("/v1/chat/completions", "made-up-editor"))
