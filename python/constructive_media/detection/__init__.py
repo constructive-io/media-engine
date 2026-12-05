@@ -15,6 +15,25 @@ from .. import adapters
 from ..settings import Settings
 
 
+#: One name for a thing, whatever a model calls it: the names COCO gives its classes.
+#: Models published with older names for six of them answer with these, so what is
+#: found can be asked for by one name whichever model found it.
+COMMON = {
+    "aeroplane": "airplane",
+    "diningtable": "dining table",
+    "motorbike": "motorcycle",
+    "pottedplant": "potted plant",
+    "sofa": "couch",
+    "tvmonitor": "tv",
+}
+
+
+def common(label: str) -> str:
+    """The name a thing goes by here: lower case, and the one name of `COMMON`."""
+    label = " ".join(label.lower().split())
+    return COMMON.get(label, label)
+
+
 @dataclass(frozen=True)
 class Detection:
     """One thing found in one frame."""

@@ -20,7 +20,8 @@ either:
 Each eval's `judge` is given a case, a dict. For speech and transcription
 the case holds `meant` (the words given), `heard` (the words a transcriber
 heard), `reference` (the words of the voice's own recording, or "") and
-`audio` (the take, when there is one).
+`audio` (the take, when there is one). For detection it holds `things` (what
+a person marked in a picture), `found` (what the detector gave) and `picture`.
 
 `media eval SLOT` makes material whose words are known, runs every eval of
 the slot on it, and writes the scores down with the adapter's and model's
@@ -51,6 +52,10 @@ SPEECH_TRIES = 5
 MOST_WRONG_WORDS = 0.15
 #: The most words a page whose words are known may be read wrong and still pass.
 MOST_MISREAD_WORDS = 0.05
+#: The least a detector's boxes must agree with what is in a picture for the picture to pass.
+LEAST_AGREEMENT = 0.6
+#: How sure a detector must be of a box for it to count, as in `media detect`.
+DETECTION_CONFIDENCE = 0.35
 
 
 class EvalError(LookupError):
@@ -111,6 +116,15 @@ def _read(case: Mapping[str, Any]) -> Score:
     return Score(ok, round(1 - error, 4), "" if ok else f"{error:.0%} of the words read wrong")
 
 
+def _things(case: Mapping[str, Any]) -> Score:
+    from .detection.check import agree
+
+    told = agree(case["things"], case["found"])
+    ok = told.value >= LEAST_AGREEMENT
+    return Score(ok, round(told.value, 4), "" if ok else
+                 f"{len(told.found)} of {len(case['things'])} found, {len(told.made_up)} made up")
+
+
 def builtins() -> Iterator[Eval]:
     yield Eval("speech", "said", _said, bar=0.8, tries=SPEECH_TRIES,
                summary="listened back to: not garbled, and not begun with the end of the voice's recording")
@@ -118,6 +132,9 @@ def builtins() -> Iterator[Eval]:
                summary=f"a line whose words are known, heard with at most {MOST_WRONG_WORDS:.0%} of them wrong")
     yield Eval("reading", "words", _read, bar=0.8, tries=1,
                summary=f"a page whose words are known, read with at most {MOST_MISREAD_WORDS:.0%} of them wrong")
+    yield Eval("detection", "things", _things, bar=0.8, tries=1,
+               summary=f"a picture whose things are known: what is found agrees with what is there at "
+                       f"{LEAST_AGREEMENT} or more, counting what is missed and what is made up")
 
 
 class Evals:
@@ -383,3 +400,92 @@ def run_pages(slot: str, *, folder: str | Path, pages: str | Path | None = None,
         file.write(json.dumps(told, ensure_ascii=False) + "\n")
     told["record"] = str(record)
     return told
+
+
+def run_pictures(slot: str, *, pictures: str | Path, adapter: str | None = None, detector: Any = None,
+                 confidence: float = DETECTION_CONFIDENCE, settings: Any = None, record: str | Path | None = None,
+                 kept: Evals | None = None, tell: Callable[[str], None] | None = None) -> dict[str, Any]:
+    """Run every eval of the `detection` slot on pictures whose things are known, and write the scores down.
+
+    `pictures` is a folder of pictures, each with a `.txt` of the same name beside it that says what is in it
+    (`detection/check.py` has the layout). Each picture is looked at once, and a box counts when the detector is
+    at least `confidence` sure of it. Beside each eval's count of pictures, the run says, over every picture and
+    for each name, how many of the things there were found and how many boxes were made up: the numbers two
+    detectors are compared by. No picture is made up for this: a drawing of a thing is not the thing.
+    """
+    import time
+
+    from .detection import check as boxes
+    from .detection import detector as detector_for
+
+    kept = kept or registered()
+    evaluations = kept.of(slot)
+    if not evaluations:
+        raise EvalError(f"no eval for {slot!r}; there are evals for: {', '.join(kept.slots())}")
+    try:
+        found = boxes.pictures(pictures)
+        if not found:
+            raise EvalError(f"{pictures}: no picture there has a .txt of what is in it beside it")
+        known = [(picture, boxes.known(labels)) for picture, labels in found]
+    except boxes.LabelError as error:
+        raise EvalError(str(error)) from error
+    measured = detector if detector is not None else detector_for(adapter, settings=settings)
+    cases, seconds = [], 0.0
+    for picture, things in known:
+        seen, error = [], None
+        began = time.perf_counter()
+        try:
+            (seen,) = measured.detect([picture], confidence)
+        except Exception as failed:  # noqa: BLE001 - a picture that breaks is a picture that failed
+            error = " ".join(str(failed).split())[:200] or type(failed).__name__
+        seconds += time.perf_counter() - began
+        cases.append(({"things": things, "found": seen, "picture": picture}, error))
+    results = []
+    for one in evaluations:
+        scored = [Score(False, 0.0, f"error: {error}") if error else one.scored(case) for case, error in cases]
+        good = sum(score.ok for score in scored)
+        results.append({"eval": one.name, "origin": one.origin, "bar": one.bar, "good": good, "of": len(scored),
+                        "passed": good >= one.bar * len(scored), "scores": scored})
+        if tell:
+            tell(f"{slot} ({measured.name}, {measured.model}): {one.name}: {good} of {len(scored)} pictures passed, "
+                 f"bar {one.bar:.0%}: " + ("passed" if results[-1]["passed"] else "failed"))
+
+    names: dict[str, dict[str, int]] = {}
+    said = []
+    for number, ((case, error), score) in enumerate(zip(cases, results[0]["scores"]), start=1):
+        told = boxes.agree(case["things"], case["found"])
+        for thing in case["things"]:
+            names.setdefault(thing.label, {"there": 0, "found": 0, "made_up": 0})["there"] += 1
+        for thing, _ in told.found:
+            names[thing.label]["found"] += 1
+        for box in told.made_up:
+            names.setdefault(boxes.common(box.label), {"there": 0, "found": 0, "made_up": 0})["made_up"] += 1
+        said.append({"picture": number, "file": str(case["picture"]), "ok": score.ok, "value": score.value,
+                     "reason": score.reason, "there": len(case["things"]), "found": len(told.found),
+                     "made_up": len(told.made_up)})
+    there = sum(one["there"] for one in names.values())
+    got = sum(one["found"] for one in names.values())
+    made_up = sum(one["made_up"] for one in names.values())
+    told_all = {
+        "slot": slot, "eval": results[0]["eval"], "adapter": measured.name, "model": measured.model,
+        "when": datetime.now(timezone.utc).isoformat(timespec="seconds"), "pictures": str(pictures),
+        "confidence": confidence, "good": results[0]["good"], "of": results[0]["of"],
+        "there": there, "found": got, "made_up": made_up,
+        "found_share": round(got / there, 4) if there else 1.0,
+        "made_up_share": round(made_up / (got + made_up), 4) if got + made_up else 0.0,
+        "seconds_a_picture": round(seconds / len(cases), 4),
+        "names": dict(sorted(names.items(), key=lambda item: (-item[1]["there"], item[0]))),
+        "passed": all(one["passed"] for one in results),
+        "evals": [{key: value for key, value in one.items() if key != "scores"} for one in results],
+        "lines": said,
+    }
+    if record is None:
+        from .settings import Settings
+
+        record = (settings or Settings.from_env()).home / "evals.jsonl"
+    record = Path(record)
+    record.parent.mkdir(parents=True, exist_ok=True)
+    with record.open("a", encoding="utf-8") as file:
+        file.write(json.dumps(told_all, ensure_ascii=False) + "\n")
+    told_all["record"] = str(record)
+    return told_all
