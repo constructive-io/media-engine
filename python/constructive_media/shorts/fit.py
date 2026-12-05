@@ -9,7 +9,9 @@ A 16:9 slide shown whole in a 4:5 or 9:16 short is a band of picture with room a
 - `content`: what differs from the picture's background (the words and pictures on a slide; `content_box`) cut
   out with a margin and made as big as fits, so a slide of a few words on black is readable on a phone. Never
   past CONTENT_MOST times the whole picture's size, never taller than CONTENT_TALL of the frame (room is left for
-  the captions), and never cutting any of it off: the whole box is always shown.
+  the captions), and never cutting any of it off: the whole box is always shown. In the middle; `content-top`
+  and `content-bottom` set it high or low as `top` and `bottom` do, so the captions have one band as big as both.
+  With no content found, those place the whole picture as `top` and `bottom` do.
 
 Captions with no `at:` of their own go in the larger band (`band`): their middle half way down it, but no further
 from the picture than GAP times their size, so they read as the picture's.
@@ -68,14 +70,17 @@ def _even(value: float) -> int:
 
 def placed(picture: tuple[int, int], size: tuple[int, int], how: str = "middle",
            box: tuple[float, float, float, float] | None = None, fill: tuple[float, float] | None = None) -> Placed:
-    """Where the whole `picture` (width, height) goes in a frame of `size`, as `fit:` says (`how`). With `content`,
-    `box` is the content (`content_box`, shares of the picture) and `fill` a spot of its background (shares);
-    without a box, it is as `middle`."""
+    """Where the whole `picture` (width, height) goes in a frame of `size`, as `fit:` says (`how`). With `content`
+    (`content-top`, `content-bottom`), `box` is the content (`content_box`, shares of the picture) and `fill` a spot
+    of its background (shares); without a box, it is as `middle` (`top`, `bottom`)."""
     pw, ph = picture
     w, h = size
     whole = min(w / pw, h / ph)
     crop = None
-    if how == "content" and box is not None:
+    content, _, side = how.partition("-")
+    if content == "content":
+        how = side or "middle"
+    if content == "content" and box is not None:
         spare = CONTENT_MARGIN * max(pw, ph)
         x0, y0 = max(0, int(box[0] * pw - spare)), max(0, int(box[1] * ph - spare))
         x1, y1 = min(pw, int(round(box[2] * pw + spare))), min(ph, int(round(box[3] * ph + spare)))
@@ -85,14 +90,18 @@ def placed(picture: tuple[int, int], size: tuple[int, int], how: str = "middle",
             crop = (x0, y0, cw, ch)
             fw, fh = min(_even(cw * scale), w), min(_even(ch * scale), h)
             spot = None if fill is None else (min(int(fill[0] * pw), pw - 2), min(int(fill[1] * ph), ph - 2))
-            return Placed((w - fw) // 2 // 2 * 2, (h - fh) // 2 // 2 * 2, fw, fh, crop, spot)
+            return Placed((w - fw) // 2 // 2 * 2, _high_or_low((h - fh) // 2 // 2 * 2, fh, h, how), fw, fh, crop, spot)
     fw, fh = min(_even(pw * whole), w), min(_even(ph * whole), h)
-    middle = (h - fh) // 2 // 2 * 2
-    y = middle
-    if how in ("top", "bottom"):
-        inset = min(int(MARGIN * h) // 2 * 2, middle)
-        y = inset if how == "top" else h - fh - inset
-    return Placed((w - fw) // 2, y, fw, fh)
+    return Placed((w - fw) // 2, _high_or_low((h - fh) // 2 // 2 * 2, fh, h, how), fw, fh)
+
+
+def _high_or_low(middle: int, tall: int, height: int, how: str) -> int:
+    """Where a picture `tall` high sits in a frame `height` high: in the `middle`, or `top` or `bottom`, MARGIN of
+    the height in from the edge (no further than the middle)."""
+    if how not in ("top", "bottom"):
+        return middle
+    inset = min(int(MARGIN * height) // 2 * 2, middle)
+    return inset if how == "top" else height - tall - inset
 
 
 def band(where: Placed, size: tuple[int, int], tall: float) -> float | None:

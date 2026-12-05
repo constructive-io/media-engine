@@ -42,6 +42,23 @@ class Placing(unittest.TestCase):
         self.assertIsNone(placed((1920, 1080), (1080, 1920), "content", (0.01, 0.01, 0.99, 0.99)).crop)
         self.assertEqual(placed((1920, 1080), (1080, 1920), "content"), whole)
 
+    def test_content_set_high_or_low(self):
+        from constructive_media.shorts.fit import MARGIN, band, placed
+
+        size, box = (1080, 1920), (0.3, 0.4, 0.7, 0.6)
+        middle = placed((1920, 1080), size, "content", box)
+        high = placed((1920, 1080), size, "content-top", box)
+        low = placed((1920, 1080), size, "content-bottom", box)
+        self.assertEqual((high.crop, high.width, high.height), (middle.crop, middle.width, middle.height))
+        self.assertEqual(high.y, int(MARGIN * 1920) // 2 * 2)             # high, as `top` sits
+        self.assertEqual(1920 - low.y - low.height, high.y)               # low, as `bottom` sits
+        self.assertAlmostEqual(1920 - high.y - high.height, 2 * middle.y - high.y, delta=4)   # one band below
+        self.assertGreater(band(high, size, 120) * 1920, high.y + high.height)    # captions under it ...
+        self.assertLess(band(low, size, 120) * 1920, low.y)                       # ... or over it
+        # No content found: the whole picture, high or low, as `top` and `bottom` place it.
+        self.assertEqual(placed((1920, 1080), size, "content-top"), placed((1920, 1080), size, "top"))
+        self.assertEqual(placed((1920, 1080), size, "content-bottom"), placed((1920, 1080), size, "bottom"))
+
     def test_captions_go_in_the_larger_band_near_the_picture(self):
         from constructive_media.shorts.fit import GAP, band, placed
 
@@ -177,6 +194,18 @@ class Made(unittest.TestCase):
         frame = self.rgb(content["output"], 0.6)
         self.assertLess(frame[:200].max(), 40)
         self.assertFalse(any("fit:content" in note for note in content["notes"]))
+
+    def test_content_high_leaves_the_band_below_for_the_captions(self):
+        import numpy as np
+
+        told = self.render("[output 9:16 size:360x640]\n[captions card box:#2050d0]\n[frame fit fit:content-top]\n"
+                           "A[start:0.5, end:2]: one two three\n", "slide.mp4")
+        frame = self.rgb(told["output"], 0.6)
+        white = np.flatnonzero((frame.min(axis=2) > 200).sum(axis=1) > 20)       # the slide's words, made big
+        blue = np.flatnonzero((np.abs(frame - np.array((32, 80, 208))).max(axis=2) < 40).sum(axis=1) > 20)
+        self.assertLess(white.max(), 320)                                          # in the top half ...
+        self.assertGreater(blue.min(), white.max())                                # ... the card under it
+        self.assertGreater(white.max() - white.min(), 60)                          # and bigger than whole
 
 
 if __name__ == "__main__":

@@ -34,7 +34,7 @@ How it is made, in one pass of ffmpeg:
   whole when there is none. `x` and `y` move the window from there: by half its own size per unit when it
   follows someone, across the room it has when it doesn't. Where the whole picture is shown, `fit:` (`[frame
   fit:top]`, or on a line) places it (`fit`): `middle`, `top`, `bottom`, or `content`, cut down to what is on it
-  and made as big as fits.
+  and made as big as fits (`content-top`, `content-bottom`: then set high or low).
 - **Joins.** Cuts, and xfade's transitions for the rest: dissolve (`fade`), fade (`fadegrays`), dip
   (`fadeblack`, `fadewhite`), whip (`smoothleft`, `smoothright`), slide, wipe, zoom (`zoomin`), circle,
   radial, blur (`hblur`) and pixelize. A transition overlaps the two lines' pictures by its length.
@@ -1372,12 +1372,12 @@ def render(script: str | Path, target: str | Path, *, video: str | Path | None =
                                     **({"lut": Path(grade["lut"]).name} if "lut" in grade else {})})
             whole = _whole_spans(spans, paths)
             box = None
-            if whole and clip.get("fit") == "content":
+            if whole and str(clip.get("fit") or "").startswith("content"):
                 from .fit import content_of
 
                 box = content_of(file, mine["a"], clip["seconds"], picture=(width, height))
                 if box is None:
-                    notes.append(f"line {clip['line']}: fit:content found nothing on the picture but its background, "
+                    notes.append(f"line {clip['line']}: fit:{clip['fit']} found nothing on the picture but its background, "
                                  "or content filling it; shown whole")
             clip["whole"] = {"spans": whole, "placed": _placed((width, height), size, clip.get("fit", "middle"),
                                                                *(box or ()))}

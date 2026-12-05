@@ -10,7 +10,8 @@ written. The rest says how each is cut and shown:
                         `offset:-0.2/0→0.2/0`), or at seconds into it (`zoom:1@0 1.3@2.5`)
     <key zoom:1.25>     a key at a word, inside a line
     [frame …]           framing from here on: a size, follow:, zoom:, x:, y:, offset:, ease:, hold:, fit:
-    fit:                where the whole picture sits, on a line or a [frame]: middle, top, bottom, content
+    fit:                where the whole picture sits, on a line or a [frame]: middle, top, bottom, content,
+                        content-top, content-bottom
     [cut] [join …]      how the next line follows: dissolve, dip:white, whip:left, slide:up, …;
                         lead:S (a J-cut) and trail:S (an L-cut)
                         settle (and settle:S): the next line's first settled frame held while a slide
@@ -71,8 +72,8 @@ CAPTIONS = ("pop", "lines", "card", "chip", "off")
 PLACES = ("upper", "middle", "lower")
 EASES = ("linear", "in", "out", "in-out", "hold")
 #: Where the whole picture sits when it is shown whole: in the middle, high or low to leave one big band below or
-#: above it, or its content (what differs from its background) made as big as fits.
-FITS = ("middle", "top", "bottom", "content")
+#: above it, or its content (what differs from its background) made as big as fits: in the middle, or high or low.
+FITS = ("middle", "top", "bottom", "content", "content-top", "content-bottom")
 #: Where an overlay sits on the picture, as well as `X/Y`, shares of its width and height.
 CORNERS = ("top-left", "top", "top-right", "left", "middle", "right", "bottom-left", "bottom", "bottom-right")
 #: The marks a look file holds.
@@ -320,8 +321,8 @@ def _frame(said: str, wrong: Wrong) -> dict[str, Any]:
                 if value.lower() in FITS:
                     out["fit"] = value.lower()
                 else:
-                    wrong(f"`fit:{value}` — where the whole picture sits: `middle`, `top`, `bottom` or `content`"
-                          + did_you_mean(value.lower(), FITS))
+                    wrong(f"`fit:{value}` — where the whole picture sits: `middle`, `top`, `bottom`, `content`, "
+                          "`content-top` or `content-bottom`" + did_you_mean(value.lower(), FITS))
             elif key == "offset":
                 parts = [p.split("/") for p in _ARROW.split(value)]
                 if len(parts) > 2 or any(len(p) != 2 for p in parts):
