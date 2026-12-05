@@ -67,7 +67,7 @@ ASK_TIMEOUT = 900.0
 OPENING_ASKS = 3
 #: How much more an opening must score (`opening_score`) than the one a short has before it is moved there by
 #: counting, and the least it must score at all.
-OPEN_BY, OPEN_AT_LEAST = 1.5, 2.0
+OPEN_BY, OPEN_AT_LEAST = 1.5, 1.5
 #: The most sentences whose slide is read for an editor in one run when it is not kept already: one frame each,
 #: about a second each on this machine's processor.
 SCREEN_MOST = 40
@@ -517,14 +517,14 @@ def opened(short: dict[str, Any], shown: Sequence[dict[str, Any]], found: Sequen
     # Not the short's last sentence, nor a question whose answer does not follow it in the short: an opening is
     # followed by what it opens.
     candidates = [n for n, after in zip(members[1:], members[2:]) if by_n[n]["opens"]
-                  and (not _asks(by_n[n]["text"]) or after == n + 1)]
+                  and (not _question(by_n[n]["text"]) or after == n + 1)]
     if not candidates:
         return short, "", False
     model = str(getattr(by, "model", "") or getattr(by, "name", "a model")) if by is not None else ""
     choice, why, asked, chooser = None, "", False, "counting"
     scored = {n: opening_score(by_n[n]["text"], by_n[n]["opens"]) for n in members}
     # Counting moves a claim, never a question: a question moved first plays apart from its answer.
-    best = max(candidates, key=lambda n: scored[n][0] - 9.0 * _asks(by_n[n]["text"]))
+    best = max(candidates, key=lambda n: scored[n][0] - 9.0 * _question(by_n[n]["text"]))
     mine = scored[current][0] if by_n[current]["opens"] else -9.0
     if by is not None:
         asked = True
@@ -532,7 +532,7 @@ def opened(short: dict[str, Any], shown: Sequence[dict[str, Any]], found: Sequen
         order = ", then ".join(f"[{a}]" if a == b else f"[{a}]-[{b}]" for a, b in runs)
         # Counting's choice, as a clue the model may take or leave.
         suggested = (f"\nCounting the words suggests [{best}] ({'; '.join(scored[best][1])})."
-                     if scored[best][0] >= max(OPEN_AT_LEAST, mine + OPEN_BY) and not _asks(by_n[best]["text"]) else "")
+                     if scored[best][0] >= max(OPEN_AT_LEAST, mine + OPEN_BY) and not _question(by_n[best]["text"]) else "")
         prompt = OPENING.format(order=order, current=current, opening=by_n[current]["text"], listing=listing,
                                 suggested=suggested)
         try:
@@ -552,7 +552,7 @@ def opened(short: dict[str, Any], shown: Sequence[dict[str, Any]], found: Sequen
         elif not why:
             why = f"{model} answered nothing usable"
     if choice is None:
-        if scored[best][0] < max(OPEN_AT_LEAST, mine + OPEN_BY) or _asks(by_n[best]["text"]):
+        if scored[best][0] < max(OPEN_AT_LEAST, mine + OPEN_BY) or _question(by_n[best]["text"]):
             return short, why, asked
         choice = best
         why = (f"{why}; counted instead: " if why else "counted: ") + "; ".join(scored[best][1]) \
@@ -581,6 +581,11 @@ def opened(short: dict[str, Any], shown: Sequence[dict[str, Any]], found: Sequen
     if short.get("title") == _title(by_n[current]["text"]):
         out["title"] = _title(found[moved_to]["text"])          # a title that was its old opening's words
     return out, note, asked
+
+
+def _question(text: str) -> bool:
+    """Whether a sentence asks something, not only to be agreed with ("…, right?")."""
+    return _asks(text) and not TAGGED.search(" ".join(text.split()))
 
 
 def _answer_open(reply: str | None) -> tuple[int, str | None] | None:

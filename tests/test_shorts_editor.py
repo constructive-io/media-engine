@@ -352,6 +352,17 @@ class Opened(unittest.TestCase):
         self.assertLessEqual(spans[1]["end"], spans[0]["start"])         # side by side, not played twice
         self.assertLessEqual(spans[0]["end"], spans[2]["start"])
 
+    def test_a_claim_that_only_asks_to_be_agreed_with_may_open(self):
+        from constructive_media.shorts import editor
+
+        talk = [dict(l) for l in SETUP]
+        talk[2]["text"] = "You can't ship a table here unless it has a policy on it, right?"
+        picks, _ = editor.choose(talk, 1, shortest=30, longest=45)
+        self.assertEqual(picks[0]["spans"][0]["first"], 2)
+        talk[2]["text"] = "Why can't you ship a table here unless it has a policy on it?"
+        picks, _ = editor.choose(talk, 1, shortest=30, longest=45)
+        self.assertNotIn("opening", picks[0])                 # counting never moves a real question
+
     def test_a_strong_sentence_just_after_a_weak_opening_leaves_it_out(self):
         from constructive_media.shorts import editor, sentences
 

@@ -149,7 +149,7 @@ asking gpt-oss:20b to edit 35 sentences, 3:08.1-5:34.2
    it. Without a model, or when it answers nothing usable, counting decides: a claim ("you can't", "never", "the
    only", "unless"), a number, words that carry one and a real question count for a sentence; hedging ("I think",
    "probably"), carrying on ("And so…"), and being very short or very long count against it ("…, right?" is not a
-   question). It is moved only when it counts 1.5 more than the opening the short has, and 2 at least; counting never moves a question, which would play apart from its answer. A strong
+   question). It is moved only when it counts 1.5 more than the opening the short has, and 1.5 at least; counting never moves a question, which would play apart from its answer. A strong
    sentence just after a weak opening opens it, and the weak one is left out; else the short opens on it and
    `[cut]`s back. The short is then checked again as above, and kept as it was when that fails. Counted shorts get
    the same, with no model asked; `--no-opening` keeps the order said, and shorts given by number (`--spans`) keep
