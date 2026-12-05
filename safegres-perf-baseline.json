@@ -82,6 +82,12 @@
     {
       "code": "X8",
       "schema": "media_image",
+      "table": "reading_choices",
+      "subject": "chosen_at"
+    },
+    {
+      "code": "X8",
+      "schema": "media_image",
       "table": "readings",
       "subject": "created_at"
     },
