@@ -458,7 +458,20 @@ class Runs(unittest.TestCase):
         self.addCleanup(self.server.shutdown)
         self.url = f"http://127.0.0.1:{self.server.server_port}/v1"
 
+    def setUp_faces(self):
+        """No face finder: none is fetched or run here (a short at the recording's own shape needs none)."""
+        patch = mock.patch.dict(os.environ, {"CONSTRUCTIVE_MEDIA_ADAPTER_FACES": "none-here"})
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def plan(self, folder, url, outputs):
+        path = plan_in(folder, url, outputs=outputs)
+        path.write_text(path.read_text(encoding="utf-8").replace('aspect = { "9:16" = 3, "4:5" = 1 }',
+                                                                  'aspect = ["original"]'), encoding="utf-8")
+        return path
+
     def footage(self, folder):
+        self.setUp_faces()
         root = Path(folder)
         make_video(root / "talk.mp4", colours=("0x305080",), seconds=66.0, size="640x360")
         script_in(folder)
@@ -479,7 +492,7 @@ class Runs(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as folder:
             root = self.footage(folder)
-            told = run.run(plan_in(folder, self.url, outputs=3))
+            told = run.run(self.plan(folder, self.url, outputs=3))
             out = root / "out"
             jobs = {j["id"]: j for j in json.loads((out / "jobs.json").read_text(encoding="utf-8"))["jobs"]}
             done = [j for j in jobs.values() if j["status"] == "done"]
@@ -513,7 +526,7 @@ class Runs(unittest.TestCase):
 
             # Run again: it goes on from where it was, and a STOP file stops it before it starts anything new.
             (out / "STOP").touch()
-            again = run.run(plan_in(folder, self.url, outputs=10))
+            again = run.run(self.plan(folder, self.url, outputs=10))
             self.assertEqual(again["why"], "a STOP file was made")
             self.assertFalse((out / "STOP").exists())
             after = json.loads((out / "jobs.json").read_text(encoding="utf-8"))
@@ -556,7 +569,7 @@ class Runs(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as folder:
             self.footage(folder)
-            path = plan_in(folder, "http://127.0.0.1:9/v1", outputs=1)
+            path = self.plan(folder, "http://127.0.0.1:9/v1", outputs=1)
             path.write_text(re.sub(r"\[text\][^\[]*", "", path.read_text(encoding="utf-8")), encoding="utf-8")
             with mock.patch("constructive_media.shorts.editor.writer", return_value=(None, "no text model is set")):
                 told = run.run(path)
