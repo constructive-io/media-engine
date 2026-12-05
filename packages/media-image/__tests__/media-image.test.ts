@@ -180,3 +180,25 @@ describe('look-alikes', () => {
     expect(rows[0].n).toBe(0);
   });
 });
+
+describe('readings', () => {
+  const read = (page: string, model: string, recipe = '') =>
+    pg.query(
+      `INSERT INTO media_image.readings (page, reader, model, recipe, text, lines)
+       VALUES ($1, 'onnx', $2, $3, 'A LINE', '[{"text": "A LINE", "box": [0.1, 0.1, 0.5, 0.02], "confidence": 0.9}]')`,
+      [page, model, recipe]
+    );
+
+  it('keeps one reading of a page for each reader, model and recipe', async () => {
+    await read('a'.repeat(64) + ':p1@200', 'small');
+    await read('a'.repeat(64) + ':p1@200', 'small', 'another prompt');
+    await read('a'.repeat(64) + ':p1@200', 'larger');
+    await expect(read('a'.repeat(64) + ':p1@200', 'small')).rejects.toThrow();
+  });
+
+  it('refuses lines that are not a list', async () => {
+    await expect(
+      pg.query(`INSERT INTO media_image.readings (page, reader, model, text, lines) VALUES ('p', 'onnx', 'm', '', '{}')`)
+    ).rejects.toThrow();
+  });
+});

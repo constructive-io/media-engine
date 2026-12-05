@@ -34,6 +34,7 @@ repository, under its own license.
 | `scipy` | BSD-3-Clause | Resampling and reading sound for `media fillers`; finding the lines on a page | `[audio]`, `[reading]` |
 | `pillow` | MIT-CMU | Reading image files; drawing captions; cutting out the lines of a page | `[detection]`, `[captions]`, `[reading]` |
 | `onnxruntime` | MIT | Running the default detector, the speaker models and the built-in reader | `[detection]`, `[speakers]`, `[reading]` |
+| `pypdfium2` | BSD-3-Clause or Apache-2.0, with PDFium (BSD-3-Clause) inside | A PDF's own text, and its pages drawn to be read (`media read`) | `[reading]` |
 | `torch`, `torchvision` | BSD-3-Clause | The second detector | `[torchvision]` |
 | `onnx` | Apache-2.0 | Building a small model in the tests | `[test]` |
 
@@ -90,6 +91,14 @@ Left out on purpose, each replaced by something that meets the rule:
 | `num2words` | LGPL | The number words in `speech/numerals.py` |
 | `phonemizer-fork`, `espeakng-loader` | GPL-3.0 | The reader of unknown words in `speech/sounding.py` |
 | RapidOCR, and PaddleOCR's own Python package | They bring OpenCV | PP-OCR's models run through ONNX Runtime, with the lines found and cut out by numpy, scipy and pillow in `reading/onnx.py` |
+
+`pypdfium2`'s wheels bundle a build of PDFium and what it is built with:
+FreeType (under its own BSD-like FTL, chosen over the GPL it is also offered
+under), libjpeg-turbo, libpng, zlib, OpenJPEG, Little CMS, ICU, Abseil and
+others, each permissive; the wheel lists them all, with their texts, among its
+license files. The GPL text among them is that of a build script of ICU's, not
+anything in the library; the wheels for Linux with musl also carry the GCC
+runtime, under the GCC Runtime Library Exception, as any program built by GCC does.
 
 Binary wheels are built by their own projects and can bundle more than the
 package's own code. Two things worth knowing before you redistribute an

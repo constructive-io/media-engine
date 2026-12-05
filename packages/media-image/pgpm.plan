@@ -9,3 +9,4 @@ schemas/media_image/tables/moves [schemas/media_image/tables/faces] 2026-11-29T1
 schemas/media_image/indexes/foreign_keys [schemas/media_image/tables/moves] 2026-11-29T12:00:00Z constructive <constructive@5b0c196eeb62> # foreign keys are indexed
 schemas/media_image/tables/sorting [schemas/media_image/indexes/foreign_keys] 2026-11-30T12:00:00Z constructive <constructive@5b0c196eeb62> # sorting: a photograph's lasting id, every file it is found as, short names for files
 schemas/media_image/tables/alike [schemas/media_image/tables/sorting] 2026-11-30T12:30:00Z constructive <constructive@5b0c196eeb62> # photographs that are one picture kept twice, and the copies set aside for a better one
+schemas/media_image/tables/readings [schemas/media_image/tables/alike] 2026-12-04T20:00:00Z constructive <constructive@5b0c196eeb62> # what each reader read on each page, so a page is read once by each

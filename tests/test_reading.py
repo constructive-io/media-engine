@@ -399,9 +399,9 @@ class CommandTest(unittest.TestCase):
             with mock.patch("constructive_media.reading.reader", return_value=stand_in) as chosen, \
                     contextlib.redirect_stdout(printed):
                 self.assertEqual(main(["read", str(page), "--lines", "--reader", "onnx"]), 0)
-            chosen.assert_called_once_with("onnx")
+            self.assertEqual(chosen.call_args.args, ("onnx",))
             self.assertEqual(printed.getvalue().splitlines(),
-                             ["0.100 0.200 0.300 0.050  0.91  ONE", "-  -  TWO"])
+                             ["== page 1: onnx m", "0.100 0.200 0.300 0.050  0.91  ONE", "-  -  TWO"])
             printed = io.StringIO()
             with mock.patch("constructive_media.reading.reader", return_value=stand_in), \
                     contextlib.redirect_stdout(printed), contextlib.redirect_stderr(io.StringIO()):

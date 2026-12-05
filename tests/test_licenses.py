@@ -34,6 +34,7 @@ IMPORTED = {
     "scipy": ("scipy", "BSD-3-Clause"),
     "onnxruntime": ("onnxruntime", "MIT"),
     "pg8000": ("pg8000", "BSD-3-Clause"),
+    "pypdfium2": ("pypdfium2", "BSD-3-Clause OR Apache-2.0"),
     "spacy": ("spacy", "MIT"),
     "torch": ("torch", "BSD-3-Clause"),
     "torchvision": ("torchvision", "BSD-3-Clause"),
