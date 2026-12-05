@@ -26,6 +26,7 @@ import contextlib
 import json
 import os
 import re
+import secrets
 import shlex
 import shutil
 import time
@@ -169,18 +170,28 @@ def _unlinked(path: Path) -> None:
 
 @dataclass
 class Held:
-    """A lock this process made: known by the folder it made, so one another writer made in its place (after
-    taking it away as stale) is never taken for it, nor removed."""
+    """A lock this process made: known by the folder it made and the time, to the nanosecond, it gave that folder
+    (a folder made again in its place can have the same number on the disk), so one another writer made in its
+    place after taking it away as stale is never taken for it, nor removed."""
 
     lock: Path
-    made: tuple[int, int]
+    made: tuple[int, int, int]
 
     def mine(self) -> bool:
         try:
             seen = self.lock.lstat()
         except OSError:
             return False
-        return (seen.st_dev, seen.st_ino) == self.made
+        return (seen.st_dev, seen.st_ino, seen.st_mtime_ns) == self.made
+
+
+def _mark(lock: Path) -> tuple[int, int, int]:
+    """Give a lock just made a time of its own, now to the microsecond and a few nanoseconds past it no clock gives."""
+    stamp = time.time_ns() // 1000 * 1000 + secrets.randbelow(999) + 1
+    with contextlib.suppress(OSError):
+        os.utime(lock, ns=(stamp, stamp), follow_symlinks=False)
+    seen = lock.lstat()
+    return (seen.st_dev, seen.st_ino, seen.st_mtime_ns)
 
 
 @contextlib.contextmanager
@@ -197,8 +208,7 @@ def _locked(home: Path, *, make: bool = False) -> Iterator[Held]:
     while True:
         try:
             lock.mkdir()
-            seen = lock.lstat()
-            held = Held(lock, (seen.st_dev, seen.st_ino))
+            held = Held(lock, _mark(lock))
             break
         except FileExistsError:
             try:
