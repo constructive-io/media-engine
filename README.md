@@ -677,6 +677,16 @@ line and who said it.
 
 A line no take of which passed is kept in the scene, marked `needs_review` in
 the manifest and put in `media_audio.review_queue` for a person to listen to.
+A take is also judged by its sound. A line that stops in the middle of a word
+is still speech in its last twentieth of a second (above -36 dB after a tenth
+of a second of speech, the digital silence a model pads it with left out), and
+is said again with another seed, however short it is; one word alone may end
+loud. A line that passed can still be worth an ear, and its `listen` in the
+manifest says why: an ending between -45 and -36 dB, which may or may not be a
+word cut short, or a pause of a fifth of a second or more between two words
+with nothing written between them. Where a pause falls is taken from when the
+words were heard and can be a word out, so neither is a reason to say a line
+again: `media say` names the lines and leaves them to whoever listens.
 An echo or a room put on a line rings on under whatever follows: the next
 line comes in when the words end. `media say scene.conv out/scene.flac --only ada,7`
 says again just one persona's lines and line 7, and keeps every other line as

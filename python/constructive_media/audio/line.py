@@ -7,6 +7,10 @@ when the check fails said again with another seed. A line is only called
 good when a take of it passed; when none did, the best one is kept and the
 line is marked for a person to hear.
 
+A take that passed may still be worth a person's ear: it ends quietly but
+not gone, or it goes quiet where the words do not stop. Those are written
+down with the take (`Take.notes`) and a line is never said again for them.
+
 What is tried, in order:
 
 1. The line as written, then with its shouted words calmed, then more seeds.
@@ -48,6 +52,12 @@ ERROR = "error"
 #: Failures that are the voice's doing. Another seed mends them; other words do not.
 OF_THE_VOICE = frozenset({check.REFERENCE_BLEED, STUTTER, CUT_OFF})
 
+#: What a note on a take is about: how it ended, or a quiet in the middle of it.
+ENDING = "ending"
+PAUSE = "pause"
+#: What may close a word after its last letter and is no reason for a voice to pause.
+_AFTER = "'’"
+
 #: The tries are the speech eval's: see `evals`.
 ATTEMPTS = evals.SPEECH_TRIES
 MORE_SEEDS = 6
@@ -79,7 +89,11 @@ class Take:
     `repeat` is the clearest stutter heard in it, `tail_db` how loud it ended
     when it ended too loud to have ended. `words` are the words heard in it
     when it was listened back to, each `{"start", "end", "text"}` in seconds
-    from the start of its file.
+    from the start of its file. `notes` are what a person might listen to in
+    a take that passed, each with `what` it is about and `at`, in seconds
+    from the start of its file: an `ENDING` nobody can say of, with `end_db`
+    and `before_db`, or a `PAUSE` of `seconds` between the words `after` and
+    `before` where nothing is written to pause for.
     """
 
     path: Path | None
@@ -91,6 +105,7 @@ class Take:
     repeat: listen.Repeat | None = None
     tail_db: float | None = None
     words: tuple[dict[str, Any], ...] = ()
+    notes: tuple[dict[str, Any], ...] = ()
 
     @property
     def ok(self) -> bool:
@@ -158,6 +173,7 @@ def _take(spoken: str, voice: Voice, path: Path, seed: int, status: str, made: i
     from ..captions import words_in
 
     repeat, tail_db, words = None, None, ()
+    notes: list[dict[str, Any]] = []
     try:
         try:
             synthesizer.say(spoken, path, voice=voice, seed=seed)
@@ -184,15 +200,46 @@ def _take(spoken: str, voice: Voice, path: Path, seed: int, status: str, made: i
                 repeat = None  # a check that could not be made is not a failed line
             if repeat is not None:
                 verdict = replace(verdict, ok=False, reason=STUTTER)
+        # A line of any length is judged by how it ends, but for one word: a single word can fairly end loud.
+        if verdict.ok and len(spoken.split()) > 1:
+            end = listen.ending(sound, rate)
+            if end.state == listen.STOPPED:
+                verdict, tail_db = replace(verdict, ok=False, reason=CUT_OFF), end.end_db
+            elif end.state == listen.UNSURE:
+                notes.append({"what": ENDING, "at": round(len(sound) / rate, 3), "end_db": end.end_db,
+                              "before_db": end.before_db})
         if verdict.ok:
-            stopped, level = listen.cut_off(sound, rate)
-            if stopped:
-                verdict, tail_db = replace(verdict, ok=False, reason=CUT_OFF), level
+            notes += pauses(sound, rate, spoken, words)
     except (SpeechError, TranscriptionError, FfmpegError, OSError) as error:
         verdict = check.Verdict(False, ERROR, 1.0, 0.0, _said(error))
         return Take(path if path.is_file() and path.stat().st_size >= _SMALLEST else None,
                     seed, spoken, verdict, status, made)
-    return Take(path, seed, spoken, verdict, status, made, repeat, tail_db, words)
+    return Take(path, seed, spoken, verdict, status, made, repeat, tail_db, words, tuple(notes))
+
+
+def pauses(sound: Any, rate: int, spoken: str, words: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The quiets in the middle of a take that fall where its words do not stop.
+
+    A voice may pause at a comma or a full stop. A fifth of a second of
+    quiet between two words with nothing written between them is a
+    hesitation a listener hears. Where each quiet is comes from the sound;
+    which words it falls between comes from when the words were heard,
+    which is rough and can be a word out. So this is a place to listen to,
+    and never a reason to say a line again.
+    """
+    from ..captions import as_written
+
+    written = as_written(words, spoken)
+    found: list[dict[str, Any]] = []
+    for at, seconds in listen.quiets(sound, rate) if len(written) > 1 else ():
+        begun = [n for n, word in enumerate(written) if word["start"] < at]
+        if not begun or begun[-1] + 1 >= len(written):
+            continue
+        after, before = written[begun[-1]]["text"], written[begun[-1] + 1]["text"]
+        if not after.rstrip(_AFTER)[-1:].isalnum() or not before[:1].isalnum():
+            continue   # something is written there to pause for, or one of the two is no word at all
+        found.append({"what": PAUSE, "at": at, "seconds": seconds, "after": after, "before": before})
+    return found
 
 
 def _said(error: Exception) -> str:
@@ -307,6 +354,8 @@ def perform(
         pcm.write(folder / f"{name}.wav", listen.join(sound, rate), rate) if any(t.path for t in takes) else None,
         worst.seed, " ".join(take.spoken for take in takes), worst.verdict, worst.status,
         sum(take.attempts for take in takes), worst.repeat, worst.tail_db, words,
+        # What there is to listen to in each piece, from the start of the whole line.
+        tuple(dict(note, at=round(note["at"] + starts[place], 3)) for place, take in heard for note in take.notes),
     )
     return Line(whole, voice, " ".join(piece["text"] for piece in said), tuple(applied))
 

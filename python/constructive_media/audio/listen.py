@@ -77,26 +77,95 @@ def stutter(samples: Any, rate: int = LISTENING_RATE, **how: Any) -> Repeat | No
     return found[0] if found else None
 
 
-def cut_off(samples: Any, rate: int, *, window: float = 0.025, loudest: float = -20.0,
-            least_seconds: float = 3.0) -> tuple[bool, float]:
-    """Whether a line stops in the middle of a sound, and how loud its last moment is in dB.
+#: How a line ended: it died away, it may have been stopped, or it was stopped.
+ENDED = "ended"
+UNSURE = "unsure"
+STOPPED = "stopped"
 
-    Speech dies away. A line whose last fortieth of a second is still within
-    20 dB of its loudest moment did not end; it was stopped. Short lines are
-    not judged: a single word can fairly end loud.
+
+@dataclass(frozen=True)
+class Ending:
+    """How a line ended: `state`, how loud its last moment was and how loud the moment before it, in dB."""
+
+    state: str
+    end_db: float
+    before_db: float
+
+
+def _level(samples: Any) -> float:
+    """How loud a stretch is taken all together (its RMS), in dB under the top of the scale."""
+    import numpy as np
+
+    if not len(samples):
+        return -120.0
+    return max(-120.0, 20 * math.log10(max(float(np.sqrt(np.square(samples, dtype=np.float64).mean())), 1e-6)))
+
+
+def ending(samples: Any, rate: int, *, last: float = 0.05, before: float = 0.1, stopped: float = -36.0,
+           unsure: float = -45.0, speaking: float = -40.0, silence: float = -90.0) -> Ending:
+    """How a line ended: whether it stops in the middle of a sound.
+
+    Speech dies away: the last twentieth of a second of a line that ended is
+    breath and room, 60 dB or more under the top of the scale. A line that
+    was stopped is still speech there. So the digital silence a model may
+    pad a line with is dropped, and the last twentieth of a second is
+    measured, all of it together and not its loudest sample. Above -36 dB
+    after a tenth of a second that was speech (above -40 dB), the line was
+    stopped. From -45 to -36 dB nobody can say without hearing it: that is
+    `UNSURE`, something to listen to and nothing to say a line again for.
+
+    The levels are a line's own, before anything brings a mix to its
+    loudness. A line of any length is judged; whether one word may fairly
+    end loud is for whoever knows the words.
     """
     import numpy as np
 
-    loud = np.abs(np.asarray(samples, dtype=np.float32))
-    if not len(loud) or len(loud) / rate < least_seconds:
-        return False, -120.0
-    sounding = np.flatnonzero(loud > 1e-6)
+    sound = np.asarray(samples, dtype=np.float32)
+    sounding = np.flatnonzero(np.abs(sound) > 10 ** (silence / 20.0))
     if not len(sounding):
-        return False, -120.0
-    end = int(sounding[-1])
-    last = float(loud[max(0, end - int(rate * window)):end + 1].max())
-    level = 20 * math.log10(max(last, 1e-9) / float(loud.max()))
-    return level > loudest, round(level, 1)
+        return Ending(ENDED, -120.0, -120.0)
+    sound = sound[:int(sounding[-1]) + 1]
+    tail, lead = max(1, int(rate * last)), max(1, int(rate * before))
+    end_db, before_db = round(_level(sound[-tail:]), 1), round(_level(sound[-(tail + lead):-tail]), 1)
+    if len(sound) < tail + lead or before_db <= speaking or end_db <= unsure:
+        return Ending(ENDED, end_db, before_db)
+    return Ending(STOPPED if end_db > stopped else UNSURE, end_db, before_db)
+
+
+def cut_off(samples: Any, rate: int, **how: Any) -> tuple[bool, float]:
+    """Whether a line stops in the middle of a sound, and how loud its last moment is in dB: see `ending`."""
+    found = ending(samples, rate, **how)
+    return found.state == STOPPED, found.end_db
+
+
+def quiets(samples: Any, rate: int, *, least: float = 0.2, under: float = -45.0,
+           frame: float = 0.02) -> list[tuple[float, float]]:
+    """Where a line goes quiet in the middle of itself: each as (when, for how long), in seconds.
+
+    The line is taken a fiftieth of a second at a time, and a run of those
+    under -45 dB that lasts a fifth of a second or longer is a quiet. The
+    quiet a line begins with and the one it ends on are not in the middle of
+    it and are left out.
+    """
+    import numpy as np
+
+    sound = np.asarray(samples, dtype=np.float32)
+    width = max(1, int(rate * frame))
+    frames = len(sound) // width
+    if not frames:
+        return []
+    power = np.square(sound[:frames * width], dtype=np.float64).reshape(frames, width).mean(axis=1)
+    quiet = power < 10 ** (under / 10.0)
+    found, began = [], None
+    for at, hushed in enumerate(quiet.tolist()):
+        if hushed and began is None:
+            began = at
+        elif not hushed and began is not None:
+            # One that began the line (began == 0) is not in the middle; one that ends it never gets here.
+            if began > 0 and (at - began) * width / rate >= least - 1e-9:
+                found.append((round(began * width / rate, 3), round((at - began) * width / rate, 3)))
+            began = None
+    return found
 
 
 def clean_start(samples: Any, rate: int, *, most_cut: float = 0.04, fade: float = 0.015,
