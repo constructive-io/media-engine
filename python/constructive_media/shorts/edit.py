@@ -49,7 +49,8 @@ How it is made, in one pass of ffmpeg:
   (`shown_words`, `captioned`); what is shown and not said (`1.5{M|}`) is told (`unsaid`). `pop` and `lines`: pieces of three and of eight words, the longest word of each in
   `highlight:`. `card` and `chip` (constructive_media.captions): up to three words at a time, the word being
   said in `accent:`, with `box:`, `upper`, `at:` and `shade:`. Then `size:`, `colour:` and `font:` for all.
-  With no `at:` written, captions over the whole picture go in the larger band it leaves (`fit.band`).
+  With no `at:` written, captions over the whole picture go in the larger band it leaves (`fit.band`). A line's
+  `caption:` is its own style (`off` for none), the script's options kept.
 - **Name cards.** `[name TITLE | SUBTITLE]` shows a name card from where it is written (`<name …>` in a line:
   from that word) for `for:` seconds (3), at `at:` (`upper`), in `accent:` (the captions' accent).
 - **Overlays.** `[overlay logo.png at:top-right size:0.12]` lays a picture (a PNG keeps its clear parts clear)
@@ -235,7 +236,7 @@ def plan(script: str | Path, *, video: str | Path | None = None,
                       "names": [(word, {**named, **data}) for word, data in _inline_frames(item, "name")],
                       "join": join or {"kind": "cut", "written": False},
                       "settle": _settle_of(o.get("settle"), join),
-                      "hold": float(o.get("hold", hold)), "fit": o.get("fit", fitting),
+                      "hold": float(o.get("hold", hold)), "fit": o.get("fit", fitting), "caption": o.get("caption"),
                       "camera": o.get("camera", camera), "heard_as": o.get("sound", heard_as),
                       "dubbed": None if own is not None else dubbed,
                       "graded": (graded, by_camera, _line_grade(o.get("grade"), path, item["line"]))})
@@ -1223,6 +1224,8 @@ def render(script: str | Path, target: str | Path, *, video: str | Path | None =
                 font=font, shoot=shoot)
     if not captions:
         made["captions"] = {"style": "off"}
+        for clip in made["clips"]:
+            clip["caption"] = None
     if font is not None:
         made["captions"]["font"] = str(font)
     if made["size"] and max(made["size"]) > LARGEST:
@@ -1418,7 +1421,7 @@ def render(script: str | Path, target: str | Path, *, video: str | Path | None =
                                     **({"own": heard["own_told"]} if heard.get("own_told") else {})})
         joined = _joins(clips, graph)
         overlay = None
-        if made["captions"].get("style", "pop") != "off" or made["names"] or made["overlays"]:
+        if any(caption_style(made, clip) != "off" for clip in clips) or made["names"] or made["overlays"]:
             overlay = _caption_track(made, size, Path(work), font)
             inputs += ["-f", "concat", "-safe", "0", "-i", overlay]
             graph.append(f"[{count}:v]format=rgba[cap];[{joined}][cap]overlay=0:0:shortest=1[out]")
@@ -1455,6 +1458,7 @@ def render(script: str | Path, target: str | Path, *, video: str | Path | None =
             "looks": made["looks"],
             "joins": [c["join"] for c in clips[1:]], "keys": len(keys), "framed": framed, "notes": notes,
             "graded": graded_told, "settled": settled_told,
+            "captioned": [{"line": c["line"], "style": c["caption"]} for c in clips if c.get("caption")],
             "unsaid": [{"line": c["line"], "words": unsaid(c)} for c in clips if unsaid(c)]}
     if dubbed_told:
         told["dubbed"] = dubbed_told
@@ -1780,12 +1784,18 @@ def _joins(clips: Sequence[dict[str, Any]], graph: list[str]) -> str:
     return last
 
 
-def caption_pieces(made: dict[str, Any]) -> list[tuple[float, float, str]]:
+def caption_style(made: dict[str, Any], clip: dict[str, Any]) -> str:
+    """The caption style a line is shown in: its own `caption:`, else the script's `[captions]`."""
+    return clip.get("caption") or made["captions"].get("style", "pop")
+
+
+def caption_pieces(made: dict[str, Any], clips: Sequence[dict[str, Any]] | None = None,
+                   kind: str | None = None) -> list[tuple[float, float, str]]:
     """Each line's words in pieces, timed in the short by when their words were said (or by their letters); what
-    a trim takes off is gone."""
-    most = CAPTION_WORDS.get(made["captions"].get("style", "pop"), 3)
+    a trim takes off is gone. `clips` (all, unless given) in style `kind` (the script's, unless given)."""
+    most = CAPTION_WORDS.get(kind or made["captions"].get("style", "pop"), 3)
     out = []
-    for clip in made["clips"]:
+    for clip in made["clips"] if clips is None else clips:
         shown = captioned(clip)
         words, said = [w for w, _, _ in shown], [(a, b) for _, a, b in shown]
         if not words:
@@ -1805,15 +1815,17 @@ def caption_pieces(made: dict[str, Any]) -> list[tuple[float, float, str]]:
     return out
 
 
-def caption_words(made: dict[str, Any]) -> list[Any]:
+def caption_words(made: dict[str, Any], clips: Sequence[dict[str, Any]] | None = None,
+                  kind: str | None = None) -> list[Any]:
     """Each line's words a few at a time, one caption a word as it is said (constructive_media.captions), timed
-    in the short; what a trim takes off is gone."""
+    in the short; what a trim takes off is gone. `clips` (all, unless given) in style `kind` (the script's, unless
+    given)."""
     from .. import captions as drawn
 
     style = made["captions"]
-    kind = style.get("style", "pop")
+    kind = kind or style.get("style", "pop")
     out = []
-    for clip in made["clips"]:
+    for clip in made["clips"] if clips is None else clips:
         placed = [{"start": clip["at"] + a - clip["a"], "end": clip["at"] + b - clip["a"], "text": w}
                   for w, a, b in captioned(clip)]
         for caption in drawn.captions(placed, style=kind, start=clip["at"], end=clip["at"] + clip["seconds"],
@@ -1849,15 +1861,12 @@ def _caption_track(made: dict[str, Any], size: tuple[int, int], work: Path, font
     """The captions, the shade under them, and the overlays and the name cards over them, as one track of
     pictures."""
     from .. import captions as drawn
-    from . import caption_track, overlay_track
+    from . import overlay_track
 
     style = made["captions"]
-    kind = style.get("style", "pop")
     width, height = size
     named = style.get("font") or (str(font) if font else None)
     try:
-        dark = style.get("shade", kind == "chip")
-        under = drawn.shading(width, height, drawn.SHADE if dark is True else float(dark)) if dark else None
         accent = style.get("highlight") or drawn.YELLOW
         over = []
         for laid in made["overlays"]:
@@ -1874,38 +1883,66 @@ def _caption_track(made: dict[str, Any], size: tuple[int, int], work: Path, font
                                    font=name.get("font") or named, at=name.get("at", "upper"),
                                    upper=name.get("upper", True))
             over.append((name["from"], name["from"] + float(name.get("for", NAME_FOR)), card))
-        if kind in ("card", "chip"):
-            looks = drawn.look(width, height, style=kind, font=named, size=style.get("size"),
-                               colour=style.get("colour"), highlight=accent, box=style.get("box") or drawn.WHITE,
-                               at=style.get("at"), shade=0)
-            banded: dict[float, Any] = {}
-
-            def looked(start: float) -> Any:
-                """The captions' look at a moment: in the band beside the whole picture, when it is shown whole there
-                and no `at:` was written."""
-                where = None if "at" in style else band_at(made, start, size, looks.size)
-                if where is None:
-                    return looks
-                if where not in banded:
-                    banded[where] = drawn.Look(**{**looks.__dict__, "at": where})
-                return banded[where]
-
-            shown = [(c.start, c.end, (lambda c=c, chosen=looked(c.start): drawn.draw(c, width, height, chosen)))
-                     for c in caption_words(made)]
-            return overlay_track(shown, made["seconds"], size, work, under=under, over=over)
+        # Each line in its own style (`caption:`), else the script's; a style's lines drawn as that style draws them.
+        own = any(clip.get("caption") for clip in made["clips"])
+        styles = list(dict.fromkeys(caption_style(made, clip) for clip in made["clips"]))
+        shown: list[tuple[float, float, Any]] = []
+        shaded: list[tuple[float, float]] = []
+        strength = None
+        for each in styles:
+            if each == "off":
+                continue
+            mine = [clip for clip in made["clips"] if caption_style(made, clip) == each]
+            dark = style.get("shade", each == "chip")
+            if dark:
+                strength = drawn.SHADE if dark is True else float(dark)
+                shaded += [(clip["at"], clip["at"] + clip["seconds"]) for clip in mine]
+            shown += _drawn(made, mine, each, size, font, named, accent)
+        under = drawn.shading(width, height, strength) if strength else None
+        return overlay_track(shown, made["seconds"], size, work, under=under, over=over,
+                             shaded=shaded if own else None)
     except drawn.CaptionError as error:
         raise EditError(str(error)) from None
-    pieces = caption_pieces(made) if kind != "off" else []
+
+
+def _drawn(made: dict[str, Any], clips: Sequence[dict[str, Any]], kind: str, size: tuple[int, int],
+           font: str | Path | None, named: str | None, accent: str) -> list[tuple[float, float, Any]]:
+    """The captions of `clips` in style `kind`, each with how it is drawn: a word at a time on a card or a chip
+    (constructive_media.captions), or a few words at a time (`pop`, `lines`), in the larger band beside a picture
+    shown whole when no `at:` was written."""
+    from .. import captions as drawn
+    from . import caption_drawers
+
+    style = made["captions"]
+    width, height = size
+    if kind in ("card", "chip"):
+        looks = drawn.look(width, height, style=kind, font=named, size=style.get("size"),
+                           colour=style.get("colour"), highlight=accent, box=style.get("box") or drawn.WHITE,
+                           at=style.get("at"), shade=0)
+        banded: dict[float, Any] = {}
+
+        def looked(start: float) -> Any:
+            """The captions' look at a moment: in the band beside the whole picture, when it is shown whole there
+            and no `at:` was written."""
+            where = None if "at" in style else band_at(made, start, size, looks.size)
+            if where is None:
+                return looks
+            if where not in banded:
+                banded[where] = drawn.Look(**{**looks.__dict__, "at": where})
+            return banded[where]
+
+        return [(c.start, c.end, (lambda c=c, chosen=looked(c.start): drawn.draw(c, width, height, chosen)))
+                for c in caption_words(made, clips, kind)]
+    pieces = caption_pieces(made, clips, kind)
     if "at" not in style:
         tall = float(style.get("size") or max(28, int(width * 0.078)))
         pieces = [(a, b, words, *([where] if (where := band_at(made, a, size, tall)) is not None else []))
                   for a, b, words in pieces]
-    return caption_track(pieces, made["seconds"], size, work,
-                         style.get("font") if style.get("font") and Path(str(style["font"])).is_file() else font,
-                         px=style.get("size"), colour=_colour(style.get("colour"), (255, 255, 255)),
-                         highlight=_colour(style.get("highlight"), None) if style.get("highlight") else None,
-                         at=drawn.place(style["at"]) if "at" in style else None, upper=bool(style.get("upper")),
-                         under=under, over=over)
+    return caption_drawers(pieces, size,
+                           style.get("font") if style.get("font") and Path(str(style["font"])).is_file() else font,
+                           px=style.get("size"), colour=_colour(style.get("colour"), (255, 255, 255)),
+                           highlight=_colour(style.get("highlight"), None) if style.get("highlight") else None,
+                           at=drawn.place(style["at"]) if "at" in style else None, upper=bool(style.get("upper")))
 
 
 # ------------------------------------------------------------------------------------------- writing

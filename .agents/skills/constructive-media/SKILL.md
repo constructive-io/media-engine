@@ -1056,7 +1056,9 @@ media shorts sentences take:panel-01 --from 180 --to 340   # the numbered senten
   accent:#e4572e]` or `[captions chip]` (with `box:`, `upper`, `at:`, `shade:`,
   `font:`), and `[name Jo Example | Host for:3]` for who is talking (`accent:` its bar, `box:`
   the bar set off behind it, `colour:` its words). Put a show's
-  colours there, not in the engine. Captions are timed by when each word was
+  colours there, not in the engine. One line in another style is `caption:chip`
+  on it, or `caption:off` for none (over a slide full of words); the rest keep the
+  script's. Captions are timed by when each word was
   said when the recording has a words file beside it (`talk.words.json`);
   `media shorts render … --transcribe` makes it once. The render says which.
 - **A caption that should read otherwise than it is said**: write the line

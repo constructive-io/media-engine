@@ -406,6 +406,8 @@ def _say(told: dict[str, Any], *, notes: bool) -> None:
               + (f", laid from {dubbed['at']:g} s" if dubbed.get("at") and dubbed["at"] < 0 else "")
               + (f", {dubbed.get('own') or 'its own sound'} {-dubbed['under']:g} dB under"
                  if dubbed.get("under") is not None else ""))
+    for line in told.get("captioned", []):
+        print(f"  line {line['line']}: captions {line['style']}, its own (caption:)")
     for line in told.get("unsaid", []):
         print(f"  line {line['line']}: shown and not said, check it reads right: " + ", ".join(line["words"]))
     for graded in told.get("graded", []):

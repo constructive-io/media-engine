@@ -1,0 +1,106 @@
+{
+  "characters": {
+    "HOST": {
+      "persona": "host"
+    },
+    "GUEST": {
+      "persona": "guest"
+    }
+  },
+  "sounds": {},
+  "tracks": {},
+  "items": [
+    {
+      "type": "mark",
+      "line": 6,
+      "kind": "source",
+      "data": {
+        "file": "talk.mp4"
+      }
+    },
+    {
+      "type": "mark",
+      "line": 7,
+      "kind": "captions",
+      "data": {
+        "style": "card",
+        "highlight": "#e4572e"
+      }
+    },
+    {
+      "type": "line",
+      "line": 8,
+      "speaker": "HOST",
+      "text": "Captions as the script says.",
+      "overrides": {
+        "start": 1,
+        "end": 4
+      },
+      "segments": [
+        {
+          "type": "text",
+          "text": "Captions as the script says.",
+          "overrides": {}
+        }
+      ]
+    },
+    {
+      "type": "line",
+      "line": 9,
+      "speaker": "GUEST",
+      "text": "This one on a chip.",
+      "overrides": {
+        "start": 4,
+        "end": 8,
+        "caption": "chip"
+      },
+      "segments": [
+        {
+          "type": "text",
+          "text": "This one on a chip.",
+          "overrides": {}
+        }
+      ]
+    },
+    {
+      "type": "line",
+      "line": 10,
+      "speaker": "HOST",
+      "text": "And none here, over a slide full of words.",
+      "overrides": {
+        "start": 8,
+        "end": 9,
+        "caption": "off"
+      },
+      "segments": [
+        {
+          "type": "text",
+          "text": "And none here, over a slide full of words.",
+          "overrides": {}
+        }
+      ]
+    }
+  ],
+  "problems": [],
+  "index": {
+    "character": {
+      "HOST": {
+        "line": 3
+      },
+      "GUEST": {
+        "line": 4
+      }
+    },
+    "sound": {},
+    "track": {},
+    "speaker": {
+      "HOST": {
+        "line": 8
+      },
+      "GUEST": {
+        "line": 9
+      }
+    },
+    "file": {}
+  }
+}

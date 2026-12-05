@@ -563,6 +563,7 @@ captions, over them and under the name cards.
 | hear the next line first, or this one over the next | `[cut lead:0.4]` (a J-cut), `[cut trail:0.4]` (an L-cut); on any join |
 | open on a slide, not on its fade-in | `[cut settle]` (any join): the next line holds its first settled frame until its picture stops changing; `settle:0.6` for a set time; `settle:auto`, `no` or seconds on a line, which wins (the first line has no join before it) |
 | captions | `[captions pop]`, `lines`, `card`, `chip`, `off`; `font:`, `size:`, `colour:`, `accent:` (or `highlight:`) |
+| one line's captions otherwise | `caption:chip` on the line (`pop`, `lines`, `card`, `chip`), or `caption:off` for none there, as over a slide full of words; the script's colours, font and place are kept, and the render lists each such line |
 | words on a box | `[captions card accent:#e4572e]`: capitals on a white box (`box:#f4f1ea` for another), a block of the accent set off behind it, the word being said in the accent |
 | the said word on a chip | `[captions chip accent:#2a6fdb]`: white words with a soft shadow, the word being said on a rounded chip; the bottom of the picture is shaded behind them (`shade:no` for none, `shade:0.4` for less) |
 | capitals, or not | `upper`, `upper:no` (a card is in capitals unless `upper:no`) |
@@ -621,7 +622,9 @@ How it is made, in one pass of ffmpeg:
   show.cube, saturation 1.1`, `grade log on 2 of 5 lines`) or `no grade`, so a short of log footage made
   without its `[grade]` or its look is seen at once.
 - **Captions** are drawn as pictures by Pillow and laid over in the same pass, with the shade under
-  them, and the overlays and the name cards over them. `card` and `chip` show up to three words (18 letters) at a time
+  them, and the overlays and the name cards over them. A line with `caption:` of its own is drawn in that
+  style (and shaded only through the lines whose style shades, `chip` unless `shade:` says), and `caption:off`
+  leaves it bare; `--no-captions` leaves every line bare. `card` and `chip` show up to three words (18 letters) at a time
   and change picture as each word is said; `pop` and `lines` show pieces of three and eight words.
 - **Framing** is one timeline of keys across the short: a value holds until the next key and is
   reached with its ease (`in-out` unless said). A key at a word falls when the word is said (above). The window is moved over the picture every frame (a `perspective` warp), so moves

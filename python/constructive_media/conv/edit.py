@@ -18,6 +18,7 @@ written. The rest says how each is cut and shown:
     [recipe …]          what to look for, by name or by weighted signals
     [captions …]        pop, lines, card, chip or off, with font:, size:, colour:, accent: (or highlight:),
                         box:, upper, at:, shade:
+    caption:            on a line: its own caption style (pop, lines, card, chip, off), the rest as [captions] says
     [name T | S …]      a name card: a title and a subtitle, from here for for: seconds, with at:, accent:,
                         colour:, font:, upper:
     [names …]           how the name cards after it look: [name]'s options, no title
@@ -1091,7 +1092,7 @@ def edit() -> Plugin:
         name="edit",
         keys={"line": {"in": time(), "out": time(), "follow": text(), "zoom": text(), "x": text(), "y": text(),
                        "offset": text(), "ease": one_of(*EASES), "hold": number(0, 60), "fit": one_of(*FITS),
-                       "source": text(), "camera": text(),
+                       "source": text(), "caption": one_of(*CAPTIONS), "camera": text(),
                        "sound": text(), "grade": text(), "settle": text()},
               "character": {"mic": text(), "face": text()}},
         directives={"frame": _frame, "key": _key, "cut": lambda said, wrong: _joined(said, wrong, "cut"),

@@ -1,0 +1,12 @@
+[
+  {
+    "line": 5,
+    "text": "HOST[start:1, end:2, caption:loud]: Not a style.",
+    "message": "`caption:loud` — not one of: pop, lines, card, chip, off"
+  },
+  {
+    "line": 6,
+    "text": "HOST[start:2, end:3, caption:]: No style at all.",
+    "message": "`caption:` — not one of: pop, lines, card, chip, off"
+  }
+]
