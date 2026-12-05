@@ -2016,9 +2016,12 @@ def _drawn(made: dict[str, Any], clips: Sequence[dict[str, Any]], kind: str, siz
 def write(target: str | Path, *, video: str | Path, chosen: dict[str, Any], characters: dict[str, Any],
           aspect: str, size: tuple[int, int], loud: float, captions: bool, framing: str, note: str = "",
           font: str | Path | None = None, shots: Sequence[Any] | None = None, picture: tuple[int, int] | None = None,
-          window: tuple[float, float] | None = None, heard: Sequence[dict[str, Any]] | None = None) -> Path:
+          window: tuple[float, float] | None = None, heard: Sequence[dict[str, Any]] | None = None,
+          marks: Sequence[str] = (), look: str | Path | None = None, notes: Sequence[str] = ()) -> Path:
     """The script of a short `media shorts` made: its lines, framing, captions and output, to edit and make
-    again with `media shorts render`.
+    again with `media shorts render`. `marks` are written after its `[output]` (a `[grade log]`), then `[look
+    LOOK]` (named from the script's folder), whose captions are used in place of the plain ones; `notes` go in its
+    head.
 
     With `shots` (`shots.Shot`, in seconds from the short's start in the recording), the short was framed shot
     by shot, and that is written out so it can be edited: a line is split where the recording cuts, and each
@@ -2043,6 +2046,7 @@ def write(target: str | Path, *, video: str | Path, chosen: dict[str, Any], char
     if note:
         out.append(f"# {note}")
     out += [f"# {told}" for told in chosen.get("told") or ()]
+    out += [f"# {told}" for told in notes]
     out += [f"# Edit it and make it again: media shorts render {target.name} {target.with_suffix('.mp4').name}",
             "@characters"]
     for who in sorted(said):
@@ -2050,9 +2054,7 @@ def write(target: str | Path, *, video: str | Path, chosen: dict[str, Any], char
         out.append(f"{who}: {{ persona: {persona} }}")
     shape = aspect if aspect in SIZES or aspect == "original" else "9:16"
     out += ["---", f"[source {name_in_source(where)}]",
-            f"[output {shape} size:{size[0]}x{size[1]} loud:{loud:g}]",
-            ("[captions pop" + (f' font:"{Path(font).expanduser().resolve()}"' if font else "") + "]") if captions
-            else "[captions off]"]
+            f"[output {shape} size:{size[0]}x{size[1]} loud:{loud:g}]", *marks, *head_captions(target, captions, font, look)]
     if not shots or len(chosen.get("spans") or ()) > 1:
         out.append(f"[frame follow:{follow}]")
     # A short stitched from spans (`editor`): each span's lines in time order, the spans in the order chosen,
@@ -2095,6 +2097,25 @@ def write(target: str | Path, *, video: str | Path, chosen: dict[str, Any], char
         target.replace(target.with_name(target.stem + ".before.conv"))
     target.write_text(text, encoding="utf-8")
     return target
+
+
+def head_captions(target: Path, captions: bool, font: str | Path | None, look: str | Path | None) -> list[str]:
+    """A written short's `[look]` and `[captions]`: the look, named from the script's folder, and its captions, or
+    the plain ones; `[captions off]` without captions, whatever the look says."""
+    from ..conv.plugins import name_in_source
+
+    out = []
+    if look is not None:
+        where = os.path.relpath(os.path.abspath(Path(look).expanduser()), os.path.abspath(Path(target).parent))
+        out.append(f"[look {name_in_source(where)}]")
+    fonted = f' font:"{Path(font).expanduser().resolve()}"' if font else ""
+    if not captions:
+        out.append("[captions off]")
+    elif look is None:
+        out.append(f"[captions pop{fonted}]")
+    elif fonted:
+        out.append(f"[captions{fonted}]")
+    return out
 
 
 def _played(entry: dict[str, Any]) -> float:

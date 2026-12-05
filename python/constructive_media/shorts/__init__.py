@@ -465,6 +465,7 @@ def make(
     loud: float = LOUD, finder: Any = None, speaker: bool = True, settings: Settings | None = None,
     progress: Callable[[str], None] | None = None, words: Any = None, editor: Any = None,
     spans: str | None = None, start: float | None = None, end: float | None = None, opening: bool = True,
+    look: str | Path | None = None, grade: bool = True,
 ) -> dict[str, Any]:
     """Make `count` shorts from `video` into `folder`, and say what was made. With `speaker`, following
     whoever is talking (`constructive_media.reframe`) is one of the framings tried. `words` are the recording's
@@ -476,7 +477,10 @@ def make(
     it cannot be used, the picks are counted. `spans` are shorts chosen by number in its place
     (`editor.spans_said`). `start` and `end` keep the picks to that stretch of the recording, in seconds. With
     `opening`, each short opens on its strongest sentence and cuts back (`editor.opened`); an editor is shown what
-    is on screen at each sentence when the slides can be read (`editor.screen_of`)."""
+    is on screen at each sentence when the slides can be read (`editor.screen_of`).
+
+    Each short's title names only what is said in it (`titles`). With `grade`, a recording shot flat in a log profile
+    (`flat`) is written with `[grade log]`; `look` is a look file each short's script uses (`[look FILE]`)."""
     source, out = Path(video).expanduser(), Path(folder).expanduser()
     if not source.is_file():
         raise ShortsError(f"{source}: no such video")
@@ -514,6 +518,11 @@ def make(
     if not picks:
         raise ShortsError(f"no stretch of whole sentences lasts {shortest:g} to {longest:g} s in {Path(script).name}"
                           + (" and holds nothing said off the record" if left_out else ""))
+    checked_titles(picks, how["notes"], progress)
+    marks, graded = graded_marks({source.name: (source, [((c["start"] + c["end"]) / 2) for c in picks[:4]])}
+                                 if grade else {}, progress)
+    if look is not None and not Path(look).expanduser().is_file():
+        raise ShortsError(f"{look}: no such look file")
     shown_w, shown_h = _shown_size(source, shown)
     size = ASPECTS[aspect] or (shown_w // 2 * 2, shown_h // 2 * 2)
     finder = finder if finder is not None or aspect == "original" else _finder(settings)
@@ -534,7 +543,7 @@ def make(
             framing = "middle" if aspect == "original" or finder is None else "face"
             written = edit.write(out / f"{name}.conv", video=source, chosen=chosen, characters=characters,
                                  aspect=aspect, size=size, loud=loud, captions=captions, framing=framing, note=note,
-                                 font=font)
+                                 font=font, marks=marks, look=look, notes=graded)
             edit.render(written, target, finder=finder, captions=captions, settings=settings)
             crop = {"how": f"from its script, {len(chosen['spans'])} spans cut together", "grades": []}
         elif planned is not None:
@@ -545,7 +554,8 @@ def make(
             written = edit.write(out / f"{name}.conv", video=source, chosen=chosen, characters=characters,
                                  aspect=aspect, size=size, loud=loud, captions=captions, framing="shots", note=note,
                                  font=font, shots=planned, picture=(width, height),
-                                 window=edit._window(width, height, size), heard=_words_beside(source))
+                                 window=edit._window(width, height, size), heard=_words_beside(source),
+                                 marks=marks, look=look, notes=graded)
             edit.render(written, target, finder=finder, captions=captions, settings=settings)
             crop = {"how": f"shot by shot ({shots.told(planned, chosen['start'])})", "grades": [],
                     "shots": [s.told() for s in planned]}
@@ -554,10 +564,14 @@ def make(
                          speaker=speaker, settings=settings)
             written = edit.write(out / f"{name}.conv", video=source, chosen=chosen, characters=characters,
                                  aspect=aspect, size=size, loud=loud, captions=captions, framing=crop["framing"],
-                                 note=note, font=font)
-            with tempfile.TemporaryDirectory(prefix="shorts-") as work:
-                overlay = _captions(chosen, size, Path(work), font) if captions else None
-                _cut(source, target, chosen, crop, size, overlay, loud)
+                                 note=note, font=font, marks=marks, look=look, notes=graded)
+            if marks or look is not None:
+                # Graded, or in a look: made from its script, as the script says.
+                edit.render(written, target, finder=finder, captions=captions, settings=settings)
+            else:
+                with tempfile.TemporaryDirectory(prefix="shorts-") as work:
+                    overlay = _captions(chosen, size, Path(work), font) if captions else None
+                    _cut(source, target, chosen, crop, size, overlay, loud)
         still = out / f"{name}.jpg"
         ffmpeg.run(ffmpeg.FFMPEG, "-hide_banner", "-loglevel", "error", "-y", "-ss", f"{min(1.0, (chosen['end'] - chosen['start']) / 2):.3f}", "-i", target,
                    "-frames:v", "1", "-q:v", "3", still)
@@ -575,6 +589,38 @@ def make(
     (out / "shorts.json").write_text(json.dumps(told, indent=2, ensure_ascii=False), encoding="utf-8")
     (out / "index.md").write_text(_index(told), encoding="utf-8")
     return told
+
+
+def checked_titles(picks: Sequence[dict[str, Any]], notes: list[str],
+                   progress: Callable[[str], None] | None = None) -> None:
+    """Each short's title held to what is said in it (`titles.checked`): one that names a number, an amount or a name
+    nobody says there is replaced by its opening words, and a note says so, in `notes` and in its script."""
+    from . import titles
+
+    for chosen in picks:
+        said = " ".join(line["text"] for line in chosen["lines"])
+        opening = (chosen.get("spans") or [chosen])[0]["lines"][0]["text"]
+        chosen["title"], note = titles.checked(chosen.get("title"), said, lambda: _title(opening))
+        if note:
+            notes.append(note)
+            chosen["told"] = [*chosen.get("told", []), note]
+            if progress:
+                progress(note)
+
+
+def graded_marks(cameras: dict[str, tuple[Path, Sequence[float]]],
+                 progress: Callable[[str], None] | None = None) -> tuple[list[str], list[str]]:
+    """The `[grade]` marks for shorts seen through `cameras` (each by name: its file, and moments in it to look at),
+    and a note for each saying why (`flat`)."""
+    from . import flat
+
+    if not cameras:
+        return [], []
+    if progress:
+        progress(f"looking at {', '.join(cameras)} for footage shot flat (a log profile)")
+    measured = {name: flat.measure(file, moments) for name, (file, moments) in cameras.items()}
+    marks, notes = flat.grades(measured)
+    return marks, [f"grade: {note}" for note in notes]
 
 
 def within(lines: Sequence[dict[str, Any]], heard: Sequence[dict[str, Any]] | None, start: float | None = None,
