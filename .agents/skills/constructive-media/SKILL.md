@@ -506,6 +506,7 @@ media transcript talk.conv mended.conv --glossary names.txt   # a script already
 media hear-again talk.mp4 --model large-v3 --from 240 --to 300   # the words a second hearing writes differently, with when
 media hear-again talk.mp4 --with voices.wav --model large-v3      # the second hearing of a cleaner copy of the sound
 media heard footage/                              # each recording heard or not (a recording is heard once, kept by its content)
+media scout footage/ --out scouted/ --skip Archive   # every video heard once, candidate clips picked, ranked in scouted/index.html
 media captions talk.mp4 out.mp4 --save-words talk.words.json   # the words drawn on it as they are said
 media captions short.mp4 short-cap.mp4 --words talk.words.json --from 61 --to 105 --upper   # a stretch, in capitals
 media captions short.mp4 short-card.mp4 --words talk.words.json --style card --accent "#e4572e"   # words on a box
@@ -522,13 +523,20 @@ a list of questions. Two recordings not on one clock take a time each:
 `--at 12 14.35`.
 
 **Heard once.** Every command that transcribes a recording (`transcribe`,
-`transcript`, `captions`, `shorts`, `highlights`, `hear-again`, `fillers`)
-looks first for a hearing kept in the database by the recording's
+`transcript`, `captions`, `shorts`, `highlights`, `hear-again`, `fillers`,
+`scout`) looks first for a hearing kept in the database by the recording's
 content and how it is heard, and says "heard before" in a line when it finds
 one: a copy, a move or a rename is found again. Don't work around it with words
 files of your own. To hear one anew: `--again` on `transcript`, `captions`
 and `shorts`, `--force` on `transcribe`; `media relisten` always does.
 `media heard FOLDER` says what has been heard. See `docs/HEARINGS.md`.
+
+**Scouting a folder.** To find clips across many recordings, `media scout
+FOLDER... --out DIR` hears each once, writes candidate `.conv` files with three
+stills each and ranks them in `DIR/index.html`, with warnings (money, off the
+record, `--not-for-posting PATTERN`). It renders nothing; render the chosen
+ones with `media shorts render`. `touch DIR/STOP` stops it; started again it
+goes on.
 
 **Words in doubt.** A word a recogniser is unsure of comes out differently when
 it is heard again. `media hear-again RECORDING` hears it (or a stretch,

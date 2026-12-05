@@ -47,12 +47,13 @@ from ..talk import TalkError
 from ..text import TextError
 from ..transcription import TranscriptionError
 from . import analyze, cut, edit, init, libraries, library, listen, measure, scripts, speech, stage, system, takes
-from . import captions, evals, fillers, generate, highlights, microphones, photos, read, record, reframe, reel, shorts, talk
+from . import captions, evals, fillers, generate, highlights, microphones, photos, read, record, reframe, reel, scout, shorts, talk
 from ..shorts import ShortsError
 from ..reel import ReelError, ScoutError, ScriptError
+from ..scout import ScoutingError
 
 GROUPS = (library, photos, read, analyze, listen, measure, takes, microphones, edit, cut, scripts, speech, talk, stage, generate,
-          libraries, record, evals, fillers, captions, reframe, highlights, shorts, reel, init, system)
+          libraries, record, evals, fillers, captions, reframe, highlights, shorts, reel, scout, init, system)
 
 
 def parser() -> argparse.ArgumentParser:
@@ -81,7 +82,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             GenerateError, LaughterError, LibraryError, LipSyncError, ModelError, OrganizeError, PhotoError, ReadingError, ReframeError, ScaffoldError, SeparationError,
             SettingsError, SpeakerError, SpeechError, StageError, TakeError, TalkError, TextError,
             HighlightError, TranscriptionError, UpkeepError, VisualsError, RenderError, SceneWriteError,
-            ShortsError, ReelError, ScoutError, ScriptError) as error:
+            ShortsError, ReelError, ScoutError, ScoutingError, ScriptError) as error:
         print(f"media: {error}", file=sys.stderr)
         return 1
     except ModuleNotFoundError as error:
