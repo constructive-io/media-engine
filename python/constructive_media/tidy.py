@@ -10,7 +10,7 @@ Temporary folders are the `scratch` folder's: one whose process has ended is rem
 The work folder (`CONSTRUCTIVE_MEDIA_WORK_DIR`) holds one folder for each kind of thing the engine keeps. Two are
 caches, made again or done without when they are gone, and each may grow to its cap
 (`CONSTRUCTIVE_MEDIA_WORK_CAP_GB`, 20 GB unless told; `CONSTRUCTIVE_MEDIA_WORK_CAP_<KIND>_GB` for one), past which
-the least lately used of its files go first:
+whole entries (each direct child of the folder, as appstash's storage spec says) go, the least lately used first:
 
 - `proxies`: the small copy of each video ingested, which analysis reads in its place. The asset's `proxy_path`
   is cleared before its file goes, so the video itself is read from then on.
@@ -27,14 +27,17 @@ model made (`renders`, `generated`) are recorded as assets; the rest is small, o
 
 from __future__ import annotations
 
+import contextlib
 import os
+import shutil
+import stat
 import time
-from collections.abc import Callable, Collection, Iterable, Iterator
+from collections.abc import Callable, Collection, Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from . import scratch
+from . import scratch, spaces
 from .settings import Settings
 
 #: The caches trimmed to their caps: the table and column that name each file, and what goes.
@@ -78,6 +81,8 @@ class Cache:
     note: str = OTHER
     #: What would go (or went), least lately used first.
     going: list[Path] = field(default_factory=list)
+    #: When each entry going was last used, as it was chosen: one used since stays.
+    chosen: dict[Path, float] = field(default_factory=dict)
     going_bytes: int = 0
     #: Why nothing goes though it is over its cap.
     held: str | None = None
@@ -88,45 +93,94 @@ class Cache:
                 "going_bytes": self.going_bytes, "held": self.held}
 
 
-def _files(folder: Path) -> Iterator[tuple[Path, int, float]]:
-    """Every file under `folder`, links not followed: its path, its bytes, and when it was last used or changed."""
-    for top, _, names in os.walk(folder, onerror=lambda error: None):
-        for name in names:
-            path = Path(top) / name
+@dataclass
+class Entry:
+    """One entry of a cache: a direct child of its folder, file or folder, which goes whole."""
+
+    path: Path
+    bytes: int
+    #: When it was last used: the newest of its own times, and for a folder, every subfolder's change and every
+    #: file's use or change under it (a folder's own use is left out: listing it is not using it).
+    used: float
+    #: Its files, links left out: the paths a database row may name.
+    files: list[Path]
+    #: Marked kept: `.NAME.kept` beside it, or `.kept` in it.
+    kept: bool
+
+
+def _entry(path: Path) -> Entry | None:
+    """One entry as it is now, links never followed; None when it is gone."""
+    try:
+        seen = path.lstat()
+    except OSError:
+        return None
+    marked = (path.parent / f".{path.name}.kept").exists()
+    if not stat.S_ISDIR(seen.st_mode):
+        files = [] if stat.S_ISLNK(seen.st_mode) else [path]
+        return Entry(path, seen.st_size, max(seen.st_atime, seen.st_mtime), files, marked)
+    total, used, files = 0, seen.st_mtime, []
+    for top, folders, names in os.walk(path, onerror=lambda error: None):
+        for named in folders:
+            with contextlib.suppress(OSError):
+                used = max(used, (Path(top) / named).lstat().st_mtime)
+        for named in names:
+            file = Path(top) / named
             try:
-                seen = path.lstat()
+                one = file.lstat()
             except OSError:
                 continue
-            if path.is_symlink():
-                continue
-            yield path, seen.st_size, max(seen.st_atime, seen.st_mtime)
+            total += one.st_size
+            used = max(used, one.st_atime, one.st_mtime)
+            if not stat.S_ISLNK(one.st_mode):
+                files.append(file)
+    return Entry(path, total, used, files, marked or (path / ".kept").exists())
+
+
+def _entries(folder: Path) -> list[Entry]:
+    """A cache's entries: the direct children of its folder not named with a leading `.`. A folder that is a link
+    has none."""
+    try:
+        if folder.is_symlink():
+            return []
+        names = sorted(entry.name for entry in folder.iterdir() if not entry.name.startswith("."))
+    except OSError:
+        return []
+    return [one for one in (_entry(folder / name) for name in names) if one is not None]
 
 
 def measure(kind: str, settings: Settings, *, since: float | None = None, recent: float = RECENT_S,
             needed: Collection[str] = ()) -> Cache:
-    """One folder of the work folder, and what would go from it to bring it under its cap. A file used or changed
-    in the last `recent` seconds, or after `since` (one made by the run that is trimming), never goes, nor one
-    named in `needed`."""
+    """One folder of the work folder, and what would go from it to bring it under its cap: whole entries (its
+    direct children), the least lately used first (ties by name). Kept entries count towards its size and never
+    go (`.NAME.kept` beside one, `.kept` in a folder), and nothing goes from a folder holding `.kept`. An entry used
+    or changed in the last `recent` seconds, or after `since` (one made by the run that is trimming), never goes,
+    nor one holding a file named in `needed`."""
     folder = settings.work_dir / kind
     trimmed = kind in TRIMMED
     cache = Cache(kind, folder, trimmed=trimmed, note=TRIMMED[kind][2] if trimmed else KEPT.get(kind, OTHER),
                   cap=settings.cap(kind) if trimmed else None)
-    found = list(_files(folder))
-    cache.files = len(found)
-    cache.bytes = sum(size for _, size, _ in found)
+    entries = _entries(folder)
+    cache.files = sum(len(one.files) for one in entries)
+    cache.bytes = sum(one.bytes for one in entries)
     if cache.cap is None or cache.bytes <= cache.cap:
         return cache
-    over = cache.bytes - cache.cap
+    if (folder / ".kept").exists():
+        cache.held = "the whole folder is kept (.kept)"
+        return cache
     lately = time.time() - recent
     if since is not None:
         lately = min(lately, since)
-    for path, size, used in sorted(found, key=lambda one: (one[2], str(one[0]))):
-        if cache.going_bytes >= over:
+    for one in sorted(entries, key=lambda one: (one.used, one.path.name)):
+        if cache.bytes - cache.going_bytes <= cache.cap:
             break
-        if used >= lately or str(path) in needed or _tail(path, settings) in needed:
+        if one.kept or one.used >= lately or any(str(file) in needed or _tail(file, settings) in needed
+                                                    for file in one.files):
             continue
-        cache.going.append(path)
-        cache.going_bytes += size
+        cache.going.append(one.path)
+        cache.chosen[one.path] = one.used
+        cache.going_bytes += one.bytes
+    if cache.bytes - cache.going_bytes > cache.cap and not cache.held:
+        cache.held = "what is left is kept, needed or used lately"
     return cache
 
 
@@ -205,6 +259,25 @@ def trim(kind: str, settings: Settings | None = None, *, cursor: Any = None, sin
     if not cache.going:
         return cache
     table, column, _ = TRIMMED[kind]
+    lately = time.time() - recent
+    if since is not None:
+        lately = min(lately, since)
+
+    def still(path: Path) -> Entry | None:
+        """The entry as it is now, if it may still go: not kept, not used since it was chosen nor lately."""
+        now = _entry(path)
+        if now is None or now.kept or (cache.path / ".kept").exists():
+            return None
+        if now.used > cache.chosen.get(path, now.used) or now.used >= lately:
+            return None
+        return now
+
+    # Looked at again before any row is cleared: only the rows of what still goes are.
+    chosen = [one for one in (still(path) for path in cache.going) if one is not None]
+    files = [file for one in chosen for file in one.files]
+    if not chosen:
+        cache.going, cache.going_bytes = [], 0
+        return cache
     try:
         # By whole path, either spelling, and by the path from the work folder on, so a row written while the work
         # folder was named another way is cleared too: no row is left naming a file that is gone.
@@ -213,23 +286,29 @@ def trim(kind: str, settings: Settings | None = None, *, cursor: Any = None, sin
                  WHERE {column} = ANY(%s::text[])
                     OR EXISTS (SELECT 1 FROM unnest(%s::text[]) AS t(tail)
                                 WHERE right({column}, length(t.tail)) = t.tail)""",
-            (_named(cache.going), [_tail(path, settings) for path in cache.going]))
+            (_named(files), [_tail(path, settings) for path in files]))
     except Exception as error:  # noqa: BLE001 - rows that cannot be cleared keep their files
         cache.held = f"the rows that name these files could not be cleared: {error}"
         cache.going, cache.going_bytes = [], 0
         return cache
     went, freed = [], 0
-    for path in cache.going:
-        try:
-            size = path.lstat().st_size
-            path.unlink()
-        except OSError:
+    for was in chosen:
+        now = still(was.path)   # and once more before it goes: used, or marked kept, since, it stays
+        if now is None or now.used > was.used:
             continue
-        went.append(path)
-        freed += size
+        try:
+            if stat.S_ISDIR(now.path.lstat().st_mode):
+                shutil.rmtree(now.path, ignore_errors=True)
+            else:
+                now.path.unlink()
+        except OSError:   # another tidy may be removing it too
+            pass
+        if not os.path.lexists(now.path):
+            went.append(now.path)
+            freed += now.bytes
+            cache.files -= len(now.files)
     cache.going, cache.going_bytes = went, freed
     cache.bytes -= freed
-    cache.files -= len(went)
     return cache
 
 
@@ -243,7 +322,9 @@ def tidy(settings: Settings | None = None, *, yes: bool = False, cursor: Any = N
     going = [one for one in left if one.state in ("ended", "kept")]
     gone = scratch.sweep(settings, grace=grace, temp=temp, kept_too=True) if yes else 0
     work = settings.work_dir
-    kinds = sorted(entry.name for entry in work.iterdir() if entry.is_dir()) if work.is_dir() else []
+    kinds = sorted(entry.name for entry in work.iterdir()
+                   if entry.is_dir() and not entry.is_symlink() and not entry.name.startswith(".")
+                   and entry.name.lower() != spaces.FOLDER) if work.is_dir() else []
     caches = [measure(kind, settings, recent=recent) for kind in kinds]
     if any(cache.going for cache in caches):
         why = None
@@ -255,9 +336,11 @@ def tidy(settings: Settings | None = None, *, yes: bool = False, cursor: Any = N
             elif cache.going:
                 caches[number] = _chosen(cache.kind, settings, cursor, since=None, recent=recent)
     if yes:
-        caches = [trim(cache.kind, settings, cursor=cursor, cache=cache) if cache.going else cache
+        caches = [trim(cache.kind, settings, cursor=cursor, cache=cache, recent=recent) if cache.going else cache
                   for cache in caches]
-    trimmed = sum(cache.going_bytes for cache in caches)
+    found = spaces.survey(settings, recent=recent)
+    let_go = spaces.trim(found, settings) if yes else found.going_bytes
+    trimmed = sum(cache.going_bytes for cache in caches) + let_go
     return {
         "dry_run": not yes,
         "scratch": {
@@ -268,5 +351,11 @@ def tidy(settings: Settings | None = None, *, yes: bool = False, cursor: Any = N
         },
         "work": {"root": str(work), "caches": [cache.as_dict() for cache in caches],
                  "bytes": sum(cache.bytes for cache in caches)},
+        "spaces": {
+            "root": str(spaces.root(settings)), "cap": found.cap, "bytes": found.bytes,
+            "list": [{**space.as_dict(), "bytes": bytes_, "going": space in found.going}
+                     for space, bytes_, _ in found.spaces],
+            "going": len(found.going), "going_bytes": let_go,
+        },
         "freed": (gone if yes else sum(one.bytes for one in going)) + trimmed,
     }

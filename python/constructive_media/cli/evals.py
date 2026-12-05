@@ -8,6 +8,8 @@ import os
 import sys
 from typing import Any
 
+from .. import spaces
+
 
 def register(commands: Any) -> None:
     command = commands.add_parser(
@@ -65,7 +67,7 @@ def run_eval(arguments: argparse.Namespace) -> int:
     else:  # beside the record, not in whatever folder the command was run from
         from ..settings import Settings
 
-        folder = Settings.from_env().home / "evals" / f"{arguments.slot}-{arguments.adapter or 'default'}"
+        folder = spaces.out(Settings.from_env().home / "evals" / f"{arguments.slot}-{arguments.adapter or 'default'}")
     try:
         told = evals.run(arguments.slot, persona=slug(arguments.voice), emotion=arguments.emotion,
                          adapter=arguments.adapter, lines=lines, seed=arguments.seed, folder=folder,
@@ -87,8 +89,8 @@ def _run_reading(arguments: argparse.Namespace) -> int:
     from .. import evals
     from ..settings import Settings
 
-    folder = arguments.out or Settings.from_env().home / "evals" / f"reading-{arguments.adapter or 'default'}".replace(
-        "/", "-").replace(":", "-")
+    folder = arguments.out or spaces.out(Settings.from_env().home / "evals" / f"reading-{arguments.adapter or 'default'}".replace(
+        "/", "-").replace(":", "-"))
     try:
         told = evals.run_pages("reading", folder=folder, pages=arguments.pages, adapter=arguments.adapter,
                                record=arguments.record, tell=None if arguments.json else print)

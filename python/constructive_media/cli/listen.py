@@ -7,6 +7,7 @@ import os
 import sys
 from typing import Any
 
+from .. import spaces
 from ..speakers.cluster import ALIKE
 from .analyze import MATCH_HELP
 
@@ -210,8 +211,8 @@ def run_ab(arguments: argparse.Namespace) -> int | None:
         print(f"media: --at {wrong}: a time is seconds (61.2) or m:ss (1:01.2)", file=sys.stderr)
         return 2
     first, second = Path(arguments.first), Path(arguments.second)
-    out = Path(arguments.out) if arguments.out else Path(".")
-    if out.suffix.lower() in ab.KINDS:
+    out = Path(arguments.out) if arguments.out else spaces.out(Path("."))
+    if out.suffix.lower() in ab.KINDS and not out.is_dir():
         target = out
     else:
         name = ab.named(arguments.name) if arguments.name else \

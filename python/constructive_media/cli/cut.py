@@ -7,6 +7,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
+from .. import spaces
 from .analyze import MATCH_HELP
 
 
@@ -601,7 +602,7 @@ def run_render(arguments: argparse.Namespace) -> int:
     from ..settings import Settings
 
     settings = Settings.from_env()
-    out = arguments.out or settings.work_dir / "renders" / f"{arguments.name}.mp4"
+    out = arguments.out or spaces.out(settings.work_dir / "renders" / f"{arguments.name}.mp4", settings)
     made = render.render(
         arguments.name, out, canvas=arguments.canvas, fit=arguments.fit, height=arguments.height,
         fps=arguments.fps, silent=arguments.silent, originals=arguments.originals,
@@ -662,7 +663,7 @@ def run_export(arguments: argparse.Namespace) -> int:
         print("media: --megabytes says how big the preview may be; give --preview with it", file=sys.stderr)
         return 2
     settings = Settings.from_env()
-    folder = arguments.to or settings.work_dir / "exports" / arguments.name
+    folder = arguments.to or spaces.out(settings.work_dir / "exports" / arguments.name, settings)
     handed = handover.hand_over(
         arguments.name, folder, fps=arguments.fps, title=arguments.title, with_preview=arguments.preview,
         megabytes=handover.PREVIEW_MEGABYTES if arguments.megabytes is None else arguments.megabytes,

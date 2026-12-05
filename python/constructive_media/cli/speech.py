@@ -8,6 +8,8 @@ import sys
 from pathlib import Path
 from typing import Any
 
+from .. import spaces
+
 
 def register(commands: Any) -> None:
     command = commands.add_parser(
@@ -679,7 +681,7 @@ def run_audition(arguments: argparse.Namespace) -> int | None:
         with open(arguments.lines, encoding="utf-8") as file:
             lines = [line.strip() for line in file if line.strip() and not line.lstrip().startswith("#")]
     who = slug(arguments.who)
-    folder = arguments.out or os.path.join("audition", f"{who}-{arguments.emotion or speech.NEUTRAL}")
+    folder = arguments.out or str(spaces.out(os.path.join("audition", f"{who}-{arguments.emotion or speech.NEUTRAL}")))
     told = voice.audition(who, folder, emotion=arguments.emotion, lines=lines, seed=arguments.seed,
                           tell=None if arguments.json else print)
     if arguments.json:
