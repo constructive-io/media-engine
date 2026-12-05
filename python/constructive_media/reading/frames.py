@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import tempfile
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
@@ -19,6 +18,7 @@ from typing import Any
 from .. import ffmpeg
 from ..settings import Settings
 from . import Reading
+from .. import scratch
 
 
 def _key(video: Path, at: float, reader: Any) -> str:
@@ -39,7 +39,7 @@ def on_screen(video: str | Path, moments: Sequence[float], *, reader: Any = None
     video = Path(video).expanduser()
     kept = settings.work_dir / "reading" / "frames"
     out: list[Reading | None] = []
-    with tempfile.TemporaryDirectory(prefix="frames-") as work:
+    with scratch.folder("frames", settings=settings) as work:
         for k, at in enumerate(moments):
             path = kept / f"{_key(video, at, reader)}.json"
             try:

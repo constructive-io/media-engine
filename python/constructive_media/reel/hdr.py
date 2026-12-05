@@ -23,11 +23,10 @@ from __future__ import annotations
 
 import json
 import math
-import tempfile
 from functools import cache
 from pathlib import Path
 
-from .. import ffmpeg
+from .. import ffmpeg, scratch
 
 #: The transfer each kind of HDR names itself by, as ffprobe says it.
 KINDS = {"arib-std-b67": "hlg", "smpte2084": "pq"}
@@ -106,12 +105,9 @@ def table(which: str, points: int = POINTS) -> str:
 
 @cache
 def table_file(which: str) -> Path:
-    """The `.cube` file for `hlg` or `pq`, written once a run, in the system's temporary folder."""
-    where = Path(tempfile.gettempdir()) / f"media-reel-{which}-to-bt709-{POINTS}.cube"
-    if not where.exists() or where.stat().st_size < 1000:
-        held = where.with_suffix(".part")
-        held.write_text(table(which), encoding="ascii")
-        held.replace(where)
+    """The `.cube` file for `hlg` or `pq`, written once a run, in a scratch folder removed when the run ends."""
+    where = scratch.make("reel-hdr") / f"{which}-to-bt709-{POINTS}.cube"
+    where.write_text(table(which), encoding="ascii")
     return where
 
 

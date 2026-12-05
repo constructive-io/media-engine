@@ -29,13 +29,13 @@ yes to these words.
 from __future__ import annotations
 
 import os
-import tempfile
 import time
 from pathlib import Path
 from typing import Any, Protocol, runtime_checkable
 
 from .. import adapters, ffmpeg
 from ..settings import Settings
+from .. import scratch
 
 #: What the result is written as. The name of the file says which.
 KINDS = (".mp4", ".mov", ".m4v")
@@ -107,7 +107,7 @@ def sync(
     if heard is None or not (heard.has_audio or heard.medium == "audio") or not heard.duration_s:
         raise LipSyncError(f"{said} holds no sound")
     does = syncer if syncer is not None else globals()["syncer"](adapter, settings=settings)
-    with tempfile.TemporaryDirectory(prefix="lipsync-") as work:
+    with scratch.folder("lipsync", settings=settings) as work:
         began = time.perf_counter()
         made = does.sync(source, said, Path(work) / "synced.mp4")
         took = time.perf_counter() - began

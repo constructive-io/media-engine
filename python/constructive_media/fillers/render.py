@@ -16,7 +16,6 @@ put end to end where nothing was cut.
 from __future__ import annotations
 
 import math
-import tempfile
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from fractions import Fraction
@@ -27,6 +26,7 @@ import numpy as np
 from .framing import Punch
 from .media import Probe, run, write_wav
 from .plan import RING_S, Cut, kept
+from .. import scratch
 
 GROUP = 24
 DISSOLVE_FRAMES = 3
@@ -148,7 +148,7 @@ def video(source: str | Path, info: Probe, cuts: Sequence[Cut], audio: np.ndarra
     target.parent.mkdir(parents=True, exist_ok=True)
     if info.fps is None:
         # Sound alone: no picture to cut.
-        with tempfile.TemporaryDirectory(prefix="fillers-render-") as tmp:
+        with scratch.folder("fillers-render") as tmp:
             wav = write_wav(Path(tmp) / "sound.wav", audio, info.rate)
             run("ffmpeg", "-v", "error", "-y", "-i", wav, "-c:a", "aac", "-b:a", "256k", target)
         return target
@@ -159,7 +159,7 @@ def video(source: str | Path, info: Probe, cuts: Sequence[Cut], audio: np.ndarra
         plan[n + 1].morph = clip
     for n, crop in (punches or {}).items():
         plan[n].punch = crop
-    with tempfile.TemporaryDirectory(prefix="fillers-render-") as tmp:
+    with scratch.folder("fillers-render") as tmp:
         tmp = Path(tmp)
         wav = write_wav(tmp / "sound.wav", audio, info.rate)
         parts = []
@@ -168,7 +168,7 @@ def video(source: str | Path, info: Probe, cuts: Sequence[Cut], audio: np.ndarra
             _render_group(source, group, fps, part, crf, (info.width, info.height))
             parts.append(part)
         listing = tmp / "parts.txt"
-        listing.write_text("".join(f"file '{p}'\n" for p in parts))
+        listing.write_text("".join(f"file '{p.name}'\n" for p in parts))
         run("ffmpeg", "-v", "error", "-y", "-f", "concat", "-safe", "0", "-i", listing, "-i", wav,
             "-map", "0:v", "-map", "1:a", "-c:v", "copy", "-c:a", "aac", "-b:a", "256k",
             "-shortest", "-movflags", "+faststart", target)

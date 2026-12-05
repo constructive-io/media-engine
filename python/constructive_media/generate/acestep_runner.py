@@ -62,6 +62,7 @@ def made(asked: dict) -> dict:
     how = GenerationConfig(batch_size=1, use_random_seed=False, seeds=[int(asked["seed"])], audio_format="wav")
     out = Path(asked["out"])
     out.parent.mkdir(parents=True, exist_ok=True)
+    # Beside the output, not in the engine's scratch: this program imports nothing of the engine's.
     with tempfile.TemporaryDirectory(prefix="acestep-", dir=out.parent) as folder:
         done = generate_music(dit, None, params, how, save_dir=folder)
         if not done.success or not done.audios:

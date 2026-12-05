@@ -35,7 +35,6 @@ import os
 import re
 import shutil
 import subprocess
-import tempfile
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -45,6 +44,7 @@ from .. import ffmpeg
 from ..models import ModelError, Remote, fetch
 from ..settings import Settings
 from . import Segment, TranscriptionError, Word, regions
+from .. import scratch as scratch_
 
 DEFAULT_MODEL = "large-v3-turbo"
 PROGRAM = "whisper-cli"
@@ -197,7 +197,7 @@ class WhisperCpp:
         self, audio: str | Path, *, language: str = "en", prompt: str | None = None,
     ) -> list[Segment]:
         weights = self.weights()
-        with tempfile.TemporaryDirectory(prefix="transcribe-") as scratch:
+        with scratch_.folder("transcribe") as scratch:
             folder = Path(scratch)
             heard = folder / "heard.wav"
             ffmpeg.run(ffmpeg.FFMPEG, "-hide_banner", "-loglevel", "error", "-y", "-i", audio,

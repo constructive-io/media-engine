@@ -122,6 +122,7 @@ class SpeechServer(Server):
             target.write_bytes(sound)
             return target
         # Asked for a WAV file and sent something else: ffmpeg knows what it is.
+        # Beside the target, not in scratch: a file that lives only as long as this call, removed below.
         handle, name = tempfile.mkstemp(prefix="said-", dir=target.parent)
         try:
             with os.fdopen(handle, "wb") as file:

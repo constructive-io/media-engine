@@ -49,6 +49,7 @@ from pathlib import Path
 from typing import Any
 
 from ..settings import Settings
+from .. import scratch
 
 LIBRARY = Path(__file__).with_name("library")
 STAGE = Path(__file__).with_name("stage.vim3d")
@@ -350,10 +351,10 @@ def write(
             problems = [str(error)]
             scene = None
         if scene is not None:
-            problems = _check(vim3d, scene, target, frames if music else 0)
+            problems = _check(vim3d, scene, target, frames if music else 0, settings=settings)
         shares: list[float] = []
         if scene is not None and not problems and able["no_window"]:
-            shares = _looked(vim3d, scene, target, frames, aspect, music)
+            shares = _looked(vim3d, scene, target, frames, aspect, music, settings=settings)
             if not shares:
                 problems = ["Vim3D could not export the scene to see what the camera sees: check that it runs to "
                             "the end (no quit, no endless curve) and that the camera is set up"]
@@ -414,17 +415,19 @@ def _with_channels(scene: str, folder: Path, frames: int) -> tuple[str, int]:
     return "\n".join([*lines, scene]), len(lines)
 
 
-def _check(vim3d: Path, scene: str, target: Path, music_frames: int = 0) -> list[str]:
+def _check(vim3d: Path, scene: str, target: Path, music_frames: int = 0, *,
+           settings: Settings | None = None) -> list[str]:
     """Vim3D's own check of the scene, run from where it will be saved (paths are read from there)."""
     folder = target.parent if target.parent.is_dir() else Path.cwd()
     added = 0
-    with tempfile.TemporaryDirectory(prefix="vim3d-music-") as stand:
+    with scratch.folder("vim3d-music", settings=settings) as stand:
         if music_frames:
             scene, added = _with_channels(scene, Path(stand), music_frames)
         return _checked(vim3d, scene, folder, added)
 
 
 def _checked(vim3d: Path, scene: str, folder: Path, added: int) -> list[str]:
+    # In the scene's own folder, not in scratch: Vim3D reads the paths a scene names from where the scene is.
     with tempfile.NamedTemporaryFile("w", suffix=".vim3d", dir=folder, delete=False, encoding="utf-8") as held:
         held.write(scene)
     try:
@@ -450,10 +453,11 @@ def _checked(vim3d: Path, scene: str, folder: Path, added: int) -> list[str]:
     return out
 
 
-def _looked(vim3d: Path, scene: str, target: Path, frames: int, aspect: float, music: bool = False) -> list[float]:
+def _looked(vim3d: Path, scene: str, target: Path, frames: int, aspect: float, music: bool = False, *,
+            settings: Settings | None = None) -> list[float]:
     """How much of the scene the camera sees at its first, middle and last frames, from Vim3D's export."""
     folder = target.parent if target.parent.is_dir() else Path.cwd()
-    with tempfile.TemporaryDirectory(prefix="vim3d-look-") as work:
+    with scratch.folder("vim3d-look", settings=settings) as work:
         if music:
             scene, _ = _with_channels(scene, Path(work), frames)
         written = Path(work) / "look.json"

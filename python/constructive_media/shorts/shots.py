@@ -36,7 +36,6 @@ from __future__ import annotations
 
 import math
 import statistics
-import tempfile
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -44,6 +43,7 @@ from typing import Any
 
 from .. import ffmpeg
 from ..settings import Settings
+from .. import scratch
 
 #: Frames looked at a second: often enough to see a mouth move.
 RATE = 4.0
@@ -189,7 +189,7 @@ def look(source: str | Path, first: float, seconds: float, finder: Any, *, rate:
     look_w = min(width, LOOK_WIDTH if look_width is None else look_width)
     look_h = max(2, round(look_w * height / width / 2) * 2)
     looks, before = [], None
-    with tempfile.TemporaryDirectory(prefix="shots-") as work:
+    with scratch.folder("shots", settings=settings) as work:
         for index, raw in enumerate(ffmpeg.frames(source, fps=rate, size=(look_w, look_h), start_s=first,
                                                   seconds=seconds)):
             frame = pixels.image(raw, look_w, look_h)

@@ -32,7 +32,6 @@ second sound, and taking a voice out from over one is separation, which
 from __future__ import annotations
 
 import math
-import tempfile
 from collections.abc import Sequence
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -43,6 +42,7 @@ from ..denoise import Denoiser
 from ..denoise import denoiser as denoise_adapter
 from ..settings import Settings
 from . import pcm
+from .. import scratch as scratch_
 
 #: The rate a recording is measured at: high enough to hear hiss up to 12 kHz.
 RATE = 48_000
@@ -269,7 +269,7 @@ def clean(
         return {"input": str(recording), "output": None, "steps": [], "why": why, "before": before.told()}
     chain = filters(steps, hum=hum, highpass=highpass)
     rate = min(RATE, pcm.rate(recording))
-    with tempfile.TemporaryDirectory(prefix="clean-") as scratch:
+    with scratch_.folder("clean", settings=settings) as scratch:
         at = Path(scratch) / "filtered.wav"
         ffmpeg.run(ffmpeg.FFMPEG, "-hide_banner", "-loglevel", "error", "-y", "-i", recording, "-vn",
                    *(("-af", ",".join(chain)) if chain else ()), "-ac", "1", "-c:a", "pcm_f32le", at)

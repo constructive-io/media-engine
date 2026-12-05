@@ -54,7 +54,6 @@ import json
 import re
 import shutil
 import subprocess
-import tempfile
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -62,6 +61,7 @@ from typing import Any
 
 from .. import ffmpeg
 from ..settings import Settings
+from .. import scratch
 
 STYLES = ("pop", "lines", "card", "chip")
 POSITIONS = ("lower", "middle", "upper")
@@ -723,7 +723,7 @@ def burn(video: str | Path, words: Sequence[dict[str, Any]], target: str | Path,
     made = captions(words, style=style, start=first, end=last, max_words=max_words, max_chars=chars,
                     uppercase=style == "card" if uppercase is None else uppercase)
     out.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(prefix="captions-") as work:
+    with scratch.folder("captions") as work:
         folder = Path(work)
         from PIL import Image
 

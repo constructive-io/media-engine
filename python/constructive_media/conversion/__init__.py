@@ -25,13 +25,13 @@ the synthesizer that does it, made of a synthesizer and a converter:
 
 from __future__ import annotations
 
-import tempfile
 from pathlib import Path
 from typing import Protocol, runtime_checkable
 
 from .. import adapters
 from ..settings import Settings
 from ..speech import SpeechError, Synthesizer, Voice
+from .. import scratch
 
 
 class ConversionError(SpeechError):
@@ -91,6 +91,6 @@ class Respoken:
 
     def say(self, text: str, target: Path, *, voice: Voice, seed: int | None = None) -> Path:
         like = clip(voice)
-        with tempfile.TemporaryDirectory(prefix="respoken-") as folder:
+        with scratch.folder("respoken") as folder:
             said = self.first.say(text, Path(folder) / "said.wav", voice=self.quick, seed=seed)
             return Path(self.converter.convert(Path(said), Path(target), like=like))

@@ -4,6 +4,7 @@ import json
 import os
 import shutil
 import tempfile
+import time
 import unittest
 import urllib.error
 import urllib.request
@@ -528,11 +529,17 @@ class LeftBehindTest(unittest.TestCase):
         patch = mock.patch.object(tempfile, "tempdir", str(self.temp))
         patch.start()
         self.addCleanup(patch.stop)
+        self.root = self.temp / "constructive-media"
+        patch = mock.patch.dict(os.environ, {"CONSTRUCTIVE_MEDIA_SCRATCH_DIR": str(self.root)})
+        patch.start()
+        self.addCleanup(patch.stop)
         self.pictures = [make_still(self.folder / "pictures" / f"{number}.jpg", "320x180") for number in range(4)]
         self.manifest = make_render(self.folder / "out")
 
     def left(self):
-        return sorted(path.name for path in self.temp.iterdir())
+        """What is in the system's temporary folder, and in the engine's scratch folder there."""
+        mine = sorted(path.name for path in self.root.iterdir()) if self.root.is_dir() else []
+        return sorted(path.name for path in self.temp.iterdir() if path != self.root) + mine
 
     def test_done_failed_or_stopped_nothing_is_left(self):
         film.film(self.manifest, self.folder / "scene.mp4", size=(320, 180), browser=StandIn(self.pictures))
@@ -554,19 +561,26 @@ class LeftBehindTest(unittest.TestCase):
         self.assertEqual(self.left(), [])
 
     def test_what_a_killed_film_left_is_removed_by_the_next(self):
-        killed = self.temp / f"stage-{gone_pid()}-abc123"
+        gone = gone_pid()
+        killed = self.temp / f"stage-{gone}-abc123"                # as films named them before the scratch folder
         (killed / "frames").mkdir(parents=True)
-        (killed / "frames" / "frame_000001.jpg").write_bytes(b"x" * 1000)
+        (killed / "frames" / "frame_000001.jpg").write_bytes(b"x" * (1 << 20))
+        scene = self.root / f"{gone}-scene-ghi789"                 # anything else a killed command left
+        scene.mkdir(parents=True)
+        (scene / "said.wav").write_bytes(b"x" * (1 << 19))
+        lately = self.root / f"{gone}-scene-jkl012"                # ended, but changed too lately to be sure
         running = self.temp / f"stage-{os.getpid()}-def456"   # this process: still going
         older = self.temp / "stage-k2j4h5g6"                      # named before films were named for their process
         other = self.temp / "something-else"
-        for folder in (running, older, other):
+        for folder in (lately, running, older, other):
             folder.mkdir()
+        for folder in (killed, scene):
+            os.utime(folder, (time.time() - 3600, time.time() - 3600))
         told = []
         film.film(self.manifest, self.folder / "scene.mp4", size=(320, 180), browser=StandIn(self.pictures),
                   tell=told.append)
-        self.assertEqual(self.left(), sorted(folder.name for folder in (running, older, other)))
-        self.assertIn("  removed 1 MB an earlier film left behind when it was killed", told)
+        self.assertEqual(self.left(), sorted(folder.name for folder in (running, older, other)) + [lately.name])
+        self.assertIn("  removed 1.5 MB an earlier run left behind when it was killed", told)
         self.assertEqual(film.left_behind(self.temp), 0)
 
 

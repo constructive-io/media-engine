@@ -30,12 +30,12 @@ from __future__ import annotations
 import json
 import re
 import statistics
-import tempfile
 from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any
 
 from .shoot import Recording, Shoot, ShootError, clock
+from .. import scratch
 
 #: How long the shortest camera shot is, in seconds, unless said.
 SHORTEST_SHOT = 2.0
@@ -276,7 +276,7 @@ def looks(shoot: Shoot, camera: Recording, start: float, end: float, finder: Any
     """The faces a camera saw every half second from `start` to `end` (take time)."""
     from . import _looked
 
-    with tempfile.TemporaryDirectory(prefix="shorts-camera-") as work:
+    with scratch.folder("shorts-camera") as work:
         try:
             seen = _looked(camera.file, {"start": start - camera.offset, "end": max(end, start + 0.5) - camera.offset},
                            finder, Path(work))

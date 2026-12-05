@@ -13,7 +13,6 @@ from __future__ import annotations
 
 import json
 import re
-import tempfile
 import time
 from collections.abc import Sequence
 from dataclasses import asdict
@@ -25,6 +24,7 @@ from . import __version__, acoustic, asr, decide, plan, qa, render, script
 from .media import listenable, pcm, probe, thumbnails
 from .media import run as call
 from .transcript import Token, build
+from .. import scratch
 
 ROUNDS = 3
 #: A "filler" this long is not an um: it is the room laughing or clapping, or a long breath
@@ -353,7 +353,7 @@ def _punches(clip: Path, info, cuts, jumps: Sequence[float], zoom: float, say) -
     closer = closer_shots([(shot.last - shot.first) / fps for shot in plan_], jumps)
     out = {}
     finder = None
-    with tempfile.TemporaryDirectory(prefix="fillers-faces-") as tmp:
+    with scratch.folder("fillers-faces") as tmp:
         for n in sorted(closer):
             middle = (plan_[n].first + plan_[n].last) // 2
             still = Path(tmp) / f"shot{n:04d}.png"

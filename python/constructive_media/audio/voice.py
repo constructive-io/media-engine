@@ -29,7 +29,6 @@ from __future__ import annotations
 import json
 import re
 import shutil
-import tempfile
 from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any
@@ -41,6 +40,7 @@ from ..speech import synthesizer as speech_adapter
 from ..transcription import Transcriber
 from ..transcription import transcriber as transcription_adapter
 from . import check, pcm, scene
+from .. import scratch as scratch_
 
 #: What a clip to clone from should be.
 GOOD_S = (15.0, 28.0)
@@ -285,7 +285,7 @@ def reference(
             ":detection=peak")
     if tighten is not None and tighten < PAUSE_S:
         raise SpeechError(f"a pause is tightened to {PAUSE_S} seconds or more: less and the words run together")
-    with tempfile.TemporaryDirectory(prefix="reference-") as scratch:
+    with scratch_.folder("reference") as scratch:
         cut = Path(scratch) / "cut.wav"
         ffmpeg.run(ffmpeg.FFMPEG, "-hide_banner", "-loglevel", "error", "-y", *part, "-i", recording, "-vn",
                    "-af", f"highpass=f={HIGHPASS_HZ},{trim},areverse,{trim},areverse",
@@ -341,7 +341,7 @@ def say(
     speaks = synthesizer(voice.engine) if synthesizer else speech_adapter(voice.engine, settings=settings)
     listens = transcriber if transcriber is not None else transcription_adapter(settings=settings)
     target = Path(target)
-    with tempfile.TemporaryDirectory(prefix="say-") as scratch:
+    with scratch_.folder("say", settings=settings) as scratch:
         given = (layers if isinstance(layers, Layers) else chosen(layers))(words)
         take = line.speak(given, voice, scratch, synthesizer=speaks, transcriber=listens,
                           seed=SEED if seed is None else seed, **how)
@@ -457,7 +457,7 @@ def blend(
     name = slug(keep) if keep else "blend"
     said_by = Voice(name, emotion or NEUTRAL, speaks.name, name)
     cut = None
-    with tempfile.TemporaryDirectory(prefix="blend-") as scratch:
+    with scratch_.folder("blend", settings=settings) as scratch:
         take = line.speak(words, said_by, scratch, synthesizer=blending.Blended(speaks, mixed), transcriber=listens,
                           seed=SEED if seed is None else seed, **how)
         if take.path is None:
@@ -541,7 +541,7 @@ def mimic(
     name = slug(keep) if keep else "mimic"
     seed = SEED if seed is None else seed
     wanted = {key: value for key, value in (("of", of), ("rounds", rounds)) if value is not None}
-    with tempfile.TemporaryDirectory(prefix="mimic-") as scratch:
+    with scratch_.folder("mimic", settings=settings) as scratch:
         found = mimicking.mimic(clip, speaks, embedder=hears, folder=Path(scratch) / "tried", seed=seed,
                                 progress=progress, **wanted)
         written = speaks.write(found.table, target, of=found.of)
@@ -610,7 +610,7 @@ def revoice(
     hears = embedder if embedder is not None else speaker_adapter(settings=settings)
     # Heard first, so that a speaker model that is not there is found out before the work and not after it.
     before = alike(source, clip, embedder=hears)
-    with tempfile.TemporaryDirectory(prefix="revoice-") as folder:
+    with scratch_.folder("revoice", settings=settings) as folder:
         began = time.perf_counter()
         made = Path(changes.convert(source, Path(folder) / "made.wav", like=clip))
         took = time.perf_counter() - began

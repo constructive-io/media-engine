@@ -23,10 +23,8 @@ is looked at while it is being made.
 from __future__ import annotations
 
 import json
-import os
 import re
 import shutil
-import tempfile
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from pathlib import Path
@@ -34,6 +32,7 @@ from typing import Any
 
 from .. import browser as browser_slot
 from .. import ffmpeg
+from .. import scratch as scratch_
 from ..browser import Browser, Filmed
 from ..settings import Settings
 from . import StageError, serve, timeline
@@ -41,61 +40,25 @@ from . import StageError, serve, timeline
 SIZE = (1920, 1080)
 FPS = 30
 
-#: A film's working folder in the system's temporary folder: `stage-PID-…`, named for the process that made it, so
-#: one left by a process that was killed outright is known as nobody's and removed by the next film or still.
-SCRATCH = "stage-"
-_LEFT = re.compile(r"stage-(?P<pid>\d+)-[A-Za-z0-9_]+")
-
-
-def _alive(pid: int) -> bool:
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return False
-    except OSError:   # there, and somebody else's
-        return True
-    return True
-
-
 def left_behind(where: str | Path | None = None) -> int:
-    """Remove the working folders films and stills left in `where` (the system's temporary folder) when their
-    process was killed and could not, and say how many bytes were given back. Only a `stage-PID-…` folder whose
-    process is gone is touched: one of a run still going, or named any other way, is left as it is."""
-    top = Path(where or tempfile.gettempdir())
-    freed = 0
-    try:
-        found = list(top.iterdir())
-    except OSError:
-        return 0
-    for folder in found:
-        named = _LEFT.fullmatch(folder.name)
-        if not named or int(named["pid"]) == os.getpid() or _alive(int(named["pid"])) or not folder.is_dir():
-            continue
-        try:   # another film may be removing it too
-            freed += sum(file.stat().st_size for file in folder.rglob("*") if file.is_file() and not file.is_symlink())
-        except OSError:
-            pass
-        shutil.rmtree(folder, ignore_errors=True)
-    return freed
+    """Remove the working folders films (and every other command) left when their process was killed and could
+    not, and say how many bytes were given back (`scratch.sweep`). `where` is the system's temporary folder, where
+    films made them before they were made in the engine's own (`stage-PID-…`). Only a folder whose process is gone
+    is touched: one of a run still going, or named any other way, is left as it is."""
+    return scratch_.sweep(temp=where)
 
 
 @contextmanager
 def scratch(keep: str | Path | None = None, *, tell: Callable[[str], None] | None = None) -> Iterator[Path]:
-    """A folder to stage and film in, removed on the way out however it is left: done, failed or stopped (Ctrl-C,
-    or the command line's SIGTERM and SIGHUP). `keep` is a folder to work in and leave as it is instead. What a
-    killed run left is removed first (`left_behind`)."""
-    if keep is not None:
-        yield Path(keep)
-        return
-    freed = left_behind()
-    if freed and tell:
-        amount = f"{freed / (1 << 30):.1f} GB" if freed >= 1 << 30 else f"{max(1, round(freed / (1 << 20)))} MB"
-        tell(f"  removed {amount} an earlier film left behind when it was killed")
-    folder = Path(tempfile.mkdtemp(prefix=f"{SCRATCH}{os.getpid()}-"))
-    try:
+    """A folder to stage and film in (`scratch.folder`), removed on the way out however it is left: done, failed or
+    stopped (Ctrl-C, or the command line's SIGTERM and SIGHUP). `keep` is a folder to work in and leave as it is
+    instead. What a killed run left is removed first (`left_behind`): a film is long, and a sweep is not."""
+    if keep is None:
+        freed = left_behind()
+        if freed and tell:
+            tell(f"  removed {scratch_.amount(freed)} an earlier run left behind when it was killed")
+    with scratch_.folder("stage", keep) as folder:
         yield folder
-    finally:
-        shutil.rmtree(folder, ignore_errors=True)
 
 
 def film(manifest: str | Path, target: str | Path, *, page: str | Path | None = None, url: str | None = None,

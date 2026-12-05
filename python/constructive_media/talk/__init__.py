@@ -34,7 +34,6 @@ comes as the bytes of a WAV file. Everything else comes as a dict:
 from __future__ import annotations
 
 import re
-import tempfile
 import threading
 import time
 import wave
@@ -46,6 +45,7 @@ from typing import Any
 from .. import text as texts
 from .. import transcription
 from ..speech import Voice
+from .. import scratch
 
 #: What a microphone is listened to at: one channel of 16-bit samples, this many a second.
 RATE = 16_000
@@ -301,7 +301,7 @@ class Conversation:
         """What was said in `sound`, and how long it took to write down."""
         if self.parts.transcriber is None:
             raise TalkError("nothing is listening here: this conversation can only be typed")
-        with tempfile.TemporaryDirectory(prefix="talk-") as folder:
+        with scratch.folder("talk") as folder:
             heard = Path(folder) / "heard.wav"
             heard.write_bytes(wav(sound))
             began = time.perf_counter()
@@ -353,7 +353,7 @@ class Conversation:
 
     def _sound(self, words: str) -> bytes:
         """`words` said in the conversation's voice, as the bytes of a WAV file."""
-        with tempfile.TemporaryDirectory(prefix="talk-") as folder:
+        with scratch.folder("talk") as folder:
             voice = self.parts.voice
             made = self.parts.synthesizer.say(words, Path(folder) / "said.wav", voice=voice, seed=voice.seed)
             return Path(made).read_bytes()

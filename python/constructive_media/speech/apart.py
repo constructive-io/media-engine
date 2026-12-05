@@ -124,6 +124,7 @@ class Apart:
             return self._process
         self.close()
         reading, writing = os.pipe()
+        # Not in scratch: a file with no name on the disk, gone when it is closed or the process ends.
         self._errors = tempfile.TemporaryFile()  # noqa: SIM115 - kept until the process is closed
         try:
             process = subprocess.Popen(

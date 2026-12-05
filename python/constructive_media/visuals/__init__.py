@@ -43,7 +43,6 @@ from __future__ import annotations
 
 import json
 import os
-import tempfile
 import time
 from collections.abc import Mapping, Sequence
 from pathlib import Path
@@ -51,6 +50,7 @@ from typing import Any, Protocol, runtime_checkable
 
 from .. import adapters, ffmpeg
 from ..settings import Settings
+from .. import scratch
 
 #: What the result is written as. The name of the file says which.
 KINDS = (".mp4", ".mov", ".m4v")
@@ -204,7 +204,7 @@ def visualize(
         kept = Path(features).expanduser()
         kept.parent.mkdir(parents=True, exist_ok=True)
         kept.write_text(json.dumps({"fps": fps, "start": first, "channels": moved}), encoding="utf-8")
-    with tempfile.TemporaryDirectory(prefix="visuals-") as work:
+    with scratch.folder("visuals", settings=settings) as work:
         began = time.perf_counter()
         if renderer is not None:
             # A renderer of the render slot draws it instead: the scene and the channels go to it as a render job,
