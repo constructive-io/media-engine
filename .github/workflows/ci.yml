@@ -207,8 +207,9 @@ jobs:
   python:
     name: Python ${{ matrix.python }}
     runs-on: ubuntu-latest
-    # A stalled download should fail the job, not hold it for hours.
-    timeout-minutes: 20
+    # A stalled download should fail the job, not hold it for hours. The suite itself takes about 20 minutes
+    # (19m57s on main at 6fa4e5a), so the limit leaves room above that.
+    timeout-minutes: 30
 
     strategy:
       fail-fast: false
