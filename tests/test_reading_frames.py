@@ -12,7 +12,7 @@ from constructive_media.reading import Reading, ReadingError
 from tests.support import make_video, needs_ffmpeg, settings_in
 
 #: What the stand-in reads on a red slide and on any other.
-RED, OTHER = "Revenue\nA $161 billion market", "Thank you"
+RED, OTHER = "Revenue\nA $40 billion market", "Thank you"
 
 
 class SlideReader:
@@ -71,7 +71,7 @@ class OnScreenTest(unittest.TestCase):
         self.assertEqual(money_notes(script), [])
         notes = screen_notes(script, reader=SlideReader(), settings=self.settings)
         self.assertEqual(len(notes), 1)
-        self.assertIn("line 5 (A) shows \"$161 billion\" on screen: money (a sum of money)", notes[0])
+        self.assertIn("line 5 (A) shows \"$40 billion\" on screen: money (a sum of money)", notes[0])
 
     def test_one_slide_held_over_two_lines_is_warned_of_once(self):
         from constructive_media.shorts import screen_notes

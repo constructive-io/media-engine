@@ -250,7 +250,7 @@ def money_notes(script: str | Path) -> list[str]:
 
 def screen_notes(script: str | Path, *, video: str | Path | None = None, reader: Any = None,
                  settings: Settings | None = None) -> list[str]:
-    """A warning for each line of a script whose picture shows a company's money on screen (a slide's "$161
+    """A warning for each line of a script whose picture shows a company's money on screen (a slide's "$40
     billion", a raise, a valuation: `constructive_media.money`), for `media shorts render`, which makes the short all
     the same. One frame is read from the middle of each line (`reading.frames`), and kept, so this is cheap.
 

@@ -572,7 +572,7 @@ How it is made, in one pass of ffmpeg:
   ("burn rate", "our burn"), runway, a valuation ("valued at", "post-money", "cap table"), investors, and a sum
   ("$40,000", "$2M", "two million dollars"). The list is `constructive_media/money.py`. What is on screen is
   read too: one frame from the middle of each line goes to the [reading slot](./ADAPTERS.md#reading) (the
-  built-in reader, on this machine), and a slide that shows "$161 billion" is warned of though nobody says it.
+  built-in reader, on this machine), and a slide that shows "$40 billion" is warned of though nobody says it.
   What was read is kept, so a short made again reads nothing again; `--no-screen` reads nothing. Nothing is
   fetched for it: until the built-in reader's models are here (`media read` any picture once fetches them), the
   short says in a line that its slides were not read. One frame a
