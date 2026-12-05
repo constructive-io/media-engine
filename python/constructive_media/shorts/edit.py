@@ -316,9 +316,11 @@ def plan(script: str | Path, *, video: str | Path | None = None,
     timed_by = "words" if words or any(clip.get("words_from") for clip in clips) else "letters"
     videos = list(dict.fromkeys(str(clip["recording"]) for clip in clips if clip.get("recording") is not None))
     faces = {name: c["face"] for name, c in scene["characters"].items() if isinstance(c.get("face"), dict)}
+    cast = {name: {k: c[k] for k in ("persona", "mic") if isinstance(c.get(k), str)}
+            for name, c in scene["characters"].items()}
     return {"script": str(path), "video": str(recording) if recording is not None else None, "videos": videos,
             "take": take,
-            "shoot": shot, "notes": notes, "characters": list(scene["characters"]), "faces": faces,
+            "shoot": shot, "notes": notes, "characters": list(scene["characters"]), "faces": faces, "cast": cast,
             "aspect": aspect, "size": (output["width"], output["height"]) if "width" in output else None,
             "loud": float(output.get("loud", -14.0)), "captions": captions, "clips": clips, "keys": keys,
             "names": sorted(shown, key=lambda n: n["from"]), "overlays": laid, "looks": looked,
@@ -1301,25 +1303,32 @@ def render(script: str | Path, target: str | Path, *, video: str | Path | None =
     liked_looks: dict[int, list[Any]] = {}
     references: dict[str, Any] = {}
 
-    def liked(clip: dict[str, Any]) -> Callable[[str], list[Any] | None]:
-        """The looks at a clip with the followed character's faces marked, for a character with `face:`."""
+    def looks_of(c: dict[str, Any]) -> list[Any]:
+        """The faces in a clip, looked at at the recording's own size, once."""
         from . import likeness
         from . import shots as shooting
 
-        def looks_of(c: dict[str, Any]) -> list[Any]:
-            if c["index"] not in liked_looks:
-                if progress:
-                    progress(f"line {c['line']}: looking for faces at the recording's own size")
-                mine = own(c, c["seen"]["offset"])
-                liked_looks[c["index"]] = shooting.look(c["seen"]["file"], mine["a"], max(c["seconds"], 1.0), finder,
-                                                        rate=likeness.RATE, settings=settings,
-                                                        look_width=likeness.FULL_WIDTH)
-            return liked_looks[c["index"]]
+        if c["index"] not in liked_looks:
+            if progress:
+                progress(f"line {c['line']}: looking for faces at the recording's own size")
+            mine = own(c, c["seen"]["offset"])
+            liked_looks[c["index"]] = shooting.look(c["seen"]["file"], mine["a"], max(c["seconds"], 1.0), finder,
+                                                    rate=likeness.RATE, settings=settings,
+                                                    look_width=likeness.FULL_WIDTH)
+        return liked_looks[c["index"]]
+
+    def liked(clip: dict[str, Any]) -> Callable[[str], list[Any] | None]:
+        """The looks at a clip with the followed character's faces marked, for a character with `face:`, or in a take,
+        one whose face is found by their voice."""
+        from . import likeness
 
         def told(who: str) -> list[Any] | None:
-            if who not in faces_of or finder is None:
+            if finder is None:
                 return None
-            if who not in references:
+            if who not in faces_of:
+                if not voiced_in_take(who):
+                    return None
+            elif who not in references:
                 face = faces_of[who]
                 followed = [c for c in clips if any(w == who for _, _, w in follows(keys, c))] or [clip]
                 first = followed[0]["seen"]
@@ -1342,6 +1351,40 @@ def render(script: str | Path, target: str | Path, *, video: str | Path | None =
             notes.append(f"line {clip['line']}: {who} told by likeness to their face, seen in {seen} of {len(looks)} looks")
             return looks
         return told
+
+    def voiced_in_take(who: str) -> bool:
+        """In a take, a character followed with no `face:` is told by likeness to the face their voice is seen to come
+        from (`likeness.voiced`): in their own lines (those heard through the microphone they wore, when there are any)
+        against everyone else's. Whether a reference was found; it is kept in `references`."""
+        from . import likeness
+
+        if who in references:
+            return references[who] is not None
+        references[who] = None
+        if shot is None or who not in made["characters"]:
+            return False
+        theirs = [c for c in clips if c["who"] == who]
+        worn = [c for c in theirs if _worn_by(c, who, made)]
+        theirs = worn or theirs
+        if not theirs:
+            notes.append(f"{who}: no line of theirs in the short to tell their face by; followed by the faces in the "
+                         "picture")
+            return False
+        if progress:
+            progress(f"{who}: finding their face by their voice, in {len(theirs)} of their lines")
+        mine = [look for c in theirs for look in looks_of(c)]
+        rest = [look for c in clips if c["who"] != who for look in looks_of(c)]
+        found = likeness.voiced(mine, rest)
+        if found is None:
+            notes.append(f"{who}: no face was clearly theirs by their voice; followed by the faces in the picture "
+                         "(give them a `face:`)")
+            return False
+        ref, why = found
+        followed = [c for c in clips if any(w == who for _, _, w in follows(keys, c))]
+        references[who] = likeness.learn(ref, [look for c in followed for look in looks_of(c)])
+        heard_through = f", heard through {worn[0]['heard']['recording'].shown}, the microphone they wore" if worn else ""
+        notes.append(f"{who}: their face found by their voice ({why}, in {len(theirs)} of their lines{heard_through})")
+        return True
 
     with tempfile.TemporaryDirectory(prefix="shorts-edit-") as work:
         sounds = _sounds(made, Path(work), notes, progress)
@@ -1468,6 +1511,18 @@ def render(script: str | Path, target: str | Path, *, video: str | Path | None =
     if shot is not None:
         told.update(take=made["take"], heard=heard_told)
     return told
+
+
+def _worn_by(clip: dict[str, Any], who: str, made: dict[str, Any]) -> bool:
+    """Whether a take's line is heard through the microphone its character wore: their `mic:`, or the one `media wear`
+    says their persona wore."""
+    recording = (clip.get("heard") or {}).get("recording")
+    if recording is None or clip["heard"].get("mix"):
+        return False
+    character = (made.get("cast") or {}).get(who, {})
+    if character.get("mic"):
+        return character["mic"] in (recording.label, recording.shown)
+    return bool(character.get("persona")) and character["persona"] in recording.wearer
 
 
 def _from_take(script: str | Path) -> bool:

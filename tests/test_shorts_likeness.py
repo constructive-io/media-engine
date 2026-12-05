@@ -225,6 +225,72 @@ class FollowedEdges(unittest.TestCase):
         self.assertEqual(len(still), 1)
 
 
+@unittest.skipUnless(HAVE_NUMPY, "numpy is needed")
+class Voiced(unittest.TestCase):
+    """A character's face found by their voice, where no `face:` says which it is."""
+
+    def talking(self, n, moving, k):
+        face = seen(0.2 + 0.3 * n, n=n, h=0.1, noise=0.05, seed=10 * n + k)
+        face.mouth = (0.9 if moving else 0.1) + 0.02 * (k % 3)
+        return face
+
+    def test_the_face_whose_mouth_moves_while_they_talk_is_theirs(self):
+        from constructive_media.shorts import likeness
+
+        import numpy as np
+
+        # Three people in every look; person 1 talks in `theirs`, person 2 in `others`.
+        theirs = [[self.talking(n, n == 1, k) for n in range(3)] for k in range(8)]
+        others = [[self.talking(n, n == 2, k) for n in range(3)] for k in range(8)]
+        ref, why = likeness.voiced(theirs, others)
+        self.assertGreater(float(np.dot(ref, person(1))), 0.95)
+        self.assertEqual(why, "the face whose mouth moved most while they talked, seen in 8 of 8 looks")
+        # Someone who talks all the time is not taken for the one talking now: against the others' lines, they lift
+        # nothing, so the one whose mouth moves only now is theirs.
+        busy = [[self.talking(n, n in (0, 1), k) for n in range(3)] for k in range(8)]
+        also = [[self.talking(n, n == 0, k) for n in range(3)] for k in range(8)]
+        ref, _ = likeness.voiced(busy, also)
+        self.assertGreater(float(np.dot(ref, person(1))), 0.95)
+
+    def test_no_face_when_none_is_clearly_theirs(self):
+        from constructive_media.shorts import likeness
+
+        still = [[self.talking(n, False, k) for n in range(3)] for k in range(8)]
+        self.assertIsNone(likeness.voiced(still))
+        two = [[self.talking(n, n in (0, 1), k) for n in range(3)] for k in range(8)]
+        self.assertIsNone(likeness.voiced(two))                          # two mouths alike: neither clearly
+        self.assertIsNone(likeness.voiced([]))
+
+    def test_head_and_hands_when_a_microphone_hides_the_mouth(self):
+        from constructive_media.shorts import likeness
+
+        import numpy as np
+
+        theirs = []
+        for k in range(8):
+            look = [self.talking(n, False, k) for n in range(3)]
+            for n, face in enumerate(look):
+                face.patch, face.stir = None, 4.0 if n == 2 else 0.5
+            theirs.append(look)
+        ref, why = likeness.voiced(theirs)
+        self.assertGreater(float(np.dot(ref, person(2))), 0.95)
+        self.assertIn("head and hands", why)
+
+
+def make_talking_panel(path, seconds=6.0, talking=(0.0, 3.0)):
+    """The panel recording, the right one's mouth flickering from `talking[0]` to `talking[1]` seconds."""
+    from constructive_media import ffmpeg
+
+    a, b = talking
+    box = "between(X/W,0.79,0.87)*between(Y/H,0.40,0.48)"
+    ffmpeg.run(ffmpeg.FFMPEG, "-hide_banner", "-loglevel", "error", "-y",
+               "-f", "lavfi", "-i", f"nullsrc=s=1280x720:r=24:d={seconds}",
+               "-f", "lavfi", "-i", f"aevalsrc='0.5*sin(2*PI*440*t)':s=48000:d={seconds}",
+               "-vf", f"geq=lum='if({box}*between(T,{a},{b}),mod(T*7.3,1)*255,X/W*255)':cb=128:cr=128,format=yuv420p",
+               "-c:v", "libx264", "-preset", "ultrafast", "-crf", "12", "-c:a", "aac", "-shortest", path)
+    return path
+
+
 def make_panel(path, seconds=4.0):
     """A plain grey recording with a steady tone: the stand-in finder below sees the people in it."""
     from constructive_media import ffmpeg
@@ -278,6 +344,44 @@ class Made(unittest.TestCase):
         self.assertGreater(middles[0], 0.75)                          # on the right, not the biggest face
         self.assertAlmostEqual(middles[1], 0.5, delta=0.08)           # in the middle
         self.assertTrue(any("A told by likeness to their face" in n for n in told["notes"]), told["notes"])
+
+
+@unittest.skipUnless(HAVE_FFMPEG and HAVE_PIL and HAVE_NUMPY, "ffmpeg, Pillow and numpy are needed")
+class FollowedInATake(unittest.TestCase):
+    def test_a_character_with_no_face_is_followed_by_the_face_their_voice_comes_from(self):
+        from constructive_media import ffmpeg
+        from constructive_media.shorts import edit
+        from constructive_media.shorts.shoot import Recording, Shoot
+
+        import numpy as np
+
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            make_talking_panel(root / "cam1.mp4")
+            ffmpeg.run(ffmpeg.FFMPEG, "-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i",
+                       "sine=frequency=440:sample_rate=48000:duration=7", "-c:a", "pcm_s16le", root / "lav1.wav")
+            take = Shoot("panel-01", [
+                Recording("CAM1", root / "cam1.mp4", 0.0, 6.0, picture=True, sound=True, primary=True),
+                Recording("LAV1", root / "lav1.wav", -0.5, 7.0, sound=True, role="lav", wearer=("Jo Example", "jo")),
+            ])
+            script = root / "short.conv"
+            script.write_text("@characters\nJO: { persona: jo }\nSAM: { persona: sam }\n---\n"
+                              "[source take:panel-01]\n[output 9:16 size:360x640]\n[captions off]\n"
+                              "JO[start:0, end:3, follow:JO]: one two three four\n"
+                              "SAM[start:3, end:6, follow:JO]: five six seven eight\n", encoding="utf-8")
+            told = edit.render(script, root / "short.mp4", finder=Panel(), shoot=take)
+            middles = []
+            for at in (1.5, 4.5):
+                raw = ffmpeg.run(ffmpeg.FFMPEG, "-v", "error", "-ss", f"{at}", "-i", told["output"], "-frames:v", "1",
+                                 "-f", "rawvideo", "-pix_fmt", "gray", "-", binary=True).stdout
+                row = np.frombuffer(raw, dtype=np.uint8).reshape(640, 360)[100].astype(float)
+                middles.append(row[180] / 255)
+        said = "; ".join(told["notes"])
+        self.assertIn("JO: their face found by their voice (the face whose ", said)
+        self.assertIn("heard through LAV1, the microphone they wore", said)
+        # On the right one, not the biggest face on the left, while they talk and while they listen.
+        self.assertGreater(middles[0], 0.7)
+        self.assertGreater(middles[1], 0.7)
 
 
 if __name__ == "__main__":

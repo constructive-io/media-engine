@@ -1130,8 +1130,11 @@ media shorts sentences take:panel-01 --from 180 --to 340   # the numbered senten
   `face: 52` (the biggest face then) or `face: faces/guest.jpg` (a still), and
   `follow:GUEST` on their lines. The render says in how many looks each line
   found them; a low count means a wrong `face:`. Where they are out of view the
-  whole picture is shown; check a still there. Don't hand-write per-second
-  `zoom`/`offset` keys from your own face tracking.
+  whole picture is shown; check a still there. In a short from a take, a
+  character with no `face:` is found by their voice (the face that moves
+  most while they talk) and followed the same way; the render's notes say so,
+  or that no face was clearly theirs (then give a `face:`). Don't hand-write
+  per-second `zoom`/`offset` keys from your own face tracking.
 - **Colour**: footage that looks grey and washed out was shot in a log
   profile: `[grade log]` (the engine's own curve) fixes it; `[grade
   lut:looks/show.cube]` for a show's LUT; `contrast:`, `saturation:` (1 is as
