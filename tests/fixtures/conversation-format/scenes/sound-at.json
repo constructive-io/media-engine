@@ -1,0 +1,183 @@
+{
+  "characters": {
+    "HOST": {
+      "persona": "host"
+    },
+    "GUEST": {
+      "persona": "guest",
+      "mic": "LAV2"
+    }
+  },
+  "sounds": {},
+  "tracks": {},
+  "items": [
+    {
+      "type": "mark",
+      "line": 6,
+      "kind": "source",
+      "data": {
+        "file": "panel.mp4"
+      }
+    },
+    {
+      "type": "mark",
+      "line": 7,
+      "kind": "sound",
+      "data": {
+        "sound": "desk.wav",
+        "at": 62.5,
+        "under": -18
+      }
+    },
+    {
+      "type": "line",
+      "line": 8,
+      "speaker": "HOST",
+      "text": "The desk's recording started a minute in.",
+      "overrides": {
+        "start": 64,
+        "end": 69
+      },
+      "segments": [
+        {
+          "type": "text",
+          "text": "The desk's recording started a minute in.",
+          "overrides": {}
+        }
+      ]
+    },
+    {
+      "type": "mark",
+      "line": 9,
+      "kind": "sound",
+      "data": {
+        "sound": "early.wav",
+        "at": -3
+      }
+    },
+    {
+      "type": "line",
+      "line": 10,
+      "speaker": "GUEST",
+      "text": "This one was rolling before the camera.",
+      "overrides": {
+        "start": 70,
+        "end": 74
+      },
+      "segments": [
+        {
+          "type": "text",
+          "text": "This one was rolling before the camera.",
+          "overrides": {}
+        }
+      ]
+    },
+    {
+      "type": "mark",
+      "line": 11,
+      "kind": "source",
+      "data": {
+        "take": "panel-01"
+      }
+    },
+    {
+      "type": "mark",
+      "line": 12,
+      "kind": "sound",
+      "data": {
+        "sound": "cleaned/mix.wav",
+        "under": -14,
+        "at": -62.5
+      }
+    },
+    {
+      "type": "line",
+      "line": 13,
+      "speaker": "HOST",
+      "text": "So what changed?",
+      "overrides": {
+        "start": 724.5,
+        "end": 729
+      },
+      "segments": [
+        {
+          "type": "text",
+          "text": "So what changed?",
+          "overrides": {}
+        }
+      ]
+    },
+    {
+      "type": "mark",
+      "line": 14,
+      "kind": "sound",
+      "data": {
+        "sound": "room.flac"
+      }
+    },
+    {
+      "type": "line",
+      "line": 15,
+      "speaker": "GUEST",
+      "text": "We stopped shipping on Fridays.",
+      "overrides": {
+        "start": 729.2,
+        "end": 741
+      },
+      "segments": [
+        {
+          "type": "text",
+          "text": "We stopped shipping on Fridays.",
+          "overrides": {}
+        }
+      ]
+    },
+    {
+      "type": "mark",
+      "line": 16,
+      "kind": "sound",
+      "data": {
+        "sound": "LAV2"
+      }
+    },
+    {
+      "type": "line",
+      "line": 17,
+      "speaker": "HOST",
+      "text": "And it stuck?",
+      "overrides": {
+        "start": 741,
+        "end": 744
+      },
+      "segments": [
+        {
+          "type": "text",
+          "text": "And it stuck?",
+          "overrides": {}
+        }
+      ]
+    }
+  ],
+  "problems": [],
+  "index": {
+    "character": {
+      "HOST": {
+        "line": 3
+      },
+      "GUEST": {
+        "line": 4
+      }
+    },
+    "sound": {},
+    "track": {},
+    "speaker": {
+      "HOST": {
+        "line": 8
+      },
+      "GUEST": {
+        "line": 10
+      }
+    },
+    "file": {}
+  }
+}

@@ -183,6 +183,11 @@ def plan(script: str | Path, *, video: str | Path | None = None,
                 heard_as = data["sound"]
                 if take is None:
                     dubbed = None if data["sound"] == "best" else _dub(data, path, item["line"])
+                elif _filed(data, path):
+                    # A file of sound on the take's timeline; what plays under it is each line as `best` hears it.
+                    dubbed, heard_as = _dub(data, path, item["line"]), "best"
+                else:
+                    dubbed = None
             elif kind == "grade":
                 mine = {k: v for k, v in data.items() if k != "camera"}
                 if "camera" in data:
@@ -234,6 +239,8 @@ def plan(script: str | Path, *, video: str | Path | None = None,
                       "camera": o.get("camera", camera), "heard_as": o.get("sound", heard_as),
                       "dubbed": None if own is not None else dubbed,
                       "graded": (graded, by_camera, _line_grade(o.get("grade"), path, item["line"]))})
+        if "sound" in o:
+            clips[-1]["dubbed"] = None                      # a line's own `sound:` wins over a file of sound in force
         join = None
         written += len(clips[-1]["overlays"])
     if not clips:
@@ -315,14 +322,29 @@ def plan(script: str | Path, *, video: str | Path | None = None,
 
 
 def _dub(data: dict[str, Any], script: Path, line: int) -> dict[str, Any]:
-    """`[sound FILE under:DB]` outside a take: the file of sound, found from the script's folder, and how far under it
-    the recording's own sound plays (None for not at all)."""
+    """`[sound FILE under:DB at:T]`: the file of sound, found from the script's folder; how far under it the
+    recording's own sound plays (None for not at all); and where the file starts on the recording's timeline (the
+    take's, in a take), `at`, 0 unless said."""
     from .looks import _beside
 
     heard = _beside(script, data["sound"])
     if not heard.is_file():
         raise EditError(f"{script.name}, line {line}: [sound {data['sound']}]: no such file of sound (looked for {heard})")
-    return {"file": heard, "under": data.get("under"), "where": f"{script.name}, line {line}"}
+    return {"file": heard, "under": data.get("under"), "at": float(data.get("at", 0.0)),
+            "where": f"{script.name}, line {line}"}
+
+
+def _filed(data: dict[str, Any], script: Path) -> bool:
+    """Whether a take's `[sound …]` names a file of sound rather than one of the take's recordings: one with `under:`
+    or `at:` (the parser holds those to a sound file's ending or a path), or one named so that is beside the script."""
+    from ..conv.edit import SOUND_FILE, SOUNDS
+    from .looks import _beside
+
+    if data["sound"] in SOUNDS:
+        return False
+    if "under" in data or "at" in data:
+        return True
+    return bool(SOUND_FILE.search(data["sound"])) and _beside(script, data["sound"]).is_file()
 
 
 def _settle_of(line: Any, join: dict[str, Any] | None) -> str | float | None:
@@ -1327,8 +1349,10 @@ def render(script: str | Path, target: str | Path, *, video: str | Path | None =
             mine = own(clip, offset)
             sound, heard = clip["sound"], sounds[k]
             together = heard is not None and heard["file"] == file and heard["offset"] == offset
-            # The recording's own sound under a file of sound is read from the picture's input, so it covers both.
-            beneath = heard is not None and heard.get("under") is not None and heard.get("own") == file
+            # The recording's own sound under a file of sound is read from the picture's input, so it covers both; in a
+            # take, the line's microphone is an input of its own.
+            beneath = heard is not None and heard.get("under") is not None and heard.get("own") == file \
+                and heard.get("own_offset", 0.0) == offset
             first = max(min(mine["a"], sound["from"] - offset) if together or beneath else mine["a"], 0.0)
             last = max(mine["b"], sound["from"] - offset + sound["seconds"]) if together or beneath else mine["b"]
             inputs += ["-ss", f"{first:.3f}", "-t", f"{last - first:.3f}", "-i", file]
@@ -1375,14 +1399,23 @@ def render(script: str | Path, target: str | Path, *, video: str | Path | None =
                 count += 1
             else:
                 sounds[k] = None
-            if sounds[k] is not None and beneath:
+            if sounds[k] is not None and heard.get("under") is not None:
                 # `under:` is below the file of sound, so the room moves with it when it is evened with other recordings.
-                graph.append(_sound(k, placed, placed["from"] - first, source=picture,
-                                    gain=heard.get("gain", 0.0) + heard["under"], name=f"u{k}"))
-                under_lines.append(k)
+                low = _from(sound, sound["from"] - heard.get("own_offset", 0.0))
+                gain = heard.get("gain", 0.0) + heard["under"]
+                if beneath:
+                    graph.append(_sound(k, low, low["from"] - first, source=picture, gain=gain, name=f"u{k}"))
+                    under_lines.append(k)
+                elif low["seconds"] > 0:
+                    inputs += ["-ss", f"{low['from']:.3f}", "-t", f"{low['seconds']:.3f}", "-i", heard["own"]]
+                    graph.append(_sound(k, low, 0.0, source=count, gain=gain, name=f"u{k}"))
+                    count += 1
+                    under_lines.append(k)
             if sounds[k] is not None and clip.get("dubbed"):
                 dubbed_told.append({"line": clip["line"], "who": clip["who"], "sound": heard["told"],
-                                    "under": heard.get("under") if beneath else None})
+                                    "under": heard.get("under") if k in under_lines else None,
+                                    **({"at": clip["dubbed"]["at"]} if clip["dubbed"]["at"] else {}),
+                                    **({"own": heard["own_told"]} if heard.get("own_told") else {})})
         joined = _joins(clips, graph)
         overlay = None
         if made["captions"].get("style", "pop") != "off" or made["names"] or made["overlays"]:
@@ -1466,6 +1499,9 @@ def _sounds(made: dict[str, Any], work: Path, notes: list[str],
             return has[file]
 
         for clip in clips:
+            if clip.get("dubbed") is not None and not _covered(clip, clip["dubbed"], notes):
+                each.append(None)
+                continue
             own, dub = clip["seen"]["file"], clip.get("dubbed")
             if dub is None:
                 each.append({"file": own, "offset": 0.0, "told": own.name, "why": ""} if sounds(own) else None)
@@ -1476,8 +1512,8 @@ def _sounds(made: dict[str, Any], work: Path, notes: list[str],
             if under is not None and not sounds(own):
                 notes.append(f"line {clip['line']}: {own.name} has no sound of its own to play under {dub['file'].name}")
                 under = None
-            each.append({"file": dub["file"], "offset": 0.0, "told": dub["file"].name, "under": under, "own": own,
-                         "why": f"[sound], its own sound {-under:g} dB under" if under is not None else "[sound]"})
+            each.append({"file": dub["file"], "offset": dub["at"], "told": dub["file"].name, "under": under, "own": own,
+                         "own_offset": 0.0, "why": _dub_why(dub, under)})
         _even(each, clips, notes, progress)
         return each
     from . import shoot as shooting
@@ -1515,6 +1551,17 @@ def _sounds(made: dict[str, Any], work: Path, notes: list[str],
         if recording is None:
             out.append(None)
             continue
+        dub = clip.get("dubbed")
+        if dub is not None:
+            # A file of sound on the take's timeline; the line's own microphone (as `best` hears it) under it.
+            if not _covered(clip, dub, notes):
+                out.append(None)
+                continue
+            under = dub["under"] if recording.sound else None
+            out.append({"file": dub["file"], "offset": dub["at"], "told": dub["file"].name, "under": under,
+                        "own": recording.file, "own_offset": recording.offset, "own_told": recording.shown,
+                        "why": _dub_why(dub, under, recording.shown)})
+            continue
         out.append({"file": recording.file, "offset": recording.offset, "told": recording.shown, "why": why,
                     "recording": recording})
     gains = shooting.evened(shot, [h["recording"] for h in out if h is not None and "recording" in h])
@@ -1524,6 +1571,32 @@ def _sounds(made: dict[str, Any], work: Path, notes: list[str],
             if heard["gain"]:
                 heard["why"] += f"; {heard['gain']:+.0f} dB to even it with the others"
     return out
+
+
+def _dub_why(dub: dict[str, Any], under: float | None, own: str | None = None) -> str:
+    """Why a line is heard through a file of sound, in a few words."""
+    told = "[sound]" + (f", starting at {_when(dub['at'])} on the timeline" if dub["at"] else "")
+    if under is not None:
+        told += f", {own + ' ' if own else 'its own sound '}{-under:g} dB under"
+    return told
+
+
+def _covered(clip: dict[str, Any], dub: dict[str, Any], notes: list[str]) -> bool:
+    """Whether a file of sound has any sound for a line, laid where its `at:` puts it; said in the notes when not."""
+    if "seconds" not in dub:
+        found = ffmpeg.probe(dub["file"])
+        dub["seconds"] = found.duration_s if found is not None and found.duration_s else math.inf
+    if clip["b"] > dub["at"] and clip["a"] < dub["at"] + dub["seconds"]:
+        return True
+    notes.append(f"line {clip['line']}: {dub['file'].name} has no sound at {_when(clip['a'])}-{_when(clip['b'])} "
+                 f"(it runs {_when(dub['at'])}-{_when(dub['at'] + dub['seconds'])}): nothing heard")
+    return False
+
+
+def _when(seconds: float) -> str:
+    sign = "-" if seconds < 0 else ""
+    seconds = abs(seconds)
+    return f"{sign}{int(seconds // 60)}:{seconds % 60:05.2f}"
 
 
 #: The most a recording's sound is turned up or down to even it with the others of a short, in dB; and the least
@@ -1556,7 +1629,8 @@ def _even(heard: list[dict[str, Any] | None], clips: Sequence[dict[str, Any]], n
         progress(f"evening out the sound of {len(files)} recordings")
     levels: dict[Path, float] = {}
     for file in files:
-        mine = [loudness(file, c["a"], c["b"] - c["a"]) for c, h in zip(clips, heard) if h is not None and h["file"] == file]
+        mine = [loudness(file, c["a"] - h.get("offset", 0.0), c["b"] - c["a"]) for c, h in zip(clips, heard)
+                if h is not None and h["file"] == file]
         known = [level for level in mine if level is not None]
         if known:
             # The power of the lines together, not the middle of their numbers.

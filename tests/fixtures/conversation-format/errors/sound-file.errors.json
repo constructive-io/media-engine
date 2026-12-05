@@ -27,7 +27,7 @@
   {
     "line": 10,
     "text": "[sound mix.wav over:-3]",
-    "message": "`over:` isn't a sound option — use `under:`"
+    "message": "`over:` isn't a sound option — use `under:` or `at:`"
   },
   {
     "line": 11,
@@ -37,6 +37,6 @@
   {
     "line": 13,
     "text": "[sound LAV1 under:-12]",
-    "message": "`under:-12` plays the recording's own sound under a file of sound, as in `[sound mix.wav under:-14]`; a take is heard through its own recordings"
+    "message": "`under:-12` plays the take's own sound under a file of sound, as in `[sound mix.wav under:-14]`; `LAV1` is read as a recording of the take: name a file of sound with its ending (`.wav`)"
   }
 ]

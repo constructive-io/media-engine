@@ -1,0 +1,17 @@
+# Files of sound that do not start where the recording does, and one laid on a take.
+@characters
+HOST:  { persona: host }
+GUEST: { persona: guest, mic: LAV2 }
+---
+[source panel.mp4]
+[sound desk.wav at:1:02.5 under:-18]
+HOST[start:1:04, end:1:09]: The desk's recording started a minute in.
+[sound early.wav at:-3]
+GUEST[start:1:10, end:1:14]: This one was rolling before the camera.
+[source take:panel-01]
+[sound cleaned/mix.wav under:-14 at:-62.5]
+HOST[start:12:04.5, end:12:09]: So what changed?
+[sound room.flac]
+GUEST[start:12:09.2, end:12:21]: We stopped shipping on Fridays.
+[sound LAV2]
+HOST[start:12:21, end:12:24]: And it stuck?
