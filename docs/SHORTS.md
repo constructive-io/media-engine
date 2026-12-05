@@ -281,8 +281,8 @@ GUEST[start:4:24.29, end:4:53.63, follow:GUEST]: ...
 - **Followed as they move.** Each shot is on them and nobody else, zoomed in until their face is 15% of the frame
   (up to 4x on a big recording, while 480 pixels of it are left along the frame's long side), and the frame follows
   them look by look in straight lines, as a camera operator follows someone through a handheld shot.
-- **Not in view.** Where they are not seen for 2 s or more (the camera turned to the room), the whole picture is shown
-  over a blur, not a stranger. Where their face is cut by the picture's own side (a close-up of someone across the
+- **Not in view.** Where they are not seen for 2 s or more inside a shot (the camera turned to the room), or their face is
+  too small to frame on even zoomed in, the whole picture is shown over a blur, not a stranger. Where their face is cut by the picture's own side (a close-up of someone across the
   table), the shot goes to someone it can show whole, or the whole picture.
 
 The render says, for each line, in how many looks they were seen. A `face:` that finds no face (no face at that

@@ -277,7 +277,7 @@ def plan(looks: Sequence[Sequence[Any]], rate: float, shots: Sequence[tuple[floa
             shot.why = f"{only}'s face is cut by the picture's side; " + (shot.why or "the whole picture")
             out.append(shot)
             continue
-        out.append(_one(start, end, mine, picture, window, reach, settle, subject, talker, flow=bool(only)))
+        out.append(_one(start, end, mine, picture, window, reach, settle, subject, talker, flow=bool(only), only=only))
     return out
 
 
@@ -294,11 +294,12 @@ def _away(looks: Sequence[Sequence[Any]], rate: float, shots: Sequence[tuple[flo
         marks = [(k / rate, any(getattr(s, "track", -1) in subject for s in look))
                  for k, look in enumerate(looks) if start <= k / rate < end]
         pieces: list[list[Any]] = []
+        # Each piece is measured inside the shot: a last look's reach past its end is no time out of view.
         for at, there in marks:
             if pieces and pieces[-1][2] == (not there):
-                pieces[-1][1] = at + 1 / rate
+                pieces[-1][1] = min(at + 1 / rate, end)
             else:
-                pieces.append([at, at + 1 / rate, not there])
+                pieces.append([at, min(at + 1 / rate, end), not there])
         # Out of view only for a moment (a head turned, a face missed) is still in view.
         kept: list[list[Any]] = []
         for piece in pieces:
@@ -342,9 +343,11 @@ def _size(seen: Any, picture: tuple[int, int], window: tuple[float, float]) -> f
 
 def _one(start: float, end: float, mine: Sequence[tuple[float, Sequence[Any]]], picture: tuple[int, int],
          window: tuple[float, float], reach: float, settle: int, subject: Sequence[int] | None,
-         talker: bool = True, flow: bool = False) -> Shot:
+         talker: bool = True, flow: bool = False, only: str | None = None) -> Shot:
     """One shot framed. With `flow`, the one followed (`subject`) is followed look by look, as a camera operator
-    follows someone through a handheld shot, rather than held until they leave the frame."""
+    follows someone through a handheld shot, rather than held until they leave the frame. With `only` (the one
+    followed, told by likeness), a shot where their face is too small to frame on is the whole picture: nobody
+    else is framed on in their place."""
     usable = [(at, [s for s in look if _size(s, picture, window) * reach >= LEAST_FACE]) for at, look in mine]
     seen = sum(1 for _, faces in usable if faces)
     if not mine or seen < PRESENT * len(mine):
@@ -355,6 +358,8 @@ def _one(start: float, end: float, mine: Sequence[tuple[float, Sequence[Any]]], 
         for s in faces:
             tracks.setdefault(getattr(s, "track", -1), []).append((at, s))
     wanted = [t for t in (subject or ()) if t in tracks]
+    if only and subject and not wanted:
+        return Shot(start, end, "fit", why=f"{only}'s face too small to frame on")
     if wanted:
         chosen, why = wanted, "the one followed"
     else:
@@ -468,12 +473,15 @@ def _flowing(centres: Sequence[tuple[float, float, float, float, float]], half_w
              half_h: float) -> list[tuple[float, float, float]]:
     """Where the frame is set through a shot followed look by look: the middle of the three looks around each (so
     a face found off for a look does not jolt it), kept inside the picture, and a new place only when it has moved
-    STILL or more."""
+    STILL or more. The middle never leaves the face of that look outside the frame: two looks far apart are two
+    places, not one between them that holds neither."""
     out: list[tuple[float, float, float]] = []
-    for n, (at, _, _, _, _) in enumerate(centres):
+    for n, (at, cx, cy, wide, tall) in enumerate(centres):
         near = centres[max(0, n - 1):n + 2]
-        x = min(max(float(statistics.median(c[1] for c in near)), half_w), 1 - half_w)
-        y = float(statistics.median(c[2] for c in near))
+        room_x, room_y = max(half_w * (1 - EDGE) - wide, 0.0), max(half_h * (1 - EDGE) - tall, 0.0)
+        x = min(max(float(statistics.median(c[1] for c in near)), cx - room_x), cx + room_x)
+        x = min(max(x, half_w), 1 - half_w)
+        y = min(max(float(statistics.median(c[2] for c in near)), cy - room_y), cy + room_y)
         if out and abs(x - out[-1][1]) < STILL and abs(y - out[-1][2]) < STILL:
             continue
         out.append((at, x, y))
