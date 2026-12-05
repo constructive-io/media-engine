@@ -426,7 +426,7 @@ class Mixer:
 
         if not track.effects:
             return sound
-        with scratch.folder("mix") as folder:
+        with scratch.folder("mix", settings=self.settings) as folder:
             dry = pcm.write(Path(folder) / "dry.wav", sound, self.rate, bits=32)
             wet = effect_slot.apply(dry, Path(folder) / "wet.wav", track.effects,
                                     backend=self.backend, settings=self.settings)

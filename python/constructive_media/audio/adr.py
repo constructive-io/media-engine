@@ -173,7 +173,7 @@ def replace_dialogue(
     originals = {one.character: np.zeros(length, np.float32) for one in casting}
     report = []
     edge = int(round(fade * RATE))
-    with scratch.folder("adr") as work:
+    with scratch.folder("adr", settings=settings) as work:
         for number, line in enumerate(lines):
             if line["who"] not in stems:
                 continue

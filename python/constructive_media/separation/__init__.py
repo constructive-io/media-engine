@@ -99,7 +99,7 @@ def apart(
     does = separator if separator is not None else globals()["separator"](adapter, settings=settings)
     whole = mix.loudness(pcm.read(source, stereo=False))
     parts: list[dict[str, Any]] = []
-    with scratch.folder("separate") as work:
+    with scratch.folder("separate", settings=settings) as work:
         began = time.perf_counter()
         made = does.separate(source, Path(work))
         took = time.perf_counter() - began

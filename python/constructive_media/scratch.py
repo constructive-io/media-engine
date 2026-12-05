@@ -27,6 +27,7 @@ import os
 import re
 import shutil
 import signal
+import stat
 import tempfile
 import threading
 import time
@@ -36,7 +37,11 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from .settings import Settings
+from .settings import Settings, SettingsError
+
+
+class ScratchError(SettingsError):
+    """The scratch folder cannot be used safely."""
 
 #: A folder of a process that has ended is left this long after it last changed before it is swept: a process
 #: number can be taken again, and a folder can be handed on to a process that outlives the one that made it.
@@ -58,9 +63,37 @@ _registered = False
 _installed = False
 
 
+def _settings(settings: Settings | None) -> Settings:
+    if settings is not None:
+        return settings
+    try:
+        return Settings.from_env()
+    except SettingsError:
+        # A setting the scratch folder does not read is wrong: the command that reads it says so, not this.
+        return Settings.for_scratch()
+
+
 def root(settings: Settings | None = None) -> Path:
-    """The folder every temporary folder is made in. It is not made here."""
-    return (settings or Settings.from_env()).scratch
+    """The folder every temporary folder is made in, as a whole path. It is not made here."""
+    return _settings(settings).scratch.absolute()
+
+
+def _ready(top: Path) -> Path:
+    """Make ROOT if it is not there, as this user's alone, and make sure it is: a folder of this user's that nobody
+    else can write in, or nothing is made in it."""
+    try:
+        top.mkdir(mode=0o700, parents=True, exist_ok=True)
+    except FileExistsError:
+        raise ScratchError(f"{top} is not a folder; set CONSTRUCTIVE_MEDIA_SCRATCH_DIR to one") from None
+    if hasattr(os, "getuid"):
+        seen = top.stat()
+        if not stat.S_ISDIR(seen.st_mode):
+            raise ScratchError(f"{top} is not a folder; set CONSTRUCTIVE_MEDIA_SCRATCH_DIR to one")
+        if seen.st_uid != os.getuid():
+            raise ScratchError(f"{top} is another user's; set CONSTRUCTIVE_MEDIA_SCRATCH_DIR to a folder of your own")
+        if seen.st_mode & 0o022:
+            os.chmod(top, stat.S_IMODE(seen.st_mode) & ~0o022)
+    return top
 
 
 def _what(what: str) -> str:
@@ -71,9 +104,8 @@ def _what(what: str) -> str:
 def make(what: str, *, settings: Settings | None = None) -> Path:
     """A new folder, `ROOT/PID-WHAT-RANDOM`, kept until `release` or the process's end."""
     global _registered
-    settings = settings or Settings.from_env()
-    top = root(settings)
-    top.mkdir(parents=True, exist_ok=True)
+    settings = _settings(settings)
+    top = _ready(root(settings))
     made = Path(tempfile.mkdtemp(prefix=f"{os.getpid()}-{_what(what)}-", dir=top))
     if settings.scratch_keep:
         (made / KEPT).touch()
@@ -264,7 +296,7 @@ def now_and_then(settings: Settings | None = None, *, every: float = EVERY_S) ->
     """`sweep`, if ROOT has not been swept in the last `every` seconds; the bytes given back. Cheap when it has
     been: one file is looked at. Never raises."""
     try:
-        settings = settings or Settings.from_env()
+        settings = _settings(settings)
         top = root(settings)
         stamp = top / STAMP
         try:
@@ -272,7 +304,7 @@ def now_and_then(settings: Settings | None = None, *, every: float = EVERY_S) ->
                 return 0
         except OSError:
             pass
-        top.mkdir(parents=True, exist_ok=True)
+        _ready(top)
         stamp.touch()
         return sweep(settings)
     except Exception:  # noqa: BLE001 - tidying never stops a command

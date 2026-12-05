@@ -226,7 +226,7 @@ def train(
         return taught
 
     target.parent.mkdir(parents=True, exist_ok=True)
-    with scratch.folder(f"teach-{name}") as place:
+    with scratch.folder(f"teach-{name}", settings=settings) as place:
         work = Path(place)
         data = work / "photographs"
         data.mkdir()

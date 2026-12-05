@@ -204,7 +204,7 @@ def visualize(
         kept = Path(features).expanduser()
         kept.parent.mkdir(parents=True, exist_ok=True)
         kept.write_text(json.dumps({"fps": fps, "start": first, "channels": moved}), encoding="utf-8")
-    with scratch.folder("visuals") as work:
+    with scratch.folder("visuals", settings=settings) as work:
         began = time.perf_counter()
         if renderer is not None:
             # A renderer of the render slot draws it instead: the scene and the channels go to it as a render job,

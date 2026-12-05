@@ -100,7 +100,7 @@ def _serve(parts: Any, settings: Any, arguments: argparse.Namespace) -> int | No
 
     # A voice that cannot speak, or a model that cannot listen, is found out here and not at the first turn.
     # And the first time either is used is the slow one, so it is not somebody's first sentence.
-    with scratch.folder("talk") as folder:
+    with scratch.folder("talk", settings=settings) as folder:
         began = time.perf_counter()
         said = parts.synthesizer.say("Ready.", Path(folder) / "ready.wav", voice=parts.voice, seed=parts.voice.seed)
         print(f"the voice is ready, in {time.perf_counter() - began:.1f} s", flush=True)

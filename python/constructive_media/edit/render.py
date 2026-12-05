@@ -522,7 +522,7 @@ def render(
             from . import sound         # it reads this module
 
             duck_db = DUCK_DB if duck_db is None else duck_db
-            mixing = scratch.make("render-mix")
+            mixing = scratch.make("render-mix", settings=settings)
             as_cut = planned.stretches
             planned, mixes = sound.followed(cut.clips, planned, mixing, duck_db=duck_db)
             for was, now in zip(as_cut, planned.stretches):
@@ -535,7 +535,7 @@ def render(
                 )
         if lufs is not None:
             planned = levelled(planned, lufs, highpass_hz)
-        encoder = build(planned, target, bits=bits, ceiling_db=ceiling_db, highpass_hz=highpass_hz,
+        encoder = build(planned, target, settings=settings, bits=bits, ceiling_db=ceiling_db, highpass_hz=highpass_hz,
                         fade_s=fade_s, progress=progress)
     finally:
         if mixing is not None:
@@ -584,7 +584,7 @@ def levelled(planned: Plan, lufs: float = -16.0, highpass_hz: float = 80.0) -> P
 
 
 def build(
-    planned: Plan, target: Path, *, bits: int | None = None, ceiling_db: float = -1.5,
+    planned: Plan, target: Path, *, settings: Settings | None = None, bits: int | None = None, ceiling_db: float = -1.5,
     highpass_hz: float = 80.0, fade_s: float = 0.02, progress: Callable[[int, int], None] | None = None,
 ) -> str | None:
     """Make the file a plan describes, and say which encoder made its picture.
@@ -594,7 +594,7 @@ def build(
     """
     bits = bits or bitrate(planned.width, planned.height, planned.rate)
     target.parent.mkdir(parents=True, exist_ok=True)
-    folder = scratch.make("render")
+    folder = scratch.make("render", settings=settings)
     try:
         parts = batches(planned)
         pictures: list[Path] = []

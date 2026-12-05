@@ -22,6 +22,7 @@ from .support import DatabaseTest, settings_in
 
 PYTHON = Path(__file__).resolve().parent.parent / "python"
 HOUR = 3600
+DAY = 24 * HOUR
 
 
 def gone_pid():
@@ -82,6 +83,22 @@ class ScratchTest(Folders):
             path.write_bytes(b"x")
         self.assertFalse(path.parent.exists())
         self.assertEqual(self.left(), [])
+
+    def test_the_scratch_folder_is_this_user_s_alone(self):
+        self.root.mkdir(mode=0o777)
+        os.chmod(self.root, 0o777)
+        with scratch.folder("scene"):
+            pass
+        self.assertEqual(self.root.stat().st_mode & 0o777, 0o755)
+        loose = self.here / "a-file"
+        loose.write_text("x")
+        with mock.patch.dict(os.environ, {"CONSTRUCTIVE_MEDIA_SCRATCH_DIR": str(loose)}), \
+                self.assertRaisesRegex(scratch.ScratchError, "is not a folder"):
+            scratch.make("scene")
+
+    def test_another_setting_that_is_wrong_is_not_the_scratch_folder_s_to_say(self):
+        with mock.patch.dict(os.environ, {"PGPORT": "not-a-number"}), scratch.folder("evict") as made:
+            self.assertEqual(made.parent, self.root)
 
     def test_keep_works_in_the_folder_given_and_leaves_it(self):
         kept = self.here / "kept"
@@ -159,7 +176,7 @@ class SweepTest(Folders):
         ended = aged(filled(self.root / f"{gone_pid()}-shorts-edit-a1" / "x", 2 << 20).parent)
         said = io.StringIO()
         with contextlib.redirect_stderr(said), contextlib.redirect_stdout(io.StringIO()):
-            self.assertEqual(main(["tidy"]), 0)
+            self.assertEqual(main(["adapters"]), 0)
         self.assertFalse(ended.exists())
         self.assertIn("gave back 2.0 MB that killed runs left in", said.getvalue())
 
@@ -224,28 +241,37 @@ class SettingsTest(unittest.TestCase):
                 self.assertEqual(Settings.from_env({}).scratch.name, f"constructive-media-{os.getuid()}")
         with self.assertRaisesRegex(SettingsError, "WORK_CAP_GB is a size in GB"):
             Settings.from_env({"CONSTRUCTIVE_MEDIA_WORK_CAP_GB": "lots"})
+        with self.assertRaisesRegex(SettingsError, "WORK_CAP_GB is a size in GB"):
+            Settings.from_env({"CONSTRUCTIVE_MEDIA_WORK_CAP_GB": "inf"})
+        blank = Settings.from_env({"CONSTRUCTIVE_MEDIA_WORK_CAP_GB": "3", "CONSTRUCTIVE_MEDIA_WORK_CAP_PROXIES_GB": " "})
+        self.assertEqual(blank.cap("proxies"), 3 << 30, "a blank cap of one is the cap of all")
+        with self.assertRaisesRegex(SettingsError, "no spaces"):
+            Settings.from_env({"CONSTRUCTIVE_MEDIA_SCRATCH_DIR": "/a folder/scratch"})
 
 
 class Cursor:
     """A stand-in for the database: what it was asked, and a failure when told to."""
 
-    def __init__(self, fails=False):
-        self.asked, self.fails = [], fails
+    def __init__(self, fails=False, rows=()):
+        self.asked, self.fails, self.rows = [], fails, list(rows)
 
     def execute(self, sql, params=()):
         if self.fails:
             raise RuntimeError("no such table")
         self.asked.append((sql, params))
 
+    def fetchall(self):
+        return self.rows
+
 
 class CachesTest(Folders):
     def setUp(self):
         super().setUp()
         self.work = self.here / "home" / "work"
-        # Three proxies, a kilobyte each, used an hour, two hours and three hours ago; a cap of two of them.
-        self.proxies = [aged(filled(self.work / "proxies" / f"{name}.mp4", 1024), hours * HOUR)
-                        for name, hours in (("new", 1), ("old", 3), ("middle", 2))]
-        self.sound = aged(filled(self.work / "sound" / "ab" / "abcdef.flac", 4096), 5 * HOUR)
+        # Three proxies, a kilobyte each, used two, four and three days ago; a cap of two of them.
+        self.proxies = [aged(filled(self.work / "proxies" / f"{name}.mp4", 1024), days * DAY)
+                        for name, days in (("new", 2), ("old", 4), ("middle", 3))]
+        self.sound = aged(filled(self.work / "sound" / "ab" / "abcdef.flac", 4096), 5 * DAY)
         self.settings = settings_in(self.here / "home", scratch_dir=self.root,
                                     work_caps={"proxies": 2048 / (1 << 30)}, work_cap_gb=0.0)
 
@@ -255,15 +281,32 @@ class CachesTest(Folders):
         self.assertEqual([path.name for path in trimmed.going], ["old.mp4"])
         self.assertEqual(trimmed.going_bytes, 1024)
         self.assertEqual(sorted(path.name for path in (self.work / "proxies").iterdir()), ["middle.mp4", "new.mp4"])
-        (sql, (names,)), = cursor.asked
+        (sql, (names, tails)), = cursor.asked
         self.assertIn("UPDATE media.assets SET proxy_path = NULL", sql)
         self.assertIn(str(self.work / "proxies" / "old.mp4"), names)
+        self.assertEqual(tails, ["/proxies/old.mp4"], "a row written with another spelling of the work folder too")
+
+    def test_nothing_used_in_the_last_day_goes(self):
+        os.utime(self.proxies[1], (time.time() - HOUR, time.time() - 4 * DAY))     # read an hour ago
+        trimmed = tidy.trim("proxies", self.settings, cursor=Cursor())
+        self.assertEqual([path.name for path in trimmed.going], ["middle.mp4"])
+
+    def test_a_frame_detection_still_needs_never_goes(self):
+        frames = self.work / "frames" / "abcd1234"
+        first, second = (aged(filled(frames / name, 1024), days * DAY) for name, days in (("1.jpg", 4), ("2.jpg", 3)))
+        settings = settings_in(self.here / "home", work_cap_gb=0.0)
+        # Its row was written while the work folder was named another way.
+        cursor = Cursor(rows=[("elsewhere/work/frames/abcd1234/1.jpg",)])
+        trimmed = tidy.trim("frames", settings, cursor=cursor)
+        self.assertEqual(trimmed.going, [second])
+        self.assertTrue(first.exists())
+        self.assertIn("shot_size IS NULL", cursor.asked[0][0])
 
     def test_what_was_made_by_this_run_never_goes(self):
-        trimmed = tidy.trim("proxies", self.settings, cursor=Cursor(), since=time.time() - 2.5 * HOUR)
+        trimmed = tidy.trim("proxies", self.settings, cursor=Cursor(), since=time.time() - 3.5 * DAY)
         self.assertEqual([path.name for path in trimmed.going], ["old.mp4"])
         trimmed = tidy.trim("proxies", settings_in(self.here / "home", work_cap_gb=0.0), cursor=Cursor(),
-                            since=time.time() - 2.5 * HOUR)
+                            since=time.time() - 3.5 * DAY)
         self.assertEqual(trimmed.going, [], "the two used since are kept, though over the cap")
 
     def test_rows_that_cannot_be_cleared_keep_their_files(self):
@@ -296,13 +339,21 @@ class CachesTest(Folders):
         caches = {cache["kind"]: cache for cache in told["work"]["caches"]}
         self.assertEqual(caches["proxies"]["held"], "the database could not be reached")
 
+    def test_a_kept_folder_of_an_ended_command_is_counted_before_it_goes(self):
+        kept = aged(filled(self.root / f"{gone_pid()}-scene-a1" / "said.wav", 500).parent)
+        (kept / scratch.KEPT).touch()
+        aged(kept)
+        told = tidy.tidy(self.settings, cursor=Cursor())
+        self.assertEqual(told["freed"], 500 + 1024)
+        self.assertTrue(kept.exists())
+
     def test_the_command(self):
-        aged(filled(self.root / f"{gone_pid()}-scene-a1" / "said.wav", 500).parent)
-        (self.root / scratch.STAMP).touch()     # the sweep on the way in has just been done
+        ended = aged(filled(self.root / f"{gone_pid()}-scene-a1" / "said.wav", 500).parent)
         out = io.StringIO()
         with mock.patch.dict(os.environ, {"CONSTRUCTIVE_MEDIA_WORK_CAP_PROXIES_GB": str(2048 / (1 << 30))}), \
                 mock.patch.object(tidy, "_cursor", return_value=(Cursor(), None)), contextlib.redirect_stdout(out):
             self.assertEqual(main(["tidy"]), 0)
+            self.assertTrue(ended.exists(), "a look sweeps nothing on its way in")
             printed = out.getvalue()
             self.assertIn("500 B  1 left by commands that have ended: scene", printed)
             self.assertIn("proxies", printed)

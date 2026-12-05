@@ -39,7 +39,7 @@ def on_screen(video: str | Path, moments: Sequence[float], *, reader: Any = None
     video = Path(video).expanduser()
     kept = settings.work_dir / "reading" / "frames"
     out: list[Reading | None] = []
-    with scratch.folder("frames") as work:
+    with scratch.folder("frames", settings=settings) as work:
         for k, at in enumerate(moments):
             path = kept / f"{_key(video, at, reader)}.json"
             try:

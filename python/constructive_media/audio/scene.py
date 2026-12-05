@@ -368,7 +368,7 @@ def render(
         said("  nothing was rendered here before, so every line is said")
 
     mixer = mix.Mixer(mix.tracks(scene["tracks"]), backend=backend, settings=settings)
-    with scratch_.folder("scene") as scratch:
+    with scratch_.folder("scene", settings=settings) as scratch:
         walk = _Walk(scene, found, mixer, gap=gap, kept=kept, scratch=Path(scratch), voices=voices,
                      synthesizer=synthesizer or (lambda engine: speech_adapter(engine, settings=settings)),
                      transcriber=transcriber, chosen=chosen,

@@ -574,7 +574,7 @@ def make(
                 # Graded, or in a look: made from its script, as the script says.
                 edit.render(written, target, finder=finder, captions=captions, settings=settings)
             else:
-                with scratch.folder("shorts") as work:
+                with scratch.folder("shorts", settings=settings) as work:
                     overlay = _captions(chosen, size, Path(work), font) if captions else None
                     _cut(source, target, chosen, crop, size, overlay, loud)
         still = out / f"{name}.jpg"
@@ -896,7 +896,7 @@ def _crop(source: Path, shown: Any, chosen: dict[str, Any], aspect: str, finder:
     if crop_w == width:
         crop_h = min(height, int(round(width * want_h / want_w))) // 2 * 2
     share, tall = crop_w / width, crop_h / height
-    with scratch.folder("shorts-look") as work:
+    with scratch.folder("shorts-look", settings=settings) as work:
         looked = _looked(source, chosen, finder, Path(work))
         # When the frame is shorter than the picture (a tall picture made square, say), it sits on the faces'
         # height, with room above them, rather than in the middle.

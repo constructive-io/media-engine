@@ -269,7 +269,7 @@ def clean(
         return {"input": str(recording), "output": None, "steps": [], "why": why, "before": before.told()}
     chain = filters(steps, hum=hum, highpass=highpass)
     rate = min(RATE, pcm.rate(recording))
-    with scratch_.folder("clean") as scratch:
+    with scratch_.folder("clean", settings=settings) as scratch:
         at = Path(scratch) / "filtered.wav"
         ffmpeg.run(ffmpeg.FFMPEG, "-hide_banner", "-loglevel", "error", "-y", "-i", recording, "-vn",
                    *(("-af", ",".join(chain)) if chain else ()), "-ac", "1", "-c:a", "pcm_f32le", at)

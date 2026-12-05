@@ -118,7 +118,8 @@ def ingest(
             results.append(_ingest_one(cur, file, project, settings))
         except Exception as error:  # noqa: BLE001
             results.append(Ingested(file.name, f"failed: {type(error).__name__}: {error}"))
-    if any(result.state == "ingested" for result in results):
+    # Not inside a caller's transaction: a file removed cannot be rolled back with the row that named it.
+    if any(result.state == "ingested" for result in results) and _autocommit():
         from . import tidy
 
         trimmed = tidy.trim("proxies", settings, cursor=cur, since=began)
@@ -128,6 +129,11 @@ def ingest(
             say(f"proxies past their cap of {amount(trimmed.cap or 0)}: the {len(trimmed.going)} least lately used "
                 f"went ({amount(trimmed.going_bytes)}), and their videos are read instead")
     return results
+
+
+def _autocommit() -> bool:
+    connection = db.connection()
+    return bool(getattr(getattr(connection, "raw", connection), "autocommit", True))
 
 
 def _ingest_one(cur: Any, file: Path, project: str | None, settings: Settings) -> Ingested:

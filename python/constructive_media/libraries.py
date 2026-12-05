@@ -469,7 +469,7 @@ def clip(
     notes: list[str] = []
     cleaned = None
     target = folder / "voices" / persona / f"{emotion}.flac"
-    with scratch_.folder("clip") as scratch:
+    with scratch_.folder("clip", settings=settings) as scratch:
         source, chosen = recording, None
         whole = voice.measure(recording)["seconds"]
         if start is None and end is None and whole > voice.MOST_S:

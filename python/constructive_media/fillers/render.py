@@ -168,7 +168,7 @@ def video(source: str | Path, info: Probe, cuts: Sequence[Cut], audio: np.ndarra
             _render_group(source, group, fps, part, crf, (info.width, info.height))
             parts.append(part)
         listing = tmp / "parts.txt"
-        listing.write_text("".join(f"file '{p}'\n" for p in parts))
+        listing.write_text("".join(f"file '{p.name}'\n" for p in parts))
         run("ffmpeg", "-v", "error", "-y", "-f", "concat", "-safe", "0", "-i", listing, "-i", wav,
             "-map", "0:v", "-map", "1:a", "-c:v", "copy", "-c:a", "aac", "-b:a", "256k",
             "-shortest", "-movflags", "+faststart", target)

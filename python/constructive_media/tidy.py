@@ -18,7 +18,9 @@ the least lately used of its files go first:
   of it is kept.
 
 Both are named by the database, so they are trimmed only when it can be reached, and its rows are cleared first:
-no row ever names a file that is not there. Everything else in the work folder is kept, and said why: a sound copy
+no row ever names a file that is not there. A file used or changed in the last day never goes (`RECENT_S`): a run
+may have read its row and be about to read it, or have made it and be about to record it. Nor does a frame of a
+shot nobody has been looked for in yet (`NEEDED`), which detection still reads. Everything else in the work folder is kept, and said why: a sound copy
 (`sound`) is what is heard of a recording once the recording itself is let go to the cloud; a render and what a
 model made (`renders`, `generated`) are recorded as assets; the rest is small, or named by something else.
 """
@@ -26,7 +28,8 @@ model made (`renders`, `generated`) are recorded as assets; the rest is small, o
 from __future__ import annotations
 
 import os
-from collections.abc import Callable, Iterable, Iterator
+import time
+from collections.abc import Callable, Collection, Iterable, Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -42,6 +45,13 @@ TRIMMED = {
     "frames": ("media_video.frames", "path",
                "sample frames of shots; past the cap the least lately used go, and what was measured of them stays"),
 }
+#: What work still to be done needs of a cache, which never goes: a frame of a shot nobody has been looked for in.
+NEEDED = {
+    "frames": """SELECT f.path FROM media_video.frames f JOIN media_video.shots s ON s.id = f.shot_id
+                  WHERE s.shot_size IS NULL AND f.path IS NOT NULL""",
+}
+#: A file used or changed this lately never goes: a run may be about to read it, or about to record it.
+RECENT_S = 24 * 60 * 60
 #: Why each of the rest is kept.
 KEPT = {
     "sound": "kept: a recording's sound copy is what is heard once the recording is let go to the cloud",
@@ -92,9 +102,11 @@ def _files(folder: Path) -> Iterator[tuple[Path, int, float]]:
             yield path, seen.st_size, max(seen.st_atime, seen.st_mtime)
 
 
-def measure(kind: str, settings: Settings, *, since: float | None = None) -> Cache:
+def measure(kind: str, settings: Settings, *, since: float | None = None, recent: float = RECENT_S,
+            needed: Collection[str] = ()) -> Cache:
     """One folder of the work folder, and what would go from it to bring it under its cap. A file used or changed
-    after `since` never goes: one made by the run that is trimming."""
+    in the last `recent` seconds, or after `since` (one made by the run that is trimming), never goes, nor one
+    named in `needed`."""
     folder = settings.work_dir / kind
     trimmed = kind in TRIMMED
     cache = Cache(kind, folder, trimmed=trimmed, note=TRIMMED[kind][2] if trimmed else KEPT.get(kind, OTHER),
@@ -105,14 +117,26 @@ def measure(kind: str, settings: Settings, *, since: float | None = None) -> Cac
     if cache.cap is None or cache.bytes <= cache.cap:
         return cache
     over = cache.bytes - cache.cap
+    lately = time.time() - recent
+    if since is not None:
+        lately = min(lately, since)
     for path, size, used in sorted(found, key=lambda one: (one[2], str(one[0]))):
         if cache.going_bytes >= over:
             break
-        if since is not None and used >= since:
+        if used >= lately or str(path) in needed or _tail(path, settings) in needed:
             continue
         cache.going.append(path)
         cache.going_bytes += size
     return cache
+
+
+def _tail(path: Path, settings: Settings) -> str:
+    """A file's path from the work folder on, with the `/` before it: `/proxies/abc.mp4`. A row is matched by it
+    whichever spelling of the work folder it was written with."""
+    try:
+        return "/" + path.relative_to(settings.work_dir).as_posix()
+    except ValueError:
+        return str(path)
 
 
 def _named(paths: Iterable[Path]) -> list[str]:
@@ -124,6 +148,17 @@ def _named(paths: Iterable[Path]) -> list[str]:
         except OSError:
             pass
     return sorted(names)
+
+
+def _needed(kind: str, cursor: Any, settings: Settings) -> set[str]:
+    """The files of `kind` work still to be done needs, by path and by tail (`NEEDED`)."""
+    if kind not in NEEDED:
+        return set()
+    cursor.execute(NEEDED[kind])
+    paths = [row[0] for row in cursor.fetchall() if row[0]]
+    tails = {_tail(Path(path), settings) for path in paths}
+    tails |= {"/" + "/".join(Path(path).parts[-3:]) for path in paths if len(Path(path).parts) >= 3}
+    return set(paths) | tails
 
 
 def _cursor(settings: Settings) -> tuple[Any, str | None]:
@@ -138,23 +173,47 @@ def _cursor(settings: Settings) -> tuple[Any, str | None]:
     return cur, None
 
 
+def _chosen(kind: str, settings: Settings, cursor: Any, *, since: float | None, recent: float) -> Cache:
+    """What would go from one cache, with the database at hand: never a file work still to be done needs."""
+    cache = measure(kind, settings, since=since, recent=recent)
+    if not cache.going or kind not in NEEDED:
+        return cache
+    try:
+        needed = _needed(kind, cursor, settings)
+    except Exception as error:  # noqa: BLE001 - what is needed cannot be known: nothing goes
+        cache.held = f"what is still needed of it could not be read: {error}"
+        cache.going, cache.going_bytes = [], 0
+        return cache
+    return measure(kind, settings, since=since, recent=recent, needed=needed)
+
+
 def trim(kind: str, settings: Settings | None = None, *, cursor: Any = None, since: float | None = None,
-         cache: Cache | None = None) -> Cache:
+         recent: float = RECENT_S, cache: Cache | None = None) -> Cache:
     """Bring one cache under its cap: the rows that name the files going are cleared, then the files go. Says what
     went (`going`, `going_bytes`), or why nothing did (`held`). Never raises."""
     settings = settings or Settings.from_env()
-    cache = cache or measure(kind, settings, since=since)
-    if not cache.going:
+    if cache is not None and not cache.going:
         return cache
-    table, column, _ = TRIMMED[kind]
     if cursor is None:
         cursor, why = _cursor(settings)
         if cursor is None:
-            cache.held, cache.going, cache.going_bytes = why, [], 0
+            cache = cache or measure(kind, settings, since=since, recent=recent)
+            if cache.going:
+                cache.held, cache.going, cache.going_bytes = why, [], 0
             return cache
+    cache = cache or _chosen(kind, settings, cursor, since=since, recent=recent)
+    if not cache.going:
+        return cache
+    table, column, _ = TRIMMED[kind]
     try:
-        cursor.execute(f"UPDATE {table} SET {column} = NULL WHERE {column} = ANY(%s::text[])",  # noqa: S608 - TRIMMED
-                       (_named(cache.going),))
+        # By whole path, either spelling, and by the path from the work folder on, so a row written while the work
+        # folder was named another way is cleared too: no row is left naming a file that is gone.
+        cursor.execute(  # noqa: S608 - the names are TRIMMED's
+            f"""UPDATE {table} SET {column} = NULL
+                 WHERE {column} = ANY(%s::text[])
+                    OR EXISTS (SELECT 1 FROM unnest(%s::text[]) AS t(tail)
+                                WHERE right({column}, length(t.tail)) = t.tail)""",
+            (_named(cache.going), [_tail(path, settings) for path in cache.going]))
     except Exception as error:  # noqa: BLE001 - rows that cannot be cleared keep their files
         cache.held = f"the rows that name these files could not be cleared: {error}"
         cache.going, cache.going_bytes = [], 0
@@ -175,22 +234,26 @@ def trim(kind: str, settings: Settings | None = None, *, cursor: Any = None, sin
 
 
 def tidy(settings: Settings | None = None, *, yes: bool = False, cursor: Any = None, temp: str | Path | None = None,
-         grace: float = scratch.GRACE_S) -> dict[str, Any]:
+         grace: float = scratch.GRACE_S, recent: float = RECENT_S) -> dict[str, Any]:
     """What the temporary folders and the work folder hold, and what can be given back; with `yes`, given back:
     what ended runs left is removed, and each cache trimmed to its cap. `freed` is the bytes given back (with `yes`)
     or that would be."""
     settings = settings or Settings.from_env()
     left = scratch.survey(settings, grace=grace, temp=temp)
-    going = [one for one in left if one.state == "ended" or (yes and one.state == "kept")]
+    going = [one for one in left if one.state in ("ended", "kept")]
     gone = scratch.sweep(settings, grace=grace, temp=temp, kept_too=True) if yes else 0
     work = settings.work_dir
     kinds = sorted(entry.name for entry in work.iterdir() if entry.is_dir()) if work.is_dir() else []
-    caches = [measure(kind, settings) for kind in kinds]
-    if any(cache.going for cache in caches) and cursor is None:
-        cursor, why = _cursor(settings)
-        for cache in caches if cursor is None else ():
-            if cache.going:
+    caches = [measure(kind, settings, recent=recent) for kind in kinds]
+    if any(cache.going for cache in caches):
+        why = None
+        if cursor is None:
+            cursor, why = _cursor(settings)
+        for number, cache in enumerate(caches):
+            if cache.going and cursor is None:
                 cache.held, cache.going, cache.going_bytes = why, [], 0
+            elif cache.going:
+                caches[number] = _chosen(cache.kind, settings, cursor, since=None, recent=recent)
     if yes:
         caches = [trim(cache.kind, settings, cursor=cursor, cache=cache) if cache.going else cache
                   for cache in caches]

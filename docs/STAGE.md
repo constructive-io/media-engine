@@ -48,8 +48,9 @@ the browser painted and the clips, which for a long talk come to gigabytes. It
 is removed when the film is done, when it fails, and when it is stopped with
 Ctrl-C, `kill` or a closed terminal. One a killed command could not remove
 (`kill -9`, the machine going down) is removed by the next `media film` or
-`media still`, which says how much it gave back, once its process has been
-gone ten minutes; a folder of a command still running is never touched.
+`media still`, which says how much it gave back, once its process is gone and
+the folder has not changed for ten minutes; a folder of a command still running
+is never touched.
 `--keep FOLDER` works in that folder instead and leaves the frames there to
 look at.
 

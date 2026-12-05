@@ -31,13 +31,16 @@ and `PGDATABASE` are used, and the database is called `media`.
 
 from __future__ import annotations
 
+import math
 import os
+import re
 import stat
 import tempfile
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from types import MappingProxyType
+from typing import Any
 from urllib.parse import unquote, urlsplit
 
 ENV_PREFIX = "CONSTRUCTIVE_MEDIA_"
@@ -81,7 +84,7 @@ def _gb(name: str, raw: str | None, default: float | None) -> float | None:
         gb = float(raw)
     except ValueError:
         raise SettingsError(f"{name} is a size in GB, or off; {raw!r} is neither") from None
-    if gb < 0 or gb != gb:
+    if not math.isfinite(gb) or gb < 0 or gb > 1 << 30:
         raise SettingsError(f"{name} is a size in GB, or off; {raw!r} is neither")
     return gb
 
@@ -207,15 +210,31 @@ class Settings:
             boilerplates=value("BOILERPLATES") or DEFAULT_BOILERPLATES,
             readers=tuple(one.strip() for one in (value("READERS") or "").split(",") if one.strip()),
             hearings=(value("HEARINGS") or "on").strip().lower() not in _OFF,
-            scratch_dir=path("SCRATCH_DIR", default_scratch()),
-            scratch_keep=(value("SCRATCH_KEEP") or "off").strip().lower() not in _OFF,
+            **cls._scratch(env),
             work_cap_gb=_gb(_CAP + "GB", value("WORK_CAP_GB"), DEFAULT_WORK_CAP_GB),
             work_caps=MappingProxyType({
                 key[len(_CAP):-len("_GB")].lower(): _gb(key, raw, None)
                 for key, raw in env.items()
-                if key.startswith(_CAP) and key.endswith("_GB") and len(key) > len(_CAP + "_GB") and raw
+                if key.startswith(_CAP) and key.endswith("_GB") and len(key) > len(_CAP + "_GB") and raw.strip()
             }),
         )
+
+    @staticmethod
+    def _scratch(env: Mapping[str, str]) -> dict[str, Any]:
+        raw = env.get(ENV_PREFIX + "SCRATCH_DIR") or None
+        if raw and re.search(r"[\s'\"\\]", raw):
+            # Programs the engine runs are handed paths in it inside their own command lines.
+            raise SettingsError(f"{ENV_PREFIX}SCRATCH_DIR names a folder with no spaces, quotes or backslashes: {raw!r}")
+        keep = (env.get(ENV_PREFIX + "SCRATCH_KEEP") or "off").strip().lower() not in _OFF
+        return {"scratch_dir": Path(raw).expanduser() if raw else default_scratch(), "scratch_keep": keep}
+
+    @classmethod
+    def for_scratch(cls, env: Mapping[str, str] | None = None) -> Settings:
+        """Settings with only where temporary folders go read from `env`: for the scratch folder, when another
+        setting is wrong and the command that reads it is the one to say so."""
+        env = os.environ if env is None else env
+        home = Path(DEFAULT_HOME).expanduser()
+        return cls(home=home, work_dir=home / "work", models_dir=home / "models", **cls._scratch(env))
 
     @property
     def scratch(self) -> Path:

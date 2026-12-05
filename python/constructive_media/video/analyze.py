@@ -33,7 +33,8 @@ DETECT_BATCH = 32
 
 
 def _videos(cur: Any, match: str | None) -> list[tuple[Any, str, str, float | None]]:
-    """Video assets as (id, original path, path to analyse, duration)."""
+    """Video assets as (id, original path, path to analyse, duration). The path to analyse is the proxy, or the
+    video itself where it has none or its proxy has gone (`media tidy`)."""
     cur.execute(
         """SELECT id, path, coalesce(proxy_path, path), duration_s
              FROM media.assets
@@ -41,7 +42,8 @@ def _videos(cur: Any, match: str | None) -> list[tuple[Any, str, str, float | No
             ORDER BY ingested_at, path""",
         (match or "", match or ""),
     )
-    return cur.fetchall()
+    return [(asset_id, path, source if source == path or Path(source).exists() else path, duration)
+            for asset_id, path, source, duration in cur.fetchall()]
 
 
 def shots(match: str | None = None, threshold: float = cuts.DEFAULT_THRESHOLD) -> list[tuple[str, int]]:

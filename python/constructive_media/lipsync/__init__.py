@@ -107,7 +107,7 @@ def sync(
     if heard is None or not (heard.has_audio or heard.medium == "audio") or not heard.duration_s:
         raise LipSyncError(f"{said} holds no sound")
     does = syncer if syncer is not None else globals()["syncer"](adapter, settings=settings)
-    with scratch.folder("lipsync") as work:
+    with scratch.folder("lipsync", settings=settings) as work:
         began = time.perf_counter()
         made = does.sync(source, said, Path(work) / "synced.mp4")
         took = time.perf_counter() - began

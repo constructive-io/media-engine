@@ -585,18 +585,22 @@ It deletes nothing.
 folder of the work folder with its size. Every temporary folder the engine
 makes is in one place (`constructive-media` in the system's temporary folder,
 `constructive-media-UID` where every user shares it, as `/tmp`, or
-`CONSTRUCTIVE_MEDIA_SCRATCH_DIR`) and named `PID-WHAT-…` for the process
-that made it. It is removed when its command is done, fails, or is stopped
+`CONSTRUCTIVE_MEDIA_SCRATCH_DIR`, a folder of your own with no spaces or
+quotes in its path) and named `PID-WHAT-…` for the process that made it. It is removed when its command is done, fails, or is stopped
 with Ctrl-C, `kill` or a closed terminal; one a command killed outright left
 (`kill -9`, the machine going down) is removed by the next command, once an
-hour at most, when its process has been gone ten minutes. Two folders of the
+hour at most, once its process is gone and the folder has not changed for
+ten minutes. Two folders of the
 work folder are caches with a cap each, 20 GB unless
 `CONSTRUCTIVE_MEDIA_WORK_CAP_GB` (or `CONSTRUCTIVE_MEDIA_WORK_CAP_PROXIES_GB`
 for one) says otherwise, `off` for none: `proxies`, the small copies of
 videos analysis reads, and `frames`, the sample frames of shots. Past the cap
 the least lately used go, the database rows that name them cleared first, so a
-video whose proxy went is read itself from then on; `media ingest` keeps the
-proxies to their cap as it goes. The rest is kept, and `media tidy` says why:
+video whose proxy went is read itself from then on. Nothing used or changed in
+the last day goes, nor a frame of a shot not yet looked for people in. After
+each run `media ingest` trims the proxies that are older than that to their
+cap, so a large ingest can leave the folder over its cap until a day has gone
+by. The rest is kept, and `media tidy` says why:
 a recording's sound copy (`sound`) is what is heard once the recording is let
 go to the cloud, and renders and what a model made are recorded as assets.
 `media tidy --yes` removes what ended commands left and trims each cache to

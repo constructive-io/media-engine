@@ -264,7 +264,7 @@ def _look(source: Path, first: float, seconds: float, rate: float, width: int, h
 
         finder = faces.finder(settings=settings)
     looks = []
-    with scratch.folder("reframe") as work:
+    with scratch.folder("reframe", settings=settings) as work:
         for index, raw in enumerate(ffmpeg.frames(source, fps=rate, size=(look_w, look_h), start_s=first,
                                                   seconds=seconds)):
             frame = pixels.image(raw, look_w, look_h)
