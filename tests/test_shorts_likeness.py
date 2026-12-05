@@ -217,6 +217,9 @@ class FollowedEdges(unittest.TestCase):
         self.assertEqual(len(path), 2)
         for (_, x, _), face in zip(path, (0.3, 0.7)):
             self.assertLessEqual(abs(x - face), half_w - 0.02)
+        # A face as wide as the frame that moves a little is followed, not left a sliver outside it.
+        tight = _flowing([(0.0, 0.4, 0.4, 0.15, 0.04), (0.5, 0.409, 0.4, 0.15, 0.04)], half_w, 0.5)
+        self.assertEqual([round(x, 3) for _, x, _ in tight], [0.4, 0.409])
         # Someone sitting still is a still frame, the hand's tremor smoothed out.
         still = _flowing([(k * 0.5, 0.5 + (0.004 if k % 2 else 0.0), 0.4, 0.02, 0.04) for k in range(6)], half_w, 0.5)
         self.assertEqual(len(still), 1)

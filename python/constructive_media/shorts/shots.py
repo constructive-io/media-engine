@@ -482,7 +482,9 @@ def _flowing(centres: Sequence[tuple[float, float, float, float, float]], half_w
         x = min(max(float(statistics.median(c[1] for c in near)), cx - room_x), cx + room_x)
         x = min(max(x, half_w), 1 - half_w)
         y = min(max(float(statistics.median(c[2] for c in near)), cy - room_y), cy + room_y)
-        if out and abs(x - out[-1][1]) < STILL and abs(y - out[-1][2]) < STILL:
+        # A move under STILL is a tremor, left out, while where the frame already is still holds this look's face.
+        if out and abs(x - out[-1][1]) < STILL and abs(y - out[-1][2]) < STILL \
+                and abs(out[-1][1] - cx) + wide <= half_w and abs(out[-1][2] - cy) + tall <= half_h:
             continue
         out.append((at, x, y))
     return out
