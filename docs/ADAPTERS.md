@@ -322,7 +322,7 @@ word, and the disagreements with the page:
 | Reader | Model | License | A page | Trust |
 | --- | --- | --- | --- | --- |
 | `http` | olmOCR 2, 7B, 8-bit | Apache-2.0 | 15 s | The faithful one: in every disagreement on the body pages it had the page's own wording, its typing errors included. Leaves out page numbers; guesses at handwriting |
-| `http` | PaddleOCR-VL 1.6, 5-bit | Apache-2.0 | 1.5 s | Fast and good on tables, but quietly puts the page right ("lease" read as "least", a name spelled as it is more often spelled), and looped on 4 pages of 87. A second opinion |
+| `http` | PaddleOCR-VL 1.6, 5-bit | Apache-2.0 | 1.5 s | Fast and good on tables, but quietly puts the page right (a "from" the page misspells read as "form", a name spelled as it is more often spelled), and looped on 4 pages of 87. A second opinion |
 | `http` | LightOnOCR 3, 1B, 8-bit | Apache-2.0 | 4 s | Clean, but looped on 2 pages (rows of dots in a contents page) |
 | `http` | GLM-OCR, bf16 | MIT | 6 s | On a trial of nine pages it dropped lines without a trace, looped on the contents page and changed a digit |
 | `onnx` | `ppocrv6_small` | Apache-2.0 | 1 s on the CPU | Never loops or drops a line; character mistakes, and rows rather than columns. A witness |
