@@ -345,6 +345,28 @@ class Floor(unittest.TestCase):
         self.assertTrue(run.available_memory() is None or run.available_memory() > 0)
 
 
+class Large(unittest.TestCase):
+    def test_only_so_many_cuts_of_footage_larger_than_4k_are_made_at_once(self):
+        from constructive_media.shorts import run
+
+        with tempfile.TemporaryDirectory() as folder:
+            path = plan_in(folder)
+            path.write_text(path.read_text(encoding="utf-8").replace("workers = 2", "workers = 2\nlarge_at_once = 1"),
+                            encoding="utf-8")
+            runner = run.Runner(run.load(path))
+            big, small = Path(folder) / "big.mov", Path(folder) / "small.mp4"
+            big.write_bytes(b"x")
+            small.write_bytes(b"x")
+            sizes = {str(big): 6240 * 4160, str(small): 1920 * 1080}
+            for k, file in enumerate([big, big, small]):
+                runner.state.add({"id": f"c{k}", "kind": "file", "target": str(file), "status": "picked",
+                                  "source": "talk", "n": k, "judge": {"score": 9 - k}})
+            with mock.patch.object(runner, "pixels", lambda f: sizes[str(f)]):
+                first, second = runner.next_job(), runner.next_job()
+            self.assertEqual((first["id"], second["id"]), ("c0", "c2"))     # the second large one waits
+            self.assertIsNone(runner.next_job())
+
+
 class Reread(unittest.TestCase):
     def test_a_plan_changed_while_it_runs_is_read_again(self):
         from constructive_media.shorts import run

@@ -72,6 +72,8 @@ RESTED = 120.0
 RESCAN = 300.0
 #: The kinds of a source in a plan.
 KINDS = ("file", "take", "convs")
+#: Footage with more pixels than this (4K UHD) is large: `large_at_once` of its cuts are made at a time.
+LARGE_PIXELS = 3840 * 2160
 #: Music a reel may be cut to, in a folder of beds.
 MUSIC = (".mp3", ".wav", ".m4a", ".aac", ".flac", ".ogg")
 
@@ -125,6 +127,7 @@ class Plan:
     free_gb: float
     floor_wait_s: float
     memory_gb: float
+    large_at_once: int
     workers: int
     lock: Path | None
     yield_s: float
@@ -233,7 +236,7 @@ def load(path: str | Path, folder: str | Path | None = None) -> Plan:
         vary={**VARY, **_vary(said.get("vary"), "vary")}, hours=float(budget.get("hours", 1.0)),
         outputs=int(budget.get("outputs", 0)), disk_gb=float(budget.get("disk_gb", 0)),
         free_gb=float(budget.get("free_gb", 0)), floor_wait_s=float(budget.get("floor_wait_min", 30)) * 60,
-        memory_gb=float(run.get("memory_gb", 0)), workers=int(run.get("workers") or max(1, cores // 4)),
+        memory_gb=float(run.get("memory_gb", 0)), large_at_once=int(run.get("large_at_once", 0)), workers=int(run.get("workers") or max(1, cores // 4)),
         lock=_path(lock, base) if lock else None, yield_s=float(run.get("yield_s", 0.0)),
         backlog=int(run.get("backlog", 0)), overlap=float(run.get("overlap", OVERLAP)),
         timeout_s=float(run.get("timeout_min", 30)) * 60, encoder=run.get("encoder") or None,
@@ -558,6 +561,9 @@ class Runner:
         self.why_stopped = ""
         self.running: dict[str, subprocess.Popen[bytes]] = {}
         self.low_since: float | None = None
+        self.sized: dict[str, bool] = {}
+        self.size_of: dict[str, int] = {}
+        self.cameras: dict[str, list[Path]] = {}
         self.plan_read = plan.path.stat().st_mtime if plan.path.exists() else 0.0
         self.memory_told = 0.0
         self.scanned = -math.inf
@@ -872,9 +878,50 @@ class Runner:
             made: dict[str, int] = {}
             for j in self.state.of("done", "rendering"):
                 made[j["source"]] = made.get(j["source"], 0) + 1
+            if self.plan.large_at_once:
+                # Footage larger than 4K takes a decoder of its size for each line of a cut: a few at once fill memory.
+                large = sum(1 for j in self.state.of("rendering") if self.large(j))
+                if large >= self.plan.large_at_once:
+                    waiting = [j for j in waiting if not self.large(j)]
+                    if not waiting:
+                        return None
             job = max(waiting, key=lambda j: (self.priority(j, made), -j.get("n", 0)))
             return self.state.update(job["id"], status="rendering", attempts=job.get("attempts", 0) + 1,
                                      began=time.time())
+
+    def large(self, job: dict[str, Any]) -> bool:
+        """Whether a cut reads footage larger than 4K (`LARGE_PIXELS`), looked at once for each file."""
+        if job["id"] in self.sized:
+            return self.sized[job["id"]]
+        files: list[Path] = []
+        take = job.get("take") or (job.get("target") if job.get("kind") == "take" else None)
+        if job.get("kind") == "file":
+            files = [Path(job["target"])]
+        elif job.get("kind") == "conv":
+            files = script_reads(Path(job["script"]))[0]
+        if take:
+            if take not in self.cameras:
+                from .shoot import Shoot, ShootError
+
+                try:
+                    self.cameras[take] = [r.file for r in Shoot.load(take, fetch=False).cameras]
+                except ShootError:
+                    self.cameras[take] = []
+            files += self.cameras[take]
+        self.sized[job["id"]] = any(self.pixels(f) > LARGE_PIXELS for f in _on_disk(files))
+        return self.sized[job["id"]]
+
+    def pixels(self, file: Path) -> int:
+        from .. import ffmpeg
+
+        key = str(file)
+        if key not in self.size_of:
+            try:
+                found = ffmpeg.probe(file)
+                self.size_of[key] = (found.width or 0) * (found.height or 0) if found is not None else 0
+            except Exception:  # noqa: BLE001 - a file that cannot be read is not counted as large
+                self.size_of[key] = 0
+        return self.size_of[key]
 
     def make(self, job: dict[str, Any]) -> None:
         """Make one cut in a process of its own (`one`), and keep what came of it."""
