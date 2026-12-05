@@ -9,7 +9,7 @@ lands tested, with nothing in it that breaks [the licensing rule](./LICENSING.md
 | 2 | Settings: one place for the database, paths and model choices, read from the environment | Done |
 | 3 | [Adapter interface](./ADAPTERS.md): a registry, plugin discovery, and the first built-in adapter (`ffmpeg` effects) | Done |
 | 4 | Engine and `media` command line, first part: the database driver, the `ffmpeg` bridge, ingest, lineage, shots, frames and colour signatures | Done |
-| 5 | Object detection on an Apache-2.0 detector (D-FINE through ONNX Runtime), with torchvision as a second choice | Done |
+| 5 | Object detection on an Apache-2.0 detector (D-FINE and RF-DETR through ONNX Runtime), with torchvision as a second choice | Done |
 | 6 | Transcription: speech to sentences and timed words with Whisper through whisper.cpp, and a vocabulary to listen for | Done |
 | 7 | Takes and sync: recordings of one moment grouped by clock or matched by content, then placed on one timeline by shared words, by sound and by clock, each placing proved against what is said | Done |
 | 8 | Speakers: the voices in a recording told apart by how they sound (CAM++ through ONNX Runtime), each line given to its voice, and voices given names that carry across recordings | Done |

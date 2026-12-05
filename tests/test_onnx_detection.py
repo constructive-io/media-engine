@@ -7,7 +7,9 @@ from pathlib import Path
 
 from constructive_media import adapters, detection
 from constructive_media.detection import Detector
-from constructive_media.detection.onnx import CONFIG, DEFAULT_MODEL, KNOWN, WEIGHTS, OnnxDetector, decode
+from constructive_media.detection.onnx import (
+    CONFIG, DEFAULT_MODEL, INPUT_SIZE, KNOWN, MEAN, PREPARATION, SPREAD, WEIGHTS, OnnxDetector, _pixels, decode,
+)
 from constructive_media.models import ModelError
 
 from .support import needs_numpy, settings_in
@@ -47,6 +49,24 @@ class OnnxAdapterTest(unittest.TestCase):
                 for remote in known.files.values():
                     self.assertRegex(remote.url, r"^https://.+/resolve/[0-9a-f]{40}/")
                     self.assertRegex(remote.sha256, r"^[0-9a-f]{64}$")
+
+    def test_each_family_is_named_with_the_picture_it_takes(self):
+        self.assertLessEqual({"dfine_n", "dfine_s", "rfdetr_nano", "rfdetr_small", "rfdetr_medium"}, set(KNOWN))
+        for name, known in KNOWN.items():
+            with self.subTest(model=name):
+                self.assertEqual(known.normalized, name.startswith("rfdetr_"))
+                self.assertEqual(known.size == INPUT_SIZE, name.startswith("dfine_"))
+
+    def test_a_model_pinned_anew_is_kept_apart_from_the_files_fetched_before(self):
+        with tempfile.TemporaryDirectory() as root:
+            settings = settings_in(root)
+            old = settings.models_dir / "detection" / "dfine_n"
+            fresh = settings.models_dir / "detection" / KNOWN["dfine_n"].folder
+            for folder, said in ((old, "the files fetched before"), (fresh, "the files pinned now")):
+                folder.mkdir(parents=True)
+                for name in (WEIGHTS, CONFIG):
+                    (folder / name).write_text(said)
+            self.assertEqual(OnnxDetector("dfine_n", settings=settings).folder(), fresh)
 
     def test_a_model_that_is_neither_known_nor_a_folder_is_named(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -169,6 +189,44 @@ class TinyModelTest(unittest.TestCase):
         with self.assertRaises(ModelError) as raised:
             OnnxDetector(str(other), "cpu", settings=settings_in(self.root)).detect([self.bright])
         self.assertIn("logits and pred_boxes", str(raised.exception))
+
+    def test_a_picture_is_made_the_size_and_the_way_its_model_takes(self):
+        import numpy as np
+
+        plain = _pixels(self.bright)
+        self.assertEqual(plain.shape, (3, INPUT_SIZE, INPUT_SIZE))
+        self.assertAlmostEqual(float(plain.max()), 1.0)
+        taken = _pixels(self.bright, 96, True)
+        self.assertEqual(taken.shape, (3, 96, 96))
+        for colour in range(3):
+            self.assertTrue(np.allclose(taken[colour], (1.0 - MEAN[colour]) / SPREAD[colour], atol=1e-5))
+
+    def test_a_folder_says_how_its_pictures_are_prepared(self):
+        folder = tiny_model(self.root / "prepared")
+        finder = OnnxDetector(str(folder), "cpu", settings=settings_in(self.root))
+        finder.detect([self.bright])
+        self.assertEqual((finder._size, finder._normalized), (INPUT_SIZE, False))
+
+        (folder / PREPARATION).write_text(json.dumps({"size": {"height": 96, "width": 96}, "do_normalize": True}))
+        finder = OnnxDetector(str(folder), "cpu", settings=settings_in(self.root))
+        self.assertEqual([d.label for d in finder.detect([self.bright])[0]], ["person", "dog"])
+        self.assertEqual((finder._size, finder._normalized), (96, True))
+
+    def test_a_folder_of_rf_detr_is_normalized_whatever_its_file_says(self):
+        folder = tiny_model(self.root / "family")
+        config = json.loads((folder / CONFIG).read_text())
+        (folder / CONFIG).write_text(json.dumps({**config, "model_type": "rf_detr"}))
+        (folder / PREPARATION).write_text(json.dumps({"size": {"height": 64, "width": 64}, "do_normalize": False}))
+        finder = OnnxDetector(str(folder), "cpu", settings=settings_in(self.root))
+        finder.detect([self.dark])
+        self.assertEqual((finder._size, finder._normalized), (64, True))
+
+    def test_a_size_that_is_not_a_square_is_refused(self):
+        folder = tiny_model(self.root / "oblong")
+        (folder / PREPARATION).write_text(json.dumps({"size": {"height": 96, "width": 128}}))
+        with self.assertRaises(ModelError) as raised:
+            OnnxDetector(str(folder), "cpu", settings=settings_in(self.root)).detect([self.bright])
+        self.assertIn("square", str(raised.exception))
 
     def test_a_model_without_labels_is_refused(self):
         bare = tiny_model(self.root / "bare")

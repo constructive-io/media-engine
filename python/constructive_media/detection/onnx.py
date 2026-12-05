@@ -1,12 +1,15 @@
 """The default detector: transformer detectors through ONNX Runtime (MIT).
 
 It runs any detector exported to ONNX in the DETR family's shape: one image
-tensor in, `logits` and `pred_boxes` out, which is how D-FINE, RT-DETR and
-their relatives are published. The models it knows by name are D-FINE
-(Apache-2.0): real-time on a CPU, with no non-maximum suppression step.
+tensor in, `logits` and `pred_boxes` out, which is how D-FINE, RF-DETR,
+RT-DETR and their relatives are published. The models it knows by name are
+D-FINE and RF-DETR (both Apache-2.0): real-time on a CPU, with no non-maximum
+suppression step.
 
 `CONSTRUCTIVE_MEDIA_MODEL_DETECTION` picks the model: a name from `KNOWN`, or a
-folder holding `model.onnx` and the `config.json` that names its labels.
+folder holding `model.onnx` and the `config.json` that names its labels. A
+folder may also hold the `preprocessor_config.json` its model was published
+with, which says the size of picture it takes.
 
 No weights ship with this repository. A known model is downloaded once into
 the models folder and checked against a pinned hash.
@@ -31,6 +34,12 @@ INPUT_SIZE = 640
 #: The files a model folder holds.
 WEIGHTS = "model.onnx"
 CONFIG = "config.json"
+#: A file a model folder may hold: how its model's pictures are prepared.
+PREPARATION = "preprocessor_config.json"
+
+#: The mean and spread of each colour that some models have taken out of a picture.
+MEAN = (0.485, 0.456, 0.406)
+SPREAD = (0.229, 0.224, 0.225)
 
 _HUB = "https://huggingface.co/onnx-community"
 
@@ -42,6 +51,13 @@ class Known:
     summary: str
     license: str
     files: Mapping[str, Remote]
+    #: The side of the square picture it takes, in pixels.
+    size: int = INPUT_SIZE
+    #: Whether `MEAN` and `SPREAD` are taken out of the picture first.
+    normalized: bool = False
+    #: Its folder in the models folder, when that is not its name: a model
+    #: pinned anew is kept apart from the files fetched for it before.
+    folder: str | None = None
 
 
 KNOWN: dict[str, Known] = {
@@ -50,14 +66,16 @@ KNOWN: dict[str, Known] = {
         license="Apache-2.0",
         files={
             WEIGHTS: Remote(
-                f"{_HUB}/dfine_n_coco-ONNX/resolve/380d2839c327efaf65dd0fe0c2c10ab7fadd5473/onnx/model.onnx",
-                "0f684f409618ee8a822410e754a29caa817d1aa16283ce89cad936d0a48e2f35",
+                f"{_HUB}/dfine-nano-coco-ONNX/resolve/89df95b0e8575ff9879f13351bafe69bbe8e6823/onnx/model.onnx",
+                "f7febe9695cd6f71120abbeb0642d3d6b6c6bcc36f0ba1d79b66d302b5860814",
             ),
             CONFIG: Remote(
-                f"{_HUB}/dfine_n_coco-ONNX/resolve/380d2839c327efaf65dd0fe0c2c10ab7fadd5473/config.json",
-                "a5c7533f3b72be6bb102b93e1b34ca3643af4e0590408a7881543cbb0aa80c4c",
+                f"{_HUB}/dfine-nano-coco-ONNX/resolve/89df95b0e8575ff9879f13351bafe69bbe8e6823/config.json",
+                "5d21f41e25acc8bc5cc5b2da19ceaf8ee1b55ef3ba55b695d897863e74d230e9",
             ),
         },
+        # The export pinned before this one found a third of what the model finds.
+        folder="dfine_n-89df95b",
     ),
     "dfine_s": Known(
         summary="D-FINE small, trained on COCO: finds more, at about half the speed",
@@ -73,7 +91,56 @@ KNOWN: dict[str, Known] = {
             ),
         },
     ),
+    "rfdetr_nano": Known(
+        summary="RF-DETR nano, trained on COCO: finds as much as D-FINE small, a little faster",
+        license="Apache-2.0",
+        files={
+            WEIGHTS: Remote(
+                f"{_HUB}/rfdetr_nano-ONNX/resolve/eae21cee0687a91bcf9fa071605c48d7705d2d91/onnx/model.onnx",
+                "9cbac6b11ce34a03034e4d5a24cfac5f18632fd6761d1311dd640232088d7fee",
+            ),
+            CONFIG: Remote(
+                f"{_HUB}/rfdetr_nano-ONNX/resolve/eae21cee0687a91bcf9fa071605c48d7705d2d91/config.json",
+                "246ba9f59fb646d9c76de7a6b8d0b36babc06f03564bb68c5d46fa01eb21faac",
+            ),
+        },
+        size=384,
+        normalized=True,
+    ),
+    "rfdetr_small": Known(
+        summary="RF-DETR small, trained on COCO: finds more than either D-FINE, at about a third of the speed of the fastest",
+        license="Apache-2.0",
+        files={
+            WEIGHTS: Remote(
+                f"{_HUB}/rfdetr_small-ONNX/resolve/63463b68b200177d1fea7015f11f3cebb0ba4eeb/onnx/model.onnx",
+                "121cc1476a7b69d865ca4bdc2bca59a3239020d227e4c3f35a811bef81aeb7f1",
+            ),
+            CONFIG: Remote(
+                f"{_HUB}/rfdetr_small-ONNX/resolve/63463b68b200177d1fea7015f11f3cebb0ba4eeb/config.json",
+                "246ba9f59fb646d9c76de7a6b8d0b36babc06f03564bb68c5d46fa01eb21faac",
+            ),
+        },
+        size=512,
+        normalized=True,
+    ),
+    "rfdetr_medium": Known(
+        summary="RF-DETR medium, trained on COCO: finds the most, at about a quarter of the speed of the fastest",
+        license="Apache-2.0",
+        files={
+            WEIGHTS: Remote(
+                f"{_HUB}/rfdetr_medium-ONNX/resolve/8553cefdd984bbaeb9d9ca8743d6a6a1c3e29dce/onnx/model.onnx",
+                "768928acf337ac86d069c9d55a929e11e563c1e1d272a3ffc9366248d66b2654",
+            ),
+            CONFIG: Remote(
+                f"{_HUB}/rfdetr_medium-ONNX/resolve/8553cefdd984bbaeb9d9ca8743d6a6a1c3e29dce/config.json",
+                "246ba9f59fb646d9c76de7a6b8d0b36babc06f03564bb68c5d46fa01eb21faac",
+            ),
+        },
+        size=576,
+        normalized=True,
+    ),
 }
+
 
 class OnnxDetector:
     name = "onnx"
@@ -92,12 +159,15 @@ class OnnxDetector:
         self._session: Any = None
         self._input = ""
         self._labels: dict[int, str] = {}
+        self._size = INPUT_SIZE
+        self._normalized = False
 
     def folder(self) -> Path:
         """The folder holding the model's files, downloading a known model if needed."""
         if self.model in KNOWN:
-            folder = self._models_dir / "detection" / self.model
-            for name, remote in KNOWN[self.model].files.items():
+            known = KNOWN[self.model]
+            folder = self._models_dir / "detection" / (known.folder or self.model)
+            for name, remote in known.files.items():
                 fetch(remote, folder / name)
             return folder
         folder = Path(self.model).expanduser()
@@ -113,10 +183,12 @@ class OnnxDetector:
         if self._session is None:
             runtime.available()
             folder = self.folder()
-            labels = json.loads((folder / CONFIG).read_text()).get("id2label")
+            config = json.loads((folder / CONFIG).read_text())
+            labels = config.get("id2label")
             if not labels:
                 raise ModelError(f"{folder / CONFIG} names no labels (it has no id2label)")
             self._labels = {int(index): label for index, label in labels.items()}
+            self._size, self._normalized = self._preparation(folder, config)
             session = runtime.session(folder / WEIGHTS, self.device)
             outputs = {output.name for output in session.get_outputs()}
             if not {"logits", "pred_boxes"} <= outputs:
@@ -128,13 +200,37 @@ class OnnxDetector:
             self._session = session
         return self._session
 
+    def _preparation(self, folder: Path, config: Mapping[str, Any]) -> tuple[int, bool]:
+        """The size of picture the model takes, and whether it is normalized first.
+
+        A known model says both. A folder says them in the file its model was
+        published with, when it holds one; RF-DETR is normalized whatever that
+        file says, because the ones it is published with say it is not.
+        """
+        if self.model in KNOWN:
+            return KNOWN[self.model].size, KNOWN[self.model].normalized
+        size, normalized = INPUT_SIZE, config.get("model_type") == "rf_detr"
+        described = folder / PREPARATION
+        if described.is_file():
+            preparation = json.loads(described.read_text())
+            given = preparation.get("size") or {}
+            side = given.get("height") if isinstance(given, Mapping) else given
+            if side is not None:
+                if not isinstance(side, int) or isinstance(side, bool) or side < 1 or (
+                    isinstance(given, Mapping) and given.get("width") != side
+                ):
+                    raise ModelError(f"{described} names no square size a picture can be made: {given!r}")
+                size = side
+            normalized = normalized or bool(preparation.get("do_normalize"))
+        return size, normalized
+
     def detect(self, images: Sequence[Path], confidence: float = 0.35) -> list[list[Detection]]:
         if not images:
             return []
         session = self._load()
         found: list[list[Detection]] = []
         for path in images:
-            logits, boxes = session.run(["logits", "pred_boxes"], {self._input: _pixels(path)[None]})
+            logits, boxes = session.run(["logits", "pred_boxes"], {self._input: _pixels(path, self._size, self._normalized)[None]})
             found.append(decode(logits[0], boxes[0], self._labels, confidence))
         return found
 
@@ -162,16 +258,20 @@ def decode(logits: Any, boxes: Any, labels: Mapping[int, str], confidence: float
     return found
 
 
-def _pixels(path: Path) -> Any:
+def _pixels(path: Path, size: int = INPUT_SIZE, normalized: bool = False) -> Any:
     """An image file as the `3 x size x size` array the model takes.
 
     The image is stretched to a square, so the box shares the model answers
-    with are already shares of the original frame.
+    with are already shares of the original frame. `normalized` takes `MEAN`
+    out of each colour and divides by `SPREAD`, for a model trained that way.
     """
     import numpy as np
     from PIL import Image
 
     with Image.open(path) as image:
-        square = image.convert("RGB").resize((INPUT_SIZE, INPUT_SIZE), Image.Resampling.BILINEAR)
-    return np.asarray(square, dtype=np.float32).transpose(2, 0, 1) / 255.0
+        square = image.convert("RGB").resize((size, size), Image.Resampling.BILINEAR)
+    pixels = np.asarray(square, dtype=np.float32) / 255.0
+    if normalized:
+        pixels = (pixels - np.array(MEAN, dtype=np.float32)) / np.array(SPREAD, dtype=np.float32)
+    return np.ascontiguousarray(pixels.transpose(2, 0, 1))
 
