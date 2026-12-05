@@ -180,6 +180,51 @@ class Following(unittest.TestCase):
         self.assertIn("followed as it moves", shot.why)
 
 
+@unittest.skipUnless(HAVE_NUMPY, "numpy is needed")
+class FollowedEdges(unittest.TestCase):
+    def test_a_subject_too_small_to_frame_is_the_whole_picture_not_someone_else(self):
+        from constructive_media.shorts import likeness
+        from constructive_media.shorts import shots as shooting
+
+        S = likeness.SUBJECT
+        # Them as a speck at the back; a stranger close up, big enough to frame on.
+        looks = [[seen(0.7, h=0.004, track=S), seen(0.3, h=0.12, track=4)] for _ in range(8)]
+        shot = shooting.plan(looks, 4.0, [(0.0, 2.0)], HD, HD_WINDOW, subject=[S], only="A")[0]
+        self.assertEqual((shot.how, shot.why), ("fit", "A's face too small to frame on"))
+        # Without likeness, the faces are framed as before: the stranger is the only face big enough.
+        plain = shooting.plan(looks, 4.0, [(0.0, 2.0)], HD, HD_WINDOW)[0]
+        self.assertNotEqual(plain.how, "fit")
+
+    def test_out_of_view_is_measured_inside_the_shot(self):
+        from constructive_media.shorts import likeness
+        from constructive_media.shorts import shots as shooting
+
+        S = likeness.SUBJECT
+        # Two looks a second over a shot of 2.25 s: them at 0, gone for the last four looks (0.5 s to its end,
+        # 1.75 s): under AWAY, so still in view, not the whole picture.
+        looks = [[seen(0.5, h=0.2, track=S)]] + [[] for _ in range(4)]
+        pieces = shooting._away(looks, 2.0, [(0.0, 2.25)], {S})
+        self.assertEqual(pieces, [(0.0, 2.25, False)])
+        # Gone for longer than AWAY inside the shot is away.
+        looks = [[seen(0.5, h=0.2, track=S)]] + [[] for _ in range(6)]
+        self.assertEqual(shooting._away(looks, 2.0, [(0.0, 3.25)], {S}), [(0.0, 0.5, False), (0.5, 3.25, True)])
+
+    def test_two_looks_far_apart_are_two_places_each_holding_the_face(self):
+        from constructive_media.shorts.shots import _flowing
+
+        half_w = 0.158
+        path = _flowing([(0.0, 0.3, 0.4, 0.02, 0.04), (0.5, 0.7, 0.4, 0.02, 0.04)], half_w, 0.5)
+        self.assertEqual(len(path), 2)
+        for (_, x, _), face in zip(path, (0.3, 0.7)):
+            self.assertLessEqual(abs(x - face), half_w - 0.02)
+        # A face as wide as the frame that moves a little is followed, not left a sliver outside it.
+        tight = _flowing([(0.0, 0.4, 0.4, 0.15, 0.04), (0.5, 0.409, 0.4, 0.15, 0.04)], half_w, 0.5)
+        self.assertEqual([round(x, 3) for _, x, _ in tight], [0.4, 0.409])
+        # Someone sitting still is a still frame, the hand's tremor smoothed out.
+        still = _flowing([(k * 0.5, 0.5 + (0.004 if k % 2 else 0.0), 0.4, 0.02, 0.04) for k in range(6)], half_w, 0.5)
+        self.assertEqual(len(still), 1)
+
+
 def make_panel(path, seconds=4.0):
     """A plain grey recording with a steady tone: the stand-in finder below sees the people in it."""
     from constructive_media import ffmpeg
