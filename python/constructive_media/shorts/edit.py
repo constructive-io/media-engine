@@ -1186,9 +1186,14 @@ def _heard(source: Path, words: Any, transcribe: bool, transcriber: Any, setting
 def render(script: str | Path, target: str | Path, *, video: str | Path | None = None, finder: Any = None,
            font: str | Path | None = None, captions: bool = True, settings: Settings | None = None,
            progress: Callable[[str], None] | None = None, words: Any = None, transcribe: bool = False,
-           transcriber: Any = None, shoot: Any = None, again: bool = False) -> dict[str, Any]:
+           transcriber: Any = None, shoot: Any = None, again: bool = False, encoder: str | None = None,
+           hardware: bool = False) -> dict[str, Any]:
     """Make the short a script describes into `target`, and say what was made. `font` and `captions=False`
     win over the script's `[captions]`.
+
+    `encoder` is the video encoder (`ENCODERS`; `auto` for the first this machine's ffmpeg has, libx264 by default);
+    with `hardware`, the recordings are also read through the machine's video decoder (ffmpeg's `-hwaccel auto`). A
+    hardware encoder or decoder that fails is not a failed short: it is made again in software, and a note says so.
 
     A script cut from a take (`[source take:NAME]`) is made from its cameras and microphones (`shoot`): each line
     cut from the camera it is seen through and the recording it is heard through, each at the line's take time
@@ -1488,11 +1493,23 @@ def render(script: str | Path, target: str | Path, *, video: str | Path | None =
         script.write_text(";".join(graph), encoding="utf-8")
         # Made beside the target and moved into place when whole: a failed render leaves the last one be.
         part = target.with_name(f".{target.stem}.part{target.suffix}")
+        encoding = encoder_of(encoder)
         try:
-            ffmpeg.run(ffmpeg.FFMPEG, "-hide_banner", "-loglevel", "error", "-y", *inputs,
-                       *_graph_file(script), "-map", "[out]", *audio,
-                       "-c:v", "libx264", "-preset", "fast", "-crf", "20", "-pix_fmt", "yuv420p",
-                       "-t", f"{span:.3f}", "-movflags", "+faststart", part)
+            def encode(how: str, read_by: bool) -> None:
+                ffmpeg.run(ffmpeg.FFMPEG, "-hide_banner", "-loglevel", "error", "-y",
+                           *(_decoded(inputs) if read_by else inputs),
+                           *_graph_file(script), "-map", "[out]", *audio, *ENCODERS[how][0], "-pix_fmt", "yuv420p",
+                           "-t", f"{span:.3f}", "-movflags", "+faststart", part)
+            try:
+                encode(encoding, hardware)
+            except ffmpeg.FfmpegError as error:
+                if encoding == ENCODER and not hardware:
+                    raise
+                notes.append(f"made in software (libx264, read without the video decoder): {encoding}"
+                             f"{' read by the video decoder' if hardware else ''} failed "
+                             f"({str(error).strip().splitlines()[-1][:160] if str(error).strip() else 'no reason given'})")
+                encoding = ENCODER
+                encode(ENCODER, False)
             written = ffmpeg.probe(part)
             if written is None or written.medium != "video":
                 raise EditError(f"{target} was not written as a video")
@@ -1505,7 +1522,7 @@ def render(script: str | Path, target: str | Path, *, video: str | Path | None =
             "timed_by": made["timed_by"], "names": len(made["names"]), "overlays": len(made["overlays"]),
             "looks": made["looks"],
             "joins": [c["join"] for c in clips[1:]], "keys": len(keys), "framed": framed, "notes": notes,
-            "graded": graded_told, "settled": settled_told,
+            "graded": graded_told, "settled": settled_told, "encoder": encoding,
             "captioned": [{"line": c["line"], "style": c["caption"]} for c in clips if c.get("caption")],
             "unsaid": [{"line": c["line"], "words": unsaid(c)} for c in clips if unsaid(c)]}
     if dubbed_told:
@@ -2234,6 +2251,49 @@ def _n(value: float) -> str:
     return f"{round(value, 2):g}"
 
 
+# ------------------------------------------------------------------------------------------- encoding
+
+#: The encoder a short is made with unless another is named: software, the same on every machine.
+ENCODER = "libx264"
+#: The video encoders a short may be made with, and ffmpeg's arguments for each: for a short, and for its small copy.
+#: The hardware ones leave the processor to the filters that frame and caption a short.
+ENCODERS = {
+    "libx264": (["-c:v", "libx264", "-preset", "fast", "-crf", "20"],
+                ["-c:v", "libx264", "-preset", "fast", "-crf", "26"]),
+    "h264_videotoolbox": (["-c:v", "h264_videotoolbox", "-q:v", "65", "-allow_sw", "1"],
+                          ["-c:v", "h264_videotoolbox", "-q:v", "50", "-allow_sw", "1"]),
+}
+
+
+def encoder_of(named: str | None) -> str:
+    """The encoder `named` (`ENCODERS`): `auto` is the first of them this machine's ffmpeg has, hardware first;
+    none is libx264."""
+    if not named:
+        return ENCODER
+    if named == "auto":
+        return next((n for n in ffmpeg.h264_candidates() if n in ENCODERS), ENCODER)
+    if named not in ENCODERS:
+        raise EditError(f"a short is encoded with {' or '.join(ENCODERS)} (or auto), not {named}")
+    if named != ENCODER and named not in ffmpeg.encoders():
+        raise EditError(f"this machine's ffmpeg has no {named}; auto picks one it has")
+    return named
+
+
+def _decoded(inputs: Sequence[Any]) -> list[Any]:
+    """ffmpeg's inputs, each recording read through the machine's video decoder (`-hwaccel auto`): a picture it
+    cannot decode is read in software, as before."""
+    out: list[Any] = []
+    for k, item in enumerate(inputs):
+        if item == "-i" and k + 1 < len(inputs) and str(inputs[k + 1]).lower().endswith(VIDEO_FILES):
+            out += ["-hwaccel", "auto"]
+        out.append(item)
+    return out
+
+
+#: The recordings read through the video decoder with `hardware`: pictures, not sound or captions.
+VIDEO_FILES = (".mp4", ".mov", ".m4v", ".mkv", ".mts", ".mxf", ".avi", ".webm")
+
+
 # ------------------------------------------------------------------------------------------- a small copy
 
 #: How wide the small copy of a short is, to send to a phone.
@@ -2246,15 +2306,23 @@ def preview_of(video: str | Path) -> Path:
     return video.with_name(f"{video.stem}.small.mp4")
 
 
-def preview(video: str | Path, *, width: int = PREVIEW_WIDTH) -> Path:
-    """A small copy of a short beside it, `width` wide (`preview_of`): quick to send and to look at."""
+def preview(video: str | Path, *, width: int = PREVIEW_WIDTH, encoder: str | None = None) -> Path:
+    """A small copy of a short beside it, `width` wide (`preview_of`): quick to send and to look at. `encoder` is as
+    `render` takes it; one that fails gives way to libx264."""
     video = Path(video).expanduser()
     target = preview_of(video)
     part = target.with_name(f".{target.stem}.part.mp4")
+    encoding = encoder_of(encoder)
     try:
-        ffmpeg.run(ffmpeg.FFMPEG, "-hide_banner", "-loglevel", "error", "-y", "-i", video,
-                   "-vf", f"scale={width}:-2", "-c:v", "libx264", "-preset", "fast", "-crf", "26",
-                   "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "96k", "-movflags", "+faststart", part)
+        for how in dict.fromkeys((encoding, ENCODER)):
+            try:
+                ffmpeg.run(ffmpeg.FFMPEG, "-hide_banner", "-loglevel", "error", "-y", "-i", video,
+                           "-vf", f"scale={width}:-2", *ENCODERS[how][1],
+                           "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "96k", "-movflags", "+faststart", part)
+                break
+            except ffmpeg.FfmpegError:
+                if how == ENCODER:
+                    raise
         part.replace(target)
     finally:
         part.unlink(missing_ok=True)

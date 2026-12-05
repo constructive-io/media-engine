@@ -21,11 +21,13 @@ def register(commands: argparse._SubParsersAction) -> None:
     )
     command.add_argument("video", help="the recording to cut from; `take:NAME`, a take's cameras and microphones "
                          "(as `media takes` lists them); `render`, to make a short from its script; `frame`, to "
-                         "write a short's framing into its script, shot by shot; or `sentences`, to print the "
-                         "numbered sentences an editor chooses from")
+                         "write a short's framing into its script, shot by shot; `sentences`, to print the "
+                         "numbered sentences an editor chooses from; or `run`, to make many cuts unattended from a "
+                         "plan (PLAN.toml)")
     command.add_argument("folder", help="where the shorts, shorts.json and index.md go; with `render`, a short's "
                          ".conv, or a folder of them; with `frame`, a short's .conv; with `sentences`, the "
-                         "recording or `take:NAME`")
+                         "recording or `take:NAME`; with `run`, the plan (.toml), then where its cuts go (default: "
+                         "the plan's `folder`, else beside it)")
     command.add_argument("more", nargs="*", metavar="target", help="with `render`: the video to write, as in "
                          "`media shorts render short-01.conv short-01.mp4`; or more scripts and folders, each made "
                          "beside its script (short-01.conv makes short-01.mp4)")
@@ -86,6 +88,15 @@ def register(commands: argparse._SubParsersAction) -> None:
     command.add_argument("--spans", metavar="NUMBERS", help="the shorts, chosen by number from `media shorts "
                          "sentences` (with the same --from and --to) in place of asking a model: `12-15,3-4; 40-48` "
                          "is two shorts, the first opening on sentences 12 to 15 and cut to 3 to 4")
+    command.add_argument("--encoder", metavar="NAME", help="with `render`: the video encoder, libx264 (the default), "
+                         "h264_videotoolbox, or auto (the machine's hardware encoder when its ffmpeg has one)")
+    command.add_argument("--hardware", action="store_true", help="with `render`: read the recordings through the "
+                         "machine's video decoder too (ffmpeg's -hwaccel auto); either falls back to software")
+    command.add_argument("--workers", type=int, metavar="N", help="with `run`: how many cuts are made at once, in "
+                         "place of the plan's")
+    command.add_argument("--dry-run", dest="dry", action="store_true", help="with `run`: print the first cuts the "
+                         "plan would sample (--count of them) and make nothing")
+    command.add_argument("--one", metavar="ID", help=argparse.SUPPRESS)
     command.add_argument("--json", action="store_true", help="print the whole report as JSON")
     command.set_defaults(run=run_shorts)
 
@@ -99,6 +110,8 @@ def run_shorts(arguments: argparse.Namespace) -> int | None:
         return run_frame(arguments)
     if arguments.video == "sentences":
         return run_sentences(arguments)
+    if arguments.video == "run":
+        return run_plan(arguments)
     if arguments.more:
         raise shorts.ShortsError("media shorts takes a recording and a folder; to make a short from its script, "
                                  "`media shorts render SHORT.conv OUT.mp4`")
@@ -166,6 +179,41 @@ def _editor(arguments: argparse.Namespace) -> Any:
         return None
     print(f"editing with {found.model} {editor.where(found)} (--no-model to pick by counting)", file=sys.stderr)
     return found
+
+
+def run_plan(arguments: argparse.Namespace) -> int:
+    """`media shorts run PLAN.toml [FOLDER]`: many cuts made unattended from a plan, until its budget is spent or a
+    STOP file is made in its folder (`shorts.run`)."""
+    from ..shorts import run
+
+    if len(arguments.more) > 1:
+        raise run.RunError("media shorts run takes a plan, and where its cuts go: `media shorts run plan.toml out/`")
+    folder = arguments.more[0] if arguments.more else None
+    if arguments.one:
+        told = run.one(run.load(arguments.folder, folder), arguments.one)
+        return 0 if told.get("status") == "done" else 1
+    if arguments.dry:
+        jobs = run.dry(arguments.folder, folder, count=arguments.count)
+        if arguments.json:
+            print(json.dumps(jobs, indent=2, ensure_ascii=False))
+            return 0
+        for job in jobs:
+            vary = job["vary"]
+            where = f" {_clock(job['start'])}-{_clock(job['end'])}" if "start" in job else f" to {Path(job['music']).name}" \
+                if "music" in job else ""
+            print(f"{job['id']} {job['kind']} {job['source']}{where}: {vary['aspect']}, {vary['shortest']:g}-"
+                  f"{vary['longest']:g} s" + (f", look {Path(vary['look']).name}" if vary.get("look") else "")
+                  + ("" if vary.get("model") else ", counted") + ("" if vary.get("opening") else ", no opening")
+                  + (f", {vary['frame']}" if vary.get("frame") else "")
+                  + (f", widen {vary['widen']:g}" if job["kind"] == "take" and vary.get("widen") is not None else ""))
+        return 0
+    told = run.run(arguments.folder, folder, workers=arguments.workers,
+                   say=lambda line: print(line, file=sys.stderr, flush=True))
+    if arguments.json:
+        print(json.dumps(told, indent=2, ensure_ascii=False))
+    else:
+        print(f"{told['made']} cuts made ({told['why']}); {told['page']} shows them, best first")
+    return 0
 
 
 def run_sentences(arguments: argparse.Namespace) -> int:
@@ -374,9 +422,10 @@ def _render(script: Path, target: Path, arguments: argparse.Namespace, edit: Any
     try:
         told = edit.render(script, target, video=arguments.recording, font=arguments.font,
                            captions=arguments.captions, words=arguments.words, transcribe=arguments.transcribe,
-                           again=arguments.again, progress=lambda line: print(line, file=sys.stderr))
+                           again=arguments.again, progress=lambda line: print(line, file=sys.stderr),
+                           encoder=arguments.encoder, hardware=arguments.hardware)
         if arguments.preview:
-            told["preview"] = str(edit.preview(told["output"]))
+            told["preview"] = str(edit.preview(told["output"], encoder=arguments.encoder))
     except edit.EditError as error:
         raise ShortsError(str(error)) from None
     shown = screen_notes(script, video=arguments.recording) if arguments.screen is not False else []

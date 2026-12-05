@@ -169,7 +169,7 @@ def characters(lines: Sequence[dict[str, Any]], shoot: Shoot) -> dict[str, dict[
             continue
         persona = re.sub(r"[^a-z0-9]+", "-", line["who"].casefold()).strip("-") or "speaker"
         found = {"persona": persona, "who": line["who"]}
-        worn = [r for r in shoot.recordings if r.sound and any(
+        worn = [r for r in shoot.recordings if r.sound and r.here and any(
             re.sub(r"[^a-z0-9]+", "-", w.casefold()).strip("-") == persona for w in r.wearer)]
         if len(worn) == 1:
             found["mic"] = worn[0].shown
@@ -580,7 +580,7 @@ def make(take: str, folder: str | Path, *, script_file: str | Path | None = None
          said: Callable[[Recording], Sequence[dict[str, Any]] | None] = segments, editor: Any = None,
          spans: str | None = None, start: float | None = None, end: float | None = None,
          widen: float = WIDEN, opening: bool = True, look: str | Path | None = None,
-         grade: bool = True) -> dict[str, Any]:
+         grade: bool = True, render: bool = True) -> dict[str, Any]:
     """Make `count` shorts from take `take` into `folder`, and say what was made: picked from what was said, once
     (`transcript`, kept as script.conv), each line seen through the camera that shows it best and heard through its
     speaker's microphone. `shoot` is the take, read from the engine's database unless given; `said` gives each
@@ -589,7 +589,8 @@ def make(take: str, folder: str | Path, *, script_file: str | Path | None = None
     the opening pass. A take's slides are not read for the editor: which camera shows them is not known.
     `widen` is how long someone talking alone is held on the tight camera before a cut to the wide (`widened`; 0 for
     never). `look` and `grade` are as `shorts.make` takes them: a camera shot flat is written with `[grade log]`,
-    or with `[grade log camera:LABEL]` when others of the take's are not."""
+    or with `[grade log camera:LABEL]` when others of the take's are not. Without `render`, each short's script is
+    written and no video is made."""
     from . import (ASPECTS, ShortsError, _finder, _index, _overlapping, _shown_size, _spans_told, checked_titles,
                    graded_marks, off_record, sentences, within)
     from . import edit, editor as editing
@@ -684,16 +685,19 @@ def make(take: str, folder: str | Path, *, script_file: str | Path | None = None
                         aspect=aspect, size=size, loud=loud, captions=captions, note=note, font=font, marks=marks,
                         look=look, notes=graded)
         target = out / f"{name}.mp4"
-        try:
-            told = edit.render(written, target, finder=finder, captions=captions, settings=settings, shoot=shot)
-        except edit.EditError as error:
-            raise ShortsError(f"{written.name}: {error}") from None
         still = out / f"{name}.jpg"
-        ffmpeg.run(ffmpeg.FFMPEG, "-hide_banner", "-loglevel", "error", "-y", "-ss",
-                   f"{min(1.0, (chosen['end'] - chosen['start']) / 2):.3f}", "-i", target, "-frames:v", "1", "-q:v", "3",
-                   still)
+        told = {"notes": [], "heard": []}
+        if render:
+            try:
+                told = edit.render(written, target, finder=finder, captions=captions, settings=settings, shoot=shot)
+            except edit.EditError as error:
+                raise ShortsError(f"{written.name}: {error}") from None
+            ffmpeg.run(ffmpeg.FFMPEG, "-hide_banner", "-loglevel", "error", "-y", "-ss",
+                       f"{min(1.0, (chosen['end'] - chosen['start']) / 2):.3f}", "-i", target, "-frames:v", "1",
+                       "-q:v", "3", still)
         cameras = sorted({c for c, _ in seen})
-        made.append({"file": str(target), "still": str(still), "title": chosen["title"], "start": chosen["start"],
+        made.append({"file": str(target) if render else None, "still": str(still) if render else None,
+                     "title": chosen["title"], "start": chosen["start"],
                      "end": chosen["end"], "seconds": chosen.get("seconds", round(chosen["end"] - chosen["start"], 2)),
                      **_spans_told(chosen),
                      "score": chosen["score"], "why": chosen["why"], "speakers": chosen["speakers"],

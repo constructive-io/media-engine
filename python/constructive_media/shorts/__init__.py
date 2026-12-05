@@ -465,7 +465,7 @@ def make(
     loud: float = LOUD, finder: Any = None, speaker: bool = True, settings: Settings | None = None,
     progress: Callable[[str], None] | None = None, words: Any = None, editor: Any = None,
     spans: str | None = None, start: float | None = None, end: float | None = None, opening: bool = True,
-    look: str | Path | None = None, grade: bool = True, again: bool = False,
+    look: str | Path | None = None, grade: bool = True, again: bool = False, render: bool = True,
 ) -> dict[str, Any]:
     """Make `count` shorts from `video` into `folder`, and say what was made. With `speaker`, following
     whoever is talking (`constructive_media.reframe`) is one of the framings tried. `words` are the recording's
@@ -481,7 +481,8 @@ def make(
 
     Each short's title names only what is said in it (`titles`). With `grade`, a recording shot flat in a log profile
     (`flat`) is written with `[grade log]`; `look` is a look file each short's script uses (`[look FILE]`). A
-    recording heard before is not heard again for its script (`transcription.hearings`), unless `again`."""
+    recording heard before is not heard again for its script (`transcription.hearings`), unless `again`. Without
+    `render`, each short's script is written and no video is made: `media shorts render` makes it later."""
     source, out = Path(video).expanduser(), Path(folder).expanduser()
     if not source.is_file():
         raise ShortsError(f"{source}: no such video")
@@ -545,7 +546,8 @@ def make(
             written = edit.write(out / f"{name}.conv", video=source, chosen=chosen, characters=characters,
                                  aspect=aspect, size=size, loud=loud, captions=captions, framing=framing, note=note,
                                  font=font, marks=marks, look=look, notes=graded)
-            edit.render(written, target, finder=finder, captions=captions, settings=settings)
+            if render:
+                edit.render(written, target, finder=finder, captions=captions, settings=settings)
             crop = {"how": f"from its script, {len(chosen['spans'])} spans cut together", "grades": []}
         elif planned is not None:
             # Shot by shot: the script says each shot's framing, and the short is made from the script.
@@ -557,7 +559,8 @@ def make(
                                  font=font, shots=planned, picture=(width, height),
                                  window=edit._window(width, height, size), heard=_words_beside(source),
                                  marks=marks, look=look, notes=graded)
-            edit.render(written, target, finder=finder, captions=captions, settings=settings)
+            if render:
+                edit.render(written, target, finder=finder, captions=captions, settings=settings)
             crop = {"how": f"shot by shot ({shots.told(planned, chosen['start'])})", "grades": [],
                     "shots": [s.told() for s in planned]}
         else:
@@ -566,7 +569,9 @@ def make(
             written = edit.write(out / f"{name}.conv", video=source, chosen=chosen, characters=characters,
                                  aspect=aspect, size=size, loud=loud, captions=captions, framing=crop["framing"],
                                  note=note, font=font, marks=marks, look=look, notes=graded)
-            if marks or look is not None:
+            if not render:
+                pass
+            elif marks or look is not None:
                 # Graded, or in a look: made from its script, as the script says.
                 edit.render(written, target, finder=finder, captions=captions, settings=settings)
             else:
@@ -574,9 +579,11 @@ def make(
                     overlay = _captions(chosen, size, Path(work), font) if captions else None
                     _cut(source, target, chosen, crop, size, overlay, loud)
         still = out / f"{name}.jpg"
-        ffmpeg.run(ffmpeg.FFMPEG, "-hide_banner", "-loglevel", "error", "-y", "-ss", f"{min(1.0, (chosen['end'] - chosen['start']) / 2):.3f}", "-i", target,
-                   "-frames:v", "1", "-q:v", "3", still)
-        made.append({"file": str(target), "still": str(still), "title": chosen["title"], "start": chosen["start"],
+        if render:
+            ffmpeg.run(ffmpeg.FFMPEG, "-hide_banner", "-loglevel", "error", "-y", "-ss",
+                       f"{min(1.0, (chosen['end'] - chosen['start']) / 2):.3f}", "-i", target,
+                       "-frames:v", "1", "-q:v", "3", still)
+        made.append({"file": str(target) if render else None, "still": str(still) if render else None, "title": chosen["title"], "start": chosen["start"],
                      "end": chosen["end"], "seconds": chosen.get("seconds", round(chosen["end"] - chosen["start"], 2)),
                      "score": chosen["score"], "why": chosen["why"], "speakers": chosen["speakers"],
                      "framed": crop["how"], "framings": crop["grades"], "shots": crop.get("shots", []),
@@ -1256,7 +1263,7 @@ def _index(told: dict[str, Any]) -> str:
     for number, short in enumerate(told["shorts"], start=1):
         spans = short.get("spans") or [short]
         out += [f"## {number}. {short['title']}", "",
-                f"- **File:** `{Path(short['file']).name}` ({short['seconds']:.0f} s, from "
+                f"- **File:** `{Path(short['file'] or short['script']).name}` ({short['seconds']:.0f} s, from "
                 + ", cut to ".join(f"{minutes(s['start'])} to {minutes(s['end'])}" for s in spans) + ")"
                 + (f"; chosen by {short['by']}" if short.get("by") else ""),
                 f"- **Why:** {'; '.join(short['why'])}",

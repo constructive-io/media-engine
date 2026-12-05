@@ -953,6 +953,7 @@ media shorts talk.mp4 out/ --count 3                 # 9:16 for TikTok, Reels, S
 media shorts talk.mp4 out/ --aspect original --longest 90
 media shorts take:panel-01 out/ --from 180 --to 340   # only that stretch, in take time
 media shorts sentences take:panel-01 --from 180 --to 340   # the numbered sentences, to edit yourself
+media shorts run plan.toml                            # many cuts, unattended, until its budget is spent
 ```
 
 - **Edited by a local model, when one is set:** with the text slot set
@@ -1022,6 +1023,23 @@ media shorts sentences take:panel-01 --from 180 --to 340   # the numbered senten
   from: write `zoom:1`/`offset:0/0` (or the line's own framing) on it.
 - **The render's line names the grade** (`grade log`, `no grade`): a short of
   log footage that says `no grade` is missing its `[grade]` or its look.
+- **Many cuts, unattended (`media shorts run PLAN.toml`):** a plan (TOML, written
+  by hand) names the sources (`file` with its `script`/`words`, `take`, or `convs`:
+  a folder of scripts someone else wrote), `[[reel]]`s (a scout's folder or
+  footage, and music), the variations to draw from (`[vary]`: `aspect`, `seconds`,
+  `look`, `captions`, `widen`, `opening`, `grade`, `model`, `frame`), a `seed` and a
+  `[budget]` (`hours`, `outputs`, `disk_gb`, `free_gb`). The editor's questions take
+  the `[run] lock` folder per cut (as `until mkdir LOCK; …; rmdir LOCK` does), never
+  for the run; `workers` cuts are made at once, each in its own process, as a
+  small copy and its script (`keep_full` for the full size). It goes on where it
+  left off, skips a pick that overlaps an earlier one (`overlap`), starts a new
+  round with a new seed when the sources are picked over, stops at its budget or
+  when `touch FOLDER/STOP`, and never reads a file kept only in the cloud.
+  `index.html`/`index.md` there rank the cuts (3 stills, length, source, the
+  editor's reasons and 1–10 rating, the warnings); `--dry-run --count 20` shows
+  what it would draw. `[run] encoder = "auto"` and `hardware = true` (also
+  `media shorts render --encoder auto --hardware`) encode and decode on the
+  machine's video hardware, falling back to software.
 - **Read `index.md`** in the folder: each short's title, times and why it was
   picked. Watch a short before calling it good: counting finds lively stretches,
   not always the best ones.
