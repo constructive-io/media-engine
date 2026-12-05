@@ -169,6 +169,21 @@ class Sampling(unittest.TestCase):
         drawn = [run.window(rng, [(0.0, 600.0)], 120.0, [(0.0, 300.0)]) for _ in range(200)]
         self.assertGreater(sum(1 for a, _ in drawn if a >= 300) / len(drawn), 0.8)
 
+    def test_what_earlier_cuts_used_is_hidden_and_a_span_is_split_around_it(self):
+        from constructive_media.shorts import run
+
+        with tempfile.TemporaryDirectory() as folder:
+            script_in(folder)
+            (Path(folder) / "talk.mp4").write_bytes(b"x")
+            said = run.Said(run.load(plan_in(folder)).sources[0], local_only=False)
+            lines, heard = said.within(0, 66)
+            taken = [(14.2, 22.0)]                                    # "So we turned half of them off..."
+            left, _ = said.untaken(lines, heard, taken)
+            self.assertNotIn("So we turned half of them off in one weekend.", [l["text"] for l in left])
+            whole = {"start": 6.2, "end": 40.0}
+            self.assertEqual(said.numbers(whole, 0, 66), "1-3")        # the off-the-record line is never numbered
+            self.assertEqual(said.numbers(whole, 0, 66, taken), "1-1,3-3")
+
     def test_how_much_two_picks_share(self):
         from constructive_media.shorts import run
 

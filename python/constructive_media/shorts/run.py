@@ -458,8 +458,10 @@ class Said:
 
         return within(self.lines, self.heard, start, end)
 
-    def numbers(self, pick: dict[str, Any], start: float, end: float) -> str:
-        """A pick as the sentence numbers `--spans` takes, read in the same stretch: `12-15,3-4`."""
+    def numbers(self, pick: dict[str, Any], start: float, end: float,
+                taken: Sequence[tuple[float, float]] = ()) -> str:
+        """A pick as the sentence numbers `--spans` takes, read in the same stretch: `12-15,3-4`. Sentences in
+        `taken` (hidden from the editor) are left out, a span split where they were: `12-13,15-15`."""
         from . import sentences
         from .editor import numbered
 
@@ -467,10 +469,26 @@ class Said:
         shown = numbered(sentences(lines, heard), self.secret)
         out = []
         for a, b in _spans(pick):
-            inside = [s["n"] for s in shown if s["start"] >= a - 0.06 and s["end"] <= b + 0.06]
-            if inside:
-                out.append(f"{min(inside)}-{max(inside)}")
+            inside = [s["n"] for s in shown if s["start"] >= a - 0.06 and s["end"] <= b + 0.06
+                      and not any(s["start"] < y and x < s["end"] for x, y in taken)]
+            run: list[int] = []
+            for n in inside + [None]:  # type: ignore[list-item]
+                if run and (n is None or n != run[-1] + 1):
+                    out.append(f"{run[0]}-{run[-1]}")
+                    run = []
+                if n is not None:
+                    run.append(n)
         return ",".join(out)
+
+    def untaken(self, lines: list[dict[str, Any]], heard: Any, taken: Sequence[tuple[float, float]]
+                ) -> tuple[list[dict[str, Any]], Any]:
+        """A stretch's lines and words with what earlier cuts of this round used taken out, so the editor is shown
+        only what is left."""
+        if not taken:
+            return lines, heard
+        free = lambda a, b: not any(a < y and x < b for x, y in taken)  # noqa: E731
+        return ([line for line in lines if free(line["start"], line["end"])],
+                [w for w in heard if free(w["start"], w["end"])] if heard is not None else None)
 
 
 def _on_disk(paths: Sequence[Path]) -> list[Path]:
@@ -685,6 +703,13 @@ class Runner:
             return {**job, "status": "skipped", "why": "source left out"}
         vary = job["vary"]
         lines, heard = said.within(job["start"], job["end"])
+        # What earlier cuts of this round used is not shown again: the editor finds the next best, not the same.
+        taken = [tuple(s) for j in self.state.jobs.values() if j.get("source") == job["source"] and j.get("pick")
+                 and j.get("epoch") == job["epoch"] and j["status"] not in ("duplicate", "skipped")
+                 for s in j["pick"]["spans"]]
+        lines, heard = said.untaken(lines, heard, taken)
+        if not lines:
+            return {**job, "status": "duplicate", "why": "everything in its stretch is used already"}
         asks = self.by is not None and bool(vary.get("model") or self.plan.judge)
         with self.lock(f"{job['id']} ({source.name})", self.stop) if asks else _nothing() as held:
             if not held:
@@ -701,7 +726,7 @@ class Runner:
             return {**job, "status": "skipped", "why": "; ".join(how.get("notes") or []) or "nothing to pick"}
         chosen = picks[0]
         return {**job, "status": "picked", "asked_s": round(asked_s, 1), "judge": judge, "pick": {
-            "spans": _spans(chosen), "numbers": said.numbers(chosen, job["start"], job["end"]),
+            "spans": _spans(chosen), "numbers": said.numbers(chosen, job["start"], job["end"], taken),
             "title": chosen.get("title") or _title(chosen["lines"][0]["text"]),
             "seconds": round(sum(b - a for a, b in _spans(chosen)), 1), "why": chosen.get("why") or [],
             "edited": chosen.get("told") or [], "picked_by": how.get("picked_by"), "notes": how.get("notes") or [],
