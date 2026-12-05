@@ -165,6 +165,22 @@ class Framed(unittest.TestCase):
         self.assertLess(float(found[2]), 0)                                        # then the shot, on the left
         self.assertAlmostEqual(float(found[3]), 0.15, delta=0.09)
 
+    def test_a_line_of_another_recording_is_framed_on_its_own_picture(self):
+        from constructive_media import ffmpeg
+        from constructive_media.shorts import framing
+
+        # A second recording, all purple with no cut: its face is on the right, where the first's is on the left.
+        ffmpeg.run(ffmpeg.FFMPEG, "-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i",
+                   "color=c=0xaa28aa:s=640x360:r=25:d=4", "-c:v", "libx264", "-preset", "ultrafast", "-crf", "12",
+                   self.root / "other.mp4")
+        self.script.write_text("@characters\nA: { persona: a }\n---\n[source talk.mp4]\n[output 9:16]\n"
+                               "A[start:1, end:2.5]: one two\n[cut]\n[source other.mp4]\nA[start:1, end:2.5]: more words\n",
+                               encoding="utf-8")
+        framing.frame(self.script, finder=ByColour())
+        first, second = [l for l in self.script.read_text(encoding="utf-8").splitlines() if l.startswith("A[")]
+        self.assertIn("offset:-", first)                                            # green: on the left
+        self.assertIn("offset:0.88/0", second)                                      # its own picture: on the right
+
     def test_the_command(self):
         import contextlib
         import io
@@ -178,6 +194,70 @@ class Framed(unittest.TestCase):
             cli.main(["shorts", "frame", str(self.script), str(self.root / "framed.conv")])
         self.assertIn("line 12: left as framed by hand", out.getvalue())
         self.assertTrue((self.root / "framed.conv").is_file())
+
+
+@unittest.skipUnless(HAVE_FFMPEG and HAVE_PIL and HAVE_NUMPY, "ffmpeg, Pillow and numpy are needed")
+class TakeFramed(unittest.TestCase):
+    """A short cut from a take: two cameras that each cut at their own 3 s and 6 s (`make_cuts`), the second placed
+    2 s into the take, and a microphone worn by the host."""
+
+    def setUp(self):
+        from constructive_media import ffmpeg
+        from constructive_media.shorts.shoot import Recording, Shoot
+
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name)
+        make_cuts(self.root / "cam1.mp4")
+        make_cuts(self.root / "cam2.mp4")
+        ffmpeg.run(ffmpeg.FFMPEG, "-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i",
+                   "sine=frequency=440:sample_rate=48000:duration=11", "-c:a", "pcm_s16le", self.root / "lav1.wav")
+        # The host's words, in the microphone's own time (it started 1 s before the take).
+        said = [("one", 4.1, 4.5), ("two", 4.6, 5.0), ("three", 6.3, 6.6), ("four", 6.7, 7.1)]
+        words = {"LAV1": [{"text": t, "start": a + 1, "end": b + 1} for t, a, b in said]}
+        self.take = Shoot("panel-01", [
+            Recording("CAM1", self.root / "cam1.mp4", 0.0, 8.0, picture=True, sound=True, primary=True),
+            Recording("CAM2", self.root / "cam2.mp4", 2.0, 8.0, picture=True, sound=True),
+            Recording("LAV1", self.root / "lav1.wav", -1.0, 11.0, sound=True, role="lav", wearer=("Jo Host", "jo-host")),
+        ], words=lambda r: words.get(r.label))
+        self.script = self.root / "short.conv"
+        self.script.write_text(
+            "@characters\nHOST: { persona: jo-host, mic: LAV1 }\n---\n[source take:panel-01]\n[output 9:16]\n"
+            "[frame follow:faces]\n"
+            "HOST[start:4, end:7.5, camera:CAM2, sound:LAV1]: one two three four\n[cut]\n"
+            "HOST[start:4, end:5.2, camera:CAM1, zoom:1.4]: one two\n", encoding="utf-8")
+
+    def test_each_line_is_framed_through_its_camera_in_its_own_time(self):
+        from constructive_media.conv import parse
+        from constructive_media.shorts import framing
+
+        told = framing.frame(self.script, finder=ByColour(), shoot=self.take)
+        text = self.script.read_text(encoding="utf-8")
+        lines = [l for l in text.splitlines() if l.startswith("HOST[")]
+        self.assertEqual(len(lines), 3, text)
+        first, second, by_hand = lines
+        # CAM2 cuts at its own 3 s, take time 5: between "two" and "three", not at take time 3 or 6.
+        cut = float(re.search(r"end:([\d.]+)", first)[1])
+        self.assertAlmostEqual(cut, 5.0, delta=0.09)
+        self.assertTrue(first.startswith("HOST[start:4.00, end:"), first)
+        self.assertTrue(first.endswith("]: one two"), first)
+        self.assertTrue(second.endswith("]: three four"), second)
+        for part in (first, second):
+            self.assertIn("camera:CAM2, sound:LAV1", part)                          # each part keeps them
+        self.assertIn("offset:-", first)                                            # green: the face on the left
+        self.assertIn("offset:0.88/0", second)                                      # purple: on the right
+        self.assertEqual(by_hand, "HOST[start:4, end:5.2, camera:CAM1, zoom:1.4]: one two")
+        self.assertRegex(text, r"# shot 1 of 2 \(4\.00-5\.0\d\)")                    # told in take time
+        self.assertEqual({t["line"]: t["what"] for t in told["lines"]}[9], "left as framed by hand")
+        parse(text)
+        # With --all, the line framed by hand is framed too: through CAM1, which does not cut in it.
+        framing.frame(self.root / "short.before.conv", self.root / "framed.conv", every=True, finder=ByColour(),
+                      shoot=self.take)
+        framed = [l for l in (self.root / "framed.conv").read_text(encoding="utf-8").splitlines()
+                  if l.startswith("HOST[")]
+        self.assertEqual(len(framed), 3)
+        self.assertIn("camera:CAM1", framed[-1])
+        self.assertNotIn("zoom:1.4", framed[-1])
 
 
 if __name__ == "__main__":

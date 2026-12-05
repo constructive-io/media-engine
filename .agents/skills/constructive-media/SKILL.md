@@ -1048,7 +1048,8 @@ media shorts sentences take:panel-01 --from 180 --to 340   # the numbered senten
   shorts frame short.conv` (in place, the old script kept as
   `short.before.conv`; `--all` reframes lines framed by hand too): split at the
   recording's cuts, numbers written, and a line starting or ending a frame or two
-  from a cut moved onto it when no word is lost. Read the notes: "who is talking could not be
+  from a cut moved onto it when no word is lost; a take's lines through the
+  camera each is seen through, keeping `camera:` and `sound:`. Read the notes: "who is talking could not be
   told" means it took the bigger face, which may be the wrong person (move
   `offset:` x to the other side). `follow:faces` and `follow:GUEST` do the
   same shot by shot at render time, held within a shot; the render prints each

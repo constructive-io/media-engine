@@ -247,7 +247,10 @@ its `follow:`, `zoom:` and `offset:`, under a note per shot saying why. Change a
 - **Left as they are:** lines framed by hand (`zoom:`, `offset:`, `x:`, `y:`, `follow:` to `centre`, `wide`,
   `fit` or `group`, a key or a frame at a word), unless `--all`. A line's other settings (`camera:`,
   `grade:`, `hold:` …), the script's marks, notes and joins, and marks inside a line (a name card at a word)
-  are kept as written. A short from a take is framed at render for now.
+  are kept as written.
+- **From a take.** Each line is framed through the camera it is seen through (its `camera:`, or the one the render
+  chooses), in that camera's own time: split where that camera cuts, written in take time, each part keeping its
+  `camera:` and `sound:`. Two lines seen through different cameras are framed apart, even when played through.
 
 `follow:faces`, and following someone by name, do the same at render time: the line is cut where the
 recording cuts, and each shot framed by these rules. A `zoom:` written on such a line is on top of the
@@ -572,7 +575,7 @@ captions, over them and under the name cards.
 | frame a shot yourself | `follow:centre, zoom:2, offset:0.2/0.6`: x and y say where in the room the frame sits, from -1 to 1 |
 | place the whole picture | `fit:top` or `fit:bottom` on a line (`[frame fit:top]` for the lines after it): a slide shown whole sits high or low, leaving one big band for the captions; `fit:middle` is the default |
 | make a slide's words bigger | `fit:content`: what is on the slide, cut out from its background and made as big as fits, none of it cut off; `fit:content-top` (or `content-bottom`) sets them high (or low), one band left for the captions |
-| have each shot of hand-picked lines framed in numbers | `media shorts frame short.conv`: split at the recording's cuts, `zoom:` and `offset:` written, slivers at cuts moved onto them |
+| have each shot of hand-picked lines framed in numbers | `media shorts frame short.conv`: split at the recording's cuts (a take's: each line's camera's), `zoom:` and `offset:` written, slivers at cuts moved onto them |
 | join two lines | `[join dissolve for:0.4]`, `dip:white`, `whip:left`, `slide:up`, `wipe:right`, `zoom`, `circle:open`, `radial`, `blur`, `pixelize` |
 | hear the next line first, or this one over the next | `[cut lead:0.4]` (a J-cut), `[cut trail:0.4]` (an L-cut); on any join |
 | open on a slide, not on its fade-in | `[cut settle]` (any join): the next line holds its first settled frame until its picture stops changing; `settle:0.6` for a set time; `settle:auto`, `no` or seconds on a line, which wins (the first line has no join before it) |
