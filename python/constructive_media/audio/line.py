@@ -15,6 +15,9 @@ What is tried, in order:
    one misheard word looks like a garble, and no rewording cures a voice.
 3. Only when asked: the line reworded by a text model and said again. This
    changes what the script says, so it is off unless turned on.
+
+A line asked for at a speed of its own is brought to it as each take is made,
+before it is listened back to (`pace`): what is checked is what will be heard.
 """
 
 from __future__ import annotations
@@ -33,7 +36,7 @@ from ..settings import Settings
 from ..speech import SpeechError, Synthesizer, Voice, Voices
 from ..text import TextError, Writer
 from ..transcription import Transcriber, TranscriptionError
-from . import check, listen, pcm
+from . import check, listen, pace, pcm
 
 CLEAN = "clean"
 HEALED = "healed"
@@ -101,16 +104,18 @@ def speak(
     text: str, voice: Voice, folder: str | Path, *, synthesizer: Synthesizer, transcriber: Transcriber, seed: int,
     name: str = "line", attempts: int = ATTEMPTS, more_seeds: int = MORE_SEEDS, short: int = SHORT,
     reword: Callable[[str], str] | None = None, rewordings: int = REWORDINGS, repeats: bool = True,
-    language: str = "en",
+    language: str = "en", speed: float | None = None,
 ) -> Take:
     """Say `text` in `voice` until a take passes, and return that take.
 
     Takes are written to `folder` as `<name>_a<n>.wav`. A voice with a seed of
     its own starts from that; otherwise from `seed`. With `repeats` off a
     take is not listened to for stutters. `reword` is given a text and
-    returns another way of saying it.
+    returns another way of saying it. `speed` is how fast it is said against
+    the voice's own pace (`pace`): 1, or None, leaves the voice as it is.
     """
     folder = Path(folder)
+    speed = pace.speed(speed)
     calmed, changed = check.calm(text)
     first = voice.seed if voice.seed is not None else seed
     best: Take | None = None
@@ -121,7 +126,8 @@ def speak(
         nonlocal best, made
         made += 1
         take = _take(spoken, voice, folder / f"{name}_a{made}.wav", with_seed, status, made,
-                     synthesizer=synthesizer, transcriber=transcriber, repeats=repeats, language=language)
+                     synthesizer=synthesizer, transcriber=transcriber, repeats=repeats, language=language,
+                     speed=speed)
         if not take.ok:
             reasons.add(take.verdict.reason)
         if best is None or take.verdict.word_error <= best.verdict.word_error:
@@ -153,14 +159,14 @@ def speak(
 
 
 def _take(spoken: str, voice: Voice, path: Path, seed: int, status: str, made: int, *, synthesizer: Synthesizer,
-          transcriber: Transcriber, repeats: bool, language: str) -> Take:
-    """Say it once, clean its start, listen back and judge."""
+          transcriber: Transcriber, repeats: bool, language: str, speed: float = 1.0) -> Take:
+    """Say it once at its speed, clean its start, listen back and judge."""
     from ..captions import words_in
 
     repeat, tail_db, words = None, None, ()
     try:
         try:
-            synthesizer.say(spoken, path, voice=voice, seed=seed)
+            pace.say(synthesizer, spoken, path, voice=voice, seed=seed, speed=speed)
         except Exception as error:  # noqa: BLE001 - whatever a model does, a long script goes on past one line
             raise SpeechError(_said(error)) from error
         if not path.is_file() or path.stat().st_size < _SMALLEST:
@@ -233,7 +239,8 @@ def perform(
     segments: Sequence[dict[str, Any]], folder: str | Path, *, persona: str, voices: Voices,
     synthesizer: Callable[[str | None], Synthesizer], transcriber: Transcriber, seed: int, name: str = "line",
     emotion: str | None = None, line_seed: int | None = None, backend: str | None = None,
-    settings: Settings | None = None, layered: Callable[[str], str] | None = None, **how: Any,
+    settings: Settings | None = None, layered: Callable[[str], str] | None = None,
+    speed: float | None = None, sentences: int | None = None, **how: Any,
 ) -> Line:
     """Say a line of a script, which may be several pieces said one after another.
 
@@ -246,7 +253,10 @@ def perform(
     `line_seed` pins every piece to one seed unless the piece has its own.
     `how` is passed on to `speak`. `layered` turns each piece's words into
     what the voice is given (`speech.layers`); the line's text stays as it
-    was written, and what was given is the take's `spoken`.
+    was written, and what was given is the take's `spoken`. `speed` is how
+    fast the line is said unless a piece has a speed of its own. `sentences`
+    has a long run of words said a few sentences at a time, gathered to that
+    many words (`pace.sentences`), so its pace is that of shorter lines.
 
     A line of one plain piece is that piece. Otherwise each piece is said
     and checked by itself, and they are joined. The whole is as good as its
@@ -254,12 +264,12 @@ def perform(
     """
     folder = Path(folder)
     given = layered or (lambda text: text)
-    segments = joined(segments)
+    segments = pace.in_sentences(joined(segments), sentences)
     said = [piece for piece in segments if piece["type"] == "text"]
     if len(said) == 1 and len(segments) == 1 and not said[0].get("overrides"):
         voice = _pinned(voices.find(persona, emotion), line_seed)
         take = speak(given(said[0]["text"]), voice, folder, synthesizer=synthesizer(voice.engine),
-                     transcriber=transcriber, seed=seed, name=name, **how)
+                     transcriber=transcriber, seed=seed, name=name, speed=speed, **how)
         return Line(take, voice, said[0]["text"])
 
     pieces: list[tuple[str, Any]] = []
@@ -277,7 +287,8 @@ def perform(
         voice = _pinned(voices.find(persona, asked.get("emotion", emotion)), asked.get("seed", line_seed))
         # Each piece has takes of its own, so each has a name of its own.
         take = speak(given(piece["text"]), voice, folder, synthesizer=synthesizer(voice.engine),
-                     transcriber=transcriber, seed=seed + len(takes) * 7, name=f"{name}_s{len(takes)}", **how)
+                     transcriber=transcriber, seed=seed + len(takes) * 7, name=f"{name}_s{len(takes)}",
+                     speed=asked.get("speed", speed), **how)
         takes.append(take)
         if take.path is None:
             continue
@@ -286,7 +297,7 @@ def perform(
         if wanted and take.status != NEEDS_REVIEW:
             path = effects_slot.apply(path, folder / f"{name}_s{len(takes) - 1}_fx.wav", wanted,
                                       backend=backend, settings=settings)
-            applied.append({key: value for key, value in asked.items() if key not in ("emotion", "seed")})
+            applied.append({key: value for key, value in asked.items() if key not in ("emotion", "seed", "speed")})
         rate = rate or pcm.rate(path)
         heard.append((len(pieces), take))
         pieces.append((listen.TEXT, pcm.read(path, rate=rate, stereo=False)))

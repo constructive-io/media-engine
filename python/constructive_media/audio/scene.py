@@ -26,6 +26,11 @@ Beside the output, and named after it:
 Every line is listened back to as it is said, to check it; what was heard
 times its words, so a render is never heard again to be captioned.
 
+A line is said at the speed asked for: on a span, else on the line, else on
+its character, else the render's own, else the voice's own pace (`pace`). The
+manifest says how many words a minute each line came out at, and which lines
+are far from the pace of the rest.
+
 Before anything is said the script is held against this machine: every sound
 it plays must be a file that is there with sound in it, and everybody who
 speaks must have a voice. All that is wrong is reported at once, by line, the
@@ -65,7 +70,7 @@ from ..speech.layers import chosen as chosen_layers
 from ..transcription import Transcriber
 from ..transcription import transcriber as transcription_adapter
 from . import line as lines
-from . import mix, pcm
+from . import mix, pace, pcm
 from .. import scratch as scratch_
 
 #: Seconds of quiet after every line.
@@ -311,7 +316,8 @@ def render(
     label: str | None = None, without_generated: bool = False, tell: Callable[[str], None] | None = None,
     backend: str | None = None, settings: Settings | None = None,
     prompted: Callable[[str, dict[str, Any]], Path] | None = None,
-    layers: Layers | str | Sequence[str] | None = None, **how: Any,
+    layers: Layers | str | Sequence[str] | None = None, speed: float | None = None,
+    sentences: int | None = None, **how: Any,
 ) -> dict[str, Any]:
     """Render a script to `target`, in the kind of file its name asks for.
 
@@ -329,10 +335,17 @@ def render(
     (`speech.layers`): the defaults unless given, `"none"` for none. A word
     list named by a relative path is read from beside the script.
 
+    `speed` is how fast every line is said whose character, line or span
+    asks for no speed of its own: 1, or None, is the voice's own pace.
+    `sentences` has a line of several sentences said a few at a time, each
+    piece gathered to that many words, so a long line keeps the pace of a
+    short one; None says every line whole.
+
     `only` renders again just some lines of a scene rendered here before:
     personas, or lines by number, as a list or with commas between. Every
     other line is the one already kept, as long as it would be said the same:
-    the same words through the same layers, the same breaks, seed and emotion.
+    the same words through the same layers, the same breaks, seed, emotion and
+    speed, in the same pieces.
     `keep` says none again: every line already said here and said the same is
     kept, which is what a change to the music or the sounds wants, and only a
     line that is new or has changed is said.
@@ -343,6 +356,9 @@ def render(
     """
     script, target = Path(script), Path(target)
     said = tell or (lambda message: None)
+    speed = pace.speed(speed)
+    if sentences is not None and (isinstance(sentences, bool) or int(sentences) < 1):
+        raise SpeechError(f"sentences are gathered to a number of words, 1 or more; it is {sentences!r}")
     scene = conv.load(script, banks=[str(folder) for folder in banks])
     layers = layers if isinstance(layers, Layers) else chosen_layers(layers, here=script.parent)
     voices = voices if voices is not None else StoredVoices()
@@ -373,7 +389,8 @@ def render(
                      synthesizer=synthesizer or (lambda engine: speech_adapter(engine, settings=settings)),
                      transcriber=transcriber, chosen=chosen,
                      before={old["line"]: old for old in before.get("lines", [])},
-                     said=said, backend=backend, settings=settings, how=how, layers=layers)
+                     said=said, backend=backend, settings=settings, how=how, layers=layers,
+                     speed=speed, sentences=sentences)
         for item in scene["items"]:
             walk.step(item)
         placed, missing = _place(mixer, walk.plays, walk.stops, scene["sounds"], found, walk.clock)
@@ -401,6 +418,10 @@ def render(
                      if walk.transcriber is not None else (before.get("listening") if reused else None),
         "gap": gap,
         "layers": layers.names,
+        "speed": speed,
+        "sentences": sentences,
+        # The middle pace of the lines, in words a minute, and the lines far from it.
+        "pace": pace.drift(walk.records),
         "loudness": loud,
         "needs_review": sum(record["status"] == lines.NEEDS_REVIEW for record in walk.records),
         "lines": walk.records,
@@ -562,12 +583,14 @@ class _Walk:
     def __init__(self, scene: conv.Scene, found: Ready, mixer: mix.Mixer, *, gap: float, kept: Path, scratch: Path,
                  voices: Voices, synthesizer: Callable[[str | None], Synthesizer], transcriber: Transcriber | None,
                  chosen: set[str] | None, before: dict[int, dict[str, Any]], said: Callable[[str], None],
-                 backend: str | None, settings: Settings | None, how: dict[str, Any], layers: Layers | None = None):
+                 backend: str | None, settings: Settings | None, how: dict[str, Any], layers: Layers | None = None,
+                 speed: float = 1.0, sentences: int | None = None):
         self.scene, self.found, self.mixer, self.gap = scene, found, mixer, gap
         self.kept, self.scratch, self.voices = kept, scratch, voices
         self.transcriber, self.chosen, self.before, self.said = transcriber, chosen, before, said
         self.backend, self.settings, self.how = backend, settings, how
         self.layers = layers or Layers()
+        self.speed, self.sentences = speed, sentences
         self.clock, self.number = 0.0, 0
         self.plays: list[_Play] = []
         self.stops: list[_Stop] = []
@@ -648,9 +671,15 @@ class _Walk:
 
         given = said_as(segments, self.layers)
         wanted = {"emotion": asked.get("emotion", character.get("emotion")), "seed": asked.get("seed")}
+        # Written down only when asked for, so a line said before there was a speed is still the same line.
+        speed = pace.speed(asked.get("speed", character.get("speed", self.speed)))
+        if speed != 1.0:
+            wanted["speed"] = speed
+        if self.sentences and len(pace.in_sentences(lines.joined(segments), self.sentences)) > len(lines.joined(segments)):
+            wanted["sentences"] = self.sentences
         found = self._kept(number, persona, text, given, wanted, file)
         if found is None:
-            found = self._say(item, number, persona, character, file)
+            found = self._say(item, number, persona, character, file, speed)
             found.update(line=number, script_line=item["line"], speaker=speaker, persona=persona, text=text)
         found.update(said_as=given, asked=wanted)
         if "words" not in found:
@@ -663,6 +692,9 @@ class _Walk:
         sound = pcm.read(file, rate=self.mixer.rate)
         # An echo or a room goes on after the words do, and rings under whatever comes next.
         seconds = max(0.0, len(sound) / self.mixer.rate - float(found.get("rings") or 0.0))
+        # Its pace: its words over the time from its first sound to its last, the breaks written in it left out.
+        breaks = sum(float(piece["seconds"]) for piece in segments if piece["type"] == "break")
+        found["wpm"] = pace.words_a_minute(text, min(seconds, pace.spoken(sound, self.mixer.rate)) - breaks)
         self.mixer.place(track, sound, self.clock)
         if track != "dialogue":
             self.mixer.speech.add(track)
@@ -688,8 +720,8 @@ class _Walk:
         """The line as it was said last time, when this render is not for it and nothing about it has changed.
 
         Nothing has changed when the same persona was given the same words in
-        the same pieces, with the same breaks between them, the same emotion
-        and the same seed asked for. A line kept from a render made before
+        the same pieces, with the same breaks between them, the same emotion,
+        seed and speed asked for. A line kept from a render made before
         layers were written down is kept while the layers leave its words as
         they are.
         """
@@ -718,7 +750,8 @@ class _Walk:
             self.said(f"  {file.name} could not be heard again for its words ({lines._said(error)})")
             return []
 
-    def _say(self, item: dict[str, Any], number: int, persona: str, character: dict[str, Any], file: Path) -> dict[str, Any]:
+    def _say(self, item: dict[str, Any], number: int, persona: str, character: dict[str, Any], file: Path,
+             speed: float = 1.0) -> dict[str, Any]:
         asked = item["overrides"]
         if self.transcriber is None:
             self.transcriber = transcription_adapter(settings=self.settings)
@@ -726,7 +759,8 @@ class _Walk:
             item["segments"], self.scratch, persona=persona, voices=self.voices, synthesizer=self._speaker,
             transcriber=self.transcriber, seed=FIRST_SEED + number * SEED_STEP, name=f"line_{number:03d}",
             emotion=asked.get("emotion", character.get("emotion")), line_seed=asked.get("seed"),
-            backend=self.backend, settings=self.settings, layered=self.layers, **self.how,
+            backend=self.backend, settings=self.settings, layered=self.layers, speed=speed,
+            sentences=self.sentences, **self.how,
         )
         take, verdict, status = said.take, said.take.verdict, said.take.status
         if self._first and verdict.reason == lines.ERROR:

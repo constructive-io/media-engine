@@ -681,8 +681,22 @@ An echo or a room put on a line rings on under whatever follows: the next
 line comes in when the words end. `media say scene.conv out/scene.flac --only ada,7`
 says again just one persona's lines and line 7, and keeps every other line as
 it was; `--keep` says none again, for when only the music or the sounds have
-changed. Either still says a line whose words, breaks, seed or emotion have
-changed, or that a layer now says differently.
+changed. Either still says a line whose words, breaks, seed, emotion or speed
+have changed, or that a layer now says differently.
+
+A voice sets its own pace, and `speed:` changes it: `speed: 0.9` on a
+character, `ADA[speed:0.9]: ...` on a line or `{speed:0.8: these words}`
+inside one says them that much of the voice's own pace, from 0.5 to 2, and
+`media say scene.conv out/scene.flac --speed 0.9` is for every line that names
+none. The nearest one wins, and with none written nothing changes. A voice
+that can be told how fast to speak is told; any other is stretched in time
+with its pitch kept, before the line is listened back to, so what is checked
+is what is heard. A speech model often says a long line faster than a short
+one: `--sentences` says a line of several sentences a few at a time, each
+piece gathered to 25 words (`--sentences 40`, or `--sentences 1` for every
+sentence by itself). The manifest gives each line's `wpm`, the words a minute
+it came out at, and under `pace` the middle of them and the lines more than a
+fifth away from it, which `media say` also prints.
 
 The voice is handed each line through layers, which lay how it is said over
 what it says and leave the script as it was written: `numbers` says "2016",

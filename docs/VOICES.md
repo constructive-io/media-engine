@@ -30,7 +30,8 @@ media say --voice ada "Quietly, now." out/hush.wav --emotion whisper --seed 31
 
 The words are said, listened back to, and said again with another seed until a
 take passes, as every line of a script is. It prints the seed that passed, so
-the same take can be had again.
+the same take can be had again. `--speed 0.9` says them a tenth slower than
+the voice's own pace, as `speed:` does in a script.
 
 ## Make a clip to clone from
 

@@ -1,0 +1,27 @@
+[
+  {
+    "line": 3,
+    "text": "HOST: { persona: host, speed: 3 }",
+    "message": "`speed:3` — out of range; use 0.5 to 2"
+  },
+  {
+    "line": 5,
+    "text": "RAIN: { file: sounds/rain.wav, speed: 0.9 }",
+    "message": "unknown key `speed` on sound `RAIN`. Did you mean `seed`?\nValid keys: duration, file, layer, level, loop, prompt, seed, start, track"
+  },
+  {
+    "line": 7,
+    "text": "HOST[speed:0.2]: Too slow to be said.",
+    "message": "`speed:0.2` — out of range; use 0.5 to 2"
+  },
+  {
+    "line": 8,
+    "text": "HOST[speed:fast]: Not a number.",
+    "message": "`speed:fast` — speed must be a number"
+  },
+  {
+    "line": 9,
+    "text": "HOST[sped:0.9]: A slip of the hand.",
+    "message": "unknown key `sped` on `HOST[…]`. Did you mean `speed`?\nValid keys: camera, caption, compress, delay, delay-feedback, delay-mix, ease, emotion, end, fit, follow, gain, grade, hold, in, offset, out, reverb, reverb-mix, seed, settle, sound, source, speed, start, track, x, y, zoom"
+  }
+]

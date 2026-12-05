@@ -329,7 +329,8 @@ def say(
     The line is said, listened back to and said again until a take passes,
     as every line of a script is; `how` is passed on to `line.speak`. The
     words are said through `layers` as a script's are (`speech.layers`): the
-    defaults unless given, `"none"` for none. When
+    defaults unless given, `"none"` for none. A `speed` among `how` is how
+    fast they are said against the voice's own pace (`pace`). When
     none passes the best is written all the same, and its status says so.
     """
     from ..speech.layers import Layers, chosen

@@ -71,10 +71,10 @@ Schema = dict[str, Key]
 CORE: dict[str, Schema] = {
     "character": {
         "persona": text(), "voice": text(), "speaker": text(), "emotion": text(),
-        "track": track(), "seed": whole(), "gain": number(-60, 24),
+        "track": track(), "seed": whole(), "gain": number(-60, 24), "speed": number(0.5, 2),
     },
-    "line": {"emotion": text(), "seed": whole(), "track": track(), "gain": number(-60, 24)},
-    "span": {"emotion": text(), "seed": whole(), "gain": number(-60, 24)},
+    "line": {"emotion": text(), "seed": whole(), "track": track(), "gain": number(-60, 24), "speed": number(0.5, 2)},
+    "span": {"emotion": text(), "seed": whole(), "gain": number(-60, 24), "speed": number(0.5, 2)},
     "sound": {
         "prompt": text(), "file": text(), "duration": number(0.05, 3600), "seed": whole(),
         "loop": yes_no(), "level": number(-80, 0), "start": time(), "layer": track(), "track": track(),

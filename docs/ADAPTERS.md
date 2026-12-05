@@ -559,6 +559,14 @@ voice = speech.Voice("ada", emotion="warm", profile="the-name-the-server-knows-h
 speech.synthesizer().say("The lantern is lit at dusk.", "line.wav", voice=voice, seed=507)
 ```
 
+A line can be asked for at a speed of its own (`speed:` in a script, `--speed`
+on `media say`). A synthesizer that can be told how fast to speak says so
+with `paces = True`, and its `say` then also takes `speed`, a pace against
+its own where 1 changes nothing; it is passed only for a line asked for at
+another. The takes of a synthesizer without it are stretched in time by
+ffmpeg, pitch kept, as each is made (`audio/pace.py`): nothing has to be
+added to an adapter for a script's speed to work.
+
 A voice belongs to a persona and has an emotion. A line asks for a persona and
 an emotion; when the persona has no voice for that emotion its neutral voice
 speaks, and failing that the first it has. No voice is kept in this
@@ -697,6 +705,8 @@ left for the adapter they were set for. When it is the one chosen, the model
 is `mlx-community/Kokoro-82M-bf16` unless another is named, and
 `CONSTRUCTIVE_MEDIA_EXTRA_SPEECH='{"speed": 1.1, "language": "british"}'`
 changes how fast it speaks and what a table that does not say is read as.
+A line's own `speed:` is given to the model as that much of the speed set
+here, and nothing is stretched.
 
 None of what it needs is one of the engine's extras, and
 [LICENSING.md](./LICENSING.md#dependencies) says what each is under. The model

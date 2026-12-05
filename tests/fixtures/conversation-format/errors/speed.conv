@@ -1,0 +1,9 @@
+# speed.conv — a speed out of range, without a value, or where none is taken
+@characters
+HOST: { persona: host, speed: 3 }
+@sounds
+RAIN: { file: sounds/rain.wav, speed: 0.9 }
+---
+HOST[speed:0.2]: Too slow to be said.
+HOST[speed:fast]: Not a number.
+HOST[sped:0.9]: A slip of the hand.
