@@ -87,6 +87,7 @@ finds the clips worth cutting from all of them:
 ```sh
 media scout footage/ more/ --out scouted/ --skip Archive --not-for-posting "*/updates/*"
 media scout footage/ --out scouted/ --list        # what it would go through: length, size, where
+media scout footage/ --out scouted/ --glossary names.txt --evict-after   # names mended; cloud files given back
 touch scouted/STOP                                 # stop before the next recording
 ```
 
@@ -122,8 +123,19 @@ Nothing is rendered. A person, or a runner, renders the ones chosen.
 - **Files kept only in the cloud** are brought down by being read, one at a time, and only when
   they leave `--floor` free (45 GB by default); the rest are listed as left out. With `--release COMMAND`, the
   command is run with the path of each one brought down, once its sound copy and stills are
-  made, to give its space back. Only a file that was kept only in the cloud when the run first
-  saw it is ever released (`state.json` keeps which).
+  made, to give its space back. `--evict-after` gives it back with the engine's own helper
+  instead (`cloud.evict`: macOS's `evictUbiquitousItem`, run as a few lines of Swift with
+  `xcrun swift`, so the developer tools are needed), for a cloud-synced folder such as iCloud
+  Drive or another drive macOS keeps files for; the file stays listed and comes down again
+  when read. Where it cannot run (not macOS, no developer tools) it says so in a line and keeps
+  what it brought down. Only a file that was kept only in the cloud when the run first saw it,
+  and still was when the run reached it, is ever released (`state.json` keeps which).
+- **A glossary**, `--glossary FILE` (the format of `media transcript --glossary`: `heard =>
+  written`, or a name alone), gives the recogniser the names to listen for and mends what it
+  mishears in each recording's words, its script and its clip titles: `bi coding => vibe
+  coding`. The names are part of how a recording is heard, so a glossary that names something
+  new has it heard anew, and one recording's script is written again when its glossary changes
+  (`recordings/NAME/glossary.txt` keeps the one it was written with).
 - **The graphics card** is shared: each recording's hearing and picking hold the engine's lock,
   and `--lock FOLDER`, a lock other programs on the machine take with `mkdir`, is held around
   them too, one recording at a time, so other jobs get their turn in between.

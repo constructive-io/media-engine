@@ -20,7 +20,7 @@ def register(commands: Any) -> None:
                     "Nothing is rendered. A run started again goes on where it stopped; put a file called STOP in "
                     "--out to stop it before the next recording, as does less free space than --stop-below. "
                     "Recordings kept only in the cloud are brought down one at a time, only when they fit above "
-                    "--floor, and given back with --release.",
+                    "--floor, and given back with --release or --evict-after.",
     )
     command.add_argument("folders", nargs="+", metavar="folder", help="a folder to scout, or one recording")
     command.add_argument("--out", required=True, metavar="FOLDER",
@@ -42,10 +42,21 @@ def register(commands: Any) -> None:
     command.add_argument("--stop-below", type=float, default=10.0, metavar="GB",
                          help="stop before the next recording when less than this is free (10); a recording "
                               "already here costs a few megabytes")
-    command.add_argument("--release", metavar="COMMAND",
-                         help="a program run with the path of each recording brought down from the cloud, once its "
-                              "sound and stills are made, to give its space back (only for files that were kept "
-                              "only in the cloud when the run first saw them)")
+    giving = command.add_mutually_exclusive_group()
+    giving.add_argument("--release", metavar="COMMAND",
+                        help="a program run with the path of each recording brought down from the cloud, once its "
+                             "sound and stills are made, to give its space back (only for files that were kept "
+                             "only in the cloud when the run first saw them)")
+    giving.add_argument("--evict-after", action="store_true",
+                        help="give the space of each recording brought down from the cloud back to the drive itself, "
+                             "once its sound and stills are made, as --release would (macOS, with swift from the "
+                             "developer tools; elsewhere it says so and keeps them). A file that was already on "
+                             "this disk is never given back")
+    command.add_argument("--glossary", metavar="FILE",
+                         help="names the recogniser mishears, one a line (`heard => written`, or a name alone to "
+                              "listen for), as `media transcript --glossary`: listened for, and mended in the "
+                              "words, the scripts and the clip titles. A glossary that names something new is "
+                              "heard anew")
     command.add_argument("--lock", metavar="FOLDER",
                          help="a lock folder other programs on the machine take with mkdir, held around each "
                               "recording's hearing and picking, so they take turns on the graphics card")
@@ -77,6 +88,16 @@ def run_scout(arguments: argparse.Namespace) -> int | None:
         return None
     import signal
 
+    glossary = None
+    if arguments.glossary:
+        from ..transcription import glossary as names
+
+        try:
+            glossary = names.read(arguments.glossary)
+        except names.GlossaryError as error:
+            print(f"media: --glossary {error}", file=sys.stderr)
+            return 2
+
     def stopped(number: int, frame: Any) -> None:
         raise SystemExit(128 + number)
 
@@ -86,7 +107,8 @@ def run_scout(arguments: argparse.Namespace) -> int | None:
                      not_for_posting=arguments.not_for_posting, shortest=arguments.shortest,
                      longest=arguments.longest, seed=arguments.seed, floor_gb=arguments.floor,
                      stop_below_gb=arguments.stop_below,
-                     release=shlex.split(arguments.release) if arguments.release else None, lock=arguments.lock,
+                     release=shlex.split(arguments.release) if arguments.release else None,
+                     evict_after=arguments.evict_after, lock=arguments.lock, glossary=glossary,
                      model=arguments.model, limit=arguments.limit, shortest_recording=arguments.shortest_recording,
                      say=lambda line: print(line, file=sys.stderr, flush=True))
     if arguments.json:

@@ -34,13 +34,16 @@ class Listener:
 
     name, model, remembers, listens_at = "stand-in", "made-up-small", True, hearings.SOUND_RATE
 
+    said = SAID
+
     def __init__(self):
-        self.heard = []
+        self.heard, self.prompts = [], []
 
     def transcribe(self, audio, *, language="en", prompt=None):
         self.heard.append(Path(audio))
+        self.prompts.append(prompt)
         out = []
-        for k, sentence in enumerate(SAID):
+        for k, sentence in enumerate(self.said):
             words = sentence.split()
             step = 2.6 / len(words)
             out.append(Segment(3.0 * k, 3.0 * k + 2.6, sentence, tuple(
@@ -56,16 +59,31 @@ def script_of(recording, target, **_):
     return {"output": str(target)}
 
 
+class Mishearing(Listener):
+    """A recogniser that writes a name it does not know as two other words."""
+
+    said = ["We tried bi coding and cut our cloud bill in half last spring.", *SAID[1:]]
+
+
+def mended_script_of(recording, target, glossary=None, **_):
+    """`script_of`, with what the recogniser wrote and the glossary mended, as `conv.written.write` does."""
+    said = Mishearing.said
+    lines = "\n".join(f"VOICE1[start:{3.0 * k:.2f}, end:{3.0 * k + 2.6:.2f}]: {s}" for k, s in enumerate(said))
+    text = f"@characters\nVOICE1: {{ persona: voice1 }}\n---\n[source {Path(recording).name}]\n{lines}\n"
+    Path(target).write_text(glossary.mend_script(text) if glossary else text, encoding="utf-8")
+    return {"output": str(target)}
+
+
 class TextServer:
     """A stand-in text model on 127.0.0.1, answering chat completions with one short of sentences 0 to 3."""
 
-    def __init__(self):
+    def __init__(self, title="The bill dropped by half"):
         asked = self.asked = []
 
         class Handler(BaseHTTPRequestHandler):
             def do_POST(self):
                 asked.append(json.loads(self.rfile.read(int(self.headers["Content-Length"]))))
-                answer = {"shorts": [{"title": "The bill dropped by half", "spans": [[0, 3]], "hook": 0,
+                answer = {"shorts": [{"title": title, "spans": [[0, 3]], "hook": 0,
                                       "why": "a number and a turn", "strength": 8}]}
                 body = json.dumps({"choices": [{"message": {"content": json.dumps(answer)},
                                                 "finish_reason": "stop"}]}).encode()
@@ -224,6 +242,71 @@ class Run(unittest.TestCase):
         self.assertTrue(state["online_at_start"][cloud])
         self.assertFalse(state["online_at_start"][str(self.footage / "event" / "talk.mp4")])
 
+    def test_with_evict_after_the_engine_gives_back_only_what_it_brought_down(self):
+        from constructive_media import cloud
+
+        cloud_file = str(self.footage / "updates" / "update.mp4")
+        states = iter([True] * 3 + [False] * 100)
+        given = []
+        with mock.patch.object(hearings, "online_only",
+                               side_effect=lambda path: str(path) == cloud_file and next(states)), \
+                mock.patch.object(cloud, "evicting", return_value=(["stand-in-swift"], "")), \
+                mock.patch.object(cloud, "evict", side_effect=lambda path, runner: (given.append(
+                    (str(path), runner)) or (True, ""))):
+            told, said = self.run_scout(model=False, evict_after=True)
+        self.assertEqual(told["done"], 2)
+        self.assertEqual(given, [(cloud_file, ["stand-in-swift"])])   # the one already here is never given back
+        state = json.loads((self.out / "state.json").read_text())
+        self.assertTrue(state["recordings"][cloud_file]["released"])
+        self.assertNotIn("released", state["recordings"][str(self.footage / "event" / "talk.mp4")])
+
+    def test_where_files_cannot_be_given_back_it_says_so_once_and_keeps_them(self):
+        from constructive_media import cloud
+
+        cloud_file = str(self.footage / "updates" / "update.mp4")
+        with mock.patch.object(hearings, "online_only", side_effect=lambda path: str(path) == cloud_file), \
+                mock.patch.object(cloud, "evicting", return_value=(None, "not on this machine")), \
+                mock.patch.object(cloud, "evict") as evict:
+            told, said = self.run_scout(model=False, evict_after=True)
+        self.assertEqual(told["done"], 2)
+        evict.assert_not_called()
+        self.assertEqual([line for line in said if "brought down" in line],
+                         ["recordings brought down from the cloud are kept: not on this machine"])
+        with self.assertRaises(scout.ScoutingError):
+            self.run_scout(model=False, evict_after=True, release=["true"])
+
+    def test_a_glossary_is_listened_for_and_mends_words_scripts_and_titles(self):
+        from constructive_media.shorts import editor
+        from constructive_media.transcription import glossary
+
+        self.listener = Mishearing()
+        server = TextServer(title="Why bi-coding paid off")
+        self.addCleanup(server.close)
+        names = glossary.parse("bi coding => vibe coding\n")
+        writer, _ = editor.writer(model="made-up-editor", url=server.url, settings=self.settings)
+        with mock.patch("constructive_media.transcription.transcriber", return_value=self.listener), \
+                mock.patch("constructive_media.conv.written.write", side_effect=mended_script_of) as written:
+            told, _ = self.run_scout(editor=writer, glossary=names, limit=1)
+        self.assertEqual(told["done"], 1)
+        self.assertEqual(self.listener.prompts, ["vibe coding"])
+        self.assertIs(written.call_args.kwargs["glossary"], names)
+        candidate = json.loads((self.out / "candidates.jsonl").read_text().splitlines()[0])
+        self.assertEqual(candidate["title"], "Why vibe coding paid off")
+        self.assertIn("We tried vibe coding", candidate["text"])
+        folder = self.out / "recordings" / candidate["recording"]
+        words = " ".join(word["text"].strip() for word in json.loads((folder / "words.json").read_text())["words"])
+        self.assertIn("tried vibe coding and", words)
+        self.assertIn("We tried vibe coding", (folder / "script.conv").read_text())
+        self.assertEqual((folder / "glossary.txt").read_text(), "bi coding => vibe coding\nvibe coding\n")
+
+        # The glossary is part of how a recording is heard: without it, the same recording is heard anew.
+        with mock.patch("constructive_media.transcription.transcriber", return_value=self.listener), \
+                mock.patch("constructive_media.conv.written.write", side_effect=mended_script_of):
+            scout.run([self.footage / "event" / "talk.mp4"], self.folder / "again", shortest=5.0, longest=13.0,
+                      shortest_recording=1.0, floor_gb=0.0, stop_below_gb=0.0, model=False,
+                      settings=self.settings, say=lambda line: None)
+        self.assertEqual(self.listener.prompts[-1], None)
+
     def test_below_the_floor_what_is_here_goes_on_and_nothing_is_brought_down(self):
         cloud = str(self.footage / "updates" / "update.mp4")
         with mock.patch.object(hearings, "online_only", side_effect=lambda path: str(path) == cloud), \
@@ -257,6 +340,60 @@ class Index(unittest.TestCase):
         self.assertEqual(shown[0]["warnings"], ["not for posting: from footage marked so", "money"])
 
 
+class GivingBack(unittest.TestCase):
+    def setUp(self):
+        self.folder = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.folder)
+        self.file = self.folder / "talk.mp4"
+        self.file.write_bytes(b"x")
+
+    def stand_in(self, status):
+        """A program in swift's place: it notes the script and file it was given, and ends with `status`."""
+        tool = self.folder / "swift"
+        tool.write_text(f"#!/bin/sh\necho \"$1\" >> {self.folder / 'given.txt'}\n"
+                        f"echo \"$2\" >> {self.folder / 'given.txt'}\n"
+                        f"[ {status} = 0 ] || echo \"$2: not synced with a drive\" >&2\nexit {status}\n")
+        tool.chmod(0o755)
+        return [str(tool)]
+
+    def test_a_file_is_given_back_by_a_small_swift_program(self):
+        from constructive_media import cloud
+
+        self.assertEqual(cloud.evict(self.file, runner=self.stand_in(0)), (True, ""))
+        script, given = (self.folder / "given.txt").read_text().splitlines()
+        self.assertTrue(script.endswith("evict.swift"))
+        self.assertEqual(given, str(self.file))
+        self.assertFalse(Path(script).exists())   # the program is not left behind
+        self.assertIn("evictUbiquitousItem", cloud.EVICT)
+
+    def test_a_file_that_could_not_be_given_back_says_why(self):
+        from constructive_media import cloud
+
+        done, why = cloud.evict(self.file, runner=self.stand_in(1))
+        self.assertFalse(done)
+        self.assertEqual(why, f"{self.file}: not synced with a drive")
+        self.assertEqual(cloud.evict(self.folder / "gone.mp4", runner=self.stand_in(0))[0], False)
+
+    def test_anywhere_but_a_mac_with_its_tools_nothing_is_done(self):
+        import subprocess
+
+        from constructive_media import cloud
+
+        with mock.patch("sys.platform", "linux"):
+            self.assertEqual(cloud.evicting()[0], None)
+            done, why = cloud.evict(self.file)
+        self.assertFalse(done)
+        self.assertIn("macOS", why)
+        with mock.patch("sys.platform", "darwin"), mock.patch("shutil.which", return_value="/usr/bin/tool"), \
+                mock.patch("subprocess.run", return_value=subprocess.CompletedProcess([], 2, "", "")):
+            runner, why = cloud.evicting()
+        self.assertIsNone(runner)
+        self.assertIn("developer tools", why)
+        with mock.patch("sys.platform", "darwin"), mock.patch("shutil.which", return_value="/usr/bin/tool"), \
+                mock.patch("subprocess.run", return_value=subprocess.CompletedProcess([], 0, "/dev/tools\n", "")):
+            self.assertEqual(cloud.evicting(), (["xcrun", "swift"], ""))
+
+
 class Command(unittest.TestCase):
     def test_list_says_what_it_would_go_through(self):
         from constructive_media.cli import main
@@ -271,6 +408,27 @@ class Command(unittest.TestCase):
             self.assertEqual(main(["scout", str(folder), "--out", str(folder / "o"), "--list"]), 0)
         self.assertIn("1 videos, 1 with sound and long enough: 0.2 hours, 1.0 GB of it kept only in the cloud",
                       out.getvalue())
+
+    def test_a_glossary_and_evict_after_reach_the_run(self):
+        from constructive_media.cli import main
+
+        folder = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, folder)
+        (folder / "names.txt").write_text("bi coding => vibe coding\n")
+        told = {"done": 0, "candidates": 0, "skipped": 0, "stopped": None}
+        with mock.patch.object(scout, "run", return_value=told) as run, redirect_stdout(io.StringIO()), \
+                redirect_stderr(io.StringIO()):
+            self.assertEqual(main(["scout", str(folder), "--out", str(folder / "o"), "--evict-after",
+                                   "--glossary", str(folder / "names.txt")]), 0)
+        self.assertTrue(run.call_args.kwargs["evict_after"])
+        self.assertEqual(run.call_args.kwargs["glossary"].mends, (("bi coding", "vibe coding"),))
+        errors = io.StringIO()
+        with redirect_stderr(errors), self.assertRaises(SystemExit):
+            main(["scout", str(folder), "--out", str(folder / "o"), "--evict-after", "--release", "true"])
+        self.assertIn("not allowed with", errors.getvalue())
+        with redirect_stderr(errors):
+            self.assertEqual(main(["scout", str(folder), "--out", str(folder / "o"), "--glossary",
+                                   str(folder / "none.txt")]), 2)
 
 
 if __name__ == "__main__":

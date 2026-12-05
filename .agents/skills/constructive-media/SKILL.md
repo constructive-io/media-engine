@@ -276,6 +276,9 @@ film. Without `--page` the built-in page is filmed: whoever speaks, their words 
 a waveform. Filming is in real time, a minute for a minute, and needs a Chrome
 or Chromium that is already installed
 (`CONSTRUCTIVE_MEDIA_MODEL_BROWSER` names one that is not found by itself).
+Its frames go in a temporary `stage-PID-…` folder that is removed however the
+film ends (done, failed, Ctrl-C or `kill`); `--keep FOLDER` leaves them there
+to look at instead.
 
 **4. Look at it.** Read the pictures `media still` wrote (`out/stills/sheet_01.jpg`
 and on, four beats to a sheet) after every change to the page, and fit the page
@@ -507,6 +510,7 @@ media hear-again talk.mp4 --model large-v3 --from 240 --to 300   # the words a s
 media hear-again talk.mp4 --with voices.wav --model large-v3      # the second hearing of a cleaner copy of the sound
 media heard footage/                              # each recording heard or not (a recording is heard once, kept by its content)
 media scout footage/ --out scouted/ --skip Archive   # every video heard once, candidate clips picked, ranked in scouted/index.html
+media scout footage/ --out scouted/ --glossary names.txt --evict-after   # names mended in words and titles; files brought down from the cloud given back (macOS)
 media captions talk.mp4 out.mp4 --save-words talk.words.json   # the words drawn on it as they are said
 media captions short.mp4 short-cap.mp4 --words talk.words.json --from 61 --to 105 --upper   # a stretch, in capitals
 media captions short.mp4 short-card.mp4 --words talk.words.json --style card --accent "#e4572e"   # words on a box
@@ -536,7 +540,12 @@ FOLDER... --out DIR` hears each once, writes candidate `.conv` files with three
 stills each and ranks them in `DIR/index.html`, with warnings (money, off the
 record, `--not-for-posting PATTERN`). It renders nothing; render the chosen
 ones with `media shorts render`. `touch DIR/STOP` stops it; started again it
-goes on.
+goes on. A name it keeps mishearing (titles saying "bi coding" for "vibe
+coding") goes in a glossary, `--glossary FILE` as `media transcript` takes it:
+listened for, and mended in the words, scripts and titles. Files kept only in
+the cloud are brought down one at a time; `--evict-after` gives each back once
+it is done with it (macOS, with the developer tools; elsewhere it says so),
+never a file that was already on the disk.
 
 **Words in doubt.** A word a recogniser is unsure of comes out differently when
 it is heard again. `media hear-again RECORDING` hears it (or a stretch,

@@ -3,9 +3,33 @@
 from __future__ import annotations
 
 import argparse
+import signal
 import sys
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
+
+
+@contextmanager
+def stopped_from_outside() -> Iterator[None]:
+    """SIGTERM and SIGHUP (a `kill`, a closed terminal) stop the command as Ctrl-C does: by raising, so what it is
+    working in is removed on the way out. Outside the main thread nothing changes."""
+    def stop(number: int, frame: Any) -> None:
+        raise SystemExit(128 + number)
+
+    earlier = {}
+    try:
+        for number in (signal.SIGTERM, getattr(signal, "SIGHUP", None)):
+            if number is not None:
+                earlier[number] = signal.signal(number, stop)
+    except ValueError:   # not the main thread: signals are not ours to take
+        pass
+    try:
+        yield
+    finally:
+        for number, handler in earlier.items():
+            signal.signal(number, handler)
 
 
 def register(commands: Any) -> None:
@@ -115,9 +139,10 @@ def run_film(arguments: argparse.Namespace) -> int | None:
     size = _size(arguments.size)
     if size is None:
         return 2
-    report = film.film(arguments.manifest, arguments.output, page=arguments.page, url=arguments.url, size=size,
-                       fps=arguments.fps, faces=arguments.faces, more_faces=libraries.faces(), keep=arguments.keep,
-                       bitrate=arguments.bitrate, clean=arguments.clean, tell=print)
+    with stopped_from_outside():
+        report = film.film(arguments.manifest, arguments.output, page=arguments.page, url=arguments.url, size=size,
+                           fps=arguments.fps, faces=arguments.faces, more_faces=libraries.faces(),
+                           keep=arguments.keep, bitrate=arguments.bitrate, clean=arguments.clean, tell=print)
     print(f"{report['seconds']:.1f} seconds, {report['slides']} slides, {report['clips']} clips, "
           f"{report['frames']} pictures, {report['bytes'] / 1_000_000:.1f} MB"
           f"{', nothing of the speakers drawn' if arguments.clean else ''}: {arguments.output}")
@@ -138,9 +163,10 @@ def run_still(arguments: argparse.Namespace) -> int | None:
     size = _size(arguments.size)
     if size is None:
         return 2
-    report = film.stills(arguments.manifest, arguments.folder, at=arguments.at, page=arguments.page,
-                         url=arguments.url, size=size, faces=arguments.faces, more_faces=libraries.faces(),
-                         sheets=arguments.sheet, clean=arguments.clean)
+    with stopped_from_outside():
+        report = film.stills(arguments.manifest, arguments.folder, at=arguments.at, page=arguments.page,
+                             url=arguments.url, size=size, faces=arguments.faces, more_faces=libraries.faces(),
+                             sheets=arguments.sheet, clean=arguments.clean)
     if arguments.json:
         import json
 
@@ -157,12 +183,11 @@ def run_still(arguments: argparse.Namespace) -> int | None:
 
 
 def run_stage(arguments: argparse.Namespace) -> int | None:
-    import tempfile
     import time
     from pathlib import Path
 
     from .. import libraries
-    from ..stage import serve, timeline
+    from ..stage import film, serve, timeline
 
     size = _size(arguments.size)
     if size is None:
@@ -181,10 +206,10 @@ def run_stage(arguments: argparse.Namespace) -> int | None:
         print(f"{made['seconds']:.1f} seconds, {len(made['lines'])} lines, {len(made['slides'])} slides, "
               f"{len(made['clips'])} clips: {Path(arguments.write) / 'timeline.json'}")
         return None
-    with tempfile.TemporaryDirectory(prefix="stage-") as scratch:
+    with stopped_from_outside(), film.scratch() as scratch:
         staged = None
         if arguments.manifest:
-            staged = Path(scratch) / "stage"
+            staged = scratch / "stage"
             timeline.build(arguments.manifest, staged, size=size, fps=arguments.fps, faces=faces,
                            more_faces=libraries.faces(), tell=print)
         with serve.Stage(staged, page=arguments.page, port=arguments.port) as stage:
