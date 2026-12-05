@@ -131,6 +131,9 @@ class Answers(unittest.TestCase):
                 self.assertEqual(editor.proposals(json.dumps({"shorts": [{"spans": spans}]}))[0]["spans"], [(2, 4)])
         self.assertEqual(editor.proposals(json.dumps({"shorts": [{"first": 2, "last": 4}]}))[0]["spans"], [(2, 4)])
         self.assertEqual(editor.proposals(json.dumps({"shorts": [{"spans": [4, 2]}]}))[0]["spans"], [(4, 4), (2, 2)])
+        # Its sentences named one by one: each run of numbers that follow one another is a span.
+        self.assertEqual(editor.proposals(json.dumps({"shorts": [{"sentences": [3, 4, 5, 9, 10]}]}))[0]["spans"],
+                         [(3, 5), (9, 10)])
 
     def test_why_an_answer_holds_no_short_is_told_without_repeating_it(self):
         from constructive_media.shorts import editor

@@ -269,7 +269,8 @@ _SPANS = ("spans", "span", "ranges", "segments", "sentences")
 
 def _spans_written(proposed: dict[str, Any]) -> list[Any]:
     """A proposed short's spans as a list of them, however it wrote them: a list of spans; one span alone, as a
-    pair of numbers (`[3, 7]`), as `"3-7"` or as `{"from": 3, "to": 7}`; or `first` and `last` on the short."""
+    pair of numbers (`[3, 7]`), as `"3-7"` or as `{"from": 3, "to": 7}`; `first` and `last` on the short; or its
+    sentences one by one (`[3, 4, 5, 9, 10]` is 3 to 5, then 9 to 10)."""
     said = next((proposed[k] for k in _SPANS if k in proposed), None)
     if said is None and ("first" in proposed or "from" in proposed):
         said = proposed
@@ -277,9 +278,18 @@ def _spans_written(proposed: dict[str, Any]) -> list[Any]:
         return [said]
     if not isinstance(said, list):
         return []
-    # Two bare numbers are one span's first and last, not two spans of a sentence each.
-    if len(said) == 2 and all(isinstance(n, int) and not isinstance(n, bool) for n in said) and said[0] < said[1]:
-        return [said]
+    if said and all(isinstance(n, int) and not isinstance(n, bool) for n in said):
+        # Two bare numbers are one span's first and last, not two spans of a sentence each.
+        if len(said) == 2 and said[0] < said[1]:
+            return [said]
+        # More of them are the sentences themselves: each run of numbers that follow one another is a span.
+        runs: list[list[int]] = []
+        for n in said:
+            if runs and n == runs[-1][1] + 1:
+                runs[-1][1] = n
+            else:
+                runs.append([n, n])
+        return runs
     return said
 
 
@@ -329,7 +339,8 @@ def unusable(reply: str | None) -> tuple[str, str]:
     if isinstance(listed_, list) and not listed_:
         return CHOSE_NONE, "it chose no short"
     if listed_ is None and not any(k in found for k in _SPANS):
-        return UNREAD, f"a JSON object with no shorts in it (it holds {', '.join(map(str, list(found)[:4])) or 'nothing'})"
+        return UNREAD, ("a JSON object with no shorts in it (it holds "
+                        f"{', '.join(_short(str(k), 24) for k in list(found)[:4]) or 'nothing'})")
     return UNREAD, "its shorts name no spans that can be read"
 
 
