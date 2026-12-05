@@ -122,6 +122,14 @@ def run_tidy(arguments: argparse.Namespace) -> None:
             print(f"  {'':>9}  {'':<12} over its cap, but nothing goes: {cache['held']}")
     if not told["work"]["caches"]:
         print("  nothing")
+    room = told["spaces"]
+    cap = f"cap {amount(room['cap'])}" if room["cap"] is not None else "no cap"
+    print(f"spaces             {room['root']}  ({amount(room['bytes'])}, {cap})")
+    for space in room["list"]:
+        why = space["kept_why"] or (("went" if arguments.yes else "would go") if space["going"] else "cache")
+        print(f"  {amount(space['bytes']):>9}  {space['name']:<24} {why}")
+    if not room["list"]:
+        print("  nothing")
     if arguments.yes:
         print(f"gave back {amount(told['freed'])}")
     elif told["freed"]:

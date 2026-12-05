@@ -23,7 +23,9 @@ lives, or which adapter to use, asks for a `Settings`.
 | `CONSTRUCTIVE_MEDIA_SCRATCH_DIR`      | Where temporary folders are made, each named for its process (`scratch`) | `constructive-media` in the system's temporary folder (`constructive-media-UID` in a shared one, as `/tmp`) |
 | `CONSTRUCTIVE_MEDIA_SCRATCH_KEEP`     | `on` to leave every temporary folder where it is, to look into | off |
 | `CONSTRUCTIVE_MEDIA_WORK_CAP_GB`      | How big each trimmed cache in the work folder may grow, in GB; `off` for no limit (`tidy`) | `20` |
-| `CONSTRUCTIVE_MEDIA_WORK_CAP_<KIND>_GB` | The same for one cache, such as `WORK_CAP_PROXIES_GB` | `WORK_CAP_GB` |
+| `CONSTRUCTIVE_MEDIA_WORK_CAP_<KIND>_GB` | The same for one cache, such as `WORK_CAP_PROXIES_GB` or `WORK_CAP_SPACES_GB` | `WORK_CAP_GB` |
+| `CONSTRUCTIVE_MEDIA_SPACE`            | The space (`media space NAME`) a command with no `--out` writes its default output into: a name or a folder (`spaces`) | none: where each command always wrote |
+| `CONSTRUCTIVE_MEDIA_AGENT`            | Who is running the engine, written into the spaces it makes; `AI_AGENT` is read too | none |
 
 Without a database URL the standard `PGHOST`, `PGPORT`, `PGUSER`, `PGPASSWORD`
 and `PGDATABASE` are used, and the database is called `media`.
@@ -57,6 +59,8 @@ DEFAULT_INDEX = "constructive-io/media-engine-libraries"
 DEFAULT_BOILERPLATES = "constructive-io/media-engine-boilerplates"
 #: The folder in the system's temporary folder that every temporary folder is made in, unless told otherwise.
 SCRATCH_NAME = "constructive-media"
+#: Where an agent's session is named, when an agent runs the engine: what a space it made says made it.
+SESSIONS = ("CLAUDE_SESSION_ID", "CLAUDE_CODE_SESSION_ID", "CODEX_SESSION_ID")
 #: How big each trimmed cache in the work folder may grow, in GB, unless told otherwise.
 DEFAULT_WORK_CAP_GB = 20.0
 _CAP = ENV_PREFIX + "WORK_CAP_"
@@ -170,6 +174,11 @@ class Settings:
     work_cap_gb: float | None = DEFAULT_WORK_CAP_GB
     #: The same for one cache by name (`proxies`), where it differs.
     work_caps: Mapping[str, float | None] = field(default_factory=_frozen)
+    #: The space commands write their default outputs into (`spaces`): its name, or the path of its folder.
+    space: str | None = None
+    #: Who is running the engine, when it is an agent, and its session: written into the spaces it makes.
+    agent: str | None = None
+    session: str | None = None
 
     @classmethod
     def from_env(cls, env: Mapping[str, str] | None = None) -> Settings:
@@ -211,6 +220,9 @@ class Settings:
             readers=tuple(one.strip() for one in (value("READERS") or "").split(",") if one.strip()),
             hearings=(value("HEARINGS") or "on").strip().lower() not in _OFF,
             **cls._scratch(env),
+            space=value("SPACE"),
+            agent=value("AGENT") or env.get("AI_AGENT") or ("claude-code" if env.get("CLAUDECODE") else None),
+            session=next((env[name] for name in SESSIONS if env.get(name)), None),
             work_cap_gb=_gb(_CAP + "GB", value("WORK_CAP_GB"), DEFAULT_WORK_CAP_GB),
             work_caps=MappingProxyType({
                 key[len(_CAP):-len("_GB")].lower(): _gb(key, raw, None)

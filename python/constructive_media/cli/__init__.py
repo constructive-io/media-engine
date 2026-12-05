@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import sys
+import time
 from collections.abc import Sequence
 
 from .. import __version__
@@ -48,12 +49,13 @@ from ..text import TextError
 from ..transcription import TranscriptionError
 from . import analyze, cut, edit, init, libraries, library, listen, measure, scripts, speech, stage, system, takes
 from . import captions, evals, fillers, generate, highlights, microphones, photos, read, record, reframe, reel, scout, shorts, talk
+from . import spaces as space_commands
 from ..shorts import ShortsError
 from ..reel import ReelError, ScoutError, ScriptError
 from ..scout import ScoutingError
 
 GROUPS = (library, photos, read, analyze, listen, measure, takes, microphones, edit, cut, scripts, speech, talk, stage, generate,
-          libraries, record, evals, fillers, captions, reframe, highlights, shorts, reel, scout, init, system)
+          libraries, record, evals, fillers, captions, reframe, highlights, shorts, reel, scout, init, system, space_commands)
 
 
 def parser() -> argparse.ArgumentParser:
@@ -87,8 +89,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     arguments = parser().parse_args(argv)
     if answers is not None:
         arguments.answers = answers
+    arguments.argv = argv
     # `media tidy` sweeps as it is told (only with --yes), and says what it gave back.
     _tidied(sweep=arguments.command != "tidy")
+    began = time.time()
     try:
         return arguments.run(arguments) or 0
     except (AdapterError, BrowserError, CaptionError, CleanError, ConvError, DatabaseError, DenoiseError, EditError, FaceError, FfmpegError,
@@ -104,3 +108,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 1
     except KeyboardInterrupt:
         return 130
+    finally:
+        if arguments.command not in ("space", "spaces", "tidy"):
+            from .. import spaces
+
+            # What it wrote into a space it was working in is noted there (`spaces.settle`); this never raises.
+            spaces.settle(argv, began)

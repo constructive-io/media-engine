@@ -34,7 +34,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from . import scratch
+from . import scratch, spaces
 from .settings import Settings
 
 #: The caches trimmed to their caps: the table and column that name each file, and what goes.
@@ -243,7 +243,8 @@ def tidy(settings: Settings | None = None, *, yes: bool = False, cursor: Any = N
     going = [one for one in left if one.state in ("ended", "kept")]
     gone = scratch.sweep(settings, grace=grace, temp=temp, kept_too=True) if yes else 0
     work = settings.work_dir
-    kinds = sorted(entry.name for entry in work.iterdir() if entry.is_dir()) if work.is_dir() else []
+    kinds = sorted(entry.name for entry in work.iterdir()
+                   if entry.is_dir() and entry.name != spaces.FOLDER) if work.is_dir() else []
     caches = [measure(kind, settings, recent=recent) for kind in kinds]
     if any(cache.going for cache in caches):
         why = None
@@ -257,7 +258,9 @@ def tidy(settings: Settings | None = None, *, yes: bool = False, cursor: Any = N
     if yes:
         caches = [trim(cache.kind, settings, cursor=cursor, cache=cache) if cache.going else cache
                   for cache in caches]
-    trimmed = sum(cache.going_bytes for cache in caches)
+    found = spaces.survey(settings, recent=recent)
+    let_go = spaces.trim(found) if yes else found.going_bytes
+    trimmed = sum(cache.going_bytes for cache in caches) + let_go
     return {
         "dry_run": not yes,
         "scratch": {
@@ -268,5 +271,11 @@ def tidy(settings: Settings | None = None, *, yes: bool = False, cursor: Any = N
         },
         "work": {"root": str(work), "caches": [cache.as_dict() for cache in caches],
                  "bytes": sum(cache.bytes for cache in caches)},
+        "spaces": {
+            "root": str(spaces.root(settings)), "cap": found.cap, "bytes": found.bytes,
+            "list": [{**space.as_dict(), "bytes": bytes_, "going": space in found.going}
+                     for space, bytes_, _ in found.spaces],
+            "going": len(found.going), "going_bytes": let_go,
+        },
         "freed": (gone if yes else sum(one.bytes for one in going)) + trimmed,
     }
