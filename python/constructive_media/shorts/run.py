@@ -716,7 +716,9 @@ class Runner:
         return ""
 
     def waiting(self) -> int:
-        return len(self.state.of("picked"))
+        """How many cuts the picker has picked that wait to be made (scripts written elsewhere do not count: the
+        editor keeps picking while they are made)."""
+        return sum(1 for j in self.state.of("picked") if j.get("kind") != "conv")
 
     def picker(self) -> None:
         """Pick cuts, one at a time, while there is room in the backlog, until the run stops."""
