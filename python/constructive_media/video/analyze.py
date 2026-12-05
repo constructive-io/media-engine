@@ -42,8 +42,12 @@ def _videos(cur: Any, match: str | None) -> list[tuple[Any, str, str, float | No
             ORDER BY ingested_at, path""",
         (match or "", match or ""),
     )
-    return [(asset_id, path, source if source == path or Path(source).exists() else path, duration)
-            for asset_id, path, source, duration in cur.fetchall()]
+    return [(asset_id, path, _there(source, path), duration) for asset_id, path, source, duration in cur.fetchall()]
+
+
+def _there(source: str, path: str) -> str:
+    """The proxy, while it is there; the video itself once it is not (`media tidy` let it go mid-run)."""
+    return source if source == path or Path(source).exists() else path
 
 
 def shots(match: str | None = None, threshold: float = cuts.DEFAULT_THRESHOLD) -> list[tuple[str, int]]:
@@ -54,7 +58,7 @@ def shots(match: str | None = None, threshold: float = cuts.DEFAULT_THRESHOLD) -
         cur.execute("SELECT count(*) FROM media_video.shots WHERE asset_id = %s", (asset_id,))
         if cur.fetchone()[0]:
             continue
-        spans = cuts.shots(source, threshold=threshold)
+        spans = cuts.shots(_there(source, path), threshold=threshold)
         if not spans and duration:
             spans = [(0.0, duration)]  # unreadable frame by frame: one continuous take
         if not spans:
@@ -90,6 +94,7 @@ def frames(
             (asset_id,),
         )
         todo = cur.fetchall()
+        source = _there(source, path)
         described = ffmpeg.probe(source) if todo else None
         if not described or not described.width or not described.height:
             continue
