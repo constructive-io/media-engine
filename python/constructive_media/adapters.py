@@ -222,6 +222,13 @@ def builtins() -> Iterator[Adapter]:
         summary="Objects and people with torchvision's detection models",
     )
     yield Adapter(
+        slot="detection",
+        name="words",
+        factory=lazy("constructive_media.detection.words:WordsDetector"),
+        license="MIT",
+        summary="Things found by the names it is given, with OWLv2 through ONNX Runtime",
+    )
+    yield Adapter(
         slot="speaker",
         name="onnx",
         factory=lazy("constructive_media.speakers.onnx:OnnxSpeaker"),
