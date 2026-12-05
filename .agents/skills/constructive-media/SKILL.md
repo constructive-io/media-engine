@@ -169,7 +169,8 @@ its film is never put through Whisper again to be captioned or cut into shorts.
 
 Each line is said, listened back to with Whisper, compared with its words, and
 said again with another seed until a take passes. A take that stutters, or
-that stops in the middle of its last word, does not pass. The first render downloads
+that stops in the middle of its last word, does not pass; a line of one word
+is not judged by its ending, so listen to those yourself. The first render downloads
 the Whisper model (about 1.6 GB) into `~/.constructive-media/models`.
 
 **6. Change one thing.** Edit the script, then say again only what changed.
@@ -1459,8 +1460,8 @@ Two things this renderer asks of a script:
 | `` `GRACE` speaks as `grace`, and `grace` has no voice `` | `media voice grace <the server's name for a voice> --new` |
 | the speech server refuses the request | It may not take a `seed`. `export CONSTRUCTIVE_MEDIA_EXTRA_SPEECH='{"seed": null}'` |
 | a line is marked `needs_review` | No take of it passed. Listen to `out/scene.lines/`, reword the line, or raise `--attempts` |
-| a line's `reason` is `cut_off` | Every take stopped in the middle of its last word (`tail_db` is how loud it ended). Give the line a seed of its own, or end it on another word |
-| a line has a `listen` in the manifest | It passed. Listen to it: an `ending` may be a word cut short, a `pause` a hesitation where nothing is written. Nothing is said again unless you ask |
+| a line's `reason` is `cut_off` | No take passed, and the one kept stopped in the middle of its last word (`tail_db` is how loud it ended). Give the line a seed of its own, or end it on another word |
+| a line's `listen` in the manifest is a list and not `null` | It passed. Listen to it: an `ending` may be a word cut short, a `pause` a hesitation where nothing is written. Nothing is said again unless you ask |
 | `this command needs the '...' package` | Install the extra it names: `pip install ".[all]"` |
 | `no Chrome or Chromium was found` | Install one, or export `CONSTRUCTIVE_MEDIA_MODEL_BROWSER` as the program. In a container, `CONSTRUCTIVE_MEDIA_EXTRA_BROWSER='{"flags": ["--no-sandbox"]}'` |
 | `this is not a library yet` | `media library check` listed what is missing above that line. A voice with no `consent` is the usual one |

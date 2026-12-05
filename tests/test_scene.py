@@ -344,7 +344,7 @@ class Speaking(Rendered):
     def test_what_is_worth_a_listen_in_a_line_that_passed_is_in_the_manifest(self):
         wrongs = {"lantern": "trails", "way": "pause"}
         self.speaker.wrong = lambda text, seed: next((how for word, how in wrongs.items() if word in text), None)
-        report = self.render("ADA: The lantern is lit.\nGRACE: I am on my way over to the harbour wall now.\n"
+        report = self.render("ADA: The lantern is lit.\nGRACE: I am on my way over there now.\n"
                              "ADA: Mind the step.")
         ends, pauses, plain = report["lines"]
         # Nothing was said again, and nothing needs a listen: these are notes.
@@ -355,13 +355,13 @@ class Speaking(Rendered):
         self.assertEqual(note["what"], "ending")
         self.assertAlmostEqual(note["end_db"], -40.0, delta=1.0)
         note, = pauses["listen"]
-        self.assertEqual((note["what"], note["after"], note["before"]), ("pause", "over", "to"))
+        self.assertEqual((note["what"], note["after"], note["before"]), ("pause", "my", "way"))
         self.assertAlmostEqual(note["seconds"], 0.3, delta=0.05)
         self.assertIsNone(plain["listen"])
         self.assertEqual([one["tail_db"] for one in report["lines"]], [None] * 3)
         told = "\n".join(self.told)
         self.assertIn("clean  worth a listen (it may stop early: -40 dB at its end)", told)
-        self.assertRegex(told, r"worth a listen \(a pause of 0\.[23]\d seconds at 0\.4\d, after 'over' and before 'to'\)")
+        self.assertRegex(told, r"worth a listen \(a pause of 0\.[23]\d seconds at 0\.4\d*, after 'my' and before 'way'\)")
         # A line kept as it was keeps its notes.
         again = self.render(keep=True)
         self.assertEqual([one["listen"] for one in again["lines"]], [one["listen"] for one in report["lines"]])

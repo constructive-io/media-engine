@@ -359,6 +359,21 @@ class Performing(Said):
         # Three joins of thirty thousandths of a second are overlaps; the break is not joined to anything.
         self.assertAlmostEqual(pcm.seconds(said.take.path), pieces + 0.5 - 0.03 * 2, delta=0.02)
 
+    def test_what_is_noted_in_a_piece_is_noted_where_it_falls_in_the_whole_line(self):
+        wrongs = {"Come": "pause", "And": "trails"}
+        said = self.perform([text("The lantern is lit."), {"type": "break", "seconds": 0.5},
+                             text("Come closer to the harbour wall now."), {"type": "break", "seconds": 0.5},
+                             text("And listen to the tide.")],
+                            wrong=lambda words, seed: wrongs.get(words.split()[0]), name="line_007")
+        self.assertEqual((said.take.status, said.take.attempts), (line.CLEAN, 3))
+        first, second, third = (pcm.seconds(self.folder / f"line_007_s{n}_a1.wav") for n in range(3))
+        pause, ending = said.take.notes
+        self.assertEqual((pause["what"], pause["after"], pause["before"]), (line.PAUSE, "the", "harbour"))
+        self.assertAlmostEqual(pause["at"], first + 0.5 + 0.45, delta=0.05)
+        self.assertEqual(ending["what"], line.ENDING)
+        self.assertAlmostEqual(ending["at"], first + 0.5 + second + 0.5 + third, delta=0.02)
+        self.assertAlmostEqual(ending["at"], pcm.seconds(said.take.path), delta=0.02)
+
     def test_words_with_a_mark_between_them_are_said_in_one_breath(self):
         mark = {"type": "mark", "kind": "slide", "data": {"id": "one", "step": 1}}
         said = self.perform([text("The lantern is lit"), mark, text(", and the tide is in."), mark,

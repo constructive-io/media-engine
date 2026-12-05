@@ -680,8 +680,8 @@ the manifest and put in `media_audio.review_queue` for a person to listen to.
 A take is also judged by its sound. A line that stops in the middle of a word
 is still speech in its last twentieth of a second (above -36 dB after a tenth
 of a second of speech, the digital silence a model pads it with left out), and
-is said again with another seed, however short it is; one word alone may end
-loud. A line that passed can still be worth an ear, and its `listen` in the
+is said again with another seed, a line of a few words as much as a long one;
+one word alone may end loud. A line that passed can still be worth an ear, and its `listen` in the
 manifest says why: an ending between -45 and -36 dB, which may or may not be a
 word cut short, or a pause of a fifth of a second or more between two words
 with nothing written between them. Where a pause falls is taken from when the

@@ -274,6 +274,15 @@ class Endings(unittest.TestCase):
         self.assertEqual(listen.ending(self.trailing(-40.0), self.RATE, unsure=-39.0).state, listen.ENDED)
         self.assertEqual(listen.ending(self.trailing(-40.0), self.RATE, stopped=-41.0).state, listen.STOPPED)
 
+    def test_a_level_is_judged_as_it_is_and_given_rounded(self):
+        # -39.98 dB is speech, though it is given as -40.0.
+        sound = voice(4.0, self.RATE)
+        last, lead = int(0.05 * self.RATE), int(0.1 * self.RATE)
+        sound[-(last + lead):-last] *= 10 ** ((-39.98 - level(sound[-(last + lead):-last])) / 20)
+        sound[-last:] *= 10 ** ((-38.0 - level(sound[-last:])) / 20)
+        found = listen.ending(sound, self.RATE)
+        self.assertEqual((found.state, found.before_db), (listen.UNSURE, -40.0))
+
     def test_the_last_moment_is_measured_whole_and_not_by_its_loudest_sample(self):
         # One loud sample in a tail that has died away is a click, not speech.
         sound = self.faded()
@@ -314,6 +323,14 @@ class Quiets(unittest.TestCase):
         self.assertAlmostEqual(at, 1.5, delta=0.021)
         self.assertAlmostEqual(seconds, 0.3, delta=0.021)
         self.assertEqual(len(listen.quiets(self.hushed((1.0, 0.25), (2.5, 0.4)), self.RATE)), 2)
+
+    def test_a_quiet_is_found_wherever_it_begins(self):
+        # A fifth of a second that begins between two fiftieths of the line is a fifth of a second all the same.
+        for start in (1.5, 1.505, 1.51, 1.513, 1.517):
+            found = listen.quiets(self.hushed((start, 0.2)), self.RATE)
+            self.assertEqual(len(found), 1, start)
+            self.assertAlmostEqual(found[0][0], start, delta=0.011)
+            self.assertAlmostEqual(found[0][1], 0.2, delta=0.011)
 
     def test_a_quiet_shorter_than_a_fifth_of_a_second_is_a_breath(self):
         self.assertEqual(listen.quiets(self.hushed((1.5, 0.12)), self.RATE), [])

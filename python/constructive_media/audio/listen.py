@@ -115,8 +115,10 @@ def ending(samples: Any, rate: int, *, last: float = 0.05, before: float = 0.1, 
     `UNSURE`, something to listen to and nothing to say a line again for.
 
     The levels are a line's own, before anything brings a mix to its
-    loudness. A line of any length is judged; whether one word may fairly
-    end loud is for whoever knows the words.
+    loudness. A line is judged however short it is, so long as it holds both
+    stretches (0.15 seconds of sound); whether one word may fairly end loud
+    is for whoever knows the words. The levels given are rounded; the ones
+    judged are not.
     """
     import numpy as np
 
@@ -126,10 +128,12 @@ def ending(samples: Any, rate: int, *, last: float = 0.05, before: float = 0.1, 
         return Ending(ENDED, -120.0, -120.0)
     sound = sound[:int(sounding[-1]) + 1]
     tail, lead = max(1, int(rate * last)), max(1, int(rate * before))
-    end_db, before_db = round(_level(sound[-tail:]), 1), round(_level(sound[-(tail + lead):-tail]), 1)
+    end_db, before_db = _level(sound[-tail:]), _level(sound[-(tail + lead):-tail])
     if len(sound) < tail + lead or before_db <= speaking or end_db <= unsure:
-        return Ending(ENDED, end_db, before_db)
-    return Ending(STOPPED if end_db > stopped else UNSURE, end_db, before_db)
+        state = ENDED
+    else:
+        state = STOPPED if end_db > stopped else UNSURE
+    return Ending(state, round(end_db, 1), round(before_db, 1))
 
 
 def cut_off(samples: Any, rate: int, **how: Any) -> tuple[bool, float]:
@@ -139,31 +143,37 @@ def cut_off(samples: Any, rate: int, **how: Any) -> tuple[bool, float]:
 
 
 def quiets(samples: Any, rate: int, *, least: float = 0.2, under: float = -45.0,
-           frame: float = 0.02) -> list[tuple[float, float]]:
+           frame: float = 0.02, step: float = 0.005) -> list[tuple[float, float]]:
     """Where a line goes quiet in the middle of itself: each as (when, for how long), in seconds.
 
-    The line is taken a fiftieth of a second at a time, and a run of those
-    under -45 dB that lasts a fifth of a second or longer is a quiet. The
+    A fiftieth of a second of the line is quiet when all of it together is
+    under -45 dB. That fiftieth is moved along the line a two-hundredth of a
+    second at a time, so a quiet is found wherever it begins, and what the
+    quiet ones cover between them is one quiet. One that lasts a fifth of a
+    second or longer, to within the step it is measured in, is given. The
     quiet a line begins with and the one it ends on are not in the middle of
     it and are left out.
     """
     import numpy as np
 
     sound = np.asarray(samples, dtype=np.float32)
-    width = max(1, int(rate * frame))
-    frames = len(sound) // width
-    if not frames:
+    width = max(1, int(rate * step))
+    across = max(1, round(frame / step))
+    steps = len(sound) // width
+    if steps < across:
         return []
-    power = np.square(sound[:frames * width], dtype=np.float64).reshape(frames, width).mean(axis=1)
-    quiet = power < 10 ** (under / 10.0)
+    power = np.square(sound[:steps * width], dtype=np.float64).reshape(steps, width).mean(axis=1)
+    quiet = np.convolve(power, np.ones(across) / across, mode="valid") < 10 ** (under / 10.0)
     found, began = [], None
     for at, hushed in enumerate(quiet.tolist()):
         if hushed and began is None:
             began = at
         elif not hushed and began is not None:
             # One that began the line (began == 0) is not in the middle; one that ends it never gets here.
-            if began > 0 and (at - began) * width / rate >= least - 1e-9:
-                found.append((round(began * width / rate, 3), round((at - began) * width / rate, 3)))
+            # The last quiet fiftieth began a step before `at` and reaches `across` steps on from there.
+            seconds = (at - 1 + across - began) * width / rate
+            if began > 0 and seconds >= least - width / rate - 1e-9:
+                found.append((round(began * width / rate, 3), round(seconds, 3)))
             began = None
     return found
 
