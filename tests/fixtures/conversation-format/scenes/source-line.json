@@ -1,0 +1,123 @@
+{
+  "characters": {
+    "HOST": {
+      "persona": "host"
+    },
+    "GUEST": {
+      "persona": "guest"
+    }
+  },
+  "sounds": {},
+  "tracks": {},
+  "items": [
+    {
+      "type": "mark",
+      "line": 6,
+      "kind": "source",
+      "data": {
+        "file": "talk.mp4"
+      }
+    },
+    {
+      "type": "mark",
+      "line": 7,
+      "kind": "output",
+      "data": {
+        "aspect": "9:16"
+      }
+    },
+    {
+      "type": "line",
+      "line": 8,
+      "speaker": "HOST",
+      "text": "Welcome, everyone.",
+      "overrides": {
+        "start": 62.5,
+        "end": 69
+      },
+      "segments": [
+        {
+          "type": "text",
+          "text": "Welcome, everyone.",
+          "overrides": {}
+        }
+      ]
+    },
+    {
+      "type": "line",
+      "line": 9,
+      "speaker": "GUEST",
+      "text": "I said yes before I knew what it was.",
+      "overrides": {
+        "start": 4.2,
+        "end": 9,
+        "source": "interview.mp4"
+      },
+      "segments": [
+        {
+          "type": "text",
+          "text": "I said yes before I knew what it was.",
+          "overrides": {}
+        }
+      ]
+    },
+    {
+      "type": "line",
+      "line": 10,
+      "speaker": "HOST",
+      "text": "And here we are.",
+      "overrides": {
+        "start": 72,
+        "end": 75
+      },
+      "segments": [
+        {
+          "type": "text",
+          "text": "And here we are.",
+          "overrides": {}
+        }
+      ]
+    },
+    {
+      "type": "line",
+      "line": 11,
+      "speaker": "GUEST",
+      "text": "Again, from the top.",
+      "overrides": {
+        "start": 20,
+        "end": 24,
+        "in": 21,
+        "source": "clips/take [2].mp4"
+      },
+      "segments": [
+        {
+          "type": "text",
+          "text": "Again, from the top.",
+          "overrides": {}
+        }
+      ]
+    }
+  ],
+  "problems": [],
+  "index": {
+    "character": {
+      "HOST": {
+        "line": 3
+      },
+      "GUEST": {
+        "line": 4
+      }
+    },
+    "sound": {},
+    "track": {},
+    "speaker": {
+      "HOST": {
+        "line": 8
+      },
+      "GUEST": {
+        "line": 9
+      }
+    },
+    "file": {}
+  }
+}

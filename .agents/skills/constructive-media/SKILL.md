@@ -1111,7 +1111,8 @@ media shorts sentences take:panel-01 --from 180 --to 340   # the numbered senten
   need to mux the mix into a copy of the video first. The render prints what
   each line was heard through. (In a take, `[sound LABEL]` instead.)
 - **One short from several recordings** (a recap: the opening, a talk, an
-  interview): write `[source FILE]` again where the lines change recording.
+  interview): write `[source FILE]` again where the lines change recording,
+  or `source:FILE` on one line for a single line from another recording.
   Don't render parts and join them with ffmpeg: one script keeps the captions
   and the loudness across the whole short, and each recording's sound is
   evened with the others (the render says by how much). Framing keys carry

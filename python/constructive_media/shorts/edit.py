@@ -22,6 +22,7 @@ How it is made, in one pass of ffmpeg:
   through the pause between them (up to BRIDGE seconds), so a short plays as it was said; `[cut]` between
   them cuts the pause out. `[source FILE]` again mid-script cuts the lines after it from another recording, in
   the same short: one pass, the captions across it all, each recording's sound evened with the others (`_even`).
+  `source:FILE` on a line cuts that one line from another recording, heard as itself.
 - **Framing.** `zoom`, `x` and `y` are keys on one timeline across the short (a value holds until the
   next key), each reached from the last with its ease. A key at a word is timed by when the word was said
   (see Words), or else by spreading the line's time over its letters. The frame is a window of the output's shape moved over the picture each frame (a
@@ -215,7 +216,10 @@ def plan(script: str | Path, *, video: str | Path | None = None,
             raise EditError(f"{path.name}, line {item['line']}: a line in a short says where it was said "
                             "(`start:` and `end:`)")
         said = " ".join(s["text"] for s in item["segments"] if s["type"] == "text").split()
-        clips.append({"line": item["line"], "who": item["speaker"], "source": source, "take": take,
+        # A line's own `source:` is one line from another recording; the lines after it are the mark's again.
+        own = o.get("source")
+        clips.append({"line": item["line"], "who": item["speaker"], "source": own if own is not None else source,
+                      "take": None if own is not None else take,
                       "start": float(o["start"]),
                       "end": float(o["end"]), "a": float(o.get("in", o["start"])),
                       "b": float(o.get("out", o["end"])), "words": said, "shown": shown_words(item["segments"]),
@@ -227,7 +231,8 @@ def plan(script: str | Path, *, video: str | Path | None = None,
                       "join": join or {"kind": "cut", "written": False},
                       "settle": _settle_of(o.get("settle"), join),
                       "hold": float(o.get("hold", hold)), "fit": o.get("fit", fitting),
-                      "camera": o.get("camera", camera), "heard_as": o.get("sound", heard_as), "dubbed": dubbed,
+                      "camera": o.get("camera", camera), "heard_as": o.get("sound", heard_as),
+                      "dubbed": None if own is not None else dubbed,
                       "graded": (graded, by_camera, _line_grade(o.get("grade"), path, item["line"]))})
         join = None
         written += len(clips[-1]["overlays"])

@@ -1,0 +1,12 @@
+[
+  {
+    "line": 5,
+    "text": "HOST[source:other.mp4]: No time in it.",
+    "message": "`source:other.mp4` names the recording a line is cut from: give it `start:` and `end:` too"
+  },
+  {
+    "line": 6,
+    "text": "HOST[start:1, end:2, source:take:panel-02]: A take is a script's own source.",
+    "message": "`source:take:panel-02` — a line's own source is a recording file; a take is the script's `[source take:NAME]`"
+  }
+]

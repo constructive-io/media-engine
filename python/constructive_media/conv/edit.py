@@ -4,6 +4,7 @@ The lines placed in a recording (`[source FILE]`, `start:`, `end:`) are the cut 
 written. The rest says how each is cut and shown:
 
     in: / out:          trim a line, inside its start: and end:
+    source:FILE         one line cut from another recording; the lines after it from the [source] before it
     follow: zoom: x: y: offset: ease: hold:
                         framing keys on a line: held (`zoom:1.3`), moved over it (`zoom:1→1.3`,
                         `offset:-0.2/0→0.2/0`), or at seconds into it (`zoom:1@0 1.3@2.5`)
@@ -900,6 +901,9 @@ def _gather(scene: dict[str, Any], problem: Callable[[dict[str, Any], str], None
             problem({"type": "mark", "line": line, "kind": "face", "data": {}}, face)
         else:
             character["face"] = face
+    # A script cut from a take anywhere takes no line from a file of its own, wherever that line is.
+    take_script = any(item["type"] == "mark" and item["kind"] == "source" and "take" in item["data"]
+                      for item in scene["items"])
     for item in scene["items"]:
         if item["type"] == "mark" and item["kind"] == "source":
             take = "take" in item["data"]
@@ -947,6 +951,19 @@ def _gather(scene: dict[str, Any], problem: Callable[[dict[str, Any], str], None
                                   f"picture settles), `no`, or seconds above 0 and up to {SETTLE_MOST}")
                 else:
                     o["settle"] = held
+            if isinstance(o.get("source"), str):
+                # One line cut from another recording, written as in `[source]`: a file, not a take.
+                said = o["source"]
+                if re.match(r"take:", said.strip(), re.IGNORECASE):
+                    problem(item, f"`source:{said}` — a line's own source is a recording file; a take is the script's "
+                                  "`[source take:NAME]`")
+                elif take_script:
+                    problem(item, f"`source:{said}` — a short is cut from a take or from recordings, not both: this "
+                                  "script's lines are the take's")
+                elif o.get("start") is None or o.get("end") is None:
+                    problem(item, f"`source:{said}` names the recording a line is cut from: give it `start:` and `end:` too")
+                else:
+                    o["source"] = _file_name(said)
             for segment in item["segments"]:
                 if segment["type"] == "mark" and segment["kind"] == "grade":
                     problem(item, "a grade is set between lines (`[grade …]`) or on a line (`grade:`), not at a word")
@@ -1043,7 +1060,8 @@ def edit() -> Plugin:
     return Plugin(
         name="edit",
         keys={"line": {"in": time(), "out": time(), "follow": text(), "zoom": text(), "x": text(), "y": text(),
-                       "offset": text(), "ease": one_of(*EASES), "hold": number(0, 60), "fit": one_of(*FITS), "camera": text(),
+                       "offset": text(), "ease": one_of(*EASES), "hold": number(0, 60), "fit": one_of(*FITS),
+                       "source": text(), "camera": text(),
                        "sound": text(), "grade": text(), "settle": text()},
               "character": {"mic": text(), "face": text()}},
         directives={"frame": _frame, "key": _key, "cut": lambda said, wrong: _joined(said, wrong, "cut"),

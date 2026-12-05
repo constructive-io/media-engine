@@ -1,0 +1,6 @@
+@characters
+HOST: { persona: host }
+---
+[source talk.mp4]
+HOST[source:other.mp4]: No time in it.
+HOST[start:1, end:2, source:take:panel-02]: A take is a script's own source.
