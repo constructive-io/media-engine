@@ -1045,8 +1045,14 @@ media shorts review out/ --report                     # the keep rate of the top
   the `[run] lock` folder per cut (as `until mkdir LOCK; …; rmdir LOCK` does), never
   for the run; `workers` cuts are made at once, each in its own process, as a
   small copy and its script (`keep_full` for the full size). It goes on where it
-  left off, skips a pick that overlaps an earlier one (`overlap`), starts a new
-  round with a new seed when the sources are picked over, starts nothing new while
+  left off, reads only stretches with enough left to cut (never asking the editor
+  about less than a cut), skips a pick that overlaps an earlier one (`overlap`),
+  and notices when it runs dry (`[dry]`: when `share` 0.8 of the last `recent` 40
+  picks were repeats or had nothing to cut, it reads stretches `widen` 2 times as
+  long and draws the sources used least; a round ends when that is dry too or
+  every source is picked over; after `rounds` 1 new round it stops by itself,
+  saying `it ran dry`, with why each pick was not made counted in run.log and on
+  the page; `stop = false` keeps it picking). It starts nothing new while
   the disk is under `free_gb` (stopping if that lasts `floor_wait_min`) or memory
   under `memory_gb`, stops at its budget or when `touch FOLDER/STOP`, and never reads a file kept only in the cloud.
   A take is heard through its microphones, never silently through a camera's own sound: a take whose

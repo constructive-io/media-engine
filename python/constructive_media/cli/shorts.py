@@ -227,6 +227,9 @@ def run_plan(arguments: argparse.Namespace) -> int:
         print(json.dumps(told, indent=2, ensure_ascii=False))
     else:
         print(f"{told['made']} cuts made ({told['why']}); {told['page']} shows them, best first")
+        if told.get("not_made"):
+            print(f"{sum(told['not_made'].values())} picks not made: "
+                  + ", ".join(f"{n} {why}" for why, n in told["not_made"].items()))
     return 0
 
 

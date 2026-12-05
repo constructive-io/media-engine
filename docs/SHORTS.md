@@ -129,10 +129,17 @@ asking gpt-oss:20b to edit 35 sentences, 3:08.1-5:34.2
    sentence that starts by pointing back, "So that's where…") are marked so. A long recording is
    shown in pieces of about 4000 tokens, each overlapping the last by `--longest`, where counting rates
    the recording best, and their shorts are taken strongest first. A piece a model thinks through all
-   its tokens over, answering nothing, is asked again in halves, once. A run asks six times at most.
+   its tokens over, answering nothing, is asked again in halves, once; so is one whose answer cannot be
+   read (not JSON, or cut off before its end). A run asks six times at most. A piece no short can be cut
+   from is not shown to the model at all: sentences that add up to less than four fifths of
+   `--shortest`, none of them one to open on, or each one to open on far longer than `--longest`.
 2. **What it answers.** Shorts, best first, each one to three spans of sentences by their first and
    last number, in the order they are to be seen: a strong line said later may open, then cut back to
-   how the thought began. With a title, what it opens on, why, and how strong it is.
+   how the thought began. With a title, what it opens on, why, and how strong it is. The answer is read
+   forgivingly: the shorts under another name (`clips`), one short on its own, a list on its own, a span
+   written alone (`"spans": [3, 7]`, `"3-7"`), and, from an answer cut off, each short written whole. An
+   answer with no short in it is told of with why (an empty answer, it chose none, JSON that cannot be
+   read), never with what it said.
 3. **What is checked.** Only sentences it was shown in that ask are used, so it cannot make up a moment or move an
    edge: each span starts and ends on whole sentences, cut on the words heard. A span with something it
    was not shown inside it is cut there. Two spans side by side are one; a span that would play a moment
@@ -846,6 +853,13 @@ loop. The plan is a TOML file you write and edit:
 seed = 7
 folder = "out"                       # where everything goes (default: beside the plan)
 
+[dry]                                # when the run is running dry, and what it does then (these are the defaults)
+recent = 40                          # the last picks looked at
+share = 0.8                          # dry when this share of them were repeats or had nothing to cut
+widen = 2.0                          # then the editor reads stretches this many times as long
+rounds = 1                           # new rounds a run starts at most (0: none)
+stop = true                          # stop when that is used up; false: rest two minutes and pick on
+
 [budget]
 hours = 12
 outputs = 0                          # 0: no limit on the count
@@ -898,18 +912,46 @@ vary = { seconds = [20, 35] }
 What it does:
 
 - **Picks, one cut at a time.** Each cut draws its source (by `weight`), its variations and a stretch of
-  the source for the editor to read (six times its longest length, two to eight minutes; stretches already
-  used are drawn less often), all from the plan's `seed` and the cut's number, and keeps them in `jobs.json`:
+  the source for the editor to read (six times its longest length, two to eight minutes), all from the
+  plan's `seed` and the cut's number, and keeps them in `jobs.json`:
   the same plan draws the same, and any cut can be made again from what was kept. The editor (`The editor`
   above) chooses the cut's sentences, the opening pass reorders them, and then the editor rates the cut from 1
   to 10 for a hook, one idea, standing alone and a finished ending. With `lock` set, these questions are asked
   holding that folder (made with `mkdir`, the way a shell loop `until mkdir LOCK; do sleep 20; done` takes
   it), and it is let go of after each cut, never held for the run. With no model set, cuts are counted and
   nothing is locked.
-- **Never the same cut twice.** A pick whose stretches share more than `overlap` (0.6) of the shorter one's
-  time with an earlier pick of the same source is kept as a duplicate and not made. When every source has
-  been picked over, a new round starts with a new seed and the run goes on until its budget is spent; a
-  round that found nothing new is followed by a rest, so it never spins.
+- **Never the same cut twice, and no asking where there is nothing left.** What a round has cut from a
+  source is not shown to the editor again, and the stretch to read is drawn where enough of the source is
+  left for the cut: a stretch with less left than four fifths of the cut's shortest length (what is said off
+  the record not counted), or with no sentence left to open on, is never drawn, and what was read before of
+  which nothing came, for a cut no longer, counts a tenth. A draw for a longer cut than any stretch has
+  left is given the plan's shortest length; a source with no stretch left even for that is picked over for
+  the round, as is one whose last twelve picks all came to nothing. The editor is not asked, and the lock
+  not waited for, about a stretch no cut can be made from. A pick whose stretches still share more than
+  `overlap` (0.6) of the shorter one's time with an earlier pick of the same source is kept as a duplicate
+  and not made. A reel is cut to music it has not been cut to yet, at that shape and length, while there is
+  some. A cut picked by counting needs one run of sentences of the right length, which what is left in
+  pieces may not hold: such a draw is skipped (`counting found nothing to cut`), at no cost to the model.
+- **It notices when it runs dry.** When `share` of the last `recent` picks came to nothing (repeats, or
+  nothing to cut), the run widens: the editor reads stretches `widen` times as long, and the sources are
+  drawn by how much of each is left as well as by weight, so the ones used least come up most. If the next
+  `recent` picks are dry too, the round ends. A round also ends when every source is picked over. A new
+  round has a new seed and may cut the same stretches again, in other variations; a run starts `rounds` of
+  them at most. When they are used, or a round picked nothing new at all, picking stops, the cuts that wait
+  are made (scripts in a `convs` folder are looked for once more), and the run stops, hours unspent:
+  `it ran dry: …` in `run.log`, at the top of the page and in what the command prints. With `stop = false`
+  it rests two minutes and picks on, as before. A plan of `convs` folders only has nothing to run dry of
+  and waits for scripts until its budget.
+- **Why picks were not made is counted.** Each pick not made keeps a `reason` in `jobs.json`, and the
+  page's first line, the last line of `run.log` and the command's answer (`not_made`) count them: `its
+  stretch is cut already`, `the same as another cut`, `the same reel again`, `too little left to ask about`,
+  `no sentence left to open on`, `every sentence left is too long`, `the model answered nothing`, `the model
+  chose nothing`, `the model's answer could not be read`, `the model spent its tokens thinking`, `the
+  model's picks could not be used`, `the model could not be asked`, `counting found nothing to cut`, `its
+  source is left out`, `its footage is not here`, `the pick failed`. A model's answer that cannot be used
+  falls back to counting, and the pick is skipped only when counting finds nothing either.
+- **Before zero.** A take's time starts before zero when a microphone was recording before the first
+  camera: cuts are counted and made there as anywhere.
 - **Made side by side.** `workers` cuts are made at once, the best rated first (a little less for each cut
   already made from the same source), each in a process of its own under `cuts/ID/`: its script written
   from the pick (`[frame]`, captions and a `#` note of the job, the seed, the editor's reasons and rating),
