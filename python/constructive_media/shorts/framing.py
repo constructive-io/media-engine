@@ -13,6 +13,9 @@ an editor changes numbers instead of writing them. Each line is framed as `media
 - a line someone framed by hand (`zoom:`, `offset:`, `x:`, `y:`, `follow:` to the middle, the whole picture or the
   group, a key or a frame at a word) is left as it is, unless `every`;
 - everything else in the script (its marks, notes, joins, the lines' other settings) is kept as written.
+
+A short cut from a take is framed line by line through the camera each is seen through, in that camera's own time;
+one cut from several recordings (`[source FILE]` again), each line through its own.
 """
 
 from __future__ import annotations
@@ -45,30 +48,53 @@ class FrameError(RuntimeError):
 
 def frame(script: str | Path, target: str | Path | None = None, *, every: bool = False, finder: Any = None,
           words: Any = None, settings: Settings | None = None,
-          progress: Callable[[str], None] | None = None) -> dict[str, Any]:
+          progress: Callable[[str], None] | None = None, shoot: Any = None) -> dict[str, Any]:
     """Write the framing of a short's lines into its script (`target`, by default the script itself, the old one
-    kept beside it as SHORT.before.conv), and say what was done to each line."""
+    kept beside it as SHORT.before.conv), and say what was done to each line.
+
+    A short cut from a take (`[source take:NAME]`) has each line framed through the camera it is seen through
+    (`edit.plan`: its `camera:`, or the one the renderer chooses), in that camera's own time, and split where that
+    camera cuts; the times written are still the take's, and each part keeps its `camera:` and `sound:`. `shoot` is
+    the take, as `edit.plan` takes it (by default read from the engine's database)."""
     from ..conv.written import _clock
 
     path = Path(script).expanduser()
     target = Path(target).expanduser() if target is not None else path
     notes: list[str] = []
-    made = _planned(path, words, settings, progress, notes)
-    if made["take"] is not None:
-        raise FrameError(f"{path.name}: it is cut from take {made['take']}; framing a take's lines is the render's "
-                         "for now (`media shorts render`)")
-    source = Path(made["video"])
-    if not source.is_file():
-        raise FrameError(f"{source}: no such video (the script's `[source]`)")
-    found = ffmpeg.probe(source)
-    if found is None or found.medium != "video" or not found.width:
-        raise FrameError(f"{source} holds no picture")
+    made = _planned(path, words, settings, progress, notes, shoot)
+    take = made["shoot"]
+    if take is None:
+        for named in made["videos"]:
+            if not Path(named).is_file():
+                raise FrameError(f"{named}: no such video (the script's `[source]`)")
     from . import _finder, _shown_size
 
-    width, height = (side // 2 * 2 for side in _shown_size(source, found))
-    picture = (width, height)
-    size = made["size"] or edit.SIZES.get(made["aspect"]) or picture
-    window = edit._window(width, height, size)
+    probed: dict[Path, tuple[tuple[int, int], tuple[float, float]]] = {}
+
+    def picture_of(file: Path) -> tuple[tuple[int, int], tuple[float, float]]:
+        """A recording's size as shown, and the frame's size in it before any zoom; each looked at once."""
+        if file not in probed:
+            if not file.is_file():
+                raise FrameError(f"{file}: no such video" + (f" (a camera of take {made['take']})" if take else ""))
+            found = ffmpeg.probe(file)
+            if found is None or found.medium != "video" or not found.width:
+                raise FrameError(f"{file} holds no picture")
+            width, height = (side // 2 * 2 for side in _shown_size(file, found))
+            size = made["size"] or edit.SIZES.get(made["aspect"]) or (width, height)
+            probed[file] = ((width, height), edit._window(width, height, size))
+        return probed[file]
+
+    def camera_of(clip: dict[str, Any]) -> tuple[Path, float]:
+        """The recording a line is seen through, and where its own time is in the take: its `[source]` (one of
+        several, when the script names more than one), or the camera of the take it is seen through."""
+        if take is None:
+            return Path(clip["recording"]), 0.0
+        seen = clip["seen"]["recording"]
+        return Path(seen.file), float(seen.offset)
+
+    for named in made["videos"]:
+        picture_of(Path(named))
+    notes += made["notes"]
     lines = path.read_text(encoding="utf-8").splitlines()
     clips, keys = made["clips"], made["keys"]
     for k, clip in enumerate(clips):
@@ -76,24 +102,33 @@ def frame(script: str | Path, target: str | Path | None = None, *, every: bool =
     chosen = [clip for clip in clips if every or not _by_hand(clip, keys)]
     left = [clip for clip in clips if clip not in chosen]
     finder = finder if finder is not None else _finder(settings)
-    heard = made.get("heard")
-    known: dict[str, Any] = {}
+    # The words heard, in the script's time: the recording's, or for a take those of each line's microphone.
+    heard_take = _take_words(take, chosen) if take is not None else None
+    known: dict[tuple[Path, float], Any] = {}
 
-    def who_is_who() -> dict[str, Any]:
-        if "people" not in known:
-            known["people"] = edit.people(source, {"clips": chosen}, progress, finder, settings)
-        return known["people"]
+    def who_is_who(file: Path, offset: float) -> Callable[[], dict[str, Any]]:
+        def told() -> dict[str, Any]:
+            if (file, offset) not in known:
+                mine = [_own(c, offset) for c in chosen if camera_of(c) == (file, offset)]
+                known[(file, offset)] = edit.people(file, {"clips": mine}, progress, finder, settings)
+            return known[(file, offset)]
+        return told
 
     told: list[dict[str, Any]] = [{"line": c["line"], "what": "left as framed by hand"} for c in left]
     replaced: dict[int, list[str]] = {}
     for run in _runs(chosen):
         placed: list[tuple[float, float, Any]] = []
         cut_at: list[float] = []            # where the recording cuts: inside a line's shots, not between lines
+        file, offset = camera_of(run[0])
+        picture, window = picture_of(file)
+        heard = heard_take if take is not None else made["heard"].get(file)
         for clip in run:
             whom = _whom(clip, keys)
             if progress:
-                progress(f"line {clip['line']} ({clip['who']}): {clip['a']:.2f}-{clip['b']:.2f} s, framed on {whom}")
-            paths = edit._paths(source, clip, {whom}, picture, window, clip["hold"], finder, who_is_who, notes, settings)
+                progress(f"line {clip['line']} ({clip['who']}): {clip['a']:.2f}-{clip['b']:.2f} s, framed on {whom}"
+                         + (f", seen through {clip['seen']['recording'].shown}" if take is not None else ""))
+            paths = edit._paths(file, _own(clip, offset) if take is not None else clip, {whom}, picture, window,
+                                clip["hold"], finder, who_is_who(file, offset), notes, settings)
             held = paths.get(whom, {})
             if "shots" not in held:
                 notes.append(f"line {clip['line']}: not framed shot by shot, so left as it was")
@@ -113,7 +148,7 @@ def frame(script: str | Path, target: str | Path | None = None, *, every: bool =
             told += [{"line": c["line"], "what": "left as it was"} for c in run]
             continue
         placed = _joined(placed, cut_at)
-        moved = _slivers(entries, placed, source, heard)
+        moved = _slivers(entries, placed, file, heard, offset)
         for at in cut_at:
             edit._split(entries, at, heard)
         framed = edit._framed(entries, placed, picture, window)
@@ -159,22 +194,41 @@ def frame(script: str | Path, target: str | Path | None = None, *, every: bool =
 
 
 def _planned(path: Path, words: Any, settings: Settings | None, progress: Callable[[str], None] | None,
-             notes: list[str]) -> dict[str, Any]:
-    """The script, planned as the render plans it, with the recording's words (`heard`) when they are known."""
+             notes: list[str], shoot: Any = None) -> dict[str, Any]:
+    """The script, planned as the render plans it, with each recording's words (`heard`, by its path) when they are
+    known."""
     kept: dict[str, Any] = {}
 
     def hear(recording: Path) -> list[dict[str, Any]] | None:
         if words is False or not recording.is_file():
             return None
-        kept["heard"] = edit._heard(recording, words, False, None, settings, progress, notes)
-        return kept["heard"]
+        kept[recording] = edit._heard(recording, words, False, None, settings, progress, notes)
+        return kept[recording]
 
     try:
-        made = edit.plan(path, words=hear)
+        made = edit.plan(path, words=hear, shoot=shoot)
     except edit.EditError as error:
         raise FrameError(str(error)) from None
-    made["heard"] = kept.get("heard")
+    made["heard"] = kept
     return made
+
+
+def _own(clip: dict[str, Any], offset: float) -> dict[str, Any]:
+    """A line of a take in its camera's own time, its shots still told in the take's (`told_at`), as the render
+    frames it."""
+    return {**clip, **{key: clip[key] - offset for key in ("a", "b", "start", "end")}, "told_at": clip["a"]}
+
+
+def _take_words(take: Any, clips: Sequence[dict[str, Any]]) -> list[dict[str, Any]] | None:
+    """The words heard through the recordings a take's lines are heard through, in take time, to split a line
+    between them and to know a sliver has no word in it."""
+    found: dict[tuple[float, float, str], dict[str, Any]] = {}
+    for clip in clips:
+        recording = (clip.get("heard") or {}).get("recording")
+        for word in (take.words_of(recording) if recording is not None else None) or ():
+            if word["start"] < clip["b"] + 1 and word["end"] > clip["a"] - 1:
+                found[(word["start"], word["end"], str(word.get("text", "")))] = word
+    return sorted(found.values(), key=lambda w: w["start"]) or None
 
 
 def _by_hand(clip: dict[str, Any], keys: Sequence[dict[str, Any]]) -> bool:
@@ -197,11 +251,16 @@ def _runs(clips: Sequence[dict[str, Any]]) -> list[list[dict[str, Any]]]:
     for clip in clips:
         last = runs[-1][-1] if runs else None
         if last is not None and last["index"] + 1 == clip["index"] and abs(last["b"] - clip["a"]) < 1e-6 \
-                and last["b"] != last["said_b"]:
+                and last["b"] != last["said_b"] and _seen(last) == _seen(clip):
             runs[-1].append(clip)
         else:
             runs.append([clip])
     return runs
+
+
+def _seen(clip: dict[str, Any]) -> Any:
+    """What a line is seen through: the camera of a take, or its recording."""
+    return (clip.get("seen") or {}).get("recording") or clip.get("recording")
 
 
 def _joined(placed: list[tuple[float, float, Any]], cut_at: Sequence[float]) -> list[tuple[float, float, Any]]:
@@ -287,23 +346,25 @@ def _words_of(entry: dict[str, Any]) -> str:
 
 
 def _slivers(entries: list[dict[str, Any]], placed: Sequence[tuple[float, float, Any]], source: Path,
-             heard: Sequence[dict[str, Any]] | None) -> dict[int, str]:
+             heard: Sequence[dict[str, Any]] | None, offset: float = 0.0) -> dict[int, str]:
     """A stretch that starts or ends a sliver from a cut (a shot under SHORTEST at its edge) moved onto the cut,
     when no word is said in the sliver: by the words heard, or else by its sound being quiet. What was moved, by
-    line."""
+    line. `offset` is where `source`'s own time is in the script's (a camera of a take)."""
     moved: dict[int, str] = {}
     if len(placed) < 2:
         return moved
     first, last = entries[0], entries[-1]
     a, b, _ = placed[0]
-    if shooting.sliver((a, b)) and b < last["end"] and _silent(source, _played(first), b, heard):
+    if shooting.sliver((a, b)) and b < last["end"] \
+            and _silent(source, _played(first) - offset, b - offset, heard, offset):
         if first["in"] is not None:
             first["in"] = b
         else:
             first["start"] = b
         moved[first["line"]] = f"starts {b - a:.2f} s later, on the cut"
     a, b, _ = placed[-1]
-    if shooting.sliver((a, b)) and a > _played(first) and _silent(source, a, last["end"], heard):
+    if shooting.sliver((a, b)) and a > _played(first) \
+            and _silent(source, a - offset, last["end"] - offset, heard, offset):
         last["end"] = a
         moved[last["line"]] = (moved[last["line"]] + "; " if last["line"] in moved else "") \
             + f"ends {b - a:.2f} s sooner, on the cut"
@@ -314,13 +375,14 @@ def _played(entry: dict[str, Any]) -> float:
     return entry["in"] if entry["in"] is not None else entry["start"]
 
 
-def _silent(source: Path, a: float, b: float, heard: Sequence[dict[str, Any]] | None) -> bool:
-    """Whether nothing is said from `a` to `b`: no word heard there, or, without words, the sound quiet there
-    (QUIET dB under the loud level of the second around it)."""
+def _silent(source: Path, a: float, b: float, heard: Sequence[dict[str, Any]] | None, offset: float = 0.0) -> bool:
+    """Whether nothing is said from `a` to `b` (in `source`'s own time): no word heard there (`heard` in the
+    script's time, `offset` after it), or, without words, the sound quiet there (QUIET dB under the loud level of
+    the second around it)."""
     if b <= a:
         return True
     if heard:
-        return not any(w["start"] < b and w["end"] > a for w in heard)
+        return not any(w["start"] < b + offset and w["end"] > a + offset for w in heard)
     try:
         import numpy as np
     except ImportError:
