@@ -101,6 +101,38 @@ Beside `OUT.md`, the folder `OUT.checks/` holds:
 - `crops/`: a strip of the page around each disagreement and each unsure line,
   the line boxed.
 
+## Settling what they disagree on
+
+```sh
+media read scan.pdf scan.md --settle     # read, then serve the page at http://127.0.0.1:8792/
+```
+
+The page shows each disagreement still to look at, with its crop of the page,
+what the main and the second reader read, and a box for what the page says
+when neither is right. Your name is asked once and kept with every choice.
+A choice is kept (in `media_image.reading_choices`, or the work folder) and
+put into `scan.md` at once, and again each time the document is read, for as
+long as the readers read that place the same way. The report then lists it as
+settled by that person. A choice that cannot be placed (the words around it
+are not found once and once only) is kept and said, for you to put in by hand.
+The page listens on `127.0.0.1` only.
+
+## Checking a reader
+
+```sh
+media eval reading --adapter onnx
+media eval reading --adapter http:mlx-community/olmOCR-2-7B-1025-mlx-8bit@http://127.0.0.1:8090/v1 --pages checked/
+```
+
+Reads pages whose words are known, once each, and scores each: a page passes
+with at most 5% of its words read wrong (a word put wrong, left out or made up
+counts once; a `$` read as `S` is wrong; case is not). With no `--pages`, three
+made-up typed pages are drawn: a sum of money, a table, a date. They check the
+plumbing more than they measure a reader: a clean drawn page is easier than a
+scan. `--pages FOLDER` reads your own: each picture with a `.txt` of its words
+beside it, checked by a person. The run is added to `evals.jsonl` in the
+engine's home with the reader's name and model, so readers can be compared.
+
 ## Settings
 
 | Setting | What |
@@ -111,6 +143,7 @@ Beside `OUT.md`, the folder `OUT.checks/` holds:
 | `--no-own-text` | Read pages that have text of their own too |
 | `--redo` | Read every page again |
 | `--lines`, `--json` | Print each reader's lines, with where each is and how sure, and check nothing |
+| `--settle`, `--port 8792` | Then serve the page to settle each disagreement |
 
 ## A page, a slide or a frame
 

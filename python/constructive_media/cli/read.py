@@ -32,6 +32,11 @@ def register(commands: Any) -> None:
     command.add_argument("--no-own-text", dest="own_text", action="store_false",
                          help="read every page of a PDF, even one with text of its own")
     command.add_argument("--redo", action="store_true", help="read every page again, whatever was kept")
+    command.add_argument("--settle", action="store_true",
+                         help="then serve a page on this machine to settle each disagreement to look at: pick a "
+                              "reader's words or type the page's own; each choice is kept with who made it and put "
+                              "into OUT")
+    command.add_argument("--port", type=int, default=8792, help="the settling page's port (default %(default)s)")
     shown = command.add_mutually_exclusive_group()
     shown.add_argument("--lines", action="store_true",
                        help="print each reader's lines with where each is (left, top, width, height, as shares "
@@ -43,8 +48,10 @@ def register(commands: Any) -> None:
 def run_read(arguments: argparse.Namespace) -> int:
     if arguments.lines or arguments.json:
         return _print_readings(arguments)
-    from ..reading import document
+    from ..reading import ReadingError, document
 
+    if arguments.settle and arguments.out is None:
+        raise ReadingError("--settle settles what is written to OUT: name OUT")
     told = document.read(arguments.source, arguments.out, readers=arguments.reader, chosen=arguments.pages,
                          dpi=arguments.dpi, own_text=arguments.own_text, redo=arguments.redo,
                          progress=lambda line: print(line, file=sys.stderr))
@@ -66,6 +73,17 @@ def run_read(arguments: argparse.Namespace) -> int:
         say(f"  warning: no reader read pages {', '.join(map(str, told['unread']))}")
     if "report" in told:
         say(f"{told['output']}; checks in {told['report']}")
+    if arguments.settle:
+        from ..reading import settle
+        from ..reading.store import store
+        from ..settings import Settings
+
+        kept = store(Settings.from_env().work_dir / "reading")
+        print(f"settle the disagreements at http://127.0.0.1:{arguments.port}/ (Ctrl-C to stop)")
+        try:
+            settle.serve(arguments.out, kept, port=arguments.port)
+        except KeyboardInterrupt:
+            pass
     return 0
 
 

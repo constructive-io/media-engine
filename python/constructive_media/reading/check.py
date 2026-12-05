@@ -72,6 +72,14 @@ class Difference:
     #: The witnesses that read what the main reader read, and those that read what the second did.
     for_main: list[str] = field(default_factory=list)
     for_second: list[str] = field(default_factory=list)
+    #: What a person settled it as, and who: kept (`store`) and put into the text.
+    chosen: str | None = None
+    chosen_by: str = ""
+
+    @property
+    def told(self) -> dict[str, str]:
+        """What it is known by, where it is kept."""
+        return {"main": self.main, "second": self.second, "before": self.before, "after": self.after}
 
     @property
     def settled(self) -> bool:
@@ -91,7 +99,7 @@ class Difference:
     def as_dict(self) -> dict[str, Any]:
         return {"main": self.main, "second": self.second, "before": self.before, "after": self.after,
                 "for_main": self.for_main, "for_second": self.for_second, "settled": self.settled,
-                "why": self.why}
+                "why": self.why, "chosen": self.chosen, "chosen_by": self.chosen_by}
 
 
 @dataclass
@@ -128,7 +136,7 @@ class Checked:
 
     @property
     def to_look_at(self) -> list[Difference]:
-        return [d for d in self.differences if not d.settled]
+        return [d for d in self.differences if not d.settled and d.chosen is None]
 
     def as_dict(self) -> dict[str, Any]:
         return {"counts": self.counts, "apart": self.apart, "loops": self.loops,
@@ -172,6 +180,23 @@ def key(word: str) -> str:
     """A word as it is compared: in small letters, without the marks around it."""
     plain = word.lower().strip(".,;:!?()[]{}\"'*")
     return plain or word.lower()
+
+
+def misread(meant: str, read: str) -> float:
+    """The share of the words on a page that were read wrong, from 0 to 1: each word put wrong, left out or made
+    up counts once, as a transcription is scored (`audio.check.word_error`), but words keep their marks of money
+    and their case is ignored, so "$12" read as "S12" is wrong and "Owner" read as "owner" is not."""
+    wanted = [w.key for w in words(clean(meant))]
+    got = [w.key for w in words(clean(read))]
+    if not wanted:
+        return 0.0 if not got else 1.0
+    previous = list(range(len(got) + 1))
+    for i, a in enumerate(wanted, start=1):
+        current = [i] + [0] * len(got)
+        for j, b in enumerate(got, start=1):
+            current[j] = min(previous[j] + 1, current[j - 1] + 1, previous[j - 1] + (a != b))
+        previous = current
+    return min(1.0, previous[-1] / len(wanted))
 
 
 def counted(readings: dict[str, Reading]) -> dict[str, int]:
@@ -381,3 +406,32 @@ def crop(picture: Path, box: tuple[float, float, float, float], target: Path, la
     target.parent.mkdir(parents=True, exist_ok=True)
     out.save(target)
     return target
+
+
+def settle(text: str, difference: Difference, chosen: str) -> str | None:
+    """The main reader's text, as it wrote it, with a disagreement put as a person settled it: the main reader's
+    words there replaced by `chosen`. Found by the words either side, up to three before and two after; None when
+    they are not found once and once only, so nothing is put in the wrong place."""
+    raw = list(re.finditer(r"\S+", text))
+    keys = [key(m.group()) for m in raw]
+    before = [key(w) for w in difference.before.split()][-3:]
+    main = [key(w) for w in difference.main.split()]
+    after = [key(w) for w in difference.after.split()][:2]
+    places = []
+    for at in range(len(before), len(keys) - len(main) - len(after) + 1):
+        if (keys[at - len(before):at] == before and keys[at:at + len(main)] == main
+                and keys[at + len(main):at + len(main) + len(after)] == after):
+            places.append(at)
+    if len(places) != 1:
+        return None
+    at = places[0]
+    if main:
+        start, end = raw[at].start(), raw[at + len(main) - 1].end()
+        return text[:start] + chosen + text[end:]
+    if not chosen:
+        return text
+    if at > 0:
+        where = raw[at - 1].end()
+        return text[:where] + " " + chosen + text[where:]
+    where = raw[at].start() if raw else 0
+    return text[:where] + chosen + " " + text[where:]

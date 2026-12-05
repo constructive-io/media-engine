@@ -202,3 +202,22 @@ describe('readings', () => {
     ).rejects.toThrow();
   });
 });
+
+describe('reading choices', () => {
+  it('keeps one choice for each disagreement on a page, with who made it', async () => {
+    const choose = (chosen: string) =>
+      pg.query(
+        `INSERT INTO media_image.reading_choices (page, main, second, before, after, chosen, chosen_by)
+         VALUES ('p', 'from', 'form', 'the', 'within', $1, 'a reviewer')`, [chosen]
+      );
+    await choose('from');
+    await expect(choose('form')).rejects.toThrow();
+  });
+
+  it('refuses a choice nobody made', async () => {
+    await expect(
+      pg.query(`INSERT INTO media_image.reading_choices (page, main, second, chosen, chosen_by)
+                VALUES ('p', 'a', 'b', 'a', '')`)
+    ).rejects.toThrow();
+  });
+});

@@ -49,6 +49,8 @@ ENTRY_POINT_GROUP = "constructive_media.evals"
 SPEECH_TRIES = 5
 #: The most wrong words a transcription of a known line may have and still pass.
 MOST_WRONG_WORDS = 0.15
+#: The most words a page whose words are known may be read wrong and still pass.
+MOST_MISREAD_WORDS = 0.05
 
 
 class EvalError(LookupError):
@@ -101,11 +103,21 @@ def _words(case: Mapping[str, Any]) -> Score:
     return Score(ok, round(1 - error, 4), "" if ok else f"{error:.0%} of the words heard wrong")
 
 
+def _read(case: Mapping[str, Any]) -> Score:
+    from .reading.check import misread
+
+    error = misread(case["meant"], case["heard"])
+    ok = error <= MOST_MISREAD_WORDS
+    return Score(ok, round(1 - error, 4), "" if ok else f"{error:.0%} of the words read wrong")
+
+
 def builtins() -> Iterator[Eval]:
     yield Eval("speech", "said", _said, bar=0.8, tries=SPEECH_TRIES,
                summary="listened back to: not garbled, and not begun with the end of the voice's recording")
     yield Eval("transcription", "words", _words, bar=0.8, tries=1,
                summary=f"a line whose words are known, heard with at most {MOST_WRONG_WORDS:.0%} of them wrong")
+    yield Eval("reading", "words", _read, bar=0.8, tries=1,
+               summary=f"a page whose words are known, read with at most {MOST_MISREAD_WORDS:.0%} of them wrong")
 
 
 class Evals:
@@ -252,6 +264,110 @@ def run(
         "slot": slot, "eval": first_eval["eval"], "adapter": measured.name, "model": measured.model,
         "when": datetime.now(timezone.utc).isoformat(timespec="seconds"), "persona": voice.persona,
         "folder": str(folder), "good": first_eval["good"], "of": first_eval["of"],
+        "word_error": round(sum(one["word_error"] for one in said) / len(said), 4),
+        "passed": all(one["passed"] for one in results),
+        "evals": [{key: value for key, value in one.items() if key != "scores"} for one in results],
+        "lines": said,
+    }
+    if record is None:
+        from .settings import Settings
+
+        record = (settings or Settings.from_env()).home / "evals.jsonl"
+    record = Path(record)
+    record.parent.mkdir(parents=True, exist_ok=True)
+    with record.open("a", encoding="utf-8") as file:
+        file.write(json.dumps(told, ensure_ascii=False) + "\n")
+    told["record"] = str(record)
+    return told
+
+
+#: The made-up pages a reader is checked on when it is given none of its own: what documents hold that readers get
+#: wrong (sums of money, dates, section numbers, a table, small print), with nothing in them that is anyone's.
+PAGES: tuple[str, ...] = (
+    "SECTION 4.2 Assessments\n"
+    "Each member shall pay a monthly fee of $412.50 on the first day of each month.\n"
+    "A late charge of $25.00 applies to any payment received after the 15th day.\n"
+    "Notice shall be given at least ten days before any change takes effect.",
+    "TABLE OF SHARES\n"
+    "Room  Area  Share\n"
+    "A   250   25.00\n"
+    "B   300   30.00\n"
+    "C   2,450   45.00\n"
+    "TOTAL   3,000   100.00",
+    "Minutes of the meeting held on March 3, 2025\n"
+    "Present: the chair, the treasurer and four members.\n"
+    "The budget of $18,240 for the year was approved by a vote of 5 to 1.\n"
+    "The next meeting will be on June 9, 2025 at 7:30 p.m.",
+)
+
+
+def draw_page(text: str, target: Path, *, size: int = 26) -> Path:
+    """A page with `text` typed on it, black on white, as a scan of a typed page looks."""
+    from PIL import Image, ImageDraw, ImageFont
+
+    font = ImageFont.load_default(size=size)
+    rows = text.splitlines()
+    page = Image.new("RGB", (1400, 160 + 2 * size * len(rows)), "white")
+    draw = ImageDraw.Draw(page)
+    for k, row in enumerate(rows):
+        draw.text((90, 80 + 2 * size * k), row, fill="black", font=font)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    page.save(target)
+    return target
+
+
+def run_pages(slot: str, *, folder: str | Path, pages: str | Path | None = None, adapter: str | None = None,
+              reader: Any = None, settings: Any = None, record: str | Path | None = None,
+              kept: Evals | None = None, tell: Callable[[str], None] | None = None) -> dict[str, Any]:
+    """Run every eval of the `reading` slot on pages whose words are known, and write the scores down.
+
+    The pages are those in `pages`, a folder of pictures each with a `.txt` of the same name beside it that a
+    person has checked; or, with none, made-up pages drawn into `folder`. Each page is read once. `adapter` is the
+    reader, as a spec (`onnx`, `http:MODEL@URL`)."""
+    from .reading import reader as reader_for
+
+    kept = kept or registered()
+    evaluations = kept.of(slot)
+    if not evaluations:
+        raise EvalError(f"no eval for {slot!r}; there are evals for: {', '.join(kept.slots())}")
+    folder = Path(folder)
+    if pages is not None:
+        found = sorted(p for p in Path(pages).expanduser().iterdir()
+                       if p.suffix.lower() in (".png", ".jpg", ".jpeg", ".tif", ".tiff") and p.with_suffix(".txt").is_file())
+        if not found:
+            raise EvalError(f"{pages}: no picture there has a .txt of its words beside it")
+        known = [(p, p.with_suffix(".txt").read_text(encoding="utf-8")) for p in found]
+    else:
+        known = [(draw_page(text, folder / f"page_{n:02d}.png"), text) for n, text in enumerate(PAGES, start=1)]
+    measured = reader if reader is not None else reader_for(adapter, settings=settings)
+    cases = []
+    for path, text in known:
+        read, error = "", None
+        try:
+            read = measured.read(path).text
+        except Exception as failed:  # noqa: BLE001 - a page that breaks is a page that failed
+            error = " ".join(str(failed).split())[:200] or type(failed).__name__
+        cases.append(({"meant": text, "heard": read, "picture": path}, error))
+    results = []
+    for one in evaluations:
+        scored = [Score(False, 0.0, f"error: {error}") if error else one.scored(case) for case, error in cases]
+        good = sum(score.ok for score in scored)
+        results.append({"eval": one.name, "origin": one.origin, "bar": one.bar, "good": good, "of": len(scored),
+                        "passed": good >= one.bar * len(scored), "scores": scored})
+        if tell:
+            tell(f"{slot} ({measured.name}, {measured.model}): {one.name}: {good} of {len(scored)} pages passed, "
+                 f"bar {one.bar:.0%}: " + ("passed" if results[-1]["passed"] else "failed"))
+    from .reading.check import misread
+
+    first = results[0]
+    said = [{"page": n, "file": str(case["picture"]), "text": case["meant"], "read": case["heard"], "ok": score.ok,
+             "value": score.value, "reason": score.reason,
+             "word_error": round(misread(case["meant"], case["heard"]), 4) if not error else 1.0}
+            for n, ((case, error), score) in enumerate(zip(cases, first["scores"]), start=1)]
+    told = {
+        "slot": slot, "eval": first["eval"], "adapter": measured.name, "model": measured.model,
+        "when": datetime.now(timezone.utc).isoformat(timespec="seconds"), "folder": str(folder),
+        "pages": str(pages) if pages is not None else "made up", "good": first["good"], "of": first["of"],
         "word_error": round(sum(one["word_error"] for one in said) / len(said), 4),
         "passed": all(one["passed"] for one in results),
         "evals": [{key: value for key, value in one.items() if key != "scores"} for one in results],
