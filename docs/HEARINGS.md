@@ -53,7 +53,9 @@ original, and leaves no copy.
 
 Once there is a copy, a second hearing and the voices `media transcript` finds read it, not
 the original, so a recording kept only in the cloud need not be brought down again to be heard
-or voiced. What still reads the original: a command's first look at the file (its size and its
+or voiced. A short cut from a take hears a microphone kept only in the cloud from its copy too,
+when the file is the one last seen at its path (same size and time of change) and the copy is as
+long as the recording; nothing of the original is read. What still reads the original: a command's first look at the file (its size and its
 first and last megabyte, and ffprobe's look at its header: a few megabytes, even from the
 cloud), and anything that needs its picture (stills, framing, rendering). Like everything in
 the work folder, the copies can be deleted: the words are kept in the database, and voices are

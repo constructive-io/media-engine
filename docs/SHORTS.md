@@ -864,9 +864,12 @@ What it says, line by line:
   wore; else any other microphone recording then, the one that heard the line best (a line too short to
   measure is measured with a little of what is around it); and only then the camera's own sound, which
   hears the room. In a take that has microphones, a line heard through a camera's own sound is a
-  `warning:` in the notes (a run scores the cut down for it), and when a microphone that could have been
-  heard is kept only in the cloud or not placed by `media sync`, the line is refused instead, unless the
-  take is loaded with `camera_sound="allow"` (a run's `camera_sound = "allow"`). A line whose `sound:`
+  `warning:` in the notes (a run scores the cut down for it). A microphone kept only in the cloud is heard
+  from the sound copy kept when it was heard (`docs/HEARINGS.md`), at the same offset, when that copy is
+  of the file as it was last seen and as long as the recording: nothing is brought down. When a microphone
+  that could have been heard is kept only in the cloud with no such copy, or not placed by `media sync`,
+  the line is refused instead, unless the take is loaded with `camera_sound="allow"` (a run's
+  `camera_sound = "allow"`). A line whose `sound:`
   names a camera is heard through it as asked, with the same warning when a microphone was recording.
   `[sound mix]` mixes the take's microphones to follow whoever speaks,
   as `media render --mix` does. `[sound LAV2]` hears every line after it through one recording, and
@@ -913,7 +916,8 @@ encoder = "auto"                     # the machine's hardware encoder when its f
 hardware = true                      # read the recordings through the video decoder too
 judge = true                         # the editor rates each cut, 1 to 10
 local_only = true                    # never read a file kept only in the cloud
-fetch_cloud = false                  # true: bring down a take's microphone kept only in the cloud, give it back after
+fetch_cloud = false                  # true: bring down a take's microphone kept only in the cloud with no whole
+                                     # sound copy, give it back after
 camera_sound = "refuse"              # "allow": cut a take whose microphone cannot be heard with the cameras' sound
 fillers = "standard"                 # the ums taken out of each cut as it is made: off, gentle, standard, tight
 remove = []                          # words taken out with them, as `media fillers --remove` takes them: none
