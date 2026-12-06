@@ -325,7 +325,7 @@ def plan(script: str | Path, *, video: str | Path | None = None,
         if taken:
             notes.append(f"fillers: {len(taken)} taken out, {sum(h['end'] - h['start'] for h in taken):.1f} s, "
                          f"in {len({h['line'] for h in taken})} lines")
-    _place(clips)
+    _place(clips, take=shot is not None)
     keys = _keys(clips, frames)
     end = clips[-1]["at"] + clips[-1]["seconds"]
     shown = [{**data, "from": clips[index]["at"] if index < len(clips) else end} for index, data in names]
@@ -532,8 +532,12 @@ def _bridge(clips: list[dict[str, Any]]) -> None:
             before["b"] = after["a"]
 
 
-def _place(clips: list[dict[str, Any]]) -> None:
-    """Where each clip's picture starts in the short (a transition overlaps two), and its sound's stretch."""
+def _place(clips: list[dict[str, Any]], *, take: bool = False) -> None:
+    """Where each clip's picture starts in the short (a transition overlaps two), and its sound's stretch.
+
+    A single recording has nothing before its own zero, so a lead that reaches there starts later. In a `take` a
+    line's time is take time, and what rolled before the primary did is before zero there: the stretch is kept as it
+    is, and where its recording starts is seen to when the sound is read (`_from`)."""
     at = 0.0
     for k, clip in enumerate(clips):
         clip["seconds"] = round(clip["b"] - clip["a"], 3)
@@ -566,7 +570,7 @@ def _place(clips: list[dict[str, Any]]) -> None:
         first = max(edits[k] - fades[k] / 2, 0.0)
         last = min(edits[k + 1] + fades[k + 1] / 2, end)
         source = clip["a"] + first - clip["at"]
-        if source < 0:                      # a lead asks for sound before the recording starts: start later
+        if source < 0 and not take:         # a lead asks for sound before the recording starts: start later
             first, source = first - source, 0.0
         clip["sound"] = {"at": round(first, 3), "seconds": round(max(last - first, 0.0), 3),
                          "from": round(source, 3),
