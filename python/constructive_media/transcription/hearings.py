@@ -392,8 +392,9 @@ def standing_in(recording: str | Path, content: str | None, seconds: float | Non
     recording is read, so nothing is brought down. It is the copy kept by the recording's content (`content`, its
     fingerprint as `media.assets.content_hash` holds it), and only when the file where it lies was last seen as that
     content (the same path, size and time of change: `sightings`) and the copy is all of it (as long as `seconds`,
-    within `WHOLE`). With no store to ask, or a file changed since, there is none: the recording is not here."""
-    if not content:
+    within `WHOLE`). With no store to ask, a file changed since, or a recording whose length is not known, there is
+    none: the recording is not here."""
+    if not content or seconds is None:
         return None
     settings = settings or Settings.from_env()
     kept = sound_path(content, settings)
@@ -415,7 +416,7 @@ def standing_in(recording: str | Path, content: str | None, seconds: float | Non
         return None
     if probed is None or probed.duration_s is None:
         return None
-    if seconds is not None and abs(probed.duration_s - float(seconds)) > WHOLE:
+    if abs(probed.duration_s - float(seconds)) > WHOLE:
         return None
     return kept
 

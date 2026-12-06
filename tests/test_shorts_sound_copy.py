@@ -46,6 +46,9 @@ class StandingIn(unittest.TestCase):
 
     def test_a_copy_that_is_not_all_of_it_or_of_another_file_does_not(self):
         self.assertIsNone(self.standing_in(seconds=3.0))
+        # A recording whose length is not known: the copy cannot be said to be all of it.
+        self.assertIsNone(hearings.standing_in(self.recording, self.content, None, settings=self.settings,
+                                               store_=self.store))
         self.assertIsNone(self.standing_in(content="0" * 64))
         self.assertIsNone(hearings.standing_in(self.recording, None, 2.0, settings=self.settings, store_=self.store))
         # Never seen here: what it holds is not known without reading it.
