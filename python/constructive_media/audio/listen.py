@@ -115,7 +115,9 @@ def ending(samples: Any, rate: int, *, last: float = 0.05, before: float = 0.1, 
     `UNSURE`, something to listen to and nothing to say a line again for.
 
     The levels are a line's own, before anything brings a mix to its
-    loudness. A line is judged however short it is, so long as it holds both
+    loudness, and suit most voices: a line said for a script is judged by
+    the ones the settings give (`Settings.listen`), for a voice model that
+    is quieter or louder. A line is judged however short it is, so long as it holds both
     stretches (0.15 seconds of sound); whether one word may fairly end loud
     is for whoever knows the words. The levels given are rounded; the ones
     judged are not.
@@ -152,7 +154,7 @@ def quiets(samples: Any, rate: int, *, least: float = 0.2, under: float = -45.0,
     quiet ones cover between them is one quiet. One that lasts a fifth of a
     second or longer, to within the step it is measured in, is given. The
     quiet a line begins with and the one it ends on are not in the middle of
-    it and are left out.
+    it and are left out. How long and how quiet are the settings' too.
     """
     import numpy as np
 

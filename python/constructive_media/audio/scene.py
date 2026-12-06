@@ -695,6 +695,11 @@ class _Walk:
         # Its pace: its words over the time from its first sound to its last, the breaks written in it left out.
         breaks = sum(float(piece["seconds"]) for piece in segments if piece["type"] == "break")
         found["wpm"] = pace.words_a_minute(text, min(seconds, pace.spoken(sound, self.mixer.rate)) - breaks)
+        # The speed asked of its words, taken together, when it is not the voice's own: what `pace.drift` divides out.
+        found.pop("speed", None)
+        together = pace.asked(lines.joined(segments), speed)
+        if together != 1.0:
+            found["speed"] = together
         self.mixer.place(track, sound, self.clock)
         if track != "dialogue":
             self.mixer.speech.add(track)

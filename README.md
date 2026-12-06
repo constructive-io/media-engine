@@ -711,7 +711,17 @@ manifest says why: an ending between -45 and -36 dB, which may or may not be a
 word cut short, or a pause of a fifth of a second or more between two words
 with nothing written between them. Where a pause falls is taken from when the
 words were heard and can be a word out, so neither is a reason to say a line
-again: `media say` names the lines and leaves them to whoever listens.
+again: `media say` names the lines and leaves them to whoever listens, and
+`media say --voice` says the same of the words it was given, on a line under
+the one that says how they came out. Those levels suit the voices the engine
+is used with. A voice model that speaks much quieter or louder is given its
+own, with no change to the code: `CONSTRUCTIVE_MEDIA_LISTEN_STOPPED_DB` (-36),
+`CONSTRUCTIVE_MEDIA_LISTEN_UNSURE_DB` (-45) and
+`CONSTRUCTIVE_MEDIA_LISTEN_SPEAKING_DB` (-40) for an ending, and
+`CONSTRUCTIVE_MEDIA_LISTEN_PAUSE_S` (0.2) and
+`CONSTRUCTIVE_MEDIA_LISTEN_PAUSE_DB` (-45) for a pause. They are levels of
+the take as the voice made it, before the mix is brought to its loudness, and
+a line kept by `--keep` or `--only` keeps the notes it was given.
 An echo or a room put on a line rings on under whatever follows: the next
 line comes in when the words end. `media say scene.conv out/scene.flac --only ada,7`
 says again just one persona's lines and line 7, and keeps every other line as
@@ -731,7 +741,12 @@ one: `--sentences` says a line of several sentences a few at a time, each
 piece gathered to 25 words (`--sentences 40`, or `--sentences 1` for every
 sentence by itself). The manifest gives each line's `wpm`, the words a minute
 it came out at, and under `pace` the middle of them and the lines more than a
-fifth away from it, which `media say` also prints.
+fifth away from it, which `media say` also prints. A line asked to be slower
+or faster is not far from the others for that: the speed asked of its words
+(the line's `speed` in the manifest, when it is not 1) is divided out of its
+pace before it is held against theirs. A quiet in such a line is longer or
+shorter by as much, so how long one must be to be noted as a pause is divided
+by the speed too.
 
 The voice is handed each line through layers, which lay how it is said over
 what it says and leave the script as it was written: `numbers` says "2016",

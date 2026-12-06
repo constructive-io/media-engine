@@ -332,6 +332,8 @@ def say(
     defaults unless given, `"none"` for none. A `speed` among `how` is how
     fast they are said against the voice's own pace (`pace`). When
     none passes the best is written all the same, and its status says so.
+    `listen` in the answer is what a take that passed is worth a listen for:
+    an ending nobody can say of, a pause where nothing is written to pause.
     """
     from ..speech.layers import Layers, chosen
     from . import line
@@ -345,11 +347,13 @@ def say(
     with scratch_.folder("say", settings=settings) as scratch:
         given = (layers if isinstance(layers, Layers) else chosen(layers))(words)
         take = line.speak(given, voice, scratch, synthesizer=speaks, transcriber=listens,
-                          seed=SEED if seed is None else seed, **how)
+                          seed=SEED if seed is None else seed, settings=settings, **how)
         if take.path is None:
             raise SpeechError(f"nothing could be said: {take.verdict.heard}")
         _write(take.path, target)
-    return {"output": str(target), **_told(take, voice)}
+    # What a person might listen to in a take that passed (`line.Take.notes`). One that did not is listened to anyway.
+    return {"output": str(target), **_told(take, voice),
+            "listen": list(take.notes) if take.status != line.NEEDS_REVIEW else []}
 
 
 def audition(
@@ -384,7 +388,7 @@ def audition(
     said = []
     for number, words in enumerate(lines, start=1):
         take = line.speak(words, voice, folder, synthesizer=speaks, transcriber=listens, seed=first + number * 7,
-                          name=f"line_{number:02d}", attempts=1, more_seeds=0)
+                          name=f"line_{number:02d}", attempts=1, more_seeds=0, settings=settings)
         kept = None
         if take.path is not None:
             kept = folder / f"line_{number:02d}.wav"
@@ -460,7 +464,7 @@ def blend(
     cut = None
     with scratch_.folder("blend", settings=settings) as scratch:
         take = line.speak(words, said_by, scratch, synthesizer=blending.Blended(speaks, mixed), transcriber=listens,
-                          seed=SEED if seed is None else seed, **how)
+                          seed=SEED if seed is None else seed, settings=settings, **how)
         if take.path is None:
             raise SpeechError(f"nothing could be said: {take.verdict.heard}")
         if not keep:
@@ -547,7 +551,8 @@ def mimic(
                                 progress=progress, **wanted)
         written = speaks.write(found.table, target, of=found.of)
         said_by = Voice(name, emotion or NEUTRAL, speaks.name, str(written.resolve()))
-        take = line.speak(words, said_by, scratch, synthesizer=speaks, transcriber=listens, seed=seed, **how)
+        take = line.speak(words, said_by, scratch, synthesizer=speaks, transcriber=listens, seed=seed,
+                          settings=settings, **how)
         if take.path is None:
             raise SpeechError(f"nothing could be said: {take.verdict.heard}")
         _write(take.path, sample)

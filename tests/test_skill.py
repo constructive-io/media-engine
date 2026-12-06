@@ -88,6 +88,23 @@ class TheSkill(unittest.TestCase):
             self.assertTrue(f"`{key}`" in page or f".{key}`" in page, f"the skill does not name `{key}`")
             self.assertTrue(f'"{key}"' in made + said, f"a render no longer reports `{key}`")
 
+    def test_the_settings_a_line_is_listened_back_by_are_named_where_settings_are(self):
+        from constructive_media.settings import DEFAULT_LISTEN
+
+        page = (SKILL / "SKILL.md").read_text(encoding="utf-8")
+        said = (ROOT / "python" / "constructive_media" / "cli" / "speech.py").read_text(encoding="utf-8")
+        places = {"the skill": page, "the README": (ROOT / "README.md").read_text(encoding="utf-8"),
+                  "docs/ADAPTERS.md": (ROOT / "docs" / "ADAPTERS.md").read_text(encoding="utf-8"),
+                  "the settings": (ROOT / "python" / "constructive_media" / "settings.py").read_text(encoding="utf-8")}
+        for mark, default in DEFAULT_LISTEN.items():
+            for where, text in places.items():
+                self.assertIn(f"LISTEN_{mark.upper()}", text, f"{where} does not name the setting")
+            self.assertIn(f"`{default:g}`", page, f"the skill does not give what LISTEN_{mark.upper()} is unless told")
+        # What `media say --voice` prints of a take that passed, and a line named for its pace with its speed.
+        for words in ("  worth a listen (", " at speed "):
+            self.assertTrue(words in page, f"the skill does not show `{words}`")
+            self.assertTrue(words in said, f"`media say` no longer prints `{words}`")
+
     def test_the_agent_guide_and_the_readme_lead_to_it(self):
         for name in ("AGENTS.md", "README.md"):
             leads = ".agents/skills/constructive-media" in (ROOT / name).read_text(encoding="utf-8")
