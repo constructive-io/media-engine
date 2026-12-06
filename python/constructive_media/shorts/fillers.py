@@ -13,8 +13,8 @@ name, `remove`) is cut from the lines' spans before anything is laid out. A line
 - a word of the script heard inside a hole (an "um," a word-for-word transcript wrote down) is not shown, so the
   captions say what is heard; every other word is captioned in its piece, timed as before;
 - in a 9:16 short a jump where something was taken out is hidden as a change of framing: a piece is shown PUNCH
-  times closer, and back at a later jump, each framing held at least `fillers.pipeline.MIN_FRAMING_S`
-  (`fillers.pipeline.closer_shots`).
+  times closer, and back at a later jump, each framing held at least HELD seconds (as `media fillers --picture
+  punch` does, `fillers.pipeline.closer_shots`).
 
 The script is never changed: what was taken out is told in what `render` says (`fillers`), and in a note.
 """
@@ -27,6 +27,8 @@ from typing import Any
 
 #: How much closer a piece is shown after a jump, in a 9:16 short.
 PUNCH = 1.15
+#: The shortest a framing is held before it changes again, in seconds (`fillers.pipeline.MIN_FRAMING_S`).
+HELD = 3.0
 #: A piece shorter than this, left between two holes or at a line's end, is taken out with them, in seconds.
 SLIVER = 0.06
 #: Lines this close in the recording, heard through one file, are heard as one stretch, in seconds.
@@ -241,19 +243,24 @@ def _shown(shown: Sequence[tuple[str, Any, str]], home: Sequence[int | None], in
     return out
 
 
-def closer(clips: list[dict[str, Any]], zoom: float = PUNCH) -> None:
+def closer(clips: list[dict[str, Any]], zoom: float = PUNCH, held: float = HELD) -> None:
     """Each jump where something was taken out hidden as a change of framing: in at one, out at a later one, each
-    framing held at least `fillers.pipeline.MIN_FRAMING_S` (a cut between lines ends a punch-in)."""
-    from ..fillers.pipeline import JUMP, MIN_FRAMING_S, closer_shots
+    framing held at least `held` seconds. Lines that run on in one camera's picture keep the framing; a cut to another
+    moment or camera ends a punch-in, and is a change of framing of its own."""
+    inside, since = False, float("inf")      # seconds shown since the framing last changed
+    for k, clip in enumerate(clips):
+        if k:
+            since += clips[k - 1]["b"] - clips[k - 1]["a"]
+            if clip["join"].get("fillers"):
+                if since >= held:
+                    inside, since = not inside, 0.0
+            elif not _runs_on(clips[k - 1], clip):
+                inside, since = False, 0.0
+        if inside:
+            clip["punch"] = zoom
 
-    start = 0
-    for k in range(1, len(clips) + 1):
-        if k < len(clips) and clips[k]["join"].get("fillers"):
-            continue
-        group = clips[start:k]
-        if len(group) > 1:
-            lengths = [c["b"] - c["a"] for c in group]
-            jumps = [JUMP * 2] * (len(group) - 1)
-            for n in closer_shots(lengths, jumps, MIN_FRAMING_S):
-                group[n]["punch"] = zoom
-        start = k
+
+def _runs_on(before: dict[str, Any], clip: dict[str, Any]) -> bool:
+    """Whether a clip's picture carries on from the one before: the next moment of the same recording, cut to."""
+    seen = lambda c: (c.get("seen") or {}).get("recording") or c.get("recording")  # noqa: E731
+    return clip["join"].get("kind") == "cut" and seen(before) == seen(clip) and abs(clip["a"] - before["b"]) <= TOUCHING

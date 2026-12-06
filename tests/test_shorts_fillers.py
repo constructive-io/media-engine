@@ -9,7 +9,11 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+import importlib.util
+
 from .support import HAVE_FFMPEG
+
+HAVE_NUMPY = importlib.util.find_spec("numpy") is not None
 from .test_shorts_edit import HEAD, write, make_room
 
 
@@ -114,6 +118,16 @@ class TakeOut(unittest.TestCase):
         # In at the first jump, held through one that comes too soon, out at the next.
         self.assertEqual([c.get("punch") for c in made], [None, PUNCH, PUNCH, None])
 
+    def test_a_punch_in_is_held_across_lines_that_run_on_and_ends_at_a_cut(self):
+        from constructive_media.shorts.fillers import PUNCH, take_out
+
+        clips = [clip(0.0, 4.0, ["w"] * 4, line=3), clip(4.0, 9.0, ["w"] * 5, line=4),
+                 clip(30.0, 34.0, ["w"] * 4, line=6, join={"kind": "cut", "written": True})]
+        made, _, _ = take_out(clips, lambda f, a, b: [{"start": 2.0, "end": 2.4}, {"start": 31.0, "end": 31.3}]
+                              if a < 5 or a > 29 else [], aspect="9:16")
+        self.assertEqual([(c["line"], c.get("punch")) for c in made],
+                         [(3, None), (3, PUNCH), (4, PUNCH), (6, None), (6, None)])
+
 
 class Planned(unittest.TestCase):
     def plan(self, body, holes, head=HEAD):
@@ -177,6 +191,7 @@ class Levels(unittest.TestCase):
         with self.assertRaisesRegex(edit.EditError, "give a level"):
             edit._filler_holes(None, ("basically",), None, [], None)
 
+    @unittest.skipUnless(HAVE_NUMPY, "needs numpy")
     def test_fillers_that_cannot_be_listened_for_are_left_in_and_said_once(self):
         from constructive_media.shorts import edit
 
@@ -189,7 +204,7 @@ class Levels(unittest.TestCase):
         self.assertIn("no acoustic model", notes[0])
 
 
-@unittest.skipUnless(HAVE_FFMPEG, "needs ffmpeg")
+@unittest.skipUnless(HAVE_FFMPEG and HAVE_NUMPY, "needs ffmpeg and numpy")
 class Made(unittest.TestCase):
     def test_a_short_is_made_without_what_was_taken_out_and_says_so(self):
         import numpy as np
