@@ -23,12 +23,15 @@ def register(commands: argparse._SubParsersAction) -> None:
                          "(as `media takes` lists them); `render`, to make a short from its script; `frame`, to "
                          "write a short's framing into its script, shot by shot; `sentences`, to print the "
                          "numbered sentences an editor chooses from; `run`, to make many cuts unattended from a "
-                         "plan (PLAN.toml); or `review`, to go through a run's cuts on a page and keep what you say "
-                         "of each")
+                         "plan (PLAN.toml); `review`, to go through a run's cuts on a page and keep what you say "
+                         "of each; `check`, to have a machine look a finished cut (or a run's cuts) over for faults; "
+                         "or `report`, a run's numbers")
     command.add_argument("folder", help="where the shorts, shorts.json and index.md go; with `render`, a short's "
                          ".conv, or a folder of them; with `frame`, a short's .conv; with `sentences`, the "
                          "recording or `take:NAME`; with `run`, the plan (.toml), then where its cuts go (default: "
-                         "the plan's `folder`, else beside it); with `review`, the folder a run made")
+                         "the plan's `folder`, else beside it); with `review` and `report`, the folder a run made; with "
+                         "`check`, a cut's .conv (then its video, when it is not beside it by the same name) or the "
+                         "folder a run made")
     command.add_argument("more", nargs="*", metavar="target", help="with `render`: the video to write, as in "
                          "`media shorts render short-01.conv short-01.mp4`; or more scripts and folders, each made "
                          "beside its script (short-01.conv makes short-01.mp4)")
@@ -106,6 +109,8 @@ def register(commands: argparse._SubParsersAction) -> None:
                          "place of the plan's")
     command.add_argument("--dry-run", dest="dry", action="store_true", help="with `run`: print the first cuts the "
                          "plan would sample (--count of them) and make nothing")
+    command.add_argument("--findings", metavar="FILE", help="with `check` on a run and with `report`: where the "
+                         "findings are kept, in place of checks.jsonl in the run's folder")
     command.add_argument("--one", metavar="ID", help=argparse.SUPPRESS)
     command.add_argument("--json", action="store_true", help="print the whole report as JSON")
     command.set_defaults(run=run_shorts)
@@ -124,6 +129,10 @@ def run_shorts(arguments: argparse.Namespace) -> int | None:
         return run_plan(arguments)
     if arguments.video == "review":
         return run_review(arguments)
+    if arguments.video == "check":
+        return run_check(arguments)
+    if arguments.video == "report":
+        return run_report(arguments)
     if arguments.count is None:
         arguments.count = 3
     if arguments.more:
@@ -227,6 +236,62 @@ def run_plan(arguments: argparse.Namespace) -> int:
         print(json.dumps(told, indent=2, ensure_ascii=False))
     else:
         print(f"{told['made']} cuts made ({told['why']}); {told['page']} shows them, best first")
+    return 0
+
+
+def run_check(arguments: argparse.Namespace) -> int:
+    """`media shorts check CUT.conv [CUT.mp4]` or `media shorts check RUN`: what a machine finds wrong with a
+    finished cut (`shorts.checks`): a line a finding, with when and why. A run's cuts not checked yet are each
+    checked, and what is found is kept in the run's checks.jsonl (or --findings)."""
+    from ..shorts import checks
+
+    target = Path(arguments.folder).expanduser()
+    say = lambda line: print(line, file=sys.stderr, flush=True)  # noqa: E731
+    if target.is_dir():
+        if arguments.more:
+            raise checks.CheckError("media shorts check takes a run's folder, or a cut's .conv and its video")
+        told = checks.of_run(target, file=arguments.findings, again=arguments.again, count=arguments.count,
+                             models=arguments.model, workers=arguments.workers or 1,
+                             say=None if arguments.json else lambda line: print(line, flush=True))
+        if arguments.json:
+            print(json.dumps(told, indent=2, ensure_ascii=False))
+        else:
+            print(f"{told['checked']} cuts checked, {told['flagged']} with a finding"
+                  + (f", {told['left']} left to check" if told["left"] else "") + f"; kept in {told['file']}")
+        return 0
+    if len(arguments.more) > 1:
+        raise checks.CheckError("media shorts check takes a cut's .conv and its video: `media shorts check "
+                                "short-01.conv short-01.mp4`")
+    if target.suffix.lower() in VIDEOS:
+        script, video = None, target                       # a video alone: its sound and picture
+    else:
+        script = target
+        video = Path(arguments.more[0]).expanduser() if arguments.more else checks.video_of(target)
+        if video is None:
+            raise checks.CheckError(f"{target}: no video made from it is beside it ({target.stem}.mp4); name the video")
+    told = checks.check(script, video, models=arguments.model, say=say)
+    if arguments.json:
+        print(json.dumps(told, indent=2, ensure_ascii=False))
+        return 0
+    print(f"{video} ({told['seconds']:.1f} s): "
+          + (f"{len(told['findings'])} finding" + ("s" if len(told["findings"]) != 1 else "") if told["findings"]
+             else "nothing found"))
+    for line in checks.lines(told["findings"]):
+        print(f"  {line}")
+    for line in told["not_checked"]:
+        print(f"  not checked, {line}")
+    return 0
+
+
+def run_report(arguments: argparse.Namespace) -> int:
+    """`media shorts report RUN`: a run's numbers (`shorts.report`): what it made and did not, what the checks found,
+    how its scores spread, and how both sit with what was said of its cuts."""
+    from ..shorts import report, review
+
+    if arguments.more:
+        raise review.ReviewError("media shorts report takes the folder a run made: `media shorts report out/`")
+    told = report.numbers(arguments.folder, file=arguments.findings)
+    print(json.dumps(told, indent=2, ensure_ascii=False) if arguments.json else "\n".join(report.lines(told)))
     return 0
 
 
