@@ -573,6 +573,18 @@ def notes_for(cut: dict[str, Any], folder: Path) -> Path:
     return small
 
 
+def _seconds_of(small: Path) -> float | None:
+    """How long a cut is, as its notes say."""
+    from ..notes import store
+
+    try:
+        found = store.gather(small, groups=False)
+    except Exception:  # noqa: BLE001
+        return None
+    seconds = (found.main.subject if found.main is not None else {}).get("seconds")
+    return float(seconds) if isinstance(seconds, (int, float)) else None
+
+
 def _line_at(recipe: dict[str, Any], t: float | None) -> dict[str, Any] | None:
     if t is None:
         return None
@@ -800,13 +812,14 @@ class Review:
         t = float(t) if isinstance(t, (int, float)) and not isinstance(t, bool) and math.isfinite(t) else None
         small = notes_for(cut, self.folder)
         made_from = _origin_of(cut) or {}
+        length = _seconds_of(small) or cut.get("seconds")
         point = body.get("point")
         if point is not None and not (isinstance(point, list) and all(isinstance(v, (int, float)) for v in point)):
             raise ReviewError("a place in the picture is [x, y], each 0 to 1")
         should = body.get("should")
         note = correction_note(cut, made_from, str(body.get("what")), t=t, point=point,
                                should=str(should) if isinstance(should, str) and should else None,
-                               seconds=cut.get("seconds"))
+                               seconds=length)
         added = add(small, note, near=[self.folder])
         _add(self.folder, {"type": "correction", "at": _now(), "cut": cut["id"], "what": body.get("what"), "t": t,
                            "note": note}, self.lock)

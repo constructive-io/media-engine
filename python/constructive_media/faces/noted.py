@@ -47,7 +47,7 @@ def notes_file(photo: Path, hash_: str, where: str, settings: Settings | None = 
 def write_faces(face_ids: Iterable[Any], *, beside: bool | None = None, settings: Settings | None = None) -> int:
     """The photographs of these faces given notes saying who each face is (or is not), as the database says now.
     How many notes were written."""
-    from ..notes import recognition, store
+    from ..notes import paths, recognition, store
     from ..notes.view import view
 
     ids = [str(face_id) for face_id in face_ids]
@@ -70,7 +70,9 @@ def write_faces(face_ids: Iterable[Any], *, beside: bool | None = None, settings
     for (path, content_hash), mine in by_photo.items():
         hash_ = content_hash if ":" in content_hash else f"qh1:{content_hash}"
         target, create = notes_file(Path(path), hash_, where, settings)
-        held = store.read(target).notes if target.exists() else []
+        # What was said of its faces before, wherever it was written: beside it and in the store.
+        held = [note for place_ in dict.fromkeys((paths.beside(Path(path)), paths.in_store(hash_, settings)))
+                if place_.exists() for note in store.read(place_).notes]
         standing = view(list(held), kinds=["person"]).standing
         new: list[dict[str, Any]] = []
         for face in mine:

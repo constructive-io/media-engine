@@ -119,38 +119,25 @@ class Steer:
     # Never used
 
     def avoided(self) -> list[dict[str, Any]]:
-        """The stretches never to use, shaped as what is said off the record is (`shorts.off_record`)."""
+        """The stretches never to use, shaped as what is said off the record is (`shorts.off_record`). Someone not
+        to be shown is kept out where the notes say they are seen or heard, and everywhere when they do not say."""
         out = []
-        kept_out = {who for hint in self.of("permission") if hint.note.value.get("ok") is False
-                    for who in hint.note.who}
         for hint in self.of("avoid", "permission", "private"):
             note = hint.note
             if note.kind == "permission" and note.value.get("ok") is not False:
                 continue
             if note.kind == "private" and note.value.get("level") in ("house", "no-ai"):
                 continue
-            if note.kind == "avoid" and note.who:
-                kept_out |= set(note.who)
-                if hint.end - hint.start == math.inf:
-                    continue
             spans = [(hint.start, hint.end)]
-            if note.kind == "permission" or (note.kind == "avoid" and note.who):
-                # Where the notes say they are; everywhere, when they do not say.
+            if note.who and note.kind in ("permission", "avoid") and math.isinf(hint.end - hint.start):
                 found = [(h.start, h.end) for h in self.of("speaker", "person")
                          if set(h.note.who) & set(note.who) and h.sign > 0]
-                if found and math.isinf(hint.end - hint.start):
-                    spans = found
+                spans = found or spans
             why = note.why or note.value.get("reason") or note.kind
             for start, end in spans:
                 out.append({"start": start if math.isfinite(start) else -1e9,
                             "end": end if math.isfinite(end) else 1e12, "phrase": "notes",
                             "said": f"a note: {why}", "text": hint.told()})
-        for hint in self.of("speaker", "person"):
-            if set(hint.note.who) & kept_out and hint.sign > 0 and math.isfinite(hint.end - hint.start) \
-                    and not any(h.note.kind in ("permission", "avoid") and set(h.note.who) & set(hint.note.who)
-                                and math.isfinite(h.end - h.start) for h in self.hints):
-                out.append({"start": hint.start, "end": hint.end, "phrase": "notes",
-                            "said": f"a note: {', '.join(hint.note.who)} is not to be shown", "text": hint.told()})
         return out
 
     def kept_out(self, start: float, end: float) -> None:

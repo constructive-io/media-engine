@@ -1,0 +1,148 @@
+{
+  "why": "stretches of a source a few seconds apart are carried back as one; one further on stays its own",
+  "output": {
+    "spec": "media-notes/1",
+    "subject": {
+      "kind": "video",
+      "name": "short-01.mp4",
+      "bytes": 4120334,
+      "hash": "qh1:905c025f425e65eb65f5b43401b311fdffc7ea913f0eb75a9553e783103f5881",
+      "seconds": 10.06,
+      "size": [
+        1080,
+        1920
+      ],
+      "rate": 30
+    },
+    "origin": {
+      "made_by": "media shorts render",
+      "engine": "constructive-media 0.31.0",
+      "at": "2026-01-02T08:41:00Z",
+      "recipe": {
+        "conv": "short-01.conv",
+        "conv_hash": "sha256:cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+        "seed": 1205,
+        "variation": {
+          "aspect": "9:16",
+          "look": "card"
+        }
+      },
+      "from": [
+        {
+          "hash": "qh1:d6afda1a9f80d516e68698a57c4e9454fa973a7efc47bc04c8e956787c9c6949",
+          "name": "harbour-talk.mov",
+          "role": "picture",
+          "spans": [
+            {
+              "src": [
+                1130.12,
+                1134.0
+              ],
+              "out": [
+                0.0,
+                3.88
+              ]
+            },
+            {
+              "src": [
+                1135.5,
+                1138.18
+              ],
+              "out": [
+                3.88,
+                6.56
+              ]
+            },
+            {
+              "src": [
+                1148.2,
+                1150.2
+              ],
+              "out": [
+                6.56,
+                8.56
+              ]
+            }
+          ],
+          "frame": [
+            0.21,
+            0.0,
+            0.56,
+            1.0
+          ]
+        }
+      ]
+    },
+    "notes": []
+  },
+  "note": {
+    "id": "01JG0000000000000000000031",
+    "at": "2026-01-02T09:00:30Z",
+    "by": "person:ada-example",
+    "kind": "verdict",
+    "value": {
+      "value": "kill",
+      "reasons": [
+        "dull"
+      ]
+    }
+  },
+  "held": {},
+  "expect": [
+    {
+      "source": {
+        "hash": "qh1:d6afda1a9f80d516e68698a57c4e9454fa973a7efc47bc04c8e956787c9c6949",
+        "name": "harbour-talk.mov",
+        "role": "picture"
+      },
+      "notes": [
+        {
+          "id": "01JF0000000000000000000001",
+          "at": "2026-01-02T09:00:30Z",
+          "by": "person:ada-example",
+          "kind": "moment",
+          "when": [
+            1130.12,
+            1138.18
+          ],
+          "value": {
+            "label": "cut",
+            "verdict": "kill",
+            "reasons": [
+              "dull"
+            ]
+          },
+          "sign": -1,
+          "via": {
+            "from": "qh1:905c025f425e65eb65f5b43401b311fdffc7ea913f0eb75a9553e783103f5881",
+            "note": "01JG0000000000000000000031",
+            "mapped": "origin.spans"
+          }
+        },
+        {
+          "id": "01JF0000000000000000000002",
+          "at": "2026-01-02T09:00:30Z",
+          "by": "person:ada-example",
+          "kind": "moment",
+          "when": [
+            1148.2,
+            1150.2
+          ],
+          "value": {
+            "label": "cut",
+            "verdict": "kill",
+            "reasons": [
+              "dull"
+            ]
+          },
+          "sign": -1,
+          "via": {
+            "from": "qh1:905c025f425e65eb65f5b43401b311fdffc7ea913f0eb75a9553e783103f5881",
+            "note": "01JG0000000000000000000031",
+            "mapped": "origin.spans"
+          }
+        }
+      ]
+    }
+  ]
+}

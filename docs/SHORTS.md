@@ -1077,6 +1077,16 @@ media shorts review out/ --report           # the numbers, and nothing served (-
   the sample it was shown from, its source, the recording and its fingerprint (as `media heard` keys it, when the
   file is on this disk), its spans and the stretch read, its length, shape and look, and its variations from
   jobs.json (with the editor and its rating). A cut counts by its last answer.
+- **What was wrong, at the moment playing.** Under the player: wrong person framed (then who should have been,
+  by default the one talking), wrong camera, start later, end earlier, bad sound; and look here / not here, then
+  a click on the picture. The video pauses where it is, and the correction is kept for that moment.
+- **Notes on the cut and on its footage.** Every answer and correction is also a note on the cut
+  ([media notes](./MEDIA-NOTES.md)), in the notes file its render wrote beside its small copy, and is carried back
+  to the recordings it was cut from: a keep or a kill weighs the stretches it used up or down, a pair the better
+  cut's over the worse's (half as sure), the wrong person framed becomes `look` hints (on whom should be framed,
+  away from whom was), the wrong camera a `camera` hint against it, start later and end earlier `cut` hints at
+  each end, bad sound a `quality` on the microphone, a click a `look` at that place. The next cut from that
+  footage reads them (below). A cut made before renders wrote notes is given them from its script first.
 - **The numbers (`--report`).** How many judged, of how many; the keep rate of the top 30 by score (the number
   that matters: it should rise as the picking gets better); the keep rate of each part of the sample, and by
   source, shape and look; how often each reason was given; the stars on keeps; the average score of what was
@@ -1084,6 +1094,37 @@ media shorts review out/ --report           # the numbers, and nothing served (-
 - **Who can reach it.** Only this machine by default. With `--host 0.0.0.0` anyone on the network can watch the
   cuts; an answer is kept only from the page the server gave (it carries a token), and only when the page was
   reached by an address, never by a name another page could point here.
+
+### What a cut is made from, and what its footage's notes say to the next one
+
+Every short `media shorts render` makes (and every cut of a run, and `media shorts` itself) gets a notes file
+beside it, `SHORT.mp4.media-notes.json` ([media notes](./MEDIA-NOTES.md)): what it is (its hash, length, size),
+and its `origin`, each recording it shows or is heard through with the stretch of it each stretch of the short is,
+as the render laid them (joins, holds and fillers taken out included), and the part of each picture it shows
+(keyed when the frame follows someone). The script's lines, who says them and the person each character is, and
+who the frame follows, are in its recipe. What the engine found making it (fillers taken out, a line of a take
+heard through a camera's own sound) and what the checks found are notes on it. Its small copy gets the same.
+
+```sh
+media shorts notes out/        # a run's cuts made before this: notes read from their scripts, marked approximate
+```
+
+A cut run and a single pick read the notes of what they cut from first (beside each recording, in the engine's
+store, and of a take, its recordings', in take time):
+
+- never used: a stretch to `avoid`, someone with `permission` not given, anything `private` at `never-post`;
+- weighed: `moment` notes, a kept or killed cut's carried back, up or down by how sure: counting scores by them,
+  the editor's picks are ranked by them, and a run reads liked stretches more often; a start or an end a `cut`
+  hint calls bad weighs a pick down;
+- moved: a good start or end (`cut` 1) a little before (after) a short's start (end) gives it the room, and one a
+  few seconds in moves it to the line nearest it;
+- framed: a `look` or `interest` on a person frames that person's character while it stands; one against a
+  person frames away from them; a place in the picture (`look`, `crop`) sets the frame on it, or to the side away
+  from it; in a take, a `camera` hint chooses or keeps out a camera;
+- who is talking: a person's `speaker` note gives the line to that persona's character;
+- heard: a take's line on a microphone with bad sound there is heard through another.
+
+Each note that steered a cut is a `# notes:` line at the head of its script, with its id.
 
 ### Checked by machine: `media shorts check`
 

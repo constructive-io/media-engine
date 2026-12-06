@@ -749,7 +749,14 @@ media notes find footage/ --who ada --kind speaker
 media notes trace short.mp4               # what it was made from, and what was made from it
 media notes merge footage/                # fold conflicted copies back in
 media notes check footage/
+media notice footage/                     # what the engine's database knows of each file, said in its notes
+media shorts notes out/                   # a run's cuts made before shorts wrote notes: their origin, from scripts
 ```
+
+- Every short rendered gets `SHORT.mp4.media-notes.json` beside it: what it was
+  made from, stretch by stretch, and where its frame was. Faces named in
+  photographs (`media faces name`, `media photos serve`) are `person` notes, in
+  the engine's store unless `--beside` (`CONSTRUCTIVE_MEDIA_PHOTO_NOTES`).
 
 - A notes file (`talk.mp4.media-notes.json`) is a log: add a note that
   replaces or withdraws another, never edit one. `media notes add` writes it
@@ -1175,7 +1182,11 @@ media shorts report out/                              # a run's numbers: made, n
   line in `verdicts.jsonl` in the run's folder, with the cut's source, fingerprint,
   spans and variations. `--report` prints the keep rate of the top 30, by sample,
   source, aspect and look, the reasons, and whether the higher score won pairs.
-  Hand the person the review; never answer for them.
+  Under the player: wrong person framed, wrong camera, start later, end earlier,
+  bad sound, and look here / not here with a click on the picture. Every answer
+  and correction is also a note on the cut, carried back to its footage, and the
+  next cut from that footage follows it (`# notes:` lines at the head of its
+  script say which). Hand the person the review; never answer for them.
 - **Checked by machine (`media shorts check CUT.conv|FOLDER`):** faults that need
   no taste, each a finding with a time and a reason: a cut point inside a word
   (the recording's words and the cut's sound must both say so), a face at the
