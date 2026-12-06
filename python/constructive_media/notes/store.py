@@ -496,7 +496,7 @@ def gather(media: str | Path, *, settings: Settings | None = None, groups: bool 
         hash_ = hash_ or mine.hash
     if hash_:
         stored = paths.in_store(hash_, settings)
-        if stored.exists():
+        if stored.exists() and stored.resolve() != here.resolve():
             files.append((stored, read(stored)))
     notes: list[Note] = []
     came_from: dict[str, Path] = {}

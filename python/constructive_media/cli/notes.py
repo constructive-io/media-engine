@@ -131,7 +131,7 @@ def summary(note: Any, people: dict[str, str] | None = None) -> str:
     if kind == "verdict":
         said = str(value.get("value", ""))
         if value.get("stars"):
-            said += f", {value['stars']} stars"
+            said += f", {value['stars']} star{'s' if value['stars'] != 1 else ''}"
         if value.get("reasons"):
             said += ": " + "; ".join(value["reasons"])
         parts.append(said)
@@ -152,6 +152,12 @@ def summary(note: Any, people: dict[str, str] | None = None) -> str:
         parts.append(" and ".join(name for name in ("seen", "heard") if value.get(name)) or "there")
     elif kind == "interest":
         parts.append(f"rank {value.get('rank', 1)}")
+    elif kind == "moment" and value.get("verdict"):
+        # a verdict on a cut, carried back to the footage it used
+        said = f"{value.get('label')}: {value['verdict']}"
+        if value.get("stars"):
+            said += f", {value['stars']} star{'s' if value['stars'] != 1 else ''}"
+        parts.append(said)
     else:
         for name in ("label", "text", "level", "aspect", "at", "reason", "word", "use", "place", "file", "where"):
             if name in value:
@@ -439,8 +445,8 @@ def _find(arguments: argparse.Namespace, folder: Path) -> int:
     else:
         for hit in hits:
             one, notes = hit["standing"], hit["notes"]
-            name = paths.media_for(hit["file"]) if hit["file"].name != f"{notes.name}{paths.SUFFIX}" else \
-                hit["file"].with_name(notes.name)
+            stored = notes.hash is not None and hit["file"] == paths.in_store(notes.hash)
+            name = f"{notes.name or notes.hash} (in the engine's store)" if stored else paths.media_for(hit["file"])
             print(f"{name}  {_stretches(one.spans, one.note)}  {one.note.kind}  {summary(one.note, notes.people)}"
                   f"  - {_who_said(one.note)}")
         print(f"{len(hits)} note{'s' if len(hits) != 1 else ''} found", file=sys.stderr)
