@@ -170,6 +170,25 @@ class Said(unittest.TestCase):
         self.assertAlmostEqual(take.repeat.first_s, 1.0 / 0.8, delta=0.06)
         self.assertAlmostEqual(take.repeat.gap_s, 0.24 / 0.8, delta=0.03)
 
+    def test_a_take_that_stops_in_the_middle_of_a_sound_is_caught_at_any_speed(self):
+        for speed in (0.8, 0.9, 1.25):
+            with self.subTest(speed=speed):
+                self.speaker = Speaker(lambda words, seed: "cut")
+                take = self.speak(speed=speed, attempts=1, more_seeds=0, name=f"cut_{speed}")
+                self.assertEqual((take.status, take.verdict.reason), (line.NEEDS_REVIEW, line.CUT_OFF))
+                self.speaker = Speaker()
+                take = self.speak(speed=speed, name=f"whole_{speed}")
+                self.assertEqual((take.status, take.notes), (line.CLEAN, ()))
+
+    def test_in_sentences_each_piece_is_judged_by_its_own_ending_and_a_join_is_no_pause(self):
+        said = self.perform([text(LONG)], sentences=20, speed=0.9, name="line_007")
+        self.assertEqual((said.take.status, said.take.notes), (line.CLEAN, ()))
+        # The last piece stopped short: the line is as good as that piece.
+        last = pace.sentences(LONG, 20)[-1]
+        self.speaker = Speaker(lambda words, seed: "cut" if words == last else None)
+        said = self.perform([text(LONG)], sentences=20, speed=0.9, name="line_008", attempts=1, more_seeds=0)
+        self.assertEqual((said.take.status, said.take.verdict.reason), (line.NEEDS_REVIEW, line.CUT_OFF))
+
     def test_a_voice_that_can_be_told_how_fast_is_told_and_not_stretched(self):
         self.speaker = Told()
         plain = self.speak(name="plain")
