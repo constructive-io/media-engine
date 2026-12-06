@@ -206,6 +206,13 @@ class Sampling(unittest.TestCase):
         self.assertIsNone(run.window(rng, [(0.0, 600.0)], 120.0, taken, free=run.left(lines, [(0.0, 585.0)]),
                                      least=16.0))
         self.assertIsNone(run.window(rng, [(0.0, 600.0)], 120.0, taken, free=[], least=0.0))
+        # What is left in pieces is enough for an editor's cut, of up to three runs, and not for a counted one,
+        # which is one run: measured as a cut is, from a run's first word to its last.
+        pieces = run.left([{"start": 70.0 * k, "end": 70.0 * k + 9} for k in range(8)], [])
+        self.assertIsNotNone(run.window(rng, [(0.0, 600.0)], 240.0, [], free=pieces, least=16.0, runs=3))
+        self.assertIsNone(run.window(rng, [(0.0, 600.0)], 240.0, [], free=pieces, least=16.0, runs=1))
+        whole = run.left([{"start": 3.0 * k, "end": 3.0 * k + 2} for k in range(6)], [])      # 12 s said in 17 s
+        self.assertIsNotNone(run.window(rng, [(0.0, 60.0)], 60.0, [], free=whole, least=16.0, runs=1))
         # Nor a stretch where nothing left is a sentence to open on.
         replies = run.left([{**line, "opens": line["start"] < 300} for line in lines], [(0.0, 200.0)])
         drawn = [run.window(rng, [(0.0, 600.0)], 60.0, taken, free=replies, least=16.0) for _ in range(200)]

@@ -199,10 +199,11 @@ def parts(shown: Sequence[dict[str, Any]], budget: int = BUDGET, overlap: float 
     return out
 
 
-def cuttable(shown: Sequence[dict[str, Any]]) -> float:
-    """The most seconds a short of these sentences could run: its SPANS longest runs of them, each from its first
-    word to its last, the pauses inside it counted as a short counts them (`made`). A run ends where the next
-    sentence starts more than BREAK after the last ended: what lay between was cut already, or nothing was said."""
+def cuttable(shown: Sequence[dict[str, Any]], most: int = SPANS) -> float:
+    """The most seconds a short of these sentences could run: its `most` longest runs of them (a short is SPANS
+    spans at most; one picked by counting is one), each from its first word to its last, the pauses inside it
+    counted as a short counts them (`made`). A run ends where the next sentence starts more than BREAK after the
+    last ended: what lay between was cut already, or nothing was said."""
     runs: list[float] = []
     start = end = None
     for s in sorted(shown, key=lambda s: s["start"]):
@@ -214,7 +215,7 @@ def cuttable(shown: Sequence[dict[str, Any]]) -> float:
         start, end = s["start"], s["end"]
     if end is not None:
         runs.append(end - start)
-    return sum(sorted(runs, reverse=True)[:SPANS])
+    return sum(sorted(runs, reverse=True)[:most])
 
 
 def unaskable(shown: Sequence[dict[str, Any]], shortest: float, longest: float) -> tuple[str, str]:

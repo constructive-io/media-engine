@@ -370,14 +370,15 @@ def left(lines: Sequence[dict[str, Any]], taken: Sequence[tuple[float, float]],
 
 def window(rng: random.Random, ranges: Sequence[tuple[float, float]], length: float,
            taken: Sequence[tuple[float, float]], *, free: Sequence[tuple[float, float, float, bool]] | None = None,
-           least: float = 0.0) -> tuple[float, float] | None:
+           least: float = 0.0, runs: int = 3) -> tuple[float, float] | None:
     """A stretch `length` long inside `ranges` for the editor to read, the stretches already `taken` from it
     drawn less often: a start every 15 s is weighed by how little of what follows it is taken.
 
     With `free`, what is left of the source (`left`), a start is weighed by how much of what is left lies in its
-    stretch, and one a cut of `least` seconds cannot be made from (`editor.cuttable`: its three longest runs of what
-    is left add up to less), or with nothing left that a cut may open on, is never drawn: None when there is no
-    stretch to cut from, so the editor is not asked about what is cut already."""
+    stretch, and one a cut of `least` seconds cannot be made from (`editor.cuttable`: its `runs` longest runs of
+    what is left add up to less; an editor's cut is three runs at most, a counted one is one), or with nothing left
+    that a cut may open on, is never drawn: None when there is no stretch to cut from, so the editor is not asked
+    about what is cut already."""
     starts = []
     for a, b in ranges:
         last = max(a, b - length)
@@ -397,7 +398,7 @@ def window(rng: random.Random, ranges: Sequence[tuple[float, float]], length: fl
                 if found[1] <= b + 0.01:
                     inside.append(found)
             counted = sum(worth for _, _, worth, _ in inside)
-            enough = cuttable([{"start": x, "end": y} for x, y, _, _ in inside]) >= least
+            enough = cuttable([{"start": x, "end": y} for x, y, _, _ in inside], runs) >= least
             weights.append(counted if enough and counted > 0 and any(opens for *_, opens in inside) else 0.0)
         return rng.choices(starts, weights=weights)[0] if any(weights) else None
     weights = []
@@ -886,18 +887,25 @@ class Runner:
             min(max(WINDOW_TIMES * vary["longest"], WINDOW_LEAST), WINDOW_MOST)
         if self.widened:
             length *= self.plan.dry["widen"]
-        from .editor import SHORT_BY
+        from .editor import SHORT_BY, SPANS
 
         taken, tried = self.used(entry.name, epoch)
+        # An editor's cut is three runs of sentences at most and may run a fifth short; a counted one is one run.
+        runs, by = (SPANS, SHORT_BY) if vary.get("model") else (1, 1.0)
         found = window(rng, said.ranges, length, taken, free=left(said.shown(taken), [], tried, vary["shortest"]),
-                       least=SHORT_BY * vary["shortest"])
+                       least=by * vary["shortest"], runs=runs)
         lowest = self.lowest(entry)
         if found is None and lowest < vary["shortest"]:
             # No stretch has enough left for a cut this long: one as short as the plan allows is asked for.
             found = window(rng, said.ranges, length, taken, free=left(said.shown(taken), [], tried, lowest),
-                           least=SHORT_BY * lowest)
+                           least=by * lowest, runs=runs)
             if found is not None:
                 vary["shortest"] = lowest
+        if found is None and not vary.get("model"):
+            # Nothing left in one run for a counted cut; an editor's, of up to three, may yet be made here: the
+            # source is not picked over while one may (this draw's counting costs nothing, and likely finds none).
+            found = window(rng, said.ranges, length, taken, free=left(said.shown(taken), [], tried, lowest),
+                           least=SHORT_BY * lowest, runs=SPANS)
         if found is None:
             self.saturated.add(entry.name)
             self.log(f"{entry.name}: picked over for round {epoch}: no stretch of it has {SHORT_BY * lowest:.0f} s "
