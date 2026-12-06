@@ -133,6 +133,8 @@ class KokoroSpeech(MlxSpeech):
 
     name = "kokoro"
     suffix = TABLE
+    #: It is told how fast to say a line, and says it so: nothing is stretched afterwards.
+    paces = True
 
     def __init__(self, model: str | None = None, *, settings: Settings | None = None) -> None:
         settings = settings or Settings.from_env()
@@ -156,7 +158,7 @@ class KokoroSpeech(MlxSpeech):
 
     # Saying.
 
-    def say(self, text: str, target: Path, *, voice: Voice, seed: int | None = None) -> Path:
+    def say(self, text: str, target: Path, *, voice: Voice, seed: int | None = None, speed: float = 1.0) -> Path:
         profile = (voice.profile or "").strip()
         if profile.endswith(TABLE):
             table = Path(profile).expanduser()
@@ -174,7 +176,7 @@ class KokoroSpeech(MlxSpeech):
             raise SpeechError(f"the {voice.emotion} voice of {voice.persona!r} is not one the kokoro speech adapter "
                               f"has: {profile or 'it has no profile'}. It takes the name of one of the model's own, "
                               "as in af_heart, or the path of a table that `media mimic` wrote")
-        return self._said(text, target, seed, asked)
+        return self._said(text, target, seed, {**asked, "speed": speed} if speed != 1.0 else asked)
 
     def _language(self, written: Any = None) -> str:
         asked = str(written or self.options.get("language") or DEFAULTS["language"]).strip().lower()
@@ -191,6 +193,9 @@ class KokoroSpeech(MlxSpeech):
         except (TypeError, ValueError):
             raise SpeechError(f"the speed in CONSTRUCTIVE_MEDIA_EXTRA_SPEECH is not a number: "
                               f"{self.options.get('speed')!r}") from None
+        # A line asked for at a speed of its own is said at that much of the speed set here.
+        asked = dict(asked)
+        speed *= float(asked.pop("speed", 1.0))
         self._reading(model, asked["lang_code"])
         with hushed():
             yield from model.generate(text=text, speed=speed, **asked)

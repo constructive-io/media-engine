@@ -162,6 +162,11 @@ class KokoroSpeechTest(unittest.TestCase):
         plain = british.write(np.zeros((3, 1, 4)), self.folder / "plain.safetensors")
         asked = self.say(str(plain), speaker=british)
         self.assertEqual((asked["lang_code"], asked["speed"]), ("b", 1.2))
+        # A line asked for at a speed of its own is said at that much of the speed set.
+        self.assertTrue(british.paces)
+        asked = self.say(str(plain), speaker=british, speed=0.5)
+        self.assertEqual((asked["speed"], sorted(asked)), (0.6, ["lang_code", "speed", "text", "voice"]))
+        self.assertEqual(self.say("af_heart", speed=0.9)["speed"], 0.9)
         sys.modules["mlx.core"].save_safetensors(self.folder / "bare.safetensors", {"voice": np.zeros((3, 1, 4))})
         self.assertEqual(self.say(str(self.folder / "bare.safetensors"))["lang_code"], "a")
 

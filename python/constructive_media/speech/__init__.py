@@ -67,6 +67,12 @@ class Synthesizer(Protocol):
         The same text, voice and seed should give the same recording; another
         seed, another reading of it. That is how a line that came out wrong
         is said again.
+
+        A synthesizer that can be told how fast to speak says so with
+        `paces = True`, and its `say` then also takes `speed`, a pace
+        against its own: it is given one only for a line asked for at a
+        speed other than 1. The takes of any other are stretched in time
+        after they are said (`audio.pace`).
         """
         ...
 

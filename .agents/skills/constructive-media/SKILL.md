@@ -205,7 +205,34 @@ media say scene.conv out/scene.flac --keep        # only the music or the sounds
 ```
 
 `--keep` still says a line that is new, whose words have changed, or that is
-said differently: a new break, seed or emotion, or a layer that changes it.
+said differently: a new break, seed, emotion or speed, or a layer that changes it.
+
+**How fast words are said: speed.** A voice sets its own pace, and a cloned
+one often hurries a long line. `speed:` slows it or quickens it, from 0.5 to
+2, where 1 is the voice's own pace and 0.9 a tenth slower. Nothing changes
+until one is written. The nearest one wins: a span's, then its line's, then
+its character's, then `--speed` for whoever names none.
+
+```sh
+media say scene.conv out/scene.flac --speed 0.9     # every line a tenth slower, but those that name a speed
+media say scene.conv out/scene.flac --sentences     # a long line said a few sentences at a time
+media say --voice ada "The lantern is lit at dusk." out/line.wav --speed 0.85
+```
+
+In the script: `ADA: { persona: ada, speed: 0.9 }` under `@characters`,
+`ADA[speed:1.1]: ...` on a line, `{speed:0.8: these words}` inside one. A
+voice that can be told how fast to speak is told (Kokoro); any other is said
+at its own pace and stretched in time, its pitch kept. Stay near 1: the
+further from it, the more a stretched voice shows it, so listen to a line or
+two before a whole script is said that way. A `<break>` is as long as it
+says at any speed. `--sentences` says a line of several
+sentences in pieces of whole sentences, each gathered to 25 words
+(`--sentences 40` for more, `--sentences 1` for every sentence by itself),
+so a long turn is said at the pace of a short one; the pieces are checked one
+by one and joined. Each line's `wpm` in the manifest is the words a minute it
+came out at, and `pace` at its top is the middle of them and the lines more
+than a fifth away from it, which `media say` prints: read that before
+listening for a line that runs away.
 
 **How words are said: layers.** The voice is not handed the script as it is
 written. Layers lay how each line is said over what it says, and the script
@@ -1423,6 +1450,7 @@ The same templates work with `pgpm init --repo`. More in
 
 ```
 3 lines, 9.2 seconds: out/scene.flac
+  pace: 164 words a minute in the middle; far from it: 2 (211)
 left out, having no file: THUNDER
 1 need a listen: 3
 1 passed, worth a listen for an ending or a pause: 2
@@ -1431,6 +1459,11 @@ left out, having no file: THUNDER
 - **No `need a listen`.** A line named there had no take that passed. In
   `out/scene.manifest.json` that is `needs_review` above 0, and the line's
   `status` is `needs_review`. Say it again with `--only 3`, or reword it.
+- **No line `far from it`.** A line named there was said more than a fifth
+  faster or slower than the middle pace of the script's lines (`pace` in the
+  manifest, each line's `wpm`). A long line that hurries is said with
+  `--sentences`, or given a `speed:` of its own; a line meant to be slow or
+  quick is left as it is.
 - **Hear what is `worth a listen`.** A line named there passed and has a
   `listen` in the manifest: an `ending` that is quiet but not gone (`end_db` from -45 to -36),
   which may be a last word cut short, or a `pause` of `seconds` between the
@@ -1476,6 +1509,7 @@ and that repository has a `conv` skill for writing scripts
 | `---` | the end of the declarations and the start of the scene |
 | `ADA: Did you hear that?` | a line |
 | `ADA[whisper, seed:207, reverb:hall]: ...` | a line with its own emotion, take and effects |
+| `speed: 0.9` on a character, `ADA[speed:0.9]: ...`, `{speed:0.8: these words}` | a voice, a line or a few words said slower (under 1) or faster (over 1), from 0.5 to 2 |
 | `<break 0.4>` inside a line | a silence in the middle of it |
 | `{CVSS\|C V S S}`, `{19x\|nineteen times}`, `1.5{M\|}` inside a line | a word as it is shown and as it is said: captions show `CVSS`, the voice says "C V S S" |
 | `[pause 1.5]` | a silence between lines |

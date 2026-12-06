@@ -736,6 +736,124 @@ class Layered(Rendered):
 
 @needs_numpy
 @needs_ffmpeg
+class Paced(Rendered):
+    """Lines of ten words each, so the stand-in says each in the same time and a speed is all that tells them apart."""
+
+    ONE = "The lantern under the harbour wall is lit at dusk."
+    TWO = "Nobody on the quay saw who had lit it tonight."
+    HEAD = "@characters\nADA: { persona: ada, speed: 0.8 }\nGRACE: { voice: grace }\n"
+
+    def asked(self):
+        return [text for text, _, _ in self.speaker.asked]
+
+    def seconds(self, report):
+        return [one["seconds"] for one in report["lines"]]
+
+    def test_the_nearest_speed_wins_a_line_s_then_its_character_s_then_the_render_s(self):
+        body = f"GRACE: {self.ONE}\nADA: {self.ONE}\nADA[speed:1]: {self.ONE}\nGRACE[speed:1.25]: {self.ONE}"
+        report = self.render(body, head=self.HEAD, loudness=None)
+        own = self.seconds(report)[0]
+        for seconds, speed in zip(self.seconds(report), (1, 0.8, 1, 1.25)):
+            self.assertAlmostEqual(seconds, own / speed, delta=0.08)
+        self.assertEqual([one["asked"].get("speed") for one in report["lines"]], [None, 0.8, None, 1.25])
+        self.assertEqual([one["status"] for one in report["lines"]], [line.CLEAN] * 4)
+        self.assertEqual((report["speed"], report["sentences"]), (1.0, None))
+        # The render's own speed is for whoever asks for none: a line or a character that asks is left alone.
+        slowed = self.render(target="out/slow.wav", speed=0.9, loudness=None)
+        for seconds, speed in zip(self.seconds(slowed), (0.9, 0.8, 1, 1.25)):
+            self.assertAlmostEqual(seconds, own / speed, delta=0.08)
+        self.assertEqual([one["asked"].get("speed") for one in slowed["lines"]], [0.9, 0.8, None, 1.25])
+        self.assertEqual(slowed["speed"], 0.9)
+
+    def test_a_few_words_have_a_speed_of_their_own(self):
+        plain = self.render(f"GRACE: {self.ONE} {self.TWO}", loudness=None)
+        slow = self.render(f"GRACE: {self.ONE} {{speed:0.5: {self.TWO}}}", target="out/slow.wav", loudness=None)
+        self.assertEqual(self.asked()[-2:], [self.ONE, self.TWO])
+        self.assertGreater(self.seconds(slow)[0], self.seconds(plain)[0] + 2.0)
+        self.assertIsNone(slow["lines"][0]["piece_effects"])
+
+    def test_a_changed_speed_says_a_line_again_and_the_same_speed_keeps_it(self):
+        body = f"ADA: {self.ONE}\nGRACE: {self.TWO}"
+        first = self.render(body)
+        for head, how, said in [
+            (CAST, {}, []),                                                     # nothing asked, as before
+            (self.HEAD, {}, [self.ONE]),                                        # her character's
+            (self.HEAD, {}, []),
+            (self.HEAD, {"speed": 0.9}, [self.TWO]),                            # the render's, for who asks for none
+            (self.HEAD, {"speed": 0.9}, []),
+            (self.HEAD.replace("0.8", "0.85"), {"speed": 0.9}, [self.ONE]),
+            (CAST, {}, [self.ONE, self.TWO]),                                   # and back to the voice's own pace
+        ]:
+            with self.subTest(head=head, how=how):
+                self.speaker.asked.clear()
+                again = self.render(body, head=head, keep=True, **how)
+                self.assertEqual(self.asked(), said)
+        self.assertEqual(self.seconds(again), self.seconds(first))
+        # A speed on the line, and on a few of its words.
+        for changed, said in [(f"ADA[speed:1.1]: {self.ONE}", [self.ONE]), (f"ADA[speed:1.1]: {self.ONE}", []),
+                              (f"ADA[speed:1.1]: The lantern {{speed:0.9: under the harbour wall}} is lit at dusk.",
+                               ["The lantern", "under the harbour wall", "is lit at dusk."]),
+                              (f"ADA[speed:1]: {self.ONE}", [self.ONE]), (f"ADA: {self.ONE}", [])]:
+            with self.subTest(changed=changed):
+                self.speaker.asked.clear()
+                self.render(f"{changed}\nGRACE: {self.TWO}", keep=True)
+                self.assertEqual(self.asked(), said)
+
+    def test_a_render_from_before_there_was_a_speed_keeps_its_lines(self):
+        body = f"ADA: {self.ONE}\nGRACE: {self.TWO}"
+        self.render(body)
+        manifest = self.here / "out/night.manifest.json"
+        written = json.loads(manifest.read_text())
+        for one in written["lines"]:
+            del one["wpm"]
+        for key in ("speed", "sentences", "pace"):
+            del written[key]
+        manifest.write_text(json.dumps(written))
+        self.speaker.asked.clear()
+        again = self.render(keep=True)
+        self.assertEqual(self.asked(), [])
+        self.assertTrue(all(one["reused"] and one["wpm"] for one in again["lines"]))
+
+    def test_a_long_line_is_said_in_sentences_only_when_that_is_asked_for(self):
+        body = f"ADA: {self.ONE} {self.TWO} {self.ONE}\nGRACE: {self.TWO}"
+        whole = self.render(body)
+        self.assertEqual(self.asked(), [f"{self.ONE} {self.TWO} {self.ONE}", self.TWO])
+        self.speaker.asked.clear()
+        cut = self.render(keep=True, sentences=12)
+        # Only the line that is cut is said again.
+        self.assertEqual(self.asked(), [self.ONE, self.TWO, self.ONE])
+        self.assertEqual([one["asked"].get("sentences") for one in cut["lines"]], [12, None])
+        self.assertEqual((cut["sentences"], cut["lines"][0]["text"]), (12, whole["lines"][0]["text"]))
+        self.assertEqual(cut["lines"][0]["status"], line.CLEAN)
+        self.assertEqual([word["text"] for word in json.loads(Path(cut["words"]).read_text())["words"]
+                          if word["line"] == 1], f"{self.ONE} {self.TWO} {self.ONE}".split())
+        self.speaker.asked.clear()
+        self.render(keep=True, sentences=12)
+        self.assertEqual(self.asked(), [])
+        self.render(keep=True, sentences=25)                # gathered otherwise: other pieces
+        self.assertEqual(self.asked(), [f"{self.ONE} {self.TWO}", self.ONE])
+        with self.assertRaisesRegex(SpeechError, "sentences are gathered to a number of words"):
+            self.render(sentences=0)
+        with self.assertRaisesRegex(SpeechError, "a speed is a number from 0.5 to 2"):
+            self.render(speed=4)
+
+    def test_the_manifest_says_how_fast_each_line_came_out_and_which_are_far_from_the_rest(self):
+        body = "\n".join([f"ADA: {self.ONE}", f"GRACE: {self.TWO}", f"ADA[speed:0.6]: {self.ONE}",
+                          f"GRACE: {self.ONE} <break 2> {self.TWO}", "ADA: Mind the step."])
+        report = self.render(body, loudness=None)
+        paces = [one["wpm"] for one in report["lines"]]
+        # The stand-in says ten words in 3.6 seconds, the quiet at its end among them.
+        self.assertAlmostEqual(paces[0], 10 * 60 / 3.6, delta=20)
+        self.assertAlmostEqual(paces[1], paces[0], delta=8)
+        self.assertAlmostEqual(paces[2], paces[0] * 0.6, delta=8)
+        # A break written in a line is not part of its pace.
+        self.assertAlmostEqual(paces[3], paces[0], delta=12)
+        self.assertEqual(report["pace"]["median"], round(sorted(paces[:4])[1] / 2 + sorted(paces[:4])[2] / 2))
+        self.assertEqual(report["pace"]["far"], [{"line": 3, "wpm": paces[2]}])
+        written = json.loads((self.here / "out/night.manifest.json").read_text())
+        self.assertEqual((written["pace"], [one["wpm"] for one in written["lines"]]), (report["pace"], paces))
+
+
 class Recording(DatabaseTest, Rendered):
     def setUp(self):
         DatabaseTest.setUp(self)
@@ -887,6 +1005,15 @@ class Recording(DatabaseTest, Rendered):
             self.assertTrue(all(voice.persona == "ada" for _, voice, _ in self.speaker.asked))
             self.assertEqual(self.rows("SELECT gap_seconds::float, params->>'loudness' FROM media_audio.renders "
                                        "WHERE label = 'harbour'"), [(1.0, None)])
+            # Slower, and a few sentences at a time: what was asked for is in the manifest, and the line asking is said.
+            self.speaker.asked.clear()
+            status, out, _ = run("say", str(script), str(target), "--keep", "--speed", "0.9", "--sentences",
+                                 "--attempts", "1", "--label", "harbour")
+            self.assertEqual(status, 0)
+            written = json.loads((self.here / "out/night.manifest.json").read_text())
+            self.assertEqual((written["speed"], written["sentences"]), (0.9, 25))
+            self.assertEqual([one["asked"].get("speed") for one in written["lines"]], [0.9, 0.9])
+            self.assertEqual(len(self.speaker.asked), 2)
 
     def test_the_command_reports_what_a_script_lacks(self):
         script = self.script("[WIND]\nBORIS: Is it.", head=CAST + 'BORIS: { persona: boris }\n@sounds\nWIND: { prompt: "wind" }\n')
@@ -911,6 +1038,17 @@ class Commands(unittest.TestCase):
             script.write_text("---\n[pause 1]\n")
             status, _, err = run("say", str(script), "out.flac", "--loudness", "-20", "--as-mixed")
         self.assertEqual((status, err), (2, "media: --loudness and --as-mixed cannot both be given\n"))
+        for speed in ("0.4", "3"):
+            status, _, err = run("say", "no-such-script.conv", "out.flac", "--speed", speed)
+            self.assertEqual((status, err), (2, "media: --speed is from 0.5 to 2, where 1 is the voice's own pace "
+                                                f"and 0.9 a tenth slower; it is {speed}\n"))
+        for words in ("-3", "0"):
+            status, _, err = run("say", "no-such-script.conv", "out.flac", "--sentences", words)
+            self.assertEqual((status, err), (2, "media: --sentences is how many words a piece is gathered to, 1 or "
+                                                f"more; it is {words}\n"))
+        status, _, err = run("say", "--voice", "ada", "The lantern is lit.", "out.flac", "--sentences")
+        self.assertEqual((status, err), (2, "media: --sentences is for a script; --voice says the words it is "
+                                            "given\n"))
 
 
 if __name__ == "__main__":

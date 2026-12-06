@@ -80,7 +80,8 @@ class TheSkill(unittest.TestCase):
         page = (SKILL / "SKILL.md").read_text(encoding="utf-8")
         said = (ROOT / "python" / "constructive_media" / "cli" / "speech.py").read_text(encoding="utf-8")
         made = (ROOT / "python" / "constructive_media" / "audio" / "scene.py").read_text(encoding="utf-8")
-        for words in ("need a listen:", "worth a listen for an ending or a pause:", "left out, having no file:", "seconds:"):
+        for words in ("need a listen:", "worth a listen for an ending or a pause:", "left out, having no file:", "seconds:",
+                      "  pace:"):
             self.assertTrue(words in page, f"the skill does not show `{words}`")
             self.assertTrue(words in said, f"`media say` no longer prints `{words}`")
         for key in ("needs_review", "left_out", "status", "listen", "tail_db"):

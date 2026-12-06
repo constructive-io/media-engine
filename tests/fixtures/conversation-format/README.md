@@ -5,7 +5,8 @@ copied as they are from its `__fixtures__` folder at commit `0fba64a`;
 `scenes/respell.*` comes from the change that added `{written|said}`, and
 `scenes/caption-line.*`, `scenes/fit-content.*`, `scenes/source-line.*`, `scenes/sound-at.*` and their
 `errors/` files (`caption-line.*`, `fit.errors.json`, `source-line*`, `sound-at.*`, `sound-file.errors.json`) from
-the one that added `source:` and `caption:` on a line, `[sound FILE at:]` and `fit:content-top`/`content-bottom`. They are
+the one that added `source:` and `caption:` on a line, `[sound FILE at:]` and `fit:content-top`/`content-bottom`;
+`scenes/speed.*` and `errors/speed.*` come from the one that added `speed:` on a character, a line and a span. They are
 MIT licensed; the license is beside this file.
 
 - `scenes/X.conv` must parse to exactly `scenes/X.json`.

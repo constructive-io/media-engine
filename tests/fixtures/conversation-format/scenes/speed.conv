@@ -1,0 +1,9 @@
+# speed.conv — how fast a voice says its lines
+@characters
+HOST:  { persona: host, speed: 0.9 }
+GUEST: { persona: guest }
+---
+HOST: Every line of mine is said a tenth slower.
+HOST[speed:1]: This one at the voice's own pace.
+GUEST[warm, speed:1.15]: And this one quicker, {speed:0.8: but for these words}.
+GUEST: Nothing asked, nothing changed.

@@ -103,6 +103,14 @@ def register(commands: Any) -> None:
     command.add_argument("--emotion", metavar="NAME", help="with --voice: the emotion to say them in "
                                                            "(default: neutral)")
     command.add_argument("--seed", type=int, metavar="N", help="with --voice: the seed of the first take")
+    command.add_argument("--speed", type=float, metavar="N",
+                         help="how fast the words are said against the voice's own pace, from 0.5 to 2: 0.9 is a "
+                              "tenth slower. In a script it is for every line whose character, line or span "
+                              "names no `speed:` of its own (default: 1, the voice's own pace)")
+    command.add_argument("--sentences", type=int, nargs="?", const=True, metavar="WORDS",
+                         help="say a line of several sentences a few sentences at a time, each piece gathered "
+                              "to this many words (default: 25), so a long line keeps the pace of a short one; "
+                              "`--sentences 1` says every sentence by itself")
     command.add_argument("--banks", action="append", default=[], metavar="FOLDER",
                          help="where `@include NAME` finds NAME.sounds; give it again for more folders "
                               "(default: a `banks` folder beside the script, then one here; the banks of "
@@ -386,7 +394,7 @@ def run_voice(arguments: argparse.Namespace) -> int | None:
 
 
 _OF_A_SCRIPT = ("banks", "sounds", "stems", "only", "keep", "reword", "gap", "loudness", "as_mixed", "without_generated",
-                "label")
+                "label", "sentences")
 
 
 def _weight(size: int) -> str:
@@ -439,6 +447,18 @@ def run_say(arguments: argparse.Namespace) -> int | None:
         return _layered(arguments)
     if not arguments.output:
         print("media: give the file to write, or --dry-run to only see how the words would be said", file=sys.stderr)
+        return 2
+    from ..audio import pace
+
+    if arguments.speed is not None and not pace.SLOWEST <= arguments.speed <= pace.FASTEST:
+        print(f"media: --speed is from {pace.SLOWEST:g} to {pace.FASTEST:g}, where 1 is the voice's own pace and "
+              f"0.9 a tenth slower; it is {arguments.speed:g}", file=sys.stderr)
+        return 2
+    if arguments.sentences is True:
+        arguments.sentences = pace.WORDS         # asked for, with nothing to say how many words
+    elif arguments.sentences is not None and arguments.sentences < 1:
+        print(f"media: --sentences is how many words a piece is gathered to, 1 or more; it is "
+              f"{arguments.sentences}", file=sys.stderr)
         return 2
     try:
         if arguments.voice:
@@ -504,12 +524,17 @@ def _say_script(arguments: argparse.Namespace) -> int | None:
         sounds=arguments.sounds, shared=libraries.sounds(), stems=arguments.stems,
         only=arguments.only, keep=arguments.keep, gap=scene.GAP if arguments.gap is None else arguments.gap,
         loudness=None if arguments.as_mixed else scene.LOUDNESS if arguments.loudness is None else arguments.loudness,
-        label=arguments.label, without_generated=arguments.without_generated, tell=print, **how,
+        label=arguments.label, without_generated=arguments.without_generated, tell=print,
+        speed=arguments.speed, sentences=arguments.sentences, **how,
     )
     scene.record(report)
     said = report["lines"]
     print(f"{len(said)} lines, {report['seconds']:.1f} seconds: {arguments.output}")
     print(f"  every word, with when it was said: {report['words']}")
+    paced = report["pace"]
+    if paced["median"]:
+        far = ", ".join(f"{one['line']} ({one['wpm']})" for one in paced["far"])
+        print(f"  pace: {paced['median']} words a minute in the middle" + (f"; far from it: {far}" if far else ""))
     if report["sound"]["left_out"]:
         print(f"left out, having no file: {', '.join(report['sound']['left_out'])}")
     listen = [str(one["line"]) for one in said if one["status"] == line.NEEDS_REVIEW]
@@ -531,6 +556,8 @@ def _say_words(arguments: argparse.Namespace) -> int | None:
     from ..speakers.names import slug
 
     how = {"attempts": arguments.attempts} if arguments.attempts is not None else {}
+    if arguments.speed is not None:
+        how["speed"] = arguments.speed
     told = voice.say(arguments.script, arguments.output, persona=slug(arguments.voice), emotion=arguments.emotion,
                      seed=arguments.seed, layers=arguments.layers, **how)
     takes = "1 take" if told["attempts"] == 1 else f"{told['attempts']} takes"
