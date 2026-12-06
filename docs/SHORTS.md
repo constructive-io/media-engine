@@ -1022,10 +1022,10 @@ not made, and a line says so; the rest still are.
 
 | Check | A finding when | It costs |
 |---|---|---|
-| mid-word | the cut starts, ends or jumps at least 0.08 s inside a word of the recording the line is heard through (the words kept beside it as `RECORDING.words.json`, or a take's), **and** the cut's own sound is at speech level right there (within 12 dB of the level its louder quarter reaches, over 0.06 s). Word times alone are a tenth of a second out as often as not, and a cut that starts on a word starts loud, so both must say it. Not checked without the words. | 10 |
+| mid-word | the cut starts, ends or jumps at least 0.08 s inside a word (one heard as no longer than a second) of the recording the line is heard through (the words kept beside it as `RECORDING.words.json`, or a take's), **and** the cut's own sound is at speech level right there (within 12 dB of the level its louder quarter reaches, over 0.06 s). Word times alone are a tenth of a second out as often as not, and a cut that starts on a word starts loud, so both must say it. Not checked without the words. | 5 |
 | face cut off | a frame is looked at in the middle of each line (eight at most) by the face finder (the `faces` slot): a face at least a tenth of the frame's height whose box reaches the frame's edge. | 8 |
 | no face | one of those frames shows no face, in a cut that shows one in at least half of them: the frame has lost who it followed. A slide or a cutaway shown on purpose is flagged too. | 8 |
-| captions | the cut is heard (the `transcription` slot; kept, so a cut is heard once) and under three quarters of the words its captions show were heard; under four in ten, the captions are another moment's and the cut is held back. | 15 |
+| captions | the cut is heard (the `transcription` slot; kept, so a cut is heard once) and under six in ten of the words its captions show were heard: the captions are wrong, or the sound is too poor to hear the words in. Under four in ten, the cut is held back. Fewer than eight words shown are not compared. | 15 |
 | silent | the cut has no sound, or none is heard in it (held back); or there is none for three seconds. | 40 |
 | loudness | it is more than 3 LU from the loudness its script asks for (`[output loud:]`). | 5 |
 | dark | its frames are nearly all black for 0.15 s or more (ffmpeg's `blackdetect`): a body filling the frame, a camera covered. A slide designed dark is flagged too. | 5 |

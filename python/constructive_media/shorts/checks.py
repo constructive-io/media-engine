@@ -9,7 +9,7 @@ Each check looks for a fault that needs no taste, and gives a finding: which che
 
 - **mid-word** A cut that starts, ends or jumps inside a word. Two things must agree: the words of the recording
   the line is heard through (kept beside it, `RECORDING.words.json`, or a take's own) put the cut point at least
-  `INSIDE_WORD` seconds inside a word, and the cut's own sound is at speech level right there (within `EDGE_DB` of
+  `INSIDE_WORD` seconds inside a word (one no longer than `LONGEST_WORD`), and the cut's own sound is at speech level right there (within `EDGE_DB` of
   the level of its speech, over `EDGE_S`). Word times alone are a tenth of a second out as often as not, and most
   cuts start loud because they start on a word, so neither says it alone. Not checked without the words.
 - **face cut off**, **no face** A frame is looked at in the middle of each line (`FRAMES` at most) by the face
@@ -18,7 +18,8 @@ Each check looks for a fault that needs no taste, and gives a finding: which che
   followed. A slide or a cutaway shown on purpose is flagged too: it is a frame worth a look.
 - **captions** The cut is heard (the `transcription` slot, kept by `transcription.hearings` so it is heard once)
   and the words heard are set against the words its captions show. Under `CAPTIONS_HEARD` of them heard is a
-  finding, with the longest stretch that differs; under `CAPTIONS_HOLD` the captions are another moment's.
+  finding, with the longest stretch that differs: the captions are wrong, or the sound is too poor to hear the
+  words in. Under `CAPTIONS_HOLD` the cut is held back.
 - **silent**, **loudness**, **dark** No sound, or none for `SILENT_S`; more than `LOUD_OFF` LU from the loudness
   the script asks for; frames nearly all black for `DARK_S` (ffmpeg's `blackdetect`; a slide designed dark is
   flagged too).
@@ -53,12 +54,13 @@ from . import ShortsError
 #: Where a run's findings go when its cuts are checked after they were made.
 FILE = "checks.jsonl"
 #: What each kind of finding takes off a cut's score.
-COSTS = {"silent": 40, "captions": 15, "mid-word": 10, "face cut off": 8, "no face": 8, "loudness": 5, "dark": 5}
+COSTS = {"silent": 40, "captions": 15, "face cut off": 8, "no face": 8, "mid-word": 5, "loudness": 5, "dark": 5}
 #: The checks, in the order they are told, and the kinds of finding each gives.
 CHECKS = {"mid-word": ("mid-word",), "faces": ("face cut off", "no face"), "captions": ("captions",),
           "sound": ("silent", "loudness"), "picture": ("dark",)}
 #: A cut point this far inside a word, from both its ends, is inside it: nearer an end is the recogniser's slack.
-INSIDE_WORD = 0.08
+#: A word heard as lasting longer than the second number was timed across a pause, and says nothing.
+INSIDE_WORD, LONGEST_WORD = 0.08, 1.0
 #: The sound right at a cut point is taken over this long, in seconds, and is speech when it is within this many
 #: decibels of the cut's speech level (the level its louder quarter reaches).
 EDGE_S, EDGE_DB = 0.06, 12.0
@@ -77,9 +79,9 @@ FACE_TALL = 0.10
 #: A face's box this near the frame's edge, as a share of the frame, reaches it.
 FACE_EDGE = 0.01
 #: The share of the words shown that must be heard; under the second, the cut is held back.
-CAPTIONS_HEARD, CAPTIONS_HOLD = 0.75, 0.4
+CAPTIONS_HEARD, CAPTIONS_HOLD = 0.6, 0.4
 #: Fewer words shown than this are too few to compare.
-CAPTIONS_LEAST = 5
+CAPTIONS_LEAST = 8
 
 
 class CheckError(ShortsError):
@@ -201,7 +203,7 @@ def cut_points(clips: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
 def inside_word(words: Sequence[dict[str, Any]], at: float) -> dict[str, Any] | None:
     """The word a moment of a recording is inside, by at least `INSIDE_WORD` from both its ends."""
     for word in words:
-        if word["start"] + INSIDE_WORD <= at <= word["end"] - INSIDE_WORD:
+        if word["end"] - word["start"] <= LONGEST_WORD and word["start"] + INSIDE_WORD <= at <= word["end"] - INSIDE_WORD:
             return word
     return None
 
@@ -546,12 +548,13 @@ def findings_of(job: dict[str, Any], later: dict[str, dict[str, Any]]) -> tuple[
 
 
 def score_of(job: dict[str, Any], later: dict[str, dict[str, Any]]) -> Any:
-    """A run's cut's score: as the run scored it, less what was found when it was checked after that."""
+    """A run's cut's score: as the run scored it, with what was found when it was checked after that in place of
+    what the run found."""
     made = job.get("made") or {}
     score = made.get("score")
     said = later.get(str(job.get("id")))
-    if said is not None and "findings" not in made and isinstance(score, (int, float)):
-        return max(0, score - penalty(said.get("findings"))[0])
+    if said is not None and isinstance(score, (int, float)):
+        return max(0, min(100, score + penalty(made.get("findings"))[0] - penalty(said.get("findings"))[0]))
     return score
 
 

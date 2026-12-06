@@ -127,6 +127,8 @@ class CutPoints(unittest.TestCase):
         self.assertIsNone(checks.inside_word(words, 10.25))          # the recogniser's slack at a word's end
         self.assertIsNone(checks.inside_word(words, 10.37))          # a word too short to be inside of
         self.assertIsNone(checks.inside_word(words, 11.0))
+        # A word heard as two seconds long was timed across a pause: it says nothing of where it was said.
+        self.assertIsNone(checks.inside_word([{"start": 9.0, "end": 11.0, "text": "enterprise"}], 10.0))
 
     def test_mid_word_needs_the_words_and_the_sound_to_agree(self):
         points = checks.cut_points(self.clips())
@@ -197,7 +199,7 @@ class TheCaptions(unittest.TestCase):
         self.assertTrue(checks.caption_findings(shown, [])[0]["hold"])
 
     def test_too_few_words_are_not_compared(self):
-        self.assertEqual(checks.caption_findings(self.shown("Yes. No."), self.heard("maybe")), [])
+        self.assertEqual(checks.caption_findings(self.shown("Yes. No. Not at all, no."), self.heard("maybe")), [])
 
 
 class WhatTheyCost(unittest.TestCase):
@@ -517,6 +519,11 @@ class Numbers(unittest.TestCase):
         self.assertEqual(told["checks"]["by_kind"], {"captions": 1})
         self.assertEqual((told["checks"]["checked"], told["checks"]["held"]), (1, 1))
         self.assertEqual(told["scores"]["lowest"], 80 - checks.COSTS["captions"])
+        # Checked again after the run had checked it: the later findings stand in for the run's.
+        jobs[1]["made"]["findings"] = [checks.finding("mid-word", 0, "y")]
+        clean = {"c00002": {"cut": "c00002", "findings": [], "not_checked": []}}
+        self.assertEqual(checks.score_of(jobs[1], clean), 70 + checks.COSTS["mid-word"])
+        self.assertEqual(checks.score_of(jobs[1], {}), 70)
 
     def test_a_runs_page_has_them_as_a_section(self):
         md, page = report.section(self.jobs(), {"spent_s": 3600})
