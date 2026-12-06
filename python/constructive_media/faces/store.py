@@ -308,9 +308,18 @@ def _person(who: str, new: bool) -> Any:
         raise FaceError(str(error)) from error
 
 
-def name_faces(face_ids: Iterable[Any], who: str | None, *, new: bool = False) -> int:
-    """Say that these faces are `who`'s, or with None that nobody has said whose they are."""
+def name_faces(face_ids: Iterable[Any], who: str | None, *, new: bool = False, beside: bool | None = None) -> int:
+    """Say that these faces are `who`'s, or with None that nobody has said whose they are; and so say their
+    photographs' notes (`faces.noted`: in the engine's store, or with `beside` beside each photograph)."""
     ids = [str(face_id) for face_id in face_ids]
+    named = _name_faces(ids, who, new)
+    from . import noted
+
+    noted.noted(ids, beside=beside)
+    return named
+
+
+def _name_faces(ids: list[str], who: str | None, new: bool) -> int:
     with db.transaction():
         persona_id = None if who is None else _person(who, new)
         cur = db.cursor()
@@ -324,7 +333,8 @@ def name_faces(face_ids: Iterable[Any], who: str | None, *, new: bool = False) -
         return cur.rowcount
 
 
-def name_group(group_no: int, who: str, *, new: bool = False, leave_out: Iterable[Any] = ()) -> int:
+def name_group(group_no: int, who: str, *, new: bool = False, leave_out: Iterable[Any] = (),
+               beside: bool | None = None) -> int:
     """Name every face of a group, but those left out, which leave the group."""
     left = [str(face_id) for face_id in leave_out]
     cur = db.cursor()
@@ -334,20 +344,28 @@ def name_group(group_no: int, who: str, *, new: bool = False, leave_out: Iterabl
     if not members:
         raise FaceError(f"there is no group {group_no}; run `media faces group` to group the faces again")
     with db.transaction():
-        named = name_faces(members, who, new=new)
+        named = _name_faces([str(member) for member in members], who, new)
         db.cursor().execute("UPDATE media_image.faces SET group_no = NULL WHERE id = ANY(%s::uuid[])", (left,))
+    from . import noted
+
+    noted.noted(members, beside=beside)
     return named
 
 
-def refuse(face_ids: Iterable[Any]) -> int:
-    """Say that each face is not who it was suggested to be."""
+def refuse(face_ids: Iterable[Any], *, beside: bool | None = None) -> int:
+    """Say that each face is not who it was suggested to be; and so say their photographs' notes."""
+    ids = [str(face_id) for face_id in face_ids]
     cur = db.cursor()
     cur.execute(
         """UPDATE media_image.faces
               SET not_ids = array_append(not_ids, suggested_id), suggested_id = NULL, likeness = NULL
             WHERE id = ANY(%s::uuid[]) AND suggested_id IS NOT NULL""",
-        ([str(face_id) for face_id in face_ids],))
-    return cur.rowcount
+        (ids,))
+    refused = cur.rowcount
+    from . import noted
+
+    noted.noted(ids, beside=beside)
+    return refused
 
 
 def ignore(face_ids: Iterable[Any], ignored: bool = True) -> int:
@@ -361,8 +379,18 @@ def ignore(face_ids: Iterable[Any], ignored: bool = True) -> int:
     return cur.rowcount
 
 
-def draw(asset_id: Any, x: float, y: float, w: float, h: float, who: str, *, new: bool = False) -> Any:
-    """A face nobody's model found, drawn by a person, and whose it is. Returns its id."""
+def draw(asset_id: Any, x: float, y: float, w: float, h: float, who: str, *, new: bool = False,
+         beside: bool | None = None) -> Any:
+    """A face nobody's model found, drawn by a person, and whose it is; said in its photograph's notes too.
+    Returns its id."""
+    face_id = _draw(asset_id, x, y, w, h, who, new)
+    from . import noted
+
+    noted.noted([face_id], beside=beside)
+    return face_id
+
+
+def _draw(asset_id: Any, x: float, y: float, w: float, h: float, who: str, new: bool) -> Any:
     with db.transaction():
         persona_id = _person(who, new)
         cur = db.cursor()

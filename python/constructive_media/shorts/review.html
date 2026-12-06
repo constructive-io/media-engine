@@ -63,6 +63,14 @@ kbd{font:12px ui-monospace,monospace;border:1px solid var(--line);border-radius:
 .chosen{outline:3px solid var(--accent)}
 .stick{position:sticky;bottom:0;margin:0;padding:8px 0;background:var(--bg)}
 .stick button.big{background:var(--panel)}.stick button.big.on{background:var(--fg)}
+.fixes{margin-top:10px;border-top:1px solid var(--line);padding-top:8px}
+.fixes .chips{margin-top:4px}
+.fixes button.look.on{background:var(--keep);color:var(--bg);border-color:var(--keep)}
+.fixes button.away.on{background:var(--kill);color:var(--bg);border-color:var(--kill)}
+.player{position:relative}
+.aim{position:absolute;inset:0;cursor:crosshair;display:none}
+.aiming .aim{display:block}
+.said{background:var(--accent)}
 .toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--kill);color:#fff;padding:8px 14px;
   border-radius:6px;display:none}
 .done{text-align:center;padding:40px 10px}
@@ -102,7 +110,18 @@ function about(cut) {
 function video(cut, auto) {
   if (!cut.video) return `<div class="player"><p class="muted">no small copy of this cut</p></div>`;
   return `<div class="player"><video src="${esc(cut.video)}" controls playsinline preload="auto" ${auto ? "autoplay" : ""}
-    ></video></div>`;
+    ></video><div class="aim" title="click where to look, or where not to"></div></div>`;
+}
+const FIXES = [["frame", "wrong person framed"], ["camera", "wrong camera"], ["start", "start later"],
+  ["end", "end earlier"], ["sound", "bad sound"]];
+function fixes(cut) {
+  const people = (cut.people || []).map(p => `<button type="button" data-should="${esc(p)}">${esc(p.replace(/^persona:/, ""))}</button>`).join("");
+  return `<div class="fixes"><div class="meta">what is wrong at this moment (the video pauses):</div>
+    <div class="chips">${FIXES.map(([what, said]) => `<button type="button" data-fix="${what}">${esc(said)}</button>`).join("")}
+      <button type="button" class="look" data-aim="look">look here</button>
+      <button type="button" class="away" data-aim="away">not here</button></div>
+    <div class="chips" id="who" hidden><span class="meta">should have framed:</span>${people}
+      <button type="button" data-should="">the one talking</button></div></div>`;
 }
 function fix(cut) {
   return cut.conv ? `<div class="fix">fix it: open <code>${esc(cut.conv)}</code>
@@ -142,6 +161,7 @@ function show() {
     </div>
     <div class="stars">${[1,2,3,4,5].map(n => `<button type="button" data-stars="${n}" class="${stars === n ? "on" : ""}">${"★".repeat(n)}</button>`).join("")}</div>
     ${extras()}
+    ${fixes(cut)}
     <div class="nav"><button type="button" data-go="-1">← back <kbd>j</kbd></button><button type="button" data-go="1">skip → <kbd>l</kbd></button></div>
     ${fix(cut)}
     <div class="lines">${lines(cut)}</div>
@@ -183,10 +203,50 @@ function preload(cut) {
   ahead.src = cut.video;
 }
 
-function go(step) { at = Math.max(0, Math.min(R.items.length, at + step)); show(); }
+function go(step) { at = Math.max(0, Math.min(R.items.length, at + step)); aiming = null; show(); }
 
-function toast(text) {
+// What was wrong, said at the moment playing: a chip, or a click on the picture.
+let aiming = null;
+function now() { const v = $("#main video"); if (v) v.pause(); return v ? v.currentTime : null; }
+async function correct(body, button) {
+  const cut = R.items[at];
+  if (!cut || R.mode === "pairs") return;
+  try {
+    const response = await fetch("/api/correction", {method: "POST", headers: {"Content-Type": "application/json",
+      "X-Token": R.token}, body: JSON.stringify({cut: cut.id, ...body})});
+    const told = await response.json();
+    if (!response.ok) throw new Error(told.error || response.statusText);
+    if (button) { button.classList.add("said"); setTimeout(() => button.classList.remove("said"), 1200); }
+    toast(`noted: ${told.said}${told.copies ? `, on its footage too (${told.copies})` : ""}`, true);
+  } catch (error) { toast(`not noted: ${error.message}`); }
+}
+function fixIt(what, button) {
+  const t = now();
+  if (what === "frame") { const who = $("#who"); if (who) { who.hidden = false; who.dataset.t = t; return; } }
+  correct({what, t}, button);
+}
+function aim(how) {
+  aiming = aiming === how ? null : how;
+  document.querySelectorAll("[data-aim]").forEach(b => b.classList.toggle("on", b.dataset.aim === aiming));
+  document.querySelectorAll(".player").forEach(p => p.classList.toggle("aiming", !!aiming));
+  if (aiming) now();
+}
+document.addEventListener("click", event => {
+  const layer = event.target.closest(".aim");
+  if (!layer || !aiming) return;
+  const v = layer.parentElement.querySelector("video"), box = v.getBoundingClientRect();
+  // The picture inside the player, letterboxed to its own shape.
+  const scale = Math.min(box.width / (v.videoWidth || box.width), box.height / (v.videoHeight || box.height));
+  const w = (v.videoWidth || box.width) * scale, h = (v.videoHeight || box.height) * scale;
+  const x = (event.clientX - box.left - (box.width - w) / 2) / w, y = (event.clientY - box.top - (box.height - h) / 2) / h;
+  if (x < 0 || x > 1 || y < 0 || y > 1) return;
+  correct({what: aiming, t: v.currentTime, point: [x, y]});
+  aim(aiming);
+});
+
+function toast(text, good) {
   const t = $("#toast"); t.textContent = text; t.style.display = "block";
+  t.style.background = good ? "var(--keep)" : "var(--kill)";
   clearTimeout(toast.timer); toast.timer = setTimeout(() => t.style.display = "none", 4000);
 }
 
@@ -226,6 +286,12 @@ document.addEventListener("click", event => {
   else if (b.dataset.stars) setStars(Number(b.dataset.stars));
   else if (b.dataset.chip) setChip(b.dataset.chip);
   else if (b.dataset.go) go(Number(b.dataset.go));
+  else if (b.dataset.fix) fixIt(b.dataset.fix, b);
+  else if (b.dataset.aim) aim(b.dataset.aim);
+  else if (b.dataset.should !== undefined) {
+    const who = $("#who"); who.hidden = true;
+    correct({what: "frame", t: Number(who.dataset.t), should: b.dataset.should || null}, b);
+  }
   else if (b.dataset.copy) navigator.clipboard?.writeText(b.dataset.copy).then(() => b.textContent = "copied", () => toast(b.dataset.copy));
 });
 

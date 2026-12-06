@@ -328,7 +328,8 @@ class ThePage(unittest.TestCase):
         self.assertEqual(self.ask("/", headers={"Host": "somewhere.example"})[0], 403)
         self.assertFalse((Path(self.run) / review.VERDICTS).exists())
         status, _, body = self.ask("/api/verdict", body=answer, headers={"X-Token": self.served.token})
-        self.assertEqual((status, json.loads(body)), (200, {"ok": True, "judged": 1}))
+        told = json.loads(body)
+        self.assertEqual((status, told["ok"], told["judged"]), (200, True, 1))
         status, _, body = self.ask("/api/verdict", body={"pair": ["c00001", "c00002"], "chose": "a"},
                                    headers={"X-Token": self.served.token})
         self.assertEqual(status, 200)

@@ -405,18 +405,29 @@ def score(window: Sequence[dict[str, Any]], *, aim: float) -> tuple[float, list[
 
 def pick(lines: Sequence[dict[str, Any]], count: int, *, shortest: float, longest: float,
          heard: Sequence[dict[str, Any]] | None = None, left_out: list[dict[str, Any]] | None = None,
-         secret: Sequence[dict[str, Any]] | None = None) -> list[dict[str, Any]]:
+         secret: Sequence[dict[str, Any]] | None = None,
+         favour: Callable[[Sequence[tuple[float, float]]], tuple[float, list[str]]] | None = None
+         ) -> list[dict[str, Any]]:
     """The `count` best stretches of whole sentences that do not overlap, best first. `heard` are the recording's
     words with when each was said (`captions.words_of`), to find the sentences' edges by; without them each line's
     time is spread over its letters. No stretch holds anything said off the record (`off_record`); the best
     stretch left out for it, each time, is added to `left_out`, with why. `secret` are the stretches said off the
     record, when they were found in more of the script than `lines` (`within` keeps a stretch of it, and the
-    words that flag one may be said before it starts)."""
+    words that flag one may be said before it starts). `favour` is what the source's notes add to a stretch's
+    count, and why (`steer.Steer.favour`)."""
     aim = (shortest + longest) / 2
     found = sentences(lines, heard)
     secret = off_record(found) if secret is None else list(secret)
     runs = [(first, last, _pieces(found, first, last, lines)) for first, last in _runs(found, shortest, longest)]
-    ranked = sorted(((score(window, aim=aim), first, last, window) for first, last, window in runs),
+
+    def counted(window: Sequence[dict[str, Any]], first: int, last: int) -> tuple[float, list[str]]:
+        said, why = score(window, aim=aim)
+        if favour is not None:
+            more, told = favour([(found[first]["start"], max(s["end"] for s in found[first:last + 1]))])
+            said, why = round(said + more, 3), why + told
+        return said, why
+
+    ranked = sorted(((counted(window, first, last), first, last, window) for first, last, window in runs),
                     key=lambda s: -s[0][0])
     chosen: list[dict[str, Any]] = []
     told: set[int] = set()
@@ -517,13 +528,19 @@ def make(
     every = lines_of(script)
     # What was said off the record is found in the whole script: what flags it may be said before the stretch.
     secret = off_record(sentences(every, heard))
+    # What the recording's notes say: stretches never to use, and how liked each is (`steer`).
+    from . import steer as steering
+
+    noted = steering.for_file(source, settings=settings)
+    secret += noted.avoided()
     lines, heard = within(every, heard, start, end)
     left_out: list[dict[str, Any]] = []
     from . import editor as editing
 
     picks, how = editing.choose(lines, count, shortest=shortest, longest=longest, heard=heard, left_out=left_out,
                                 by=editor, spans=spans, progress=progress, secret=secret, opening=opening,
-                                screen=lambda shown: editing.screen_of(shown, source, settings=settings))
+                                screen=lambda shown: editing.screen_of(shown, source, settings=settings),
+                                favour=noted.favour if noted else None)
     for note in how["notes"]:
         if progress:
             progress(note)
@@ -548,6 +565,11 @@ def make(
 
         note = f"picked for: {'; '.join(chosen['why'][:4])}"
         stitched = len(chosen.get("spans") or ()) > 1
+        steer = noted.fresh()
+        if steer:
+            steer.kept_out(lines[0]["start"], lines[-1]["end"])
+            steer.picked(steering.spans_of(chosen))
+        steered = False
         planned = _shots(source, shown, chosen, aspect, finder, settings, speaker) \
             if finder is not None and not stitched else None
         if stitched:
@@ -556,6 +578,7 @@ def make(
             written = edit.write(out / f"{name}.conv", video=source, chosen=chosen, characters=characters,
                                  aspect=aspect, size=size, loud=loud, captions=captions, framing=framing, note=note,
                                  font=font, marks=marks, look=look, notes=graded)
+            steered = bool(steer.apply(written, picture=steering.sizes(source))) if steer else False
             if render:
                 edit.render(written, target, finder=finder, captions=captions, settings=settings)
             crop = {"how": f"from its script, {len(chosen['spans'])} spans cut together", "grades": []}
@@ -569,6 +592,7 @@ def make(
                                  font=font, shots=planned, picture=(width, height),
                                  window=edit._window(width, height, size), heard=_words_beside(source),
                                  marks=marks, look=look, notes=graded)
+            steered = bool(steer.apply(written, picture=steering.sizes(source))) if steer else False
             if render:
                 edit.render(written, target, finder=finder, captions=captions, settings=settings)
             crop = {"how": f"shot by shot ({shots.told(planned, chosen['start'])})", "grades": [],
@@ -579,15 +603,17 @@ def make(
             written = edit.write(out / f"{name}.conv", video=source, chosen=chosen, characters=characters,
                                  aspect=aspect, size=size, loud=loud, captions=captions, framing=crop["framing"],
                                  note=note, font=font, marks=marks, look=look, notes=graded)
+            steered = bool(steer.apply(written, picture=steering.sizes(source))) if steer else False
             if not render:
                 pass
-            elif marks or look is not None:
+            elif marks or look is not None or steered:
                 # Graded, or in a look: made from its script, as the script says.
                 edit.render(written, target, finder=finder, captions=captions, settings=settings)
             else:
                 with scratch.folder("shorts", settings=settings) as work:
                     overlay = _captions(chosen, size, Path(work), font) if captions else None
                     _cut(source, target, chosen, crop, size, overlay, loud)
+                _noted_cut(source, target, written, chosen, aspect, settings)
         still = out / f"{name}.jpg"
         if render:
             ffmpeg.run(ffmpeg.FFMPEG, "-hide_banner", "-loglevel", "error", "-y", "-ss",
@@ -607,6 +633,22 @@ def make(
     (out / "shorts.json").write_text(json.dumps(told, indent=2, ensure_ascii=False), encoding="utf-8")
     (out / "index.md").write_text(_index(told), encoding="utf-8")
     return told
+
+
+def _noted_cut(source: Path, target: Path, script: Path, chosen: dict[str, Any], aspect: str,
+               settings: Settings | None) -> None:
+    """The notes of a short cut in one piece, straight from its recording (`_cut`): the stretch it is of."""
+    from . import noted
+
+    try:
+        trace = noted.Trace()
+        stretch = (float(chosen["start"]), float(chosen["end"]))
+        for role in ("picture", "sound"):
+            trace.add(source, role, (0.0, stretch[1] - stretch[0]), stretch)
+        noted.write(target, noted.origin(trace, script=script, recipe={"aspect": aspect}),
+                    seconds=stretch[1] - stretch[0], settings=settings)
+    except Exception:  # noqa: BLE001 - a short is made whether or not its notes can be written
+        pass
 
 
 def checked_titles(picks: Sequence[dict[str, Any]], notes: list[str],

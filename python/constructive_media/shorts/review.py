@@ -14,6 +14,12 @@ Every answer is a line added to `verdicts.jsonl` in the run's folder, never chan
 and what made the cut (its source and the source's fingerprint, its spans, the variations it was drawn with), so
 what is learned from it does not need the run's other files. A cut answered again counts by its last answer.
 
+Every answer is also a note on the cut (docs/MEDIA-NOTES.md), carried back to the footage it was cut from: a keep
+or a kill weighs the stretches it used up or down, a pair the better cut's over the worse's. What was wrong with
+a cut is said with the chips under the player, at the moment it is playing: the wrong person framed, the wrong
+camera, start later, end earlier, bad sound; or by a click on the picture, look here or not here. Each is a
+`correction` (or a `quality`, or a `look`) on the cut, and reaches the footage as a hint the next cut follows.
+
 The reasons offered are `chips.txt` in the run's folder, one a line, when there is one; `CHIPS` otherwise.
 """
 
@@ -514,12 +520,184 @@ def report_lines(told: dict[str, Any]) -> list[str]:
 
 
 def _shown(cut: dict[str, Any], folder: Path) -> dict[str, Any]:
-    """A cut as the page shows it: no paths but its script's, its video and stills by the cut's id."""
+    """A cut as the page shows it: no paths but its script's, its video and stills by the cut's id; and who is in
+    it, for the page to offer when the wrong person is framed."""
+    recipe = (_origin_of(cut) or {}).get("recipe") or {}
+    people = sorted(set((recipe.get("cast") or {}).values()))
     return {**{k: cut[k] for k in ("id", "rank", "score", "title", "source", "kind", "seconds", "aspect", "look",
                                    "where", "reasons", "checks", "notes", "conv")},
-            "sample": cut.get("sample"), "lines": lines_of(cut, folder),
+            "sample": cut.get("sample"), "lines": lines_of(cut, folder), "people": people,
             "video": f"/cut/{cut['id']}/small.mp4" if cut["small"] else None,
             "sheet": f"/cut/{cut['id']}/sheet.jpg" if cut["sheet"] else None}
+
+
+# ------------------------------------------------------------------------------------------------ as notes
+
+
+#: The corrections the page offers, and what each is as a note.
+FIXES = {"frame": "wrong person framed", "camera": "wrong camera", "start": "start later", "end": "end earlier",
+         "sound": "bad sound", "look": "look here", "away": "not here"}
+
+
+def _origin_of(cut: dict[str, Any]) -> dict[str, Any] | None:
+    """What a cut's notes say it was made from, when it has notes."""
+    from ..notes import store
+
+    if not cut.get("small"):
+        return None
+    try:
+        found = store.gather(cut["small"], groups=False)
+    except Exception:  # noqa: BLE001 - a notes file that does not read: the cut is reviewed without it
+        return None
+    return found.main.origin if found.main is not None else None
+
+
+def notes_for(cut: dict[str, Any], folder: Path) -> Path:
+    """The cut's small copy, with a notes file that says what it was made from: the one its render wrote, or one
+    read from its script now (`shorts.noted.approximate`) for a cut made before renders wrote them."""
+    from . import noted
+
+    small = cut.get("small")
+    if not small:
+        raise ReviewError("this cut has no small copy to keep notes beside")
+    small = Path(small)
+    if _origin_of(cut) is None:
+        script = _found(folder, cut.get("conv"), cut["id"])
+        shot = None
+        if cut.get("kind") == "take" or str(cut.get("recording") or "").startswith("take:"):
+            shot = noted._shoot(str(cut.get("recording") or "")[5:] or str(cut.get("source")))
+        made_from = noted.approximate(script, shoot=shot) if script is not None else None
+        if made_from is None:
+            raise ReviewError("what this cut was made from is not known (no notes beside it, no script to read)")
+        noted.write(small, made_from, seconds=noted._probed(small)[0] or cut.get("seconds"))
+    return small
+
+
+def _seconds_of(small: Path) -> float | None:
+    """How long a cut is, as its notes say."""
+    from ..notes import store
+
+    try:
+        found = store.gather(small, groups=False)
+    except Exception:  # noqa: BLE001
+        return None
+    seconds = (found.main.subject if found.main is not None else {}).get("seconds")
+    return float(seconds) if isinstance(seconds, (int, float)) else None
+
+
+def _line_at(recipe: dict[str, Any], t: float | None) -> dict[str, Any] | None:
+    if t is None:
+        return None
+    return next((line for line in recipe.get("lines") or [] if line["out"][0] - 1e-3 <= t <= line["out"][1] + 1e-3),
+                None)
+
+
+def _follows_at(recipe: dict[str, Any], t: float | None) -> str | None:
+    if t is None:
+        return None
+    for stretch in recipe.get("framing") or []:
+        if stretch["out"][0] - 1e-3 <= t <= stretch["out"][1] + 1e-3:
+            return stretch.get("follow")
+    return None
+
+
+def _picture_at(made_from: dict[str, Any], t: float | None) -> str | None:
+    """The hash of the recording a cut shows at `t`."""
+    for source in made_from.get("from") or []:
+        if source.get("role") != "picture" or not source.get("hash"):
+            continue
+        for span in source.get("spans") or []:
+            if t is not None and span["out"][0] - 1e-3 <= t <= span["out"][1] + 1e-3:
+                return source["hash"]
+    return None
+
+
+def correction_note(cut: dict[str, Any], made_from: dict[str, Any], what: str, *, t: float | None = None,
+                    should: str | None = None, point: Sequence[float] | None = None, seconds: float | None = None,
+                    by: str | None = None) -> dict[str, Any]:
+    """What a chip or a click on the page says, as a note on the cut, in the cut's own time: the stretch of the
+    line playing at `t` (or a second either side of it, for a place in the picture)."""
+    from ..notes import store
+
+    if what not in FIXES:
+        raise ReviewError(f"{what!r}: a correction is one of {', '.join(FIXES)}")
+    by = by or store.person()
+    recipe = made_from.get("recipe") or {}
+    cast = recipe.get("cast") or {}
+    line = _line_at(recipe, t)
+    when = [line["out"][0], line["out"][1]] if line else None
+    context = {"conv": recipe.get("conv"), **({"line": line["line"]} if line else {})}
+    context = {k: v for k, v in context.items() if v is not None}
+    if what == "frame":
+        followed = _follows_at(recipe, t)
+        was = cast.get(followed) if followed else None
+        if should is None and line and cast.get(line.get("who")) and cast.get(line.get("who")) != was:
+            should = cast[line["who"]]            # who was talking, unless they were the one framed
+        value: dict[str, Any] = {"what": "frame"}
+        if was:
+            value["was"] = f"follow:{was}"
+        if should:
+            value["should"] = f"follow:{should if ':' in should else 'persona:' + should}"
+        return store.note(by, "correction", when=when, value=value, why=FIXES["frame"],
+                          context={**context, "decision": "frame"})
+    if what == "camera":
+        value = {"what": "camera"}
+        if (shown := _picture_at(made_from, t)) is not None:
+            value["was"] = shown
+        if should:
+            value["should"] = should
+        return store.note(by, "correction", when=when, value=value, why=FIXES["camera"],
+                          context={**context, "decision": "camera"})
+    if what in ("start", "end"):
+        if t is None or seconds is None:
+            raise ReviewError("start later and end earlier are said at a moment of the cut")
+        length = round(float(seconds), 3)
+        should_be = [round(t, 3), length] if what == "start" else [0.0, round(t, 3)]
+        return store.note(by, "correction", value={"what": "span", "was": [0.0, length], "should": should_be},
+                          why=FIXES[what], context={**context, "decision": "opening" if what == "start" else "ending"})
+    if what == "sound":
+        return store.note(by, "quality", when=when, value={"aspect": "sound", "level": "bad"}, sign=-1,
+                          why=FIXES["sound"], context={**context, "decision": "sound"})
+    if point is None or len(point) != 2 or t is None:
+        raise ReviewError("look here and not here are a place in the picture, at a moment")
+    x, y = (round(min(max(float(v), 0.0), 1.0), 4) for v in point)
+    end = seconds if seconds is not None else t + 1.0
+    return store.note(by, "look", when=[round(max(t - 1.0, 0.0), 3), round(min(t + 1.0, end), 3)],
+                      where={"point": [x, y]}, sign=1 if what == "look" else -1, why=FIXES[what],
+                      context={**context, "decision": "frame"})
+
+
+def verdict_note(said: dict[str, Any], *, by: str | None = None) -> dict[str, Any]:
+    """An answer on the page as a `verdict` note on the cut."""
+    from ..notes import store
+
+    value: dict[str, Any] = {"value": said["verdict"]}
+    if said.get("stars"):
+        value["stars"] = said["stars"]
+    if said.get("reason"):
+        value["reasons"] = [said["reason"]]
+    context = {key: said.get(key) for key in ("run", "cut", "sample") if said.get(key) is not None}
+    return store.note(by or store.person(), "verdict", at=_utc(said["at"]), value=value, why=said.get("note"),
+                      context=context)
+
+
+def _utc(at: str) -> str:
+    return dt.datetime.fromisoformat(at).astimezone(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+
+
+def pair_notes(said: dict[str, Any], better: Path, worse: Path, *, by: str | None = None
+               ) -> list[tuple[Path, dict[str, Any]]]:
+    """A pair answered on the page as a `pair` note on each of the two cuts, naming both by hash."""
+    from ..notes import store
+
+    hashes = [store.identify(better), store.identify(worse)]
+    if not all(hashes):
+        raise ReviewError("the two cuts' small copies cannot both be read to name them")
+    value = {"better": hashes[0], "worse": hashes[1]}
+    reasons = {"why": said.get("note") or said.get("reason")}
+    return [(cut, store.note(by or store.person(), "pair", at=_utc(said["at"]), value=dict(value),
+                             context={"run": said.get("run"), "cut": cut.name}, **reasons))
+            for cut in (better, worse)]
 
 
 class Review:
@@ -608,16 +786,68 @@ class Review:
             if not isinstance(ids, list) or len(ids) != 2 or not all(i in self.by_id for i in ids):
                 raise ReviewError("a pair is two cuts of this run")
             a, b = (self.by_id[i] for i in ids)
-            choice(self.folder, a, b, str(body.get("chose")), reason=body.get("reason"), note=body.get("note"),
-                   lock=self.lock)
+            said = choice(self.folder, a, b, str(body.get("chose")), reason=body.get("reason"), note=body.get("note"),
+                          lock=self.lock)
+            noted = self._noted(lambda: self._pair(said, a, b)) if said["chose"] in ("a", "b") else None
         else:
             cut = self.by_id.get(str(body.get("cut")))
             if cut is None:
                 raise ReviewError("no such cut in this run")
-            answer(self.folder, cut, str(body.get("verdict")), stars=body.get("stars"), reason=body.get("reason"),
-                   note=body.get("note"), sample=self.samples.get(cut["id"]), lock=self.lock)
+            said = answer(self.folder, cut, str(body.get("verdict")), stars=body.get("stars"),
+                          reason=body.get("reason"), note=body.get("note"), sample=self.samples.get(cut["id"]),
+                          lock=self.lock)
             self.answered.add(cut["id"])
-        return {"ok": True, "judged": len(self.answered)}
+            noted = self._noted(lambda: self._verdict(said, cut))
+        return {"ok": True, "judged": len(self.answered), **(noted or {})}
+
+    def correct(self, body: dict[str, Any]) -> dict[str, Any]:
+        """A chip or a click on the picture: a note on the cut at the moment playing, carried back to its footage,
+        and a line in verdicts.jsonl."""
+        from ..notes import add
+
+        cut = self.by_id.get(str(body.get("cut")))
+        if cut is None:
+            raise ReviewError("no such cut in this run")
+        t = body.get("t")
+        t = float(t) if isinstance(t, (int, float)) and not isinstance(t, bool) and math.isfinite(t) else None
+        small = notes_for(cut, self.folder)
+        made_from = _origin_of(cut) or {}
+        length = _seconds_of(small) or cut.get("seconds")
+        point = body.get("point")
+        if point is not None and not (isinstance(point, list) and all(isinstance(v, (int, float)) for v in point)):
+            raise ReviewError("a place in the picture is [x, y], each 0 to 1")
+        should = body.get("should")
+        note = correction_note(cut, made_from, str(body.get("what")), t=t, point=point,
+                               should=str(should) if isinstance(should, str) and should else None,
+                               seconds=length)
+        added = add(small, note, near=[self.folder])
+        _add(self.folder, {"type": "correction", "at": _now(), "cut": cut["id"], "what": body.get("what"), "t": t,
+                           "note": note}, self.lock)
+        return {"ok": True, "said": FIXES[str(body.get("what"))], "copies": sum(p.added for p in added.copies)}
+
+    def _noted(self, write: Callable[[], dict[str, Any]]) -> dict[str, Any]:
+        """Notes written for an answer; one that cannot be is said, and the answer stands."""
+        try:
+            return write()
+        except Exception as error:  # noqa: BLE001
+            return {"notes": f"not noted: {str(error).splitlines()[0][:200]}"}
+
+    def _verdict(self, said: dict[str, Any], cut: dict[str, Any]) -> dict[str, Any]:
+        from ..notes import add
+
+        small = notes_for(cut, self.folder)
+        added = add(small, verdict_note({**said, "run": self.folder.name}), near=[self.folder])
+        return {"copies": sum(p.added for p in added.copies)}
+
+    def _pair(self, said: dict[str, Any], a: dict[str, Any], b: dict[str, Any]) -> dict[str, Any]:
+        from ..notes import add
+
+        better, worse = (a, b) if said["chose"] == "a" else (b, a)
+        copies = 0
+        for small, note in pair_notes({**said, "run": self.folder.name}, notes_for(better, self.folder),
+                                      notes_for(worse, self.folder)):
+            copies += sum(p.added for p in add(small, note, near=[self.folder]).copies)
+        return {"copies": copies}
 
 
 def _host_allowed(host: str) -> bool:
@@ -655,14 +885,15 @@ class _Handler(BaseHTTPRequestHandler):
     def do_POST(self) -> None:  # noqa: N802
         if not _host_allowed(self.headers.get("Host") or "") or self.headers.get("X-Token") != self.review.token:
             return self._send(HTTPStatus.FORBIDDEN, b'{"error": "not this page"}', "application/json")
-        if urlsplit(self.path).path != "/api/verdict":
+        path = urlsplit(self.path).path
+        if path not in ("/api/verdict", "/api/correction"):
             return self._send(HTTPStatus.NOT_FOUND, b"{}", "application/json")
         length = int(self.headers.get("Content-Length") or 0)
         try:
             body = json.loads(self.rfile.read(min(length, 1 << 16)) or b"{}")
             if not isinstance(body, dict):
                 raise ReviewError("an answer is a JSON object")
-            told = self.review.post(body)
+            told = self.review.post(body) if path == "/api/verdict" else self.review.correct(body)
         except (ReviewError, ValueError) as error:
             return self._send(HTTPStatus.BAD_REQUEST, json.dumps({"error": str(error)}).encode(), "application/json")
         self._send(HTTPStatus.OK, json.dumps(told).encode(), "application/json")

@@ -12,7 +12,7 @@ Each `*_note(s)` function below turns rows (dicts, as a query gives them) into n
 `export(asset_id)` reads one file's rows from the database and gives all of its notes; `named_faces(view)` reads
 the other way, the faces a person named in notes, for `name_faces_from_notes` to write into the database.
 
-Nothing here is run by `media photos`, `media shorts` or the review page yet: they are wired to it later.
+`media notice` runs `export` over a folder; naming faces (`faces.noted`) writes `face_notes`.
 """
 
 from __future__ import annotations

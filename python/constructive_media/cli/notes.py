@@ -84,6 +84,35 @@ def register(commands: Any) -> None:
     found.add_argument("--dry-run", action="store_true", help="with merge: say what would be merged, change nothing")
     command.set_defaults(run=run_notes)
 
+    notice = commands.add_parser(
+        "notice", help="say in each file's notes what the engine's database already knows of it",
+        description="For every picture, recording and video at FOLDER (or one FILE), what the engine's tables hold "
+                    "of it (who said each line, the voices heard, things seen, flags, shots kept, faces named) is "
+                    "said in its notes file, beside it (photographs': the engine's store, unless --beside). No "
+                    "model is run, and a file kept only in the cloud is never read. Run again, it says nothing "
+                    "twice. See docs/MEDIA-NOTES.md.")
+    notice.add_argument("target", metavar="FOLDER|FILE")
+    notice.add_argument("--beside", action="store_true", default=None,
+                        help="photographs' notes beside them, not in the engine's store")
+    notice.add_argument("--dry-run", dest="dry", action="store_true", help="say what would be noted, write nothing")
+    notice.set_defaults(run=run_notice)
+
+
+def run_notice(arguments: argparse.Namespace) -> int:
+    from ..notes import notice
+
+    target = Path(arguments.target).expanduser()
+    if not target.exists():
+        return _fail(f"{target}: no such file or folder")
+    told = notice.notice(target, beside=arguments.beside, dry=arguments.dry, say=print)
+    print(f"{told.files} files, {told.known} known to the engine, {told.added} notes added"
+          + (" (a dry run: nothing written)" if arguments.dry else ""))
+    for one in told.unknown[:20]:
+        print(f"  not noted: {one}")
+    if len(told.unknown) > 20:
+        print(f"  … and {len(told.unknown) - 20} more not known to the engine")
+    return 0
+
 
 def _fail(message: str) -> int:
     print(f"media notes: {message}", file=sys.stderr)
@@ -337,12 +366,9 @@ def _person_id(name: str, people: dict[str, str]) -> str:
 
 
 def default_by() -> str:
-    from ..settings import Settings
+    from ..notes.store import person
 
-    person = Settings.from_env().person
-    if not person:
-        return "person:me"
-    return person if person.startswith("person:") else f"person:{person}"
+    return person()
 
 
 def _add(arguments: argparse.Namespace, media: Path, kind: str) -> int:

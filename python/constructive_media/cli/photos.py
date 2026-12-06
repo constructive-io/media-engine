@@ -33,6 +33,9 @@ def register(commands: argparse._SubParsersAction) -> None:
                     "machine only. Stop it with Ctrl-C.")
     action.add_argument("--port", type=int, default=8790, help="the port to serve on (default: 8790)")
     action.add_argument("--no-open", action="store_true", help="do not open the page in a browser")
+    action.add_argument("--beside", action="store_true", default=None,
+                        help="say faces named on the page in notes beside each photograph, not in the engine's "
+                             "store (CONSTRUCTIVE_MEDIA_PHOTO_NOTES)")
     action.set_defaults(run=run_serve)
 
     action = actions.add_parser(
@@ -186,6 +189,9 @@ def register(commands: argparse._SubParsersAction) -> None:
     action.add_argument("which", help="a group's number, or a face's id")
     action.add_argument("who", help="the person's name or slug")
     action.add_argument("--new", action="store_true", help="add the person if nobody has that name yet")
+    action.add_argument("--beside", action="store_true", default=None,
+                        help="say it in notes beside each photograph, not in the engine's store "
+                             "(CONSTRUCTIVE_MEDIA_PHOTO_NOTES)")
     action.set_defaults(run=run_name)
 
 
@@ -207,7 +213,7 @@ def run_add(arguments: argparse.Namespace) -> int:
 def run_serve(arguments: argparse.Namespace) -> int:
     from ..photos import serve
 
-    serve.run(port=arguments.port, open_page=not arguments.no_open, say=_say)
+    serve.run(port=arguments.port, open_page=not arguments.no_open, say=_say, beside=arguments.beside)
     return 0
 
 
@@ -337,9 +343,9 @@ def run_name(arguments: argparse.Namespace) -> int:
     from ..faces import store
 
     if arguments.which.isdigit():
-        named = store.name_group(int(arguments.which), arguments.who, new=arguments.new)
+        named = store.name_group(int(arguments.which), arguments.who, new=arguments.new, beside=arguments.beside)
     else:
-        named = store.name_faces([arguments.which], arguments.who, new=arguments.new)
+        named = store.name_faces([arguments.which], arguments.who, new=arguments.new, beside=arguments.beside)
     suggested = store.suggest()
     print(f"{named} faces are {arguments.who}'s; {suggested} faces offered someone, to confirm")
     return 0

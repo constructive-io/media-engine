@@ -340,6 +340,8 @@ A note added to a file with an `origin` is copied to each source the note touche
   sources; one about the sound (`filler`, `person` heard, `quality` of sound, noise or wind) only to sound sources;
   the rest to both. A file used for both gets one copy.
 - A note's span becomes one note for each stretch of a source it falls on: a cut that jumps in the source splits it.
+  Stretches one after the other, the next starting no more than 3 s after the last ends, are one stretch, so a
+  short of many lines makes a note or two on its footage, not one a line.
 - A place maps through the source's frame at the middle of the note's span. A `face` is the output's own and is
   not carried; a `look` or `crop` that cannot be placed is not written.
 - A copy keeps the original's `at`, `by`, `who`, `sign`, `sure`, `why` and `context`, and gets a new id.
@@ -468,24 +470,45 @@ can read; the tables are where the bulk and the numbers stay.
 
 ## How the engine uses them
 
-Now:
-
 - `media notes` reads, adds, finds, traces, merges, checks and indexes notes files, and `media notes add` carries a
   note on a cut back to its footage.
 - `media.notes` (in `media-core`) mirrors them for questions across many files: `media notes index FOLDER`.
+- **`media shorts render`** writes each short's notes file beside it (the engine's store when the folder cannot be
+  written to) with its `origin`: each recording shown or heard, `spans` as the render laid them (joins, holds and
+  fillers taken out included) and, for a picture, its `frame`, keyed every half second while it moves. The recipe
+  holds the script (`conv`, `conv_hash`), each line's place in the short and who says it (`lines`), each
+  character's persona (`cast`), who the frame follows (`framing`), and a run's seed and variation. Fillers taken
+  out and a take's line heard through a camera's own sound are `engine:shorts-render` notes on it, what the checks
+  found `rule:shorts-check@1` notes. A small copy has the same origin. A short made again over one with notes moves
+  those to the store by the old hash, and the new names it `previous`. `media shorts notes RUN` writes the notes
+  of a run's cuts made before this, from the origin a render kept, or from the script (`"approximate"`).
+- **The review page** (`media shorts review`) writes `verdict` and `pair` notes, and corrections said at the moment
+  playing: the wrong person framed (`correction` frame: `was` who the frame followed, `should` who was talking or
+  who is chosen), the wrong camera (`correction` camera, `was` its hash), start later and end earlier (`correction`
+  span), bad sound (`quality` of sound), and a click on the picture (`look` with a `point`, 1 or -1). Each flows
+  back to the footage; `verdicts.jsonl` stays the run's log.
+- **Photographs:** a face named, set right or drawn (`media faces name`, `media photos serve`) is a `person` note
+  with the face's box and id, by the person; named again, it replaces the old one, un-named it withdraws it.
+  Photographs' notes go in the engine's store by default (libraries are large, and their folders are left alone);
+  `CONSTRUCTIVE_MEDIA_PHOTO_NOTES=beside` or `--beside` writes them beside each photograph.
+- **Cut runs and single picks** (`media shorts run`, `media shorts`) read the notes of what they cut from (of a
+  take, each recording's, in take time) before choosing: `avoid`, `permission: false` (where the notes say the
+  person is, else the whole file) and `private: never-post` (or a level not known) are never used; `moment` notes
+  weigh a stretch up or down by sign and sureness (counting scores by them, the editor's proposals are ranked by
+  them, a run reads liked stretches more often); a `cut` -1 near a pick's start or end weighs it down, a `cut` 1
+  near it moves it there (a moment of room, or to the nearest line within a few seconds); `look` and `interest`
+  with a person frame that person's character (by the persona the script gives), against a person frame away from
+  them, with a place set the frame on it or away from it, as `crop` does for its shape; a take's `camera` notes
+  choose or keep out a camera; a person's `speaker` note gives a line to that persona; `quality` of sound sends a
+  take's line to another microphone. Every note that steered a cut is a `# notes:` comment at the head of its
+  script, with its id.
+- **`media notice FOLDER|FILE`** says in each file's notes what the database already holds of it, through
+  `recognition`: who said each line and the voices heard, things seen, flags, shots kept or preferred, faces
+  named. A file is found by its path, where `media heard` saw it, or its hash; one kept only in the cloud is never
+  read. Run again it says nothing twice. No model is run for it.
 
-Next, in that order:
-
-- `media shorts render` writes each cut's notes file with its `origin`.
-- The review page writes `verdict`, `pair` and `correction` notes, and they flow back to the footage.
-- `media photos` and `media faces name` write `person` notes with the face's place, beside the photograph.
-- Cut runs read the notes of their sources before choosing: `avoid`, `permission: false` and `private: never-post`
-  are never used; `moment` notes weigh a stretch up or down by their sureness; `cut` hints move start and end
-  points; `interest`, `look`, `crop` and `camera` steer framing; `speaker` fixes who is talking; `quality` of sound
-  sends the engine to another microphone. The best keeps and clearest kills, with their reasons and corrections,
-  are the editor's examples.
-- `media notice FOLDER` has local models add their notes: faces as `person`, a detector as `object`, voices as
-  `speaker`, the text model as `topic`, `moment` and `description`.
+Later: taggers that run local models (faces in video, a detector, the text model's topics and moments) writing
+machine notes; the best keeps and clearest kills as the editor's examples; `clip_notes` and `exclusions` exported.
 
 ## Implementations and conformance
 
@@ -523,4 +546,3 @@ Numbers compare within a millionth. Mapped times are rounded to the millisecond 
 - **`posted` and `result`** are defined, and nothing writes them yet.
 - **Notes from another household** on the same footage: the hash makes it possible to read them; whose notes
   count, and how much, is not decided, so no reader takes them in yet.
-- `media notice`, and the wiring of shorts, the review page and photos to notes, come next (above).

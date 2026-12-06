@@ -32,3 +32,12 @@ for _name in [name for name in os.environ if name.startswith("CONSTRUCTIVE_MEDIA
 _SCRATCH = _tempfile.mkdtemp(prefix="constructive-media-tests-")
 os.environ["CONSTRUCTIVE_MEDIA_SCRATCH_DIR"] = _SCRATCH
 _atexit.register(_shutil.rmtree, _SCRATCH, True)
+
+# What the engine keeps in its home (notes it could not put beside a file, a short's notes made again over) goes in
+# a home of the tests' own, never the machine's.
+# A process a test starts with a home of its own (and the tests' marker) keeps it.
+if not os.environ.get("CONSTRUCTIVE_MEDIA_TESTS_HOME"):
+    _HOME = _tempfile.mkdtemp(prefix="constructive-media-home-")
+    os.environ["CONSTRUCTIVE_MEDIA_HOME"] = os.environ["CONSTRUCTIVE_MEDIA_TESTS_HOME"] = _HOME
+    os.environ.pop("CONSTRUCTIVE_MEDIA_PERSON", None)
+    _atexit.register(_shutil.rmtree, _HOME, True)

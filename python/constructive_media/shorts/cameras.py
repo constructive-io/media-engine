@@ -611,11 +611,16 @@ def make(take: str, folder: str | Path, *, script_file: str | Path | None = None
     kept = script_file if script_file is not None else script(out / "script.conv", take, said_once, cast)
     # What was said off the record is found in the whole take: what flags it may be said before the stretch.
     secret = off_record(sentences(lines, heard_words or None))
+    # What the notes of the take's recordings say: stretches never to use, and how liked each is (`steer`).
+    from . import steer as steering
+
+    noted = steering.for_take(shot, settings=settings)
+    secret += noted.avoided()
     lines, heard_words = within(lines, heard_words, start, end)
     left_out: list[dict[str, Any]] = []
     picks, how = editing.choose(lines, count, shortest=shortest, longest=longest, heard=heard_words or None,
                                 left_out=left_out, by=editor, spans=spans, name=character_name, progress=progress,
-                                secret=secret, opening=opening)
+                                secret=secret, opening=opening, favour=noted.favour if noted else None)
     for note in how["notes"]:
         if progress:
             progress(note)
@@ -688,6 +693,11 @@ def make(take: str, folder: str | Path, *, script_file: str | Path | None = None
         written = write(out / f"{name}.conv", take=take, chosen=chosen, cast=cast, seen=seen, heard=heard,
                         aspect=aspect, size=size, loud=loud, captions=captions, note=note, font=font, marks=marks,
                         look=look, notes=graded + warned)
+        if noted:
+            steer = noted.fresh()
+            steer.kept_out(lines[0]["start"], lines[-1]["end"])
+            steer.picked(steering.spans_of(chosen))
+            steer.apply(written, shot=shot, picture=steering.sizes(shot=shot))
         target = out / f"{name}.mp4"
         still = out / f"{name}.jpg"
         told = {"notes": [], "heard": []}
