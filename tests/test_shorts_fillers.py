@@ -202,6 +202,11 @@ class Levels(unittest.TestCase):
             self.assertEqual(holes(Path("talk.mp4"), 5.0, 9.0), [])
         self.assertEqual(len(notes), 1)
         self.assertIn("no acoustic model", notes[0])
+        notes.clear()
+        holes = edit._filler_holes("standard", (), None, notes, None)
+        with mock.patch("constructive_media.fillers.pipeline.holes", side_effect=SystemExit("no whisper.cpp model")):
+            self.assertEqual(holes(Path("talk.mp4"), 0.0, 4.0), [])
+        self.assertIn("no whisper.cpp model", notes[0])
 
 
 @unittest.skipUnless(HAVE_FFMPEG and HAVE_NUMPY, "needs ffmpeg and numpy")

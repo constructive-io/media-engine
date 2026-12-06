@@ -1595,7 +1595,9 @@ def _filler_holes(level: str | None, remove: Sequence[str], settings: Settings |
             with scratch.folder("shorts-fillers", settings=settings) as work:
                 return heard(file, start, end, Path(work), level=level, remove=remove,
                              say=lambda line: progress(f"  fillers: {line}") if progress else None)
-        except Exception as error:  # noqa: BLE001 - a model or program missing, or one that fails: made with them in
+        # A model or program missing (`asr.model_path` exits when there is no model), or one that fails: the short
+        # is made with them in.
+        except (Exception, SystemExit) as error:  # noqa: BLE001
             failed.append(str(error))
             notes.append(f"fillers not taken out: they could not be listened for ({str(error).strip()[:160]})")
             return []
