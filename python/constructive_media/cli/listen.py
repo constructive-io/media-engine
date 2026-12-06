@@ -251,12 +251,19 @@ def run_transcribe(arguments: argparse.Namespace) -> int | None:
             print(f"media: --verbatim: the {listener.name} transcriber cannot write a recording down word for word",
                   file=sys.stderr)
             return 2
+    # The adapter is shared within the process: word for word is this command's alone.
+    was = getattr(listener, "verbatim", None)
+    if arguments.verbatim:
         listener.verbatim = True
-    done = transcripts.transcribe(
-        arguments.match, project=arguments.project, language=arguments.language, force=arguments.force,
-        vocabulary=not arguments.no_vocabulary, source=arguments.source, speaker=arguments.speaker,
-        transcriber=listener, vocabulary_of=arguments.vocabulary_of,
-    )
+    try:
+        done = transcripts.transcribe(
+            arguments.match, project=arguments.project, language=arguments.language, force=arguments.force,
+            vocabulary=not arguments.no_vocabulary, source=arguments.source, speaker=arguments.speaker,
+            transcriber=listener, vocabulary_of=arguments.vocabulary_of,
+        )
+    finally:
+        if arguments.verbatim:
+            listener.verbatim = was
     for name, count in done:
         print(f"  {count:>5} segments  {name}")
     print(f"{len(done)} recordings transcribed with {listener.name} ({listener.model})"
