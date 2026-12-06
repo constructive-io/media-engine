@@ -11,6 +11,7 @@ there; this is where everything else goes.
 | Spaces: a folder for each piece of work | `~/.constructive-media/work/spaces/YYYY-MM-DD_NAME/` | cache | `media tidy` lets the least lately used go past a cap, never one kept |
 | Models you downloaded | `~/.constructive-media/models/` (`CONSTRUCTIVE_MEDIA_MODELS_DIR`) | data | never |
 | Libraries, boilerplates, skills, indexes the engine fetched | `~/.constructive-media/libraries/`, `boilerplates/`, `skills/`, `indexes/` | data | never |
+| Notes of files whose own folder cannot be written to ([media notes](./MEDIA-NOTES.md)) | `~/.constructive-media/notes/` | data | never |
 | What the engine keeps a record of | the database (`CONSTRUCTIVE_MEDIA_DATABASE_URL`) | data | never |
 | Settings | environment variables (`settings.py`); a file you source is yours to keep where you like | config | never |
 | Logs | none: a command says what it did on the screen, and `--json` for a program | logs | |

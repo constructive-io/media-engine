@@ -1,0 +1,87 @@
+{
+  "why": "a kind no reader knows still goes through the same rules, keyed by who",
+  "notes": [
+    {
+      "id": "01JG0000000000000000000001",
+      "at": "2026-01-02T09:00:01Z",
+      "by": "model:merch@1",
+      "kind": "x-example-merch",
+      "when": [
+        0,
+        10
+      ],
+      "value": {
+        "shirt": "blue"
+      }
+    },
+    {
+      "id": "01JG0000000000000000000002",
+      "at": "2026-01-02T09:00:02Z",
+      "by": "person:ada-example",
+      "kind": "x-example-merch",
+      "when": [
+        0,
+        10
+      ],
+      "value": {
+        "shirt": "green"
+      }
+    },
+    {
+      "id": "01JG0000000000000000000003",
+      "at": "2026-01-02T09:00:03Z",
+      "by": "person:ada-example",
+      "kind": "sparkle",
+      "when": [
+        0,
+        10
+      ],
+      "value": {
+        "amount": 3
+      }
+    }
+  ],
+  "expect": {
+    "standing": [
+      {
+        "id": "01JG0000000000000000000002",
+        "when": [
+          [
+            0,
+            10
+          ]
+        ]
+      },
+      {
+        "id": "01JG0000000000000000000003",
+        "when": [
+          [
+            0,
+            10
+          ]
+        ]
+      }
+    ],
+    "overruled": [
+      {
+        "id": "01JG0000000000000000000001",
+        "by": [
+          "01JG0000000000000000000002"
+        ]
+      }
+    ],
+    "withdrawn": [],
+    "replaced": [],
+    "disagreements": [
+      {
+        "kind": "x-example-merch",
+        "winner": "01JG0000000000000000000002",
+        "loser": "01JG0000000000000000000001",
+        "when": [
+          0,
+          10
+        ]
+      }
+    ]
+  }
+}

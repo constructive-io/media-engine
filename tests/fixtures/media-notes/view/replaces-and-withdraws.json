@@ -1,0 +1,170 @@
+{
+  "why": "a replaced note and a withdrawn one are dropped with their copies; a model cannot withdraw a person's note; a withdraw note says nothing itself",
+  "notes": [
+    {
+      "id": "01JG0000000000000000000001",
+      "at": "2026-01-02T09:00:01Z",
+      "by": "model:faces@2",
+      "kind": "person",
+      "who": [
+        "cluster:17"
+      ],
+      "when": [
+        0,
+        30
+      ],
+      "value": {
+        "seen": true
+      }
+    },
+    {
+      "id": "01JG0000000000000000000002",
+      "at": "2026-01-02T09:00:02Z",
+      "by": "person:ada-example",
+      "kind": "person",
+      "who": [
+        "persona:ben-example"
+      ],
+      "when": [
+        0,
+        30
+      ],
+      "value": {
+        "seen": true
+      },
+      "replaces": [
+        "01JG0000000000000000000001"
+      ]
+    },
+    {
+      "id": "01JG0000000000000000000003",
+      "at": "2026-01-02T09:00:03Z",
+      "by": "person:ada-example",
+      "kind": "moment",
+      "when": [
+        40,
+        50
+      ],
+      "value": {
+        "label": "laugh"
+      },
+      "sign": 1
+    },
+    {
+      "id": "01JG0000000000000000000004",
+      "at": "2026-01-02T09:00:04Z",
+      "by": "person:ada-example",
+      "kind": "withdraw",
+      "withdraws": [
+        "01JG0000000000000000000003"
+      ],
+      "value": {}
+    },
+    {
+      "id": "01JG0000000000000000000005",
+      "at": "2026-01-02T09:00:05Z",
+      "by": "person:ben-example",
+      "kind": "avoid",
+      "who": [
+        "persona:cy-example"
+      ],
+      "when": [
+        60,
+        70
+      ],
+      "value": {}
+    },
+    {
+      "id": "01JG0000000000000000000006",
+      "at": "2026-01-02T09:00:06Z",
+      "by": "model:cleaner@1",
+      "kind": "withdraw",
+      "withdraws": [
+        "01JG0000000000000000000005"
+      ],
+      "value": {}
+    },
+    {
+      "id": "01JG0000000000000000000007",
+      "at": "2026-01-02T09:00:07Z",
+      "by": "person:ada-example",
+      "kind": "moment",
+      "when": [
+        100,
+        110
+      ],
+      "value": {
+        "label": "laugh"
+      },
+      "sign": 1,
+      "via": {
+        "from": "qh1:905c025f425e65eb65f5b43401b311fdffc7ea913f0eb75a9553e783103f5881",
+        "note": "01JG0000000000000000000003",
+        "mapped": "origin.spans"
+      }
+    },
+    {
+      "id": "01JG0000000000000000000008",
+      "at": "2026-01-02T09:00:08Z",
+      "by": "model:tags@1",
+      "kind": "tag",
+      "value": {
+        "label": "harbour"
+      }
+    },
+    {
+      "id": "01JG0000000000000000000009",
+      "at": "2026-01-02T09:00:09Z",
+      "by": "model:tags@2",
+      "kind": "tag",
+      "value": {
+        "label": "harbour"
+      },
+      "replaces": [
+        "01JG0000000000000000000008"
+      ]
+    }
+  ],
+  "expect": {
+    "standing": [
+      {
+        "id": "01JG0000000000000000000002",
+        "when": [
+          [
+            0,
+            30
+          ]
+        ]
+      },
+      {
+        "id": "01JG0000000000000000000005",
+        "when": [
+          [
+            60,
+            70
+          ]
+        ]
+      },
+      {
+        "id": "01JG0000000000000000000009",
+        "when": null
+      }
+    ],
+    "overruled": [],
+    "withdrawn": [
+      "01JG0000000000000000000003",
+      "01JG0000000000000000000007"
+    ],
+    "replaced": [
+      {
+        "id": "01JG0000000000000000000001",
+        "by": "01JG0000000000000000000002"
+      },
+      {
+        "id": "01JG0000000000000000000008",
+        "by": "01JG0000000000000000000009"
+      }
+    ],
+    "disagreements": []
+  }
+}

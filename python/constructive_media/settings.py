@@ -31,6 +31,7 @@ lives, or which adapter to use, asks for a `Settings`.
 | `CONSTRUCTIVE_MEDIA_LISTEN_SPEAKING_DB` | The level the moment before the last must be above for the line to have still been speech | `-40` |
 | `CONSTRUCTIVE_MEDIA_LISTEN_PAUSE_S`   | How many seconds of quiet between two words is a pause worth a listen (`audio.listen.quiets`) | `0.2` |
 | `CONSTRUCTIVE_MEDIA_LISTEN_PAUSE_DB`  | The level a line is under, in dB, to be quiet there | `-45` |
+| `CONSTRUCTIVE_MEDIA_PERSON`           | Who a note added by hand is from (`media notes add`): a person's id, as `ada` or `person:ada` | `person:me` |
 
 Without a database URL the standard `PGHOST`, `PGPORT`, `PGUSER`, `PGPASSWORD`
 and `PGDATABASE` are used, and the database is called `media`.
@@ -217,6 +218,8 @@ class Settings:
     session: str | None = None
     #: What a line said by a voice is judged by when it is listened back to: see `DEFAULT_LISTEN`.
     listen: Mapping[str, float] = DEFAULT_LISTEN
+    #: Who a note added by hand is from (`media notes add`), as `ada` or `person:ada`.
+    person: str | None = None
 
     @classmethod
     def from_env(cls, env: Mapping[str, str] | None = None) -> Settings:
@@ -260,6 +263,7 @@ class Settings:
             **cls._scratch(env),
             space=value("SPACE"),
             agent=value("AGENT") or env.get("AI_AGENT") or ("claude-code" if env.get("CLAUDECODE") else None),
+            person=value("PERSON"),
             session=next((env[name] for name in SESSIONS if env.get(name)), None),
             listen=_listen(env),
             work_cap_gb=_gb(_CAP + "GB", value("WORK_CAP_GB"), DEFAULT_WORK_CAP_GB),

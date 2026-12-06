@@ -1,0 +1,74 @@
+{
+  "why": "a person beats a model where they overlap; the model's note stands where nobody disputes it",
+  "notes": [
+    {
+      "id": "01JG0000000000000000000001",
+      "at": "2026-01-02T09:00:01Z",
+      "by": "model:diarize@1",
+      "kind": "speaker",
+      "who": [
+        "persona:ada-example"
+      ],
+      "when": [
+        0,
+        10
+      ],
+      "sure": 0.9,
+      "value": {}
+    },
+    {
+      "id": "01JG0000000000000000000002",
+      "at": "2026-01-02T09:00:02Z",
+      "by": "person:ben-example",
+      "kind": "speaker",
+      "who": [
+        "persona:ben-example"
+      ],
+      "when": [
+        3,
+        6
+      ],
+      "value": {}
+    }
+  ],
+  "expect": {
+    "standing": [
+      {
+        "id": "01JG0000000000000000000001",
+        "when": [
+          [
+            0,
+            3
+          ],
+          [
+            6,
+            10
+          ]
+        ]
+      },
+      {
+        "id": "01JG0000000000000000000002",
+        "when": [
+          [
+            3,
+            6
+          ]
+        ]
+      }
+    ],
+    "overruled": [],
+    "withdrawn": [],
+    "replaced": [],
+    "disagreements": [
+      {
+        "kind": "speaker",
+        "winner": "01JG0000000000000000000002",
+        "loser": "01JG0000000000000000000001",
+        "when": [
+          3,
+          6
+        ]
+      }
+    ]
+  }
+}

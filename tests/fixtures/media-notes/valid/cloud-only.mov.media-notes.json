@@ -1,0 +1,10 @@
+{
+  "spec": "media-notes/1",
+  "subject": {
+    "kind": "video",
+    "name": "A001_C002.mov",
+    "bytes": 9123456789,
+    "first_seen": "2026-01-02T08:00:00Z"
+  },
+  "notes": []
+}

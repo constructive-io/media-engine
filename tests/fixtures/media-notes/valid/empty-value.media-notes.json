@@ -1,0 +1,19 @@
+{
+  "spec": "media-notes/1",
+  "subject": {
+    "kind": "audio",
+    "name": "room.wav",
+    "hash": "qh1:5d42fe932f6647f00b7b8c40b6727c32851af0bf1439ff12cceaa241b5d97659"
+  },
+  "notes": [
+    {
+      "id": "01JG0000000000000000000050",
+      "at": "2026-01-02T09:00:00.125+01:00",
+      "by": "person:ada-example",
+      "kind": "avoid",
+      "who": [
+        "persona:cy-example"
+      ]
+    }
+  ]
+}

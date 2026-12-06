@@ -1,0 +1,72 @@
+{
+  "why": "an app speaking for a person counts as the person; one speaking for nobody, as a model",
+  "notes": [
+    {
+      "id": "01JG0000000000000000000001",
+      "at": "2026-01-02T09:00:01Z",
+      "by": "model:judge@1",
+      "kind": "verdict",
+      "value": {
+        "value": "kill"
+      },
+      "sure": 0.9
+    },
+    {
+      "id": "01JG0000000000000000000002",
+      "at": "2026-01-02T09:00:02Z",
+      "by": "app:review-page",
+      "kind": "verdict",
+      "value": {
+        "value": "keep"
+      },
+      "for": "person:ada-example"
+    },
+    {
+      "id": "01JG0000000000000000000003",
+      "at": "2026-01-02T09:00:03Z",
+      "by": "app:review-page",
+      "kind": "verdict",
+      "value": {
+        "value": "maybe"
+      }
+    }
+  ],
+  "expect": {
+    "standing": [
+      {
+        "id": "01JG0000000000000000000002",
+        "when": null
+      }
+    ],
+    "overruled": [
+      {
+        "id": "01JG0000000000000000000001",
+        "by": [
+          "01JG0000000000000000000002"
+        ]
+      },
+      {
+        "id": "01JG0000000000000000000003",
+        "by": [
+          "01JG0000000000000000000002"
+        ]
+      }
+    ],
+    "withdrawn": [],
+    "replaced": [],
+    "disagreements": [
+      {
+        "kind": "verdict",
+        "winner": "01JG0000000000000000000002",
+        "loser": "01JG0000000000000000000001",
+        "when": null
+      },
+      {
+        "kind": "verdict",
+        "winner": "01JG0000000000000000000002",
+        "loser": "01JG0000000000000000000003",
+        "when": null
+      }
+    ]
+  }
+}

@@ -1,0 +1,32 @@
+{
+  "why": "x + w is past 1",
+  "paths": [
+    "$.notes[0].where.box"
+  ],
+  "schema": false,
+  "file": {
+    "spec": "media-notes/1",
+    "subject": {
+      "kind": "video",
+      "name": "clip.mov",
+      "hash": "qh1:d6afda1a9f80d516e68698a57c4e9454fa973a7efc47bc04c8e956787c9c6949"
+    },
+    "notes": [
+      {
+        "id": "01JG0000000000000000000001",
+        "at": "2026-01-02T09:00:01Z",
+        "by": "person:ada-example",
+        "kind": "look",
+        "where": {
+          "box": [
+            0.8,
+            0.1,
+            0.4,
+            0.2
+          ]
+        },
+        "value": {}
+      }
+    ]
+  }
+}

@@ -1,0 +1,113 @@
+{
+  "why": "a maybe says nothing about the footage",
+  "output": {
+    "spec": "media-notes/1",
+    "subject": {
+      "kind": "video",
+      "name": "short-01.mp4",
+      "bytes": 4120334,
+      "hash": "qh1:905c025f425e65eb65f5b43401b311fdffc7ea913f0eb75a9553e783103f5881",
+      "seconds": 10.06,
+      "size": [
+        1080,
+        1920
+      ],
+      "rate": 30
+    },
+    "origin": {
+      "made_by": "media shorts render",
+      "engine": "constructive-media 0.31.0",
+      "at": "2026-01-02T08:41:00Z",
+      "recipe": {
+        "conv": "short-01.conv",
+        "conv_hash": "sha256:cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+        "seed": 1205,
+        "variation": {
+          "aspect": "9:16",
+          "look": "card"
+        }
+      },
+      "from": [
+        {
+          "hash": "qh1:d6afda1a9f80d516e68698a57c4e9454fa973a7efc47bc04c8e956787c9c6949",
+          "name": "harbour-talk.mov",
+          "role": "picture",
+          "spans": [
+            {
+              "src": [
+                1130.12,
+                1138.18
+              ],
+              "out": [
+                0.0,
+                8.06
+              ]
+            },
+            {
+              "src": [
+                1148.2,
+                1150.2
+              ],
+              "out": [
+                8.06,
+                10.06
+              ]
+            }
+          ],
+          "frame": [
+            0.21,
+            0.0,
+            0.56,
+            1.0
+          ]
+        },
+        {
+          "hash": "qh1:5d42fe932f6647f00b7b8c40b6727c32851af0bf1439ff12cceaa241b5d97659",
+          "name": "lav-ada.wav",
+          "role": "sound",
+          "spans": [
+            {
+              "src": [
+                412.3,
+                420.36
+              ],
+              "out": [
+                0.0,
+                8.06
+              ]
+            }
+          ]
+        },
+        {
+          "hash": "qh1:80f189984e5ca70287d13342f6daa0db45cba3c131c4e46dc81360f3a4c4f690",
+          "name": "bed.mp3",
+          "role": "music",
+          "spans": [
+            {
+              "src": [
+                0,
+                10.06
+              ],
+              "out": [
+                0,
+                10.06
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "notes": []
+  },
+  "note": {
+    "id": "01JG0000000000000000000030",
+    "at": "2026-01-02T09:00:30Z",
+    "by": "person:ada-example",
+    "kind": "verdict",
+    "value": {
+      "value": "maybe"
+    }
+  },
+  "held": {},
+  "expect": []
+}

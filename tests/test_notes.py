@@ -1,0 +1,714 @@
+"""Media notes (docs/MEDIA-NOTES.md): the conformance files every implementation is held to, and the engine's own
+reading, writing, merging and carrying back of notes, on made-up files in temporary folders."""
+
+import contextlib
+import io
+import itertools
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from constructive_media import cli, notes
+from constructive_media.notes import clocks, paths, store, ulid
+from constructive_media.settings import Settings
+
+from .support import DatabaseTest
+
+FIXTURES = Path(__file__).parent / "fixtures" / "media-notes"
+SCHEMA = json.loads(notes.schema_path().read_text())
+
+
+def fixtures(folder):
+    return sorted((FIXTURES / folder).glob("*.json"))
+
+
+def same(a, b):
+    """Equal as JSON, numbers within a millionth."""
+    if isinstance(a, bool) or isinstance(b, bool):
+        return a is b
+    if isinstance(a, (int, float)) and isinstance(b, (int, float)):
+        return abs(a - b) < 1e-6
+    if isinstance(a, list) and isinstance(b, list):
+        return len(a) == len(b) and all(same(x, y) for x, y in zip(a, b))
+    if isinstance(a, dict) and isinstance(b, dict):
+        return a.keys() == b.keys() and all(same(a[key], b[key]) for key in a)
+    return a == b
+
+
+def counter(prefix="01JF"):
+    """The ids the conformance files expect: 01JF and a count, from 1."""
+    count = itertools.count(1)
+    return lambda: f"{prefix}{next(count):022d}"
+
+
+# A JSON Schema reader for what the schema uses, so the schema and the parsers are held to the same files with
+# nothing installed.
+
+def schema_errors(value, schema=SCHEMA, root=SCHEMA, path="$"):
+    if "$ref" in schema:
+        target = root
+        for part in schema["$ref"].lstrip("#/").split("/"):
+            target = target[part]
+        errors = schema_errors(value, target, root, path)
+        rest = {key: one for key, one in schema.items() if key != "$ref"}
+        return errors + (schema_errors(value, rest, root, path) if rest else [])
+    errors = []
+    kind = schema.get("type")
+    types = {"object": dict, "array": list, "string": str, "boolean": bool}
+    if kind in types and not isinstance(value, types[kind]):
+        return [f"{path}: not {kind}"]
+    if kind in ("number", "integer") and (isinstance(value, bool) or not isinstance(value, (int, float))):
+        return [f"{path}: not {kind}"]
+    if kind == "integer" and not float(value).is_integer():
+        return [f"{path}: not integer"]
+    if "const" in schema and value != schema["const"]:
+        errors.append(f"{path}: not {schema['const']!r}")
+    if "enum" in schema and not any(value == one and type(value) is type(one) for one in schema["enum"]):
+        errors.append(f"{path}: not one of {schema['enum']}")
+    if isinstance(value, str):
+        if "pattern" in schema and not re.search(schema["pattern"], value):
+            errors.append(f"{path}: does not match {schema['pattern']}")
+        if len(value) < schema.get("minLength", 0):
+            errors.append(f"{path}: too short")
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        if "minimum" in schema and value < schema["minimum"]:
+            errors.append(f"{path}: below {schema['minimum']}")
+        if "maximum" in schema and value > schema["maximum"]:
+            errors.append(f"{path}: above {schema['maximum']}")
+        if "exclusiveMinimum" in schema and value <= schema["exclusiveMinimum"]:
+            errors.append(f"{path}: not above {schema['exclusiveMinimum']}")
+    if isinstance(value, dict):
+        for name in schema.get("required", []):
+            if name not in value:
+                errors.append(f"{path}: needs {name}")
+        for name, sub in schema.get("properties", {}).items():
+            if name in value:
+                errors += schema_errors(value[name], sub, root, f"{path}.{name}")
+        extra = schema.get("additionalProperties")
+        if isinstance(extra, dict):
+            for name, one in value.items():
+                if name not in schema.get("properties", {}):
+                    errors += schema_errors(one, extra, root, f"{path}.{name}")
+        if "propertyNames" in schema:
+            for name in value:
+                errors += schema_errors(name, schema["propertyNames"], root, f"{path}[{name!r}]")
+    if isinstance(value, list):
+        if len(value) < schema.get("minItems", 0) or len(value) > schema.get("maxItems", len(value)):
+            errors.append(f"{path}: wrong number of items")
+        prefix = schema.get("prefixItems", [])
+        for n, one in enumerate(value):
+            sub = prefix[n] if n < len(prefix) else schema.get("items")
+            if sub is not None:
+                errors += schema_errors(one, sub, root, f"{path}[{n}]")
+    for sub in schema.get("allOf", []):
+        errors += schema_errors(value, sub, root, path)
+    if "anyOf" in schema and all(schema_errors(value, sub, root, path) for sub in schema["anyOf"]):
+        errors.append(f"{path}: none of anyOf")
+    if "oneOf" in schema and sum(not schema_errors(value, sub, root, path) for sub in schema["oneOf"]) != 1:
+        errors.append(f"{path}: not exactly one of oneOf")
+    if "not" in schema and not schema_errors(value, schema["not"], root, path):
+        errors.append(f"{path}: matches what it must not")
+    if "if" in schema and not schema_errors(value, schema["if"], root, path) and "then" in schema:
+        errors += schema_errors(value, schema["then"], root, path)
+    return errors
+
+
+class ConformanceTest(unittest.TestCase):
+    """tests/fixtures/media-notes: the same files the TypeScript parser is tested on."""
+
+    def test_there_are_files_of_every_sort(self):
+        for folder in ("valid", "invalid", "view", "flow", "groups"):
+            self.assertTrue(fixtures(folder), folder)
+
+    def test_every_valid_file_parses_and_meets_the_schema(self):
+        for path in fixtures("valid"):
+            with self.subTest(path.name):
+                data = json.loads(path.read_text())
+                notes.parse(data)
+                self.assertEqual(schema_errors(data), [])
+
+    def test_every_invalid_file_is_refused_where_it_is_wrong(self):
+        for path in fixtures("invalid"):
+            case = json.loads(path.read_text())
+            with self.subTest(path.name):
+                with self.assertRaises(notes.NotesError) as caught:
+                    notes.parse(case["file"])
+                at = [problem.split(": ", 1)[0] for problem in caught.exception.problems]
+                for wanted in case["paths"]:
+                    self.assertIn(wanted, at, caught.exception.problems)
+                if case["schema"]:
+                    self.assertNotEqual(schema_errors(case["file"]), [], "the schema should refuse it too")
+                else:
+                    self.assertEqual(schema_errors(case["file"]), [], "only a parser can see this one")
+
+    def test_the_current_view(self):
+        for path in fixtures("view"):
+            case = json.loads(path.read_text())
+            with self.subTest(path.name):
+                log = [notes.check_note(one) for one in case["notes"]]
+                got = notes.view(log, when=case.get("when"), kinds=case.get("kinds")).to_json()
+                self.assertTrue(same(got, case["expect"]), f"{case['why']}\n got {got}\nwant {case['expect']}")
+
+    def test_notes_flow_back(self):
+        for path in fixtures("flow"):
+            case = json.loads(path.read_text())
+            with self.subTest(path.name):
+                held = {hash_: [notes.check_note(one) for one in held]
+                        for hash_, held in case["held"].items()}
+                flowed = notes.flow_back(case["note"], notes.parse(case["output"]), held=held, new_id=counter())
+                got = [one.to_json() for one in flowed]
+                self.assertTrue(same(got, case["expect"]), f"{case['why']}\n got {got}\nwant {case['expect']}")
+                for one in flowed:
+                    for note in one.notes:
+                        notes.check_note(note)   # every copy is a note as the spec says
+
+    def test_a_group_seen_from_each_member(self):
+        for path in fixtures("groups"):
+            case = json.loads(path.read_text())
+            group = notes.parse(case["group"])
+            for member in group.members:
+                with self.subTest(path.name, member=member["name"]):
+                    got = [{"id": note.id, "when": list(note.when), **({"where": note.where} if note.where else {})}
+                           for note in store.member_notes(group, member)]
+                    self.assertTrue(same(got, case["expect"][member["hash"]]), got)
+
+
+class ParseTest(unittest.TestCase):
+    def test_what_it_does_not_know_is_kept(self):
+        data = json.loads((FIXTURES / "valid" / "video.mov.media-notes.json").read_text())
+        read = notes.parse(data)
+        self.assertEqual(read.extra, {"studio": {"anything": "a key this version does not know"}})
+        merch = next(note for note in read.notes if note.kind == "x-example-merch")
+        self.assertEqual(merch.extra, {"colour": "kept as written"})
+        self.assertEqual(merch.to_json(), data["notes"][-1])
+        self.assertEqual(notes.warnings(read), [])
+
+    def test_a_kind_nobody_defined_is_allowed_and_said(self):
+        data = {"spec": "media-notes/1", "subject": {"kind": "photo", "name": "a.jpg"},
+                "notes": [{"id": ulid.new(), "at": "2026-01-02T09:00:00Z", "by": "person:ada", "kind": "sparkle"}]}
+        self.assertIn("not a core kind", notes.warnings(notes.parse(data))[0])
+
+    def test_every_problem_is_said_at_once_with_where_it_is(self):
+        data = {"spec": "media-notes/1", "subject": {"kind": "video", "name": "a.mov"}, "notes": [
+            {"id": "x", "at": "2026-01-02T09:00:00Z", "by": "person:ada", "kind": "tag", "value": {"label": "a"}},
+            {"id": ulid.new(), "at": "yesterday", "by": "person:ada", "kind": "tag", "when": [5, 1],
+             "value": {"label": "b"}}]}
+        with self.assertRaises(notes.NotesError) as caught:
+            notes.parse(data, source="a.mov.media-notes.json")
+        said = str(caught.exception)
+        self.assertIn("a.mov.media-notes.json: 3 problems", said)
+        self.assertIn("$.notes[0].id: 'x' is not a ULID", said)
+        self.assertIn("$.notes[1].at", said)
+        self.assertIn("$.notes[1].when: starts at 5, after it ends at 1", said)
+
+
+class IdsAndClocksTest(unittest.TestCase):
+    def test_ulids_are_unique_and_sort_in_the_order_made(self):
+        made = [ulid.new() for _ in range(2000)]
+        self.assertEqual(len(set(made)), len(made))
+        self.assertEqual(made, sorted(made))
+        self.assertTrue(all(notes.model.ULID.match(one) for one in made))
+        self.assertLess(abs(ulid.decode_time(made[0]) - time.time() * 1000), 5000)
+        self.assertEqual(ulid.decode_time(ulid.new(at_ms=1_700_000_000_000)), 1_700_000_000_000)
+
+    def test_times_are_read_as_people_write_them(self):
+        self.assertEqual(clocks.span("1:00-2:10"), (60.0, 130.0))
+        self.assertEqual(clocks.span("1:02:03.5"), (3723.5, 3723.5))
+        self.assertEqual(clocks.seconds("75s"), 75.0)
+        for bad in ("abc", "1:2:3:4", "2:10-1:00"):
+            with self.assertRaises(ValueError):
+                clocks.span(bad)
+        self.assertEqual(clocks.clock(3723.5), "1:02:03.5")
+        self.assertEqual(clocks.clock(59.96), "1:00.0")
+
+    def test_a_take_and_its_members_share_one_clock(self):
+        self.assertEqual(clocks.to_member((60.0, 75.0), -12.84), (72.84, 87.84))
+        self.assertEqual(clocks.to_group(clocks.to_member((60.0, 75.0), 4.5), 4.5), (60.0, 75.0))
+
+    def test_a_group_hash_does_not_depend_on_order(self):
+        self.assertEqual(paths.set_hash(["qh1:bb", "qh1:aa"]), paths.set_hash(["qh1:aa", "qh1:bb"]))
+        self.assertTrue(paths.set_hash(["qh1:aa"]).startswith("set:"))
+
+
+class PathsTest(unittest.TestCase):
+    def test_names(self):
+        self.assertEqual(notes.beside("clips/talk.mp4"), Path("clips/talk.mp4.media-notes.json"))
+        self.assertEqual(paths.media_for("clips/talk.mp4.media-notes.json"), Path("clips/talk.mp4"))
+        self.assertEqual(paths.group_file("panel", "take", "clips"), Path("clips/panel.take.media-notes.json"))
+        settings = Settings.from_env({"CONSTRUCTIVE_MEDIA_HOME": "/srv/media"})
+        self.assertEqual(notes.in_store("qh1:9f2c41", settings), Path("/srv/media/notes/9f/qh1-9f2c41.media-notes.json"))
+
+    def test_conflicted_copies_are_known_in_either_form(self):
+        for name in ("talk.mp4.media-notes (Ada's conflicted copy 2026-01-02).json",
+                     "talk.mp4 (Ada's conflicted copy 2026-01-02).media-notes.json",
+                     "talk.mp4.media-notes (conflicted copy 2026-01-02 1).json"):
+            self.assertEqual(notes.conflicted_original(Path("clips") / name), Path("clips/talk.mp4.media-notes.json"))
+            self.assertFalse(notes.is_notes_file(name))
+        self.assertIsNone(notes.conflicted_original("talk (final).mp4.media-notes.json"))
+        self.assertTrue(notes.is_notes_file("talk (final).mp4.media-notes.json"))
+
+    def test_the_folder_holding_most_of_a_group(self):
+        self.assertEqual(paths.group_folder(["a/1.mov", "b/2.wav", "b/3.wav"]), Path("b"))
+
+
+def write_bytes(path, size, seed=b"x"):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes((seed * (size // len(seed) + 1))[:size])
+    return path
+
+
+class StoreTest(unittest.TestCase):
+    def setUp(self):
+        self.folder = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.folder, ignore_errors=True)
+        self.addCleanup(lambda: subprocess.run(["chmod", "-R", "u+w", str(self.folder)], check=False))
+        self.settings = Settings.from_env({"CONSTRUCTIVE_MEDIA_HOME": str(self.folder / "home")})
+        patcher = mock.patch.object(Settings, "from_env", return_value=self.settings)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_a_first_note_starts_the_file_with_what_it_is_about(self):
+        clip = write_bytes(self.folder / "talk.mov", 5000)
+        made = store.add(clip, notes.note("person:ada", "tag", value={"label": "harbour"}))
+        self.assertEqual(made.path, self.folder / "talk.mov.media-notes.json")
+        read = notes.read(made.path)
+        self.assertEqual(read.subject["name"], "talk.mov")
+        self.assertEqual(read.subject["kind"], "video")
+        self.assertEqual(read.subject["bytes"], 5000)
+        self.assertEqual(read.hash, store.identify(clip))
+        self.assertTrue(read.hash.startswith("qh1:"))
+        self.assertEqual([note.value for note in read.notes], [{"label": "harbour"}])
+
+    def test_notes_are_only_ever_added_and_what_is_unknown_survives(self):
+        clip = write_bytes(self.folder / "talk.mov", 100)
+        sidecar = notes.beside(clip)
+        first = notes.note("person:ada", "x-example-thing", value={"a": 1})
+        first["colour"] = "teal"
+        store.add(clip, first)
+        data = json.loads(sidecar.read_text())
+        data["studio"] = {"kept": True}
+        sidecar.write_text(json.dumps(data))
+        store.add(clip, notes.note("person:ada", "tag", value={"label": "b"}))
+        again = json.loads(sidecar.read_text())
+        self.assertEqual(again["studio"], {"kept": True})
+        self.assertEqual(again["notes"][0], first)
+        self.assertEqual(len(again["notes"]), 2)
+        self.assertEqual(store.append(sidecar, [first]), [], "a note already there is not added twice")
+
+    def test_a_note_that_is_wrong_is_not_written(self):
+        clip = write_bytes(self.folder / "talk.mov", 100)
+        with self.assertRaises(notes.NotesError) as caught:
+            store.add(clip, notes.note("person:ada", "verdict", value={"value": "great"}))
+        self.assertIn("$.value.value", str(caught.exception))
+        self.assertFalse(notes.beside(clip).exists())
+
+    def test_a_file_too_big_is_refused(self):
+        clip = write_bytes(self.folder / "talk.mov", 100)
+        bulky = notes.note("model:boxes@1", "x-example-boxes", value={"boxes": [[0.1, 0.2, 0.3, 0.4]] * 60000})
+        with self.assertRaises(notes.NotesError) as caught:
+            store.add(clip, bulky)
+        self.assertIn("a file of its own", str(caught.exception))
+
+    def test_many_writers_at_once_lose_nothing(self):
+        clip = write_bytes(self.folder / "talk.mov", 100)
+        store.add(clip, notes.note("person:ada", "tag", value={"label": "first"}))
+        script = (
+            "import sys\n"
+            "from constructive_media.notes import store\n"
+            "for n in range(15):\n"
+            "    store.append(sys.argv[1], [store.note('model:m@1', 'tag', value={'label': sys.argv[2] + str(n)})])\n"
+        )
+        env = dict(os.environ, PYTHONPATH=os.pathsep.join(sys.path))
+        writers = [subprocess.Popen([sys.executable, "-c", script, str(notes.beside(clip)), f"w{k}-"], env=env)
+                   for k in range(6)]
+        self.assertEqual([writer.wait(timeout=120) for writer in writers], [0] * 6)
+        read = notes.read(notes.beside(clip))
+        self.assertEqual(len(read.notes), 1 + 6 * 15)
+        self.assertEqual(len({note.id for note in read.notes}), len(read.notes))
+        self.assertFalse(Path(str(notes.beside(clip)) + ".lock").exists())
+        self.assertEqual([one for one in os.listdir(self.folder) if one.endswith(".tmp")], [])
+
+    def test_a_lock_left_by_a_writer_that_died_is_taken(self):
+        sidecar = self.folder / "a.mov.media-notes.json"
+        lock = Path(str(sidecar) + ".lock")
+        lock.mkdir()
+        old = time.time() - store.STALE - 5
+        os.utime(lock, (old, old))
+        with store.locked(sidecar, wait=1):
+            self.assertTrue(lock.exists())
+        self.assertFalse(lock.exists())
+        lock.mkdir()
+        with self.assertRaises(notes.LockedError):
+            with store.locked(sidecar, wait=0.05):
+                pass
+
+    def test_a_file_only_in_the_cloud_is_never_read_for_its_notes(self):
+        clip = write_bytes(self.folder / "far.mov", 3_000_000)
+        with mock.patch("constructive_media.cloud.in_cloud", return_value=True), \
+                mock.patch.object(store, "quick_hash", side_effect=AssertionError("read the file")):
+            store.add(clip, notes.note("person:ada", "tag", value={"label": "far"}))
+        read = notes.read(notes.beside(clip))
+        self.assertIsNone(read.hash)
+        self.assertEqual(read.subject["bytes"], 3_000_000)
+        store.add(clip, notes.note("person:ada", "tag", value={"label": "near now"}))
+        self.assertEqual(notes.read(notes.beside(clip)).hash, store.identify(clip), "the hash, once it can be had")
+
+    def test_a_folder_that_cannot_be_written_to_sends_notes_to_the_store(self):
+        locked_away = self.folder / "read-only"
+        clip = write_bytes(locked_away / "talk.mov", 100)
+        locked_away.chmod(0o555)
+        if os.access(locked_away, os.W_OK):
+            self.skipTest("this user can write anywhere")
+        made = store.add(clip, notes.note("person:ada", "tag", value={"label": "kept elsewhere"}))
+        self.assertEqual(made.path, notes.in_store(store.identify(clip), self.settings))
+        self.assertEqual([note.value["label"] for note in store.gather(clip).notes], ["kept elsewhere"])
+
+    def test_a_file_changed_in_place_starts_new_notes_and_keeps_the_old(self):
+        clip = write_bytes(self.folder / "talk.mov", 100, b"a")
+        store.add(clip, notes.note("person:ada", "tag", value={"label": "before"}))
+        before = store.identify(clip)
+        write_bytes(clip, 120, b"b")
+        store.add(clip, notes.note("person:ada", "tag", value={"label": "after"}))
+        now = notes.read(notes.beside(clip))
+        self.assertEqual([note.value["label"] for note in now.notes], ["after"])
+        self.assertEqual(now.origin["made_by"], "changed in place")
+        self.assertEqual(now.origin["from"][0]["hash"], before)
+        kept = notes.read(notes.in_store(before, self.settings))
+        self.assertEqual([note.value["label"] for note in kept.notes], ["before"])
+
+    def test_a_conflicted_copy_is_merged_and_removed(self):
+        clip = write_bytes(self.folder / "talk.mov", 100)
+        store.add(clip, notes.note("person:ada", "tag", at="2026-01-02T09:00:00Z", value={"label": "one"}))
+        sidecar = notes.beside(clip)
+        theirs = json.loads(sidecar.read_text())
+        theirs["notes"].append(notes.note("person:ben", "tag", at="2026-01-02T08:00:00Z", value={"label": "early"}))
+        theirs["subject"]["seconds"] = 12.5
+        copy = self.folder / "talk.mov.media-notes (Ben's conflicted copy 2026-01-02).json"
+        copy.write_text(json.dumps(theirs))
+        store.add(clip, notes.note("person:ada", "tag", at="2026-01-02T10:00:00Z", value={"label": "three"}))
+        status, out, _ = run_cli("notes", "merge", str(self.folder))
+        self.assertEqual(status, 0, out)
+        self.assertIn("1 note added", out)
+        self.assertFalse(copy.exists())
+        merged = notes.read(sidecar)
+        self.assertEqual([note.value["label"] for note in merged.notes], ["early", "one", "three"])
+        self.assertEqual(merged.subject["seconds"], 12.5)
+
+    def test_a_note_on_a_cut_reaches_the_footage_and_further_back(self):
+        talk = write_bytes(self.folder / "footage" / "talk.mov", 4000, b"talk")
+        lav = write_bytes(self.folder / "footage" / "lav.wav", 3000, b"lav")
+        middle = write_bytes(self.folder / "cuts" / "long.mp4", 2000, b"long")
+        short = write_bytes(self.folder / "cuts" / "short.mp4", 1000, b"short")
+        talk_hash, lav_hash, middle_hash = (store.identify(one) for one in (talk, lav, middle))
+        store.write(notes.beside(middle), store.new_file(store.subject_for(middle), {
+            "made_by": "media cut", "from": [
+                {"hash": talk_hash, "name": "talk.mov", "path": str(talk), "role": "picture",
+                 "spans": [{"src": [100, 160], "out": [0, 60]}]}]}))
+        store.write(notes.beside(short), store.new_file(store.subject_for(short), {
+            "made_by": "media shorts render", "from": [
+                {"hash": middle_hash, "name": "long.mp4", "role": "picture", "spans": [{"src": [10, 20], "out": [0, 10]}]},
+                {"hash": lav_hash, "name": "lav.wav", "role": "sound", "spans": [{"src": [500, 510], "out": [0, 10]}]},
+                {"hash": "qh1:" + "ee" * 32, "name": "gone.mov", "role": "picture",
+                 "spans": [{"src": [0, 10], "out": [0, 10]}]}]}))
+        status, out, err = run_cli("notes", "add", str(short), "verdict", "--value", '{"value": "kill"}',
+                                   "--why", "starts mid-thought", "--near", str(self.folder / "footage"))
+        self.assertEqual(status, 0, err)
+        self.assertIn("short.mp4.media-notes.json", out)
+        on_middle = notes.read(notes.beside(middle)).notes
+        on_talk = notes.read(notes.beside(talk)).notes
+        on_lav = notes.read(notes.beside(lav)).notes
+        self.assertEqual([(note.kind, note.sign, note.when) for note in on_middle], [("moment", -1, (10.0, 20.0))])
+        self.assertEqual([(note.kind, note.sign, note.when) for note in on_talk], [("moment", -1, (110.0, 120.0))])
+        self.assertEqual(on_talk[0].via["from"], middle_hash, "copied from the file it was made from")
+        self.assertEqual([note.when for note in on_lav], [(500.0, 510.0)])
+        stored = notes.read(notes.in_store("qh1:" + "ee" * 32, self.settings))
+        self.assertEqual(stored.subject["name"], "gone.mov", "a source not found keeps its copy in the store")
+        # Taking it back takes back every copy, all the way down.
+        said = notes.read(notes.beside(short)).notes[0]
+        status, _, err = run_cli("notes", "add", str(short), "withdraw", "--withdraws", said.id,
+                                 "--near", str(self.folder / "footage"))
+        self.assertEqual(status, 0, err)
+        for clip in (middle, talk, lav):
+            self.assertEqual(store.gather(clip).view().standing, [], clip.name)
+
+    def test_a_take_says_what_it_knows_to_each_member(self):
+        wide = write_bytes(self.folder / "take" / "wide.mov", 900, b"wide")
+        lav = write_bytes(self.folder / "take" / "lav.wav", 700, b"lav")
+        members = [{"hash": store.identify(wide), "name": "wide.mov", "role": "camera", "offset": 0.0},
+                   {"hash": store.identify(lav), "name": "lav.wav", "role": "lav", "offset": -2.0}]
+        subject = {"kind": "take", "name": "panel", "hash": notes.set_hash([one["hash"] for one in members]),
+                   "members": members}
+        group = paths.group_file("panel", "take", paths.group_folder([wide, lav]))
+        store.write(group, store.new_file(subject))
+        store.append(group, [notes.note("model:diarize@1", "speaker", who=["persona:ada"], when=[10, 20]),
+                             notes.note("person:ada", "look", when=[10, 20], sign=1,
+                                        where={"camera": members[0]["hash"], "box": [0.1, 0.1, 0.5, 0.5]})])
+        on_lav = store.gather(lav)
+        self.assertEqual([(note.kind, note.when) for note in on_lav.notes], [("speaker", (12.0, 22.0))])
+        on_wide = store.gather(wide).view()
+        self.assertEqual(sorted(one.note.kind for one in on_wide.standing), ["look", "speaker"])
+        status, out, _ = run_cli("notes", str(lav))
+        self.assertEqual(status, 0)
+        self.assertIn("0:12.0-0:22.0", out)
+        self.assertIn("panel.take.media-notes.json", out)
+
+
+def run_cli(*arguments):
+    out, err = io.StringIO(), io.StringIO()
+    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+        try:
+            status = cli.main(list(arguments))
+        except SystemExit as stopped:
+            status = stopped.code
+    return status, out.getvalue(), err.getvalue()
+
+
+class CommandLineTest(unittest.TestCase):
+    def setUp(self):
+        self.folder = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.folder, ignore_errors=True)
+        settings = Settings.from_env({"CONSTRUCTIVE_MEDIA_HOME": str(self.folder / "home"),
+                                      "CONSTRUCTIVE_MEDIA_PERSON": "ada"})
+        patcher = mock.patch.object(Settings, "from_env", return_value=settings)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.clip = write_bytes(self.folder / "talk.mov", 2000)
+
+    def test_help(self):
+        for words in (["notes", "--help"], ["notes", "add", "--help"], ["notes", "find", "--help"]):
+            status, out, _ = run_cli(*words)
+            self.assertEqual(status, 0)
+            self.assertIn("media notes", out)
+        status, out, _ = run_cli("--help")
+        self.assertIn("notes", out)
+
+    def test_add_show_find_check(self):
+        status, out, err = run_cli("notes", "add", str(self.clip), "speaker", "--when", "1:00-2:10",
+                                   "--who", "Ada Example", "--sure", "0.9")
+        self.assertEqual(status, 0, err)
+        status, _, err = run_cli("notes", "add", str(self.clip), "look", "--at", "1:30", "--box", "0,0,0.2,1",
+                                 "--sign", "-", "--why", "a private screen")
+        self.assertEqual(status, 0, err)
+        status, _, err = run_cli("notes", "add", str(self.clip), "moment", "--when", "0:10-0:20", "--label", "opening",
+                                 "--by", "model:editor@1")
+        self.assertEqual(status, 0, err)
+        read = notes.read(notes.beside(self.clip))
+        speaker, look, moment = read.notes
+        self.assertEqual((speaker.by, speaker.who, speaker.when, speaker.sure),
+                         ("person:ada", ("persona:ada-example",), (60.0, 130.0), 0.9))
+        self.assertEqual((look.where, look.sign, look.when), ({"box": [0.0, 0.0, 0.2, 1.0]}, -1, (90.0, 90.0)))
+        self.assertEqual((moment.by, moment.value), ("model:editor@1", {"label": "opening"}))
+        status, out, _ = run_cli("notes", str(self.clip))
+        self.assertEqual(status, 0)
+        self.assertIn("1:00.0-2:10.0", out)
+        self.assertIn("not: [box 0,0,0.2,1] (a private screen)", out)
+        status, out, _ = run_cli("notes", str(self.clip), "--json")
+        shown = json.loads(out)
+        self.assertEqual(len(shown["view"]["standing"]), 3)
+        status, out, _ = run_cli("notes", str(self.clip), "--log")
+        self.assertIn(speaker.id, out)
+        status, out, err = run_cli("notes", "find", str(self.folder), "--who", "ada", "--kind", "speaker")
+        self.assertEqual(status, 0)
+        self.assertIn("talk.mov", out)
+        self.assertIn("1 note found", err)
+        status, out, _ = run_cli("notes", "find", str(self.folder), "--label", "opening", "--json")
+        self.assertEqual([one["note"]["kind"] for one in json.loads(out)], ["moment"])
+        status, out, _ = run_cli("notes", "check", str(self.folder))
+        self.assertEqual(status, 0)
+        self.assertIn("ok", out)
+
+    def test_mistakes_are_said_in_a_line(self):
+        for words, said in (
+            (["notes", "add", str(self.clip), "look", "--box", "0,0,2,1"], "where.box"),
+            (["notes", "add", str(self.clip), "tag", "--when", "later"], "is not a time"),
+            (["notes", "add", str(self.clip), "tag", "--value", "{nope"], "--value is not JSON"),
+            (["notes", "add", str(self.folder / "missing.mov"), "tag"], "no such file"),
+            (["notes", "add", str(self.clip)], "add takes a file and a kind"),
+        ):
+            status, _, err = run_cli(*words)
+            self.assertEqual(status, 1, words)
+            self.assertIn(said, err)
+        self.assertFalse(notes.beside(self.clip).exists())
+
+    def test_check_names_what_is_wrong(self):
+        bad = self.folder / "bad.mov.media-notes.json"
+        bad.write_text(json.dumps({"spec": "media-notes/1", "subject": {"kind": "video"}, "notes": []}))
+        status, out, _ = run_cli("notes", "check", str(self.folder))
+        self.assertEqual(status, 1)
+        self.assertIn("BAD", out)
+        self.assertIn("$.subject", out)
+
+    def test_a_file_with_no_notes_says_so(self):
+        status, out, _ = run_cli("notes", str(self.clip))
+        self.assertEqual(status, 0)
+        self.assertIn("no notes yet", out)
+
+    def test_trace_finds_parents_and_children(self):
+        short = write_bytes(self.folder / "short.mp4", 500, b"s")
+        store.write(notes.beside(short), store.new_file(store.subject_for(short), {
+            "made_by": "media shorts render", "from": [
+                {"hash": store.identify(self.clip), "name": "talk.mov", "role": "picture",
+                 "spans": [{"src": [10, 20], "out": [0, 10]}]}]}))
+        status, out, _ = run_cli("notes", "trace", str(short))
+        self.assertEqual(status, 0)
+        self.assertIn("made by media shorts render", out)
+        self.assertIn(str(self.clip), out)
+        status, out, _ = run_cli("notes", "trace", str(self.clip))
+        self.assertIn("made from it:", out)
+        self.assertIn("short.mp4", out)
+
+    def test_index_with_no_database_says_so_and_does_nothing(self):
+        store.add(self.clip, notes.note("person:ada", "tag", value={"label": "x"}))
+        with mock.patch("constructive_media.notes.index.ready", return_value="the database could not be reached"):
+            status, out, _ = run_cli("notes", "index", str(self.folder))
+        self.assertEqual(status, 0)
+        self.assertIn("nothing indexed", out)
+
+
+class RecognitionTest(unittest.TestCase):
+    """What the engine already finds, said as notes: one name for each person, persona:SLUG, everywhere."""
+
+    def setUp(self):
+        from constructive_media.notes import recognition
+
+        self.r = recognition
+        self.slugs = {"p-ada": "ada-example", "p-ben": "ben-example"}
+
+    def check(self, made):
+        for one in made:
+            notes.check_note(one)
+        return made
+
+    def test_faces_named_suggested_grouped_and_refused(self):
+        base = {"x": 0.1, "y": 0.2, "w": 0.2, "h": 0.3, "model": "faces@2", "created_at": "2026-01-02T09:00:00Z"}
+        named = self.check(self.r.face_notes({**base, "id": "f-1", "persona_id": "p-ada",
+                                              "named_at": "2026-01-03T09:00:00Z", "not_ids": ["p-ben"]},
+                                             slugs=self.slugs, person="person:ada"))
+        self.assertEqual([(one["by"], one["who"], one.get("sign")) for one in named],
+                         [("person:ada", ["persona:ada-example"], None), ("person:ada", ["persona:ben-example"], -1)])
+        self.assertEqual(named[0]["where"], {"box": [0.1, 0.2, 0.2, 0.3], "face": "face:f-1"})
+        suggested = self.check(self.r.face_notes({**base, "id": "f-2", "suggested_id": "p-ben", "likeness": 0.72},
+                                                 slugs=self.slugs))
+        self.assertEqual((suggested[0]["by"], suggested[0]["who"], suggested[0]["sure"]),
+                         ("model:faces@2", ["persona:ben-example"], 0.72))
+        grouped = self.check(self.r.face_notes({**base, "id": "f-3", "group_no": 4}, slugs=self.slugs,
+                                               group_key="0a1b2c3d-4e5f-6789-abcd-ef0123456789"))
+        self.assertEqual(grouped[0]["who"], ["cluster:faces-0a1b2c3d4e5f"])
+        self.assertEqual(self.r.face_notes({**base, "id": "f-4", "ignored": True}, slugs=self.slugs), [])
+
+    def test_naming_a_face_group_replaces_the_cluster_in_the_view(self):
+        base = {"x": 0.1, "y": 0.2, "w": 0.2, "h": 0.3, "model": "faces@2", "created_at": "2026-01-02T09:00:00Z"}
+        log = self.r.face_notes({**base, "id": "f-3", "group_no": 4}, slugs=self.slugs, group_key="g")
+        naming = notes.note("person:ada", "person", who=["persona:ada-example"], where=log[0]["where"],
+                            value={"seen": True}, replaces=[log[0]["id"]])
+        current = notes.view([notes.check_note(one) for one in log + [naming]])
+        self.assertEqual([one.note.who for one in current.standing], [("persona:ada-example",)])
+        self.assertEqual([(face, slug) for face, slug, _ in self.r.named_faces(current)], [("f-3", "ada-example")])
+
+    def test_who_spoke_each_line(self):
+        clusters = {"c-1": {"id": "c-1", "persona_id": "p-ada", "model": "voices@1", "cohesion": 0.8},
+                    "c-2": {"id": "c-2", "persona_id": None, "model": "voices@1", "cohesion": 0.6}}
+        segments = [{"start_s": 0, "end_s": 4, "cluster_id": "c-1"}, {"start_s": 4.2, "end_s": 9, "cluster_id": "c-1"},
+                    {"start_s": 9, "end_s": 12, "cluster_id": "c-2"},
+                    {"start_s": 12, "end_s": 15, "cluster_id": "c-2", "persona_id": "p-ben"}]
+        made = self.check(self.r.speaker_notes(segments, clusters, slugs=self.slugs, person="person:ada"))
+        self.assertEqual([(one["by"], one["who"][0], one["when"]) for one in made], [
+            ("model:voices@1", "persona:ada-example", [0.0, 9.0]),
+            ("model:voices@1", "cluster:voice-c2", [9.0, 12.0]),
+            ("person:ada", "persona:ben-example", [12.0, 15.0])])
+
+    def test_flags_become_fillers_poor_sound_and_things_to_avoid(self):
+        flags = [{"kind": "filler", "start_s": 1, "end_s": 1.4, "detail": "um", "producer": "fillers@1", "severity": 0.9},
+                 {"kind": "off_record", "start_s": 30, "end_s": 50, "producer": "offrecord", "severity": 1.0},
+                 {"kind": "buried_audio", "start_s": 60, "end_s": 61, "producer": "audible", "action": "avoid",
+                  "severity": 0.5},
+                 {"kind": "truncated_end", "start_s": 70, "end_s": 80, "producer": "ends", "severity": 0.5},
+                 {"kind": "profanity", "start_s": 90, "end_s": 91, "producer": "words", "accepted": False}]
+        made = self.check(self.r.flag_notes(flags))
+        self.assertEqual([(one["kind"], one["when"]) for one in made], [
+            ("filler", [1.0, 1.4]), ("avoid", [30.0, 50.0]), ("quality", [60.0, 61.0]), ("avoid", [60.0, 61.0]),
+            ("cut", [80.0, 80.0])])
+        self.assertEqual(made[0]["value"], {"word": "um"})
+        self.assertEqual((made[-1]["value"], made[-1]["sign"]), ({"at": "out"}, -1))
+
+    def test_detections_are_summed_up_not_copied(self):
+        rows = [{"class_name": "laptop", "track_id": 3, "model": "objects@1", "t_s": t, "confidence": c,
+                 "cx": 0.5, "cy": 0.5, "w": 0.2, "h": 0.2} for t, c in ((1, 0.6), (2, 0.9), (3, 0.7), (10, 0.8))]
+        made = self.check(self.r.object_notes(rows))
+        self.assertEqual([(one["when"], one["value"]["label"], one["value"]["count"]) for one in made],
+                         [([1.0, 3.0], "laptop", 1), ([10.0, 10.0], "laptop", 1)])
+        self.assertEqual(made[0]["where"], {"box": [0.4, 0.4, 0.2, 0.2]})
+        self.assertAlmostEqual(made[0]["sure"], 0.7333, places=3)
+
+    def test_decisions_and_dates(self):
+        shots = {"s-1": {"asset_id": "a", "start_s": 0, "end_s": 5}, "s-2": {"asset_id": "a", "start_s": 5, "end_s": 9}}
+        made = self.r.decision_notes([{"kind": "shot_pref", "chosen_shot": "s-1", "rejected_shot": "s-2",
+                                       "source_of": "human", "decided_at": "2026-01-02T09:00:00Z"}], shots)
+        self.assertEqual([(one["sign"], one["sure"], one["when"]) for one in self.check(made["a"])],
+                         [(1, 0.5, [0.0, 5.0]), (-1, 0.5, [5.0, 9.0])])
+        said = self.r.date_note({"taken_source": "person", "taken_at": "1990-07-14T00:00:00", "taken_precision": "month"})
+        self.assertEqual(self.check([said])[0]["value"], {"at": "1990-07", "from": "a person"})
+        self.assertIsNone(self.r.date_note({"taken_source": "camera", "taken_at": "1990-07-14T00:00:00"}))
+        self.assertEqual(self.r.photo_taken({"taken_source": "camera", "taken_at": "1990-07-14T10:00:00",
+                                             "taken_precision": "time"}), {"at": "1990-07-14T10:00:00", "from": "camera"})
+
+
+class RecognitionDatabaseTest(DatabaseTest):
+    def test_one_files_people_and_flags_come_out_as_notes(self):
+        from constructive_media.notes import recognition
+
+        ada = self.query("INSERT INTO media.personas (slug, name) VALUES ('ada-notes-test', 'Ada Example') RETURNING id")[0][0]
+        asset = self.query("INSERT INTO media.assets (medium, path, content_hash) VALUES "
+                           "('video', 'clips/notes-test.mov', 'notes-test-hash') RETURNING id")[0][0]
+        cluster = self.query("INSERT INTO media_video.speaker_clusters (asset_id, label, persona_id, method) "
+                             "VALUES (%s, 'A', %s, 'voices') RETURNING id", (asset, ada))[0][0]
+        self.query("INSERT INTO media_video.segments (asset_id, idx, start_s, end_s, text, cluster_id) "
+                   "VALUES (%s, 0, 1.0, 4.0, 'hello there', %s) RETURNING id", (asset, cluster))
+        self.query("INSERT INTO media_video.flags (id, asset_id, subject_id, kind, start_s, end_s, producer) "
+                   "VALUES (gen_random_uuid(), %s, gen_random_uuid(), 'off_record', 10, 20, 'offrecord') RETURNING id",
+                   (asset,))
+        self.query("INSERT INTO media_image.photos (asset_id) VALUES (%s) RETURNING asset_id", (asset,))
+        self.query("INSERT INTO media_image.faces (asset_id, idx, model, x, y, w, h, embedding, persona_id, named_at) "
+                   "VALUES (%s, 0, 'faces@2', 0.1, 0.1, 0.2, 0.3, '{0.1}', %s, now()) RETURNING id", (asset, ada))
+        grouped = self.query("INSERT INTO media_image.faces (asset_id, idx, model, x, y, w, h, embedding, group_no) "
+                             "VALUES (%s, 1, 'faces@2', 0.5, 0.1, 0.2, 0.3, '{0.2}', 4) RETURNING id", (asset,))[0][0]
+        made = recognition.export(asset, person="person:ada")
+        for one in made["notes"]:
+            notes.check_note(one)
+        self.assertEqual(sorted((one["kind"], tuple(one.get("who", []))) for one in made["notes"]), [
+            ("avoid", ()), ("person", (recognition.face_cluster(grouped),)), ("person", ("persona:ada-notes-test",)),
+            ("speaker", ("persona:ada-notes-test",))])
+        self.assertEqual(made["people"], {"persona:ada-notes-test": "Ada Example"})
+
+
+class IndexTest(DatabaseTest):
+    def test_notes_files_are_mirrored_into_the_database(self):
+        from constructive_media.notes import index
+
+        self.assertIsNone(index.ready())
+        data = json.loads((FIXTURES / "valid" / "video.mov.media-notes.json").read_text())
+        path = Path("clips/harbour-talk.mov.media-notes.json")
+        written = index.mirror(notes.parse(data), path)
+        self.assertEqual(written, len(data["notes"]))
+        rows = self.query("SELECT kind, said_by, start_s, end_s, who, sign, path FROM media.notes "
+                          "WHERE subject_hash = %s AND kind = 'speaker'", (data["subject"]["hash"],))
+        self.assertEqual([list(row) for row in rows], [["speaker", "model:diarize@1", 19.4, 26.0, ["persona:ada-example"], None, str(path)]])
+        again = index.mirror(notes.parse(data), Path("moved/harbour-talk.mov.media-notes.json"))
+        self.assertEqual(again, written)
+        count = self.query("SELECT count(*), min(path) FROM media.notes WHERE subject_hash = %s",
+                           (data["subject"]["hash"],))
+        self.assertEqual([list(row) for row in count], [[written, "moved/harbour-talk.mov.media-notes.json"]])
+        people = self.query("SELECT count(*) FROM media.notes WHERE who @> ARRAY['persona:ben-example']")
+        self.assertEqual([list(row) for row in people], [[1]])
+
+
+if __name__ == "__main__":
+    unittest.main()

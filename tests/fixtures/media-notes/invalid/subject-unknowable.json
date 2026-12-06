@@ -1,0 +1,15 @@
+{
+  "why": "no hash, dropbox_hash or name",
+  "paths": [
+    "$.subject"
+  ],
+  "schema": true,
+  "file": {
+    "spec": "media-notes/1",
+    "subject": {
+      "kind": "video",
+      "bytes": 10
+    },
+    "notes": []
+  }
+}

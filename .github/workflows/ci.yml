@@ -24,7 +24,7 @@ jobs:
         # new module here, keeping the list sorted; edit it by hand as you like.
         # GitHub rejects an empty matrix, so this workflow is valid once the
         # workspace has its first module.
-        package: [packages/media-audio, packages/media-core, packages/media-image, packages/media-video]
+        package: [packages/media-audio, packages/media-core, packages/media-image, packages/media-notes, packages/media-video]
 
     env:
       PGHOST: localhost

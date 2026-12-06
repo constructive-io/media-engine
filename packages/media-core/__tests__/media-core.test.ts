@@ -138,3 +138,48 @@ describe('media.takes', () => {
     await expect(primary('second')).rejects.toThrow(/duplicate key/);
   });
 });
+
+describe('media.notes', () => {
+  const note = (id: string, extra: Record<string, unknown> = {}) => {
+    const row = {
+      id,
+      subject_hash: 'qh1:' + 'ab'.repeat(32),
+      kind: 'speaker',
+      said_by: 'model:diarize@1',
+      at: '2026-01-02T09:00:00Z',
+      start_s: 19.4,
+      end_s: 26.0,
+      who: ['persona:ada-example'],
+      sign: null as number | null,
+      note: { id },
+      path: 'clips/talk.mov.media-notes.json',
+      ...extra
+    };
+    return pg.query(
+      `INSERT INTO media.notes (id, subject_hash, kind, said_by, at, start_s, end_s, who, sign, note, path)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+      [row.id, row.subject_hash, row.kind, row.said_by, row.at, row.start_s, row.end_s, row.who, row.sign,
+       JSON.stringify(row.note), row.path]
+    );
+  };
+
+  it('keeps a note by its ULID, and finds it by who it is about', async () => {
+    await note('01JG0000000000000000000001');
+    const { rows } = await pg.query(
+      `SELECT kind FROM media.notes WHERE who @> ARRAY['persona:ada-example'] AND subject_hash LIKE 'qh1:%'`
+    );
+    expect(rows.map((r: { kind: string }) => r.kind)).toEqual(['speaker']);
+  });
+
+  it('refuses an id that is not a ULID, a sign that is not one, and a span that ends before it starts', async () => {
+    for (const [id, extra] of [
+      ['note-1', {}],
+      ['01JG0000000000000000000002', { sign: 0 }],
+      ['01JG0000000000000000000003', { start_s: 9, end_s: 3 }]
+    ] as [string, Record<string, unknown>][]) {
+      await pg.query('SAVEPOINT before_bad_note');
+      await expect(note(id, extra)).rejects.toThrow(/check constraint/);
+      await pg.query('ROLLBACK TO SAVEPOINT before_bad_note');
+    }
+  });
+});

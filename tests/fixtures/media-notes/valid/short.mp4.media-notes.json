@@ -1,0 +1,167 @@
+{
+  "spec": "media-notes/1",
+  "subject": {
+    "kind": "video",
+    "name": "short-01.mp4",
+    "bytes": 4120334,
+    "hash": "qh1:905c025f425e65eb65f5b43401b311fdffc7ea913f0eb75a9553e783103f5881",
+    "seconds": 10.06,
+    "size": [
+      1080,
+      1920
+    ],
+    "rate": 30
+  },
+  "origin": {
+    "made_by": "media shorts render",
+    "engine": "constructive-media 0.31.0",
+    "at": "2026-01-02T08:41:00Z",
+    "recipe": {
+      "conv": "short-01.conv",
+      "conv_hash": "sha256:cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+      "seed": 1205,
+      "variation": {
+        "aspect": "9:16",
+        "look": "card"
+      }
+    },
+    "from": [
+      {
+        "hash": "qh1:d6afda1a9f80d516e68698a57c4e9454fa973a7efc47bc04c8e956787c9c6949",
+        "name": "harbour-talk.mov",
+        "role": "picture",
+        "spans": [
+          {
+            "src": [
+              1130.12,
+              1138.18
+            ],
+            "out": [
+              0.0,
+              8.06
+            ]
+          },
+          {
+            "src": [
+              1148.2,
+              1150.2
+            ],
+            "out": [
+              8.06,
+              10.06
+            ]
+          }
+        ],
+        "frame": [
+          0.21,
+          0.0,
+          0.56,
+          1.0
+        ]
+      },
+      {
+        "hash": "qh1:5d42fe932f6647f00b7b8c40b6727c32851af0bf1439ff12cceaa241b5d97659",
+        "name": "lav-ada.wav",
+        "role": "sound",
+        "spans": [
+          {
+            "src": [
+              412.3,
+              420.36
+            ],
+            "out": [
+              0.0,
+              8.06
+            ]
+          }
+        ]
+      },
+      {
+        "hash": "qh1:80f189984e5ca70287d13342f6daa0db45cba3c131c4e46dc81360f3a4c4f690",
+        "name": "bed.mp3",
+        "role": "music",
+        "spans": [
+          {
+            "src": [
+              0,
+              10.06
+            ],
+            "out": [
+              0,
+              10.06
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "notes": [
+    {
+      "id": "01JG0000000000000000000030",
+      "at": "2026-01-02T09:00:30Z",
+      "by": "person:ada-example",
+      "kind": "verdict",
+      "value": {
+        "value": "keep",
+        "stars": 4,
+        "reasons": [
+          "strong opening"
+        ]
+      }
+    },
+    {
+      "id": "01JG0000000000000000000031",
+      "at": "2026-01-02T09:00:31Z",
+      "by": "person:ada-example",
+      "kind": "correction",
+      "when": [
+        3.2,
+        9.0
+      ],
+      "value": {
+        "what": "frame",
+        "was": "follow:persona:ada-example",
+        "should": "follow:persona:ben-example"
+      },
+      "why": "the frame follows the wrong person; Ben is talking",
+      "context": {
+        "conv": "short-01.conv",
+        "line": 14,
+        "decision": "frame",
+        "recipe": "sha256:cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd"
+      }
+    },
+    {
+      "id": "01JG0000000000000000000032",
+      "at": "2026-01-02T09:00:32Z",
+      "by": "person:ada-example",
+      "kind": "pair",
+      "value": {
+        "better": "qh1:e86f0ca26d1699c1184979d93c427452e02d194cfdd1bcd409b825db351c5ff8",
+        "worse": "qh1:905c025f425e65eb65f5b43401b311fdffc7ea913f0eb75a9553e783103f5881"
+      }
+    },
+    {
+      "id": "01JG0000000000000000000033",
+      "at": "2026-01-02T09:00:33Z",
+      "by": "person:ada-example",
+      "kind": "posted",
+      "value": {
+        "where": "a video site",
+        "url": "https://example.com/v/1",
+        "at": "2026-01-03T10:00:00Z"
+      }
+    },
+    {
+      "id": "01JG0000000000000000000034",
+      "at": "2026-01-02T09:00:34Z",
+      "by": "engine:posting",
+      "kind": "result",
+      "value": {
+        "views": 1200,
+        "watch": 0.62,
+        "at": "2026-01-10T10:00:00Z"
+      }
+    }
+  ]
+}

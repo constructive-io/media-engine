@@ -1,0 +1,27 @@
+{
+  "why": "one to five",
+  "paths": [
+    "$.notes[0].value.stars"
+  ],
+  "schema": true,
+  "file": {
+    "spec": "media-notes/1",
+    "subject": {
+      "kind": "video",
+      "name": "clip.mov",
+      "hash": "qh1:d6afda1a9f80d516e68698a57c4e9454fa973a7efc47bc04c8e956787c9c6949"
+    },
+    "notes": [
+      {
+        "id": "01JG0000000000000000000001",
+        "at": "2026-01-02T09:00:01Z",
+        "by": "person:ada-example",
+        "kind": "verdict",
+        "value": {
+          "value": "keep",
+          "stars": 6
+        }
+      }
+    ]
+  }
+}
