@@ -602,6 +602,17 @@ each time, and one that refuses it can be spared it with
 `CONSTRUCTIVE_MEDIA_EXTRA_SPEECH={"seed": null}`. A server that says a line the
 same way whatever the seed cannot mend a bad take by saying it again.
 
+A take that reads right is then judged by its sound
+(`constructive_media.audio.listen`): a moment that comes twice is a stutter,
+and a line still speaking in its last twentieth of a second was stopped in the
+middle of a word (`ending`: the digital silence at its end is dropped, and the
+last 50 ms taken together are above -36 dB after 100 ms above -40 dB). Either
+is said again with another seed. A line of one word is not judged by its
+ending. An ending between -45 and -36 dB, and a quiet of 0.2 seconds or more
+between two words with nothing written between them, are written on the line
+in the manifest as `listen`, for a person, and are never a reason for another
+take.
+
 `media say scene.conv out/scene.flac` does this for every line of a
 [`.conv`](https://github.com/constructive-io/conversation-format) script and mixes the
 result (`constructive_media.audio.scene`).

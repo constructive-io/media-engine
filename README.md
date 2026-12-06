@@ -608,6 +608,30 @@ its cap, and says how much it gave back; `--json` prints the same as JSON.
 `CONSTRUCTIVE_MEDIA_SCRATCH_KEEP=on` leaves every temporary folder where it
 is, to look into, until `media tidy --yes`.
 
+### Where things go
+
+Temporary folders go in the scratch folder (tmp), and whatever can be made
+again goes in the work folder (cache): proxies, frames, sound copies, and
+**spaces**, one folder for each piece of work. Models, libraries and the
+database are data and are never let go of. [docs/STORAGE.md](./docs/STORAGE.md)
+has the whole map.
+
+```sh
+cd "$(media space harbour-shorts --note "three shorts from the harbour talk")"
+export CONSTRUCTIVE_MEDIA_SPACE=harbour-shorts   # render, export, pull, audition, ab, eval with no --out write here
+media spaces                                     # what is being worked on, latest first
+```
+
+`media space NAME` makes `spaces/YYYY-MM-DD_NAME/` in the work folder (or
+reuses the newest of that name) and prints only its path; its `space.json`
+says what it is, who made it and what wrote into it (`media generate` keeps
+writing to the work folder's `generated`). Spaces are cache, in appstash's
+storage format: `media tidy --yes` lets the least lately used go past their
+cap, never one kept by hand (`--keep`), one holding review verdicts or any file
+the engine did not write as it is (a hand-edited script, a recording made by
+hand), one used in the last day, or one adopted where it already was
+(`media space --adopt PATH`).
+
 `media train` teaches the picture model a face, a thing or a manner from
 fifteen to forty photographs, and `media generate image ... --like NAME` makes
 a picture with what it learned; [docs/ADAPTERS.md](./docs/ADAPTERS.md#pictures-and-video)
@@ -677,6 +701,16 @@ line and who said it.
 
 A line no take of which passed is kept in the scene, marked `needs_review` in
 the manifest and put in `media_audio.review_queue` for a person to listen to.
+A take is also judged by its sound. A line that stops in the middle of a word
+is still speech in its last twentieth of a second (above -36 dB after a tenth
+of a second of speech, the digital silence a model pads it with left out), and
+is said again with another seed, a line of a few words as much as a long one;
+one word alone may end loud. A line that passed can still be worth an ear, and its `listen` in the
+manifest says why: an ending between -45 and -36 dB, which may or may not be a
+word cut short, or a pause of a fifth of a second or more between two words
+with nothing written between them. Where a pause falls is taken from when the
+words were heard and can be a word out, so neither is a reason to say a line
+again: `media say` names the lines and leaves them to whoever listens.
 An echo or a room put on a line rings on under whatever follows: the next
 line comes in when the words end. `media say scene.conv out/scene.flac --only ada,7`
 says again just one persona's lines and line 7, and keeps every other line as

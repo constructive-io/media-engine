@@ -85,8 +85,10 @@ def _ready(top: Path) -> Path:
         top.mkdir(mode=0o700, parents=True, exist_ok=True)
     except FileExistsError:
         raise ScratchError(f"{top} is not a folder; set CONSTRUCTIVE_MEDIA_SCRATCH_DIR to one") from None
+    seen = top.lstat()
+    if stat.S_ISLNK(seen.st_mode):
+        raise ScratchError(f"{top} is a link; set CONSTRUCTIVE_MEDIA_SCRATCH_DIR to the folder itself")
     if hasattr(os, "getuid"):
-        seen = top.stat()
         if not stat.S_ISDIR(seen.st_mode):
             raise ScratchError(f"{top} is not a folder; set CONSTRUCTIVE_MEDIA_SCRATCH_DIR to one")
         if seen.st_uid != os.getuid():
@@ -241,6 +243,8 @@ class Leftover:
 
 def _found(top: Path, pattern: re.Pattern[str], *, grace: float, now: float, sized: bool) -> Iterator[Leftover]:
     try:
+        if top.is_symlink():   # a root that is a link is not used
+            return
         entries = list(top.iterdir())
     except OSError:
         return

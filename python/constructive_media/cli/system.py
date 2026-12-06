@@ -116,11 +116,20 @@ def run_tidy(arguments: argparse.Namespace) -> None:
         line = f"  {amount(cache['bytes']):>9}  {cache['kind']:<12} {cap:<12} {cache['note']}"
         print(line.rstrip())
         if cache["going"]:
-            print(f"  {'':>9}  {'':<12} {'went' if arguments.yes else 'would go'}: {cache['going']} files, "
+            print(f"  {'':>9}  {'':<12} {'went' if arguments.yes else 'would go'}: {cache['going']} "
+                  f"{'entry' if cache['going'] == 1 else 'entries'}, "
                   f"{amount(cache['going_bytes'])}")
         if cache["held"]:
-            print(f"  {'':>9}  {'':<12} over its cap, but nothing goes: {cache['held']}")
+            print(f"  {'':>9}  {'':<12} still over its cap: {cache['held']}")
     if not told["work"]["caches"]:
+        print("  nothing")
+    room = told["spaces"]
+    cap = f"cap {amount(room['cap'])}" if room["cap"] is not None else "no cap"
+    print(f"spaces             {room['root']}  ({amount(room['bytes'])}, {cap})")
+    for space in room["list"]:
+        why = space["kept_why"] or (("went" if arguments.yes else "would go") if space["going"] else "cache")
+        print(f"  {amount(space['bytes']):>9}  {space['name']:<24} {why}")
+    if not room["list"]:
         print("  nothing")
     if arguments.yes:
         print(f"gave back {amount(told['freed'])}")

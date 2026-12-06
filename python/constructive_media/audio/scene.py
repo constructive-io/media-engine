@@ -782,6 +782,10 @@ class _Walk:
             shutil.copyfile(take.path, file)
         applied = bool(effects) and take.path is not None and status != lines.NEEDS_REVIEW
         flag = f"  needs a listen ({verdict.reason}, heard {verdict.heard[:40]!r})" if status == lines.NEEDS_REVIEW else ""
+        # What a person might listen to in a line that passed. A line that did not pass is listened to anyway.
+        notes = list(take.notes) if take.path is not None and status != lines.NEEDS_REVIEW else []
+        if notes:
+            flag = f"  worth a listen ({', '.join(heard_in(note) for note in notes)})"
         self.said(f"  [{number:03d}] {persona}/{said.voice.emotion} seed {take.seed}, "
                   f"{take.attempts} take{'' if take.attempts == 1 else 's'}, {status}{flag}")
         return {
@@ -793,6 +797,9 @@ class _Walk:
             "piece_effects": list(said.effects) or None, "rings": round(rings, 3),
             "repeat": {"first": round(take.repeat.first_s, 3), "second": round(take.repeat.second_s, 3),
                        "similarity": round(take.repeat.similarity, 3)} if take.repeat else None,
+            # How loud a line stopped in the middle of a sound ended, in dB.
+            "tail_db": take.tail_db,
+            "listen": notes or None,
             # What was heard when it was listened back to, from the start of the line's file.
             "words": list(take.words) if take.path is not None else [],
         }
@@ -801,6 +808,16 @@ class _Walk:
         if engine not in self.spoke:
             self.spoke[engine] = self._synthesizer(engine)
         return self.spoke[engine]
+
+
+def heard_in(note: dict[str, Any]) -> str:
+    """A note on a line (`audio.line.Take.notes`), in a few words."""
+    if note.get("what") == lines.PAUSE:
+        return (f"a pause of {note['seconds']:.2f} seconds at {note['at']:.2f}, "
+                f"after {note['after']!r} and before {note['before']!r}")
+    if note.get("what") == lines.ENDING:
+        return f"it may stop early: {note['end_db']:.0f} dB at its end"
+    return str(note.get("what"))
 
 
 def _place(mixer: mix.Mixer, plays: list[_Play], stops: list[_Stop], bank: dict[str, dict[str, Any]],
