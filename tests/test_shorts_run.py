@@ -912,8 +912,10 @@ class Runs(unittest.TestCase):
         self.url = f"http://127.0.0.1:{self.server.server_port}/v1"
 
     def setUp_faces(self):
-        """No face finder: none is fetched or run here (a short at the recording's own shape needs none)."""
-        patch = mock.patch.dict(os.environ, {"CONSTRUCTIVE_MEDIA_ADAPTER_FACES": "none-here"})
+        """No face finder: none is fetched or run here (a short at the recording's own shape needs none). No
+        transcriber either: a finished cut's checks say what they could not check, and hear nothing."""
+        patch = mock.patch.dict(os.environ, {"CONSTRUCTIVE_MEDIA_ADAPTER_FACES": "none-here",
+                                             "CONSTRUCTIVE_MEDIA_ADAPTER_TRANSCRIPTION": "none-here"})
         patch.start()
         self.addCleanup(patch.stop)
 
@@ -960,6 +962,9 @@ class Runs(unittest.TestCase):
                 made = job["made"]
                 self.assertTrue(Path(made["small"]).is_file() and Path(made["sheet"]).is_file())
                 self.assertFalse(Path(made["small"].replace(".small.mp4", ".mp4")).exists())   # the small copy only
+                # Each cut was looked over when it was made: what was found, and what no model was set for.
+                self.assertIsInstance(made["findings"], list)
+                self.assertTrue(any(line.startswith("faces: no face finder") for line in made["not_checked"]), made)
                 if job["kind"] == "file":
                     self.assertTrue(job["pick"]["numbers"])
                     self.assertIn("# cut", Path(made["conv"]).read_text(encoding="utf-8"))
@@ -976,6 +981,9 @@ class Runs(unittest.TestCase):
             self.assertIn("rated 7", page)
             self.assertIn("broken.conv", page)
             self.assertTrue((out / "index.md").is_file())
+            self.assertIn("<h2>Numbers</h2>", page)                      # the run's numbers, on its page and in its log
+            self.assertRegex(log, r"numbers: \d+ cuts made \(")
+            self.assertIn("numbers: checks: ", log)
 
             # Run again: it goes on from where it was, and a STOP file stops it before it starts anything new.
             (out / "STOP").touch()

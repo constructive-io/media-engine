@@ -1453,6 +1453,9 @@ class Runner:
         result = json.loads(result_file.read_text(encoding="utf-8")) if result_file.is_file() else None
         seconds = round(time.monotonic() - began, 1)
         if result and result.get("status") == "done":
+            from . import checks
+
+            checks.heard_for_run(result, lambda: self.lock(f"{job['id']}'s captions", self.stop), self.log)
             result["score"], result["checks"] = score(job, result)
             size = sum(f.stat().st_size for f in folder.rglob("*") if f.is_file())
             with self.state.lock:
@@ -1560,6 +1563,12 @@ class Runner:
         if self.why_stopped.startswith("a STOP file"):
             (self.plan.folder / "STOP").unlink(missing_ok=True)       # done its work: the next run goes on
         self.log(f"stopped: {self.why_stopped}; {len(done)} cuts made")
+        from . import report
+
+        with self.state.lock:
+            numbers = report.section(list(self.state.jobs.values()), self.state.run, self.plan.folder)[0]
+        for line in numbers[2:-1]:
+            self.log(f"numbers: {line.removeprefix('- ')}")
         return {"folder": str(self.plan.folder), "made": len(done), "why": self.why_stopped,
                 "page": str(self.plan.folder / "index.html")}
 
@@ -1656,6 +1665,9 @@ def one(plan: Plan, ident: str) -> dict[str, Any]:
     try:
         result = {"reel": _one_reel, "conv": _one_conv}.get(job["kind"], _one_short)(plan, job, folder, say)
         result["status"] = "done"
+        from . import checks
+
+        result.update(checks.for_run(plan, job, result, say))      # what a machine can find wrong with it
     except Exception as error:  # noqa: BLE001 - told in result.json; the run goes on
         import traceback
 
@@ -1855,7 +1867,10 @@ def score(job: dict[str, Any], made: dict[str, Any]) -> tuple[int, list[str]]:
         checks.append("picked by counting")
     if 25 <= float(made.get("seconds") or 0) <= 50:
         value += 3
-    return int(max(0, min(100, round(value)))), checks
+    from .checks import penalty
+
+    cost, found = penalty(made.get("findings"))             # what the machine checks found in the finished cut
+    return int(max(0, min(100, round(value - cost)))), checks + found
 
 
 # ------------------------------------------------------------------------------------------------ the page
@@ -1910,8 +1925,11 @@ def write_page(plan: Plan, state: State, spent: float, stopped: str = "") -> Non
         return out
 
     def warnings(j: dict[str, Any]) -> list[str]:
-        return [n.removeprefix("warning: ") for n in j["made"].get("notes", [])
-                if any(found.search(n) for _, _, found in CHECKS) or n.startswith("warning")][:6]
+        from .checks import lines as found_lines
+
+        return (found_lines(j["made"].get("findings"))
+                + [n.removeprefix("warning: ") for n in j["made"].get("notes", [])
+                   if any(found.search(n) for _, _, found in CHECKS) or n.startswith("warning")])[:8]
 
     rows_md, rows_html = [], []
     for rank, j in enumerate(done, start=1):
@@ -1948,6 +1966,9 @@ def write_page(plan: Plan, state: State, spent: float, stopped: str = "") -> Non
     if cameras:
         sound.append(f"warning: {len(cameras)} cuts have lines heard through a camera's own sound in a take with "
                      f"microphones: {', '.join(cameras[:20])}{' and more' if len(cameras) > 20 else ''}")
+    from . import report
+
+    numbers_md, numbers_html = report.section(jobs, state.run, plan.folder)
     sound_md = ["## Sound", "", *[f"- {line}" for line in sound], ""] if sound else []
     sound_html = ("<h2>Sound</h2><ul>" + "".join(f"<li class=note>{html.escape(line)}</li>" for line in sound)
                   + "</ul>") if sound else ""
@@ -1955,7 +1976,8 @@ def write_page(plan: Plan, state: State, spent: float, stopped: str = "") -> Non
         if failed else []
     how = (f"Stop it: `touch {plan.folder / 'STOP'}` (the cuts being made finish first). Go on: run "
            f"`media shorts run {plan.path}` again. Make a cut full size: `media shorts render SCRIPT.conv`.")
-    md = "\n".join([f"# Cuts from {plan.path.name}", "", status, "", how, "", *sound_md, *rows_md, *tail_md, ""])
+    md = "\n".join([f"# Cuts from {plan.path.name}", "", status, "", how, "", *numbers_md, *sound_md, *rows_md,
+                    *tail_md, ""])
     page = f"""<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="refresh" content="120"><title>Cut review</title><style>
 :root{{--bg:#fafafa;--fg:#1a1a1a;--muted:#666;--line:#ddd;--warn:#b54708;--warnbg:#fef0c7}}
@@ -1968,7 +1990,7 @@ img{{max-width:100%;height:auto;max-height:240px;border-radius:4px}}.n{{width:3e
 .note{{color:var(--warn);font-size:12px}}code{{font-size:12px}}a{{color:inherit}}
 @media (max-width:700px){{td{{display:block;border:0}}tr{{display:block;border-top:1px solid var(--line)}}.n{{text-align:left}}}}
 </style></head><body><h1>Cuts from {html.escape(plan.path.name)}</h1><p>{html.escape(status)}</p>
-<p class=meta>{html.escape(how)}</p>{sound_html}<table>{''.join(rows_html)}</table>
+<p class=meta>{html.escape(how)}</p>{numbers_html}{sound_html}<table>{''.join(rows_html)}</table>
 {('<h2>Failed</h2><ul>' + ''.join(f'<li>{j["id"]} ({html.escape(str(j.get("source")))}): {html.escape(str(j.get("error", ""))[:200])}</li>' for j in failed) + '</ul>') if failed else ''}
 </body></html>"""
     for name, text in (("index.md", md), ("index.html", page)):

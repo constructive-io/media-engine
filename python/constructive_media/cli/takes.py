@@ -8,6 +8,8 @@ import shlex
 from pathlib import Path
 from typing import Any
 
+from .. import spaces
+
 
 def _moment(text: str) -> float:
     """Seconds, or a time as a clock shows it: `754.25`, `12:34.2`, `1:02:03`."""
@@ -375,7 +377,7 @@ def run_pull(arguments: argparse.Namespace) -> int:
     from ..takes import pull
 
     take = takes.find(arguments.take)
-    pulled = pull.pull(take, arguments.at, arguments.seconds, into=arguments.to)
+    pulled = pull.pull(take, arguments.at, arguments.seconds, into=arguments.to or spaces.out(pull.folder()))
     print(f"{take.name} at {clock(arguments.at)} for {arguments.seconds:g}s")
     made = [one for one in pulled if one.path is not None]
     for one in pulled:

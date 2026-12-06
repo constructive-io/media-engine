@@ -24,7 +24,8 @@ os.environ["CONSTRUCTIVE_MEDIA_HEARINGS"] = "off"
 
 # Every temporary folder the engine makes goes in a scratch folder of the tests' own (`scratch`), so what a command
 # sweeps on its way in is only ever what the tests left, and the cap and keep settings of the machine are put aside.
-for _name in ("CONSTRUCTIVE_MEDIA_SCRATCH_KEEP", "CONSTRUCTIVE_MEDIA_WORK_CAP_GB"):
+for _name in ("CONSTRUCTIVE_MEDIA_SCRATCH_KEEP", "CONSTRUCTIVE_MEDIA_WORK_CAP_GB", "CONSTRUCTIVE_MEDIA_SPACE",
+              "CONSTRUCTIVE_MEDIA_AGENT"):
     os.environ.pop(_name, None)
 for _name in [name for name in os.environ if name.startswith("CONSTRUCTIVE_MEDIA_WORK_CAP_")]:
     del os.environ[_name]

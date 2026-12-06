@@ -108,7 +108,14 @@ def cuts(folder: str | Path) -> list[dict[str, Any]]:
     except (OSError, ValueError) as error:
         raise ReviewError(f"{jobs_file}: {error}") from None
     done = [j for j in jobs if j.get("status") == "done" and isinstance(j.get("made"), dict)]
-    done.sort(key=lambda j: (-(j["made"].get("score") or 0), j["id"]))
+    from . import checks as checking
+
+    later = checking.kept(where)
+
+    def scored(job: dict[str, Any]) -> Any:
+        return checking.score_of(job, later)
+
+    done.sort(key=lambda j: (-(scored(j) or 0), j["id"]))
     out = []
     for rank, job in enumerate(done, start=1):
         made, pick, vary = job["made"], job.get("pick") or {}, job.get("vary") or {}
@@ -124,8 +131,11 @@ def cuts(folder: str | Path) -> list[dict[str, Any]]:
             rated = job["judge"].get("score")
             reasons.append(f"rated {f'{rated:g}' if isinstance(rated, (int, float)) else '-'}/10: {job['judge']['why']}")
         reasons += [str(w) for w in pick.get("why") or []][:3]
+        findings = checking.findings_of(job, later)[0] or []
+        named = [str(c) for c in made.get("checks") or []]
+        named += [c for c in checking.penalty(findings)[1] if c not in named]      # checked after it was scored
         out.append({
-            "id": job["id"], "rank": rank, "score": made.get("score"), "title": made.get("title") or pick.get("title")
+            "id": job["id"], "rank": rank, "score": scored(job), "title": made.get("title") or pick.get("title")
             or job["id"], "source": job.get("source") or "", "kind": job.get("kind") or "",
             "seconds": made.get("seconds"), "aspect": _aspect(vary, made.get("size")),
             "look": Path(vary["look"]).stem if vary.get("look") else "none",
@@ -133,7 +143,9 @@ def cuts(folder: str | Path) -> list[dict[str, Any]]:
             "where": ", cut to ".join(f"{_clock(a)}-{_clock(b)}" for a, b in spans),
             "file": job.get("music") or "" if job.get("kind") == "reel" else recording,
             "recording": recording or job.get("source") or "",
-            "reasons": reasons, "checks": made.get("checks") or [], "notes": [str(n) for n in made.get("notes") or []][:8],
+            "reasons": reasons, "checks": named + (["held back"] if checking.held(findings) else []),
+            "notes": (checking.lines(findings) + [str(n) for n in made.get("notes") or []])[:10],
+            "findings": findings, "held": checking.held(findings),
             "recipe": {**vary, "picked_by": pick.get("picked_by"), "rated": (job.get("judge") or {}).get("score"),
                        "seed": job.get("seed"), "round": job.get("epoch"), "draw": job.get("n")},
             "small": _found(where, made.get("small"), job["id"]),
@@ -240,7 +252,7 @@ def choose(every: Sequence[dict[str, Any]], judged: set[str], count: int = COUNT
     wanted = {name: round(count * share) for name, share in SHARES}
     wanted["random"] = count - wanted["top"] - wanted["unsure"]
     keys = SPREAD
-    top = _capped(left, wanted["top"], keys)
+    top = _capped([c for c in left if not c.get("held")], wanted["top"], keys)     # held back: never from the top
     used = {c["id"] for c in top}
     middle = statistics.median([c["score"] or 0 for c in every]) if every else 0
     rest = [c for c in left if c["id"] not in used]

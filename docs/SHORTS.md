@@ -996,6 +996,12 @@ What it does:
   take with microphones, 25 for money, 8 each for a framing problem, a zoom
   carried into a new shot, or a sliver, 5 for a cut picked by counting; plus 3 for a length a phone suits
   (25 to 50 s). The page also says how many cuts an hour, how many by the end, and how much is written.
+- **Checked as it is made.** Each finished cut is looked over by machine before anyone sees it (`media shorts
+  check`, below): what is found is kept with the cut (`findings` in `jobs.json`), shown with it on the page,
+  and taken from its score. `[run] checks = "quick"` leaves out the one check that hears the cut (its
+  captions; the cut is heard holding the run's `lock`), and `checks = "off"` makes none.
+- **The numbers.** The page has them under Numbers, and `run.log` when the run stops: `media shorts report`,
+  below.
 - **Changed while it runs.** The plan is read again when its file changes: new weights, variations, sources,
   budget and lock are used from the next cut on (`workers` waits for the next run).
 - **Seeing what it would do.** `media shorts run plan.toml --dry-run --count 20` prints the first cuts it
@@ -1047,6 +1053,60 @@ media shorts review out/ --report           # the numbers, and nothing served (-
 - **Who can reach it.** Only this machine by default. With `--host 0.0.0.0` anyone on the network can watch the
   cuts; an answer is kept only from the page the server gave (it carries a token), and only when the page was
   reached by an address, never by a name another page could point here.
+
+### Checked by machine: `media shorts check`
+
+Faults that need no taste are found by a machine, so a person's minutes go to taste. `media shorts run` checks
+each cut as it makes it; the command checks one cut, or the cuts of a run made before:
+
+```sh
+media shorts check short-01.conv                 # the short beside it (short-01.mp4, or its small copy)
+media shorts check short-01.conv short-01.mp4    # or the video named
+media shorts check out/                          # every cut of a run not checked yet
+media shorts check out/ --no-model               # only what needs no model
+media shorts check out/ --again --workers 4      # all of them again, four at a time
+```
+
+A finding is a check, a time in the cut and a reason, one a line. A check that needs a model none is set for is
+not made, and a line says so; the rest still are.
+
+| Check | A finding when | It costs |
+|---|---|---|
+| mid-word | the cut starts, ends or jumps at least 0.08 s inside a word (one heard as no longer than a second) of the recording the line is heard through (the words kept beside it as `RECORDING.words.json`, or a take's), **and** the cut's own sound is at speech level right there (within 12 dB of the level its louder quarter reaches, over 0.06 s). Word times alone are a tenth of a second out as often as not, and a cut that starts on a word starts loud, so both must say it. Not checked without the words. | 5 |
+| face cut off | a frame is looked at in the middle of each line (eight at most) by the face finder (the `faces` slot): a face at least a tenth of the frame's height whose box reaches the frame's edge. | 8 |
+| no face | one of those frames shows no face, in a cut that shows one in at least half of them: the frame has lost who it followed. A slide or a cutaway shown on purpose is flagged too. | 8 |
+| captions | the cut is heard (the `transcription` slot; kept, so a cut is heard once) and under six in ten of the words its captions show were heard: the captions are wrong, or the sound is too poor to hear the words in. Under four in ten, the cut is held back. Fewer than eight words shown are not compared. | 15 |
+| silent | the cut has no sound, or none is heard in it (held back); or there is none for three seconds. | 40 |
+| loudness | it is more than 3 LU from the loudness its script asks for (`[output loud:]`). | 5 |
+| dark | its frames are nearly all black for 0.15 s or more (ffmpeg's `blackdetect`): a body filling the frame, a camera covered. A slide designed dark is flagged too. | 5 |
+
+- **What it is not.** What the engine already warns of when it makes a cut (money, words off the record, a
+  camera's own sound, a carried zoom) is not looked for again; those stay the render's notes, and the score
+  counts them as before. A cut with no lines (a reel) is checked for its sound and picture only.
+- **Where the findings go.** A run keeps them with each cut in `jobs.json`. Checked afterwards, they are added
+  to `checks.jsonl` in the run's folder (`--findings FILE` for another place), a line a cut, the last line for
+  a cut being the one that counts; the run's own files are only read. `media shorts review` shows a cut's
+  findings with it, ranks by the score less what they cost, and never draws a cut held back into the top of a
+  review (it is still drawn at random, so a check that is wrong is seen to be).
+- **How good each check is** is a number, not a claim: `media shorts report` sets the findings against the
+  answers given in a review.
+
+### The numbers: `media shorts report`
+
+```sh
+media shorts report out/           # a few lines
+media shorts report out/ --json    # all of it
+```
+
+What a run made (by kind, and how many an hour); what it did not make, by reason (the reasons in `jobs.json`
+with the times, titles and names taken out, so alike reasons count together); how many cuts have each kind of
+finding, how many are held back, and which checks were not made and why; how the scores spread (lowest,
+quartiles, highest, how many at 70 and 80 or more). Once a review has answers: the keep and kill rates, of all
+and of the top 30 by score; for each kind of finding, how many of the cuts judged that had it were not kept,
+beside those without it (a check a person keeps what it flagged is wrong); and for the reasons a person gave
+that a check looks for (cut mid-word, face cut off, captions wrong, audio bad), how many of those cuts the
+check had flagged and how many it missed. The same lines are on a run's page and in its `run.log` when it
+stops. Nothing is written.
 
 ## Better, and slower
 

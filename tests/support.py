@@ -291,8 +291,9 @@ class Speaker:
 
     `wrong` is asked about every reading, with the words and the seed, and
     says what goes wrong with it: nothing, or "stutter" (a moment comes
-    twice), "cut" (it stops mid-sound), "empty" (a file with nothing in it),
-    or an exception to raise.
+    twice), "cut" (it stops mid-sound), "trails" (it ends quietly, but not
+    gone), "pause" (it goes quiet for 0.3 seconds, 0.45 seconds in), "empty"
+    (a file with nothing in it), or an exception to raise.
     """
 
     name, model = "stand-in", "made-up-voice"
@@ -325,6 +326,13 @@ class Speaker:
         if wrong == "cut":
             # The last sound is still at its loudest when the file ends.
             sound = np.concatenate([sound, voiced(0.2, rate)])
+        if wrong == "trails":
+            # The last twentieth of a second is at -40 dB: under speech, and well over a line that ended.
+            last = voiced(0.05, rate)
+            last *= 0.01 / float(np.sqrt(np.square(last).mean()))
+            sound = np.concatenate([sound, voiced(0.15, rate), last])
+        if wrong == "pause":
+            sound[int(0.45 * rate):int(0.75 * rate)] *= 0.001
         if wrong == "stutter":
             # 180 thousandths of a second come twice, 60 apart.
             a, b, c = rate, rate + int(0.18 * rate), rate + int(0.24 * rate)

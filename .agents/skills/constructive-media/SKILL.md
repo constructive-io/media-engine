@@ -1,6 +1,6 @@
 ---
 name: constructive-media
-description: Constructive Media — one engine for video, images, audio and voice, driven by the `media` command line with its state in PostgreSQL. Use when asked to "render a .conv", "turn a script into audio", "make a voiced scene", "say this script", "say this in a voice", "give a persona a voice", "clone a voice", "audition a voice", "blend two voices", "mix voices", "make a new voice from two", "make a quick voice", "a fast voice for talking", "mimic a voice", "use Kokoro", "say this recording in another voice", "revoice a recording", "ADR", "replace the dialogue in a video", "fix bad audio in a video", "clean voices for each person in a video", "make stems for each speaker", "convert a voice", "talk in a cloned voice", "take a voice out of a song", "separate a voice from music", "remove the music from under a voice", "remove filler words", "cut the ums out of a recording", "add captions", "burn in subtitles", "caption a video", "TikTok-style captions", "word-by-word captions", "clean up a talk", "turn a recording into a script", "write a recording as a .conv", "who is speaking in this recording", "recognise a voice", "evaluate a speech model", "compare transcription models", "say numbers and acronyms properly", "preview how a line will be said", "make a narrated deck", "film a deck", "turn a script into a video", "make a walkthrough video", "narrate a document", "add a voice library", "set up the media engine", "ingest footage", "transcribe recordings", "find the best takes", "make a cut", "render a cut", "generate an image", "generate a video", "make a picture from a prompt", "lip sync a video", "make a face say a recording", "make a picture talk", "use LatentSync", "find the best moments in a video", "find highlights", "what is worth clipping", "make TikTok clips from a talk", "find the hook", "make a music visualizer", "visualize a song", "a 3D scene that moves with the music", "make visuals for a podcast", "use Vim3D", "render a scene", "render a 3D scene", "render with Blender", "use Cycles", "use EEVEE", "render frames", "preview a 3D scene", "render a glTF", "render USD", "export a Vim3D scene to Blender", "split a render across machines", "make a vertical video", "reframe to 9:16", "crop a video for TikTok", "follow the speaker", "make a video tall", "write a 3D scene from a prompt", "make shorts", "cut a TikTok", "edit a short", "zoom in on a line", "add a push-in", "pan across", "add a dissolve", "add a J-cut", "change who the frame follows", "re-render a short", "make Reels from a video", "make a vibes reel", "cut footage to music", "find the good shots in my footage", "which shots are good", "make a b-roll reel", "cut on the beat", "find the best moments in a video", "cut clips from a podcast", "vertical video", "make a scene from a description", "generate a Vim3D scene", "talk to a model", "have a voice conversation", "measure the voice latency", "tag faces in photos", "recognize family members in photos", "organize old photos", "date old photos", "rename photos by date", "sort my photos", "find duplicate photos", "remove duplicate photos", "open the photos page", "OCR a page", "OCR a PDF", "transcribe a scanned document", "read a scanned page", "read the words on a slide", "serve an OCR model", or to choose a model, an adapter or a plugin for the engine.
+description: Constructive Media — one engine for video, images, audio and voice, driven by the `media` command line with its state in PostgreSQL. Use when asked to "render a .conv", "turn a script into audio", "make a voiced scene", "say this script", "say this in a voice", "give a persona a voice", "clone a voice", "audition a voice", "blend two voices", "mix voices", "make a new voice from two", "make a quick voice", "a fast voice for talking", "mimic a voice", "use Kokoro", "say this recording in another voice", "revoice a recording", "ADR", "replace the dialogue in a video", "fix bad audio in a video", "clean voices for each person in a video", "make stems for each speaker", "convert a voice", "talk in a cloned voice", "take a voice out of a song", "separate a voice from music", "remove the music from under a voice", "remove filler words", "cut the ums out of a recording", "add captions", "burn in subtitles", "caption a video", "TikTok-style captions", "word-by-word captions", "clean up a talk", "turn a recording into a script", "write a recording as a .conv", "who is speaking in this recording", "recognise a voice", "evaluate a speech model", "compare transcription models", "say numbers and acronyms properly", "preview how a line will be said", "make a narrated deck", "film a deck", "turn a script into a video", "make a walkthrough video", "narrate a document", "add a voice library", "set up the media engine", "ingest footage", "transcribe recordings", "find the best takes", "make a cut", "render a cut", "generate an image", "generate a video", "make a picture from a prompt", "lip sync a video", "make a face say a recording", "make a picture talk", "use LatentSync", "find the best moments in a video", "find highlights", "what is worth clipping", "make TikTok clips from a talk", "find the hook", "make a music visualizer", "visualize a song", "a 3D scene that moves with the music", "make visuals for a podcast", "use Vim3D", "render a scene", "render a 3D scene", "render with Blender", "use Cycles", "use EEVEE", "render frames", "preview a 3D scene", "render a glTF", "render USD", "export a Vim3D scene to Blender", "split a render across machines", "make a vertical video", "reframe to 9:16", "crop a video for TikTok", "follow the speaker", "make a video tall", "write a 3D scene from a prompt", "make shorts", "cut a TikTok", "edit a short", "zoom in on a line", "add a push-in", "pan across", "add a dissolve", "add a J-cut", "change who the frame follows", "re-render a short", "make Reels from a video", "make a vibes reel", "cut footage to music", "find the good shots in my footage", "which shots are good", "make a b-roll reel", "cut on the beat", "find the best moments in a video", "cut clips from a podcast", "vertical video", "make a scene from a description", "generate a Vim3D scene", "talk to a model", "have a voice conversation", "measure the voice latency", "tag faces in photos", "recognize family members in photos", "organize old photos", "date old photos", "rename photos by date", "sort my photos", "find duplicate photos", "remove duplicate photos", "open the photos page", "OCR a page", "OCR a PDF", "transcribe a scanned document", "read a scanned page", "read the words on a slide", "serve an OCR model", "where should I put these files", "make a workspace", "what is being worked on", "free disk space", or to choose a model, an adapter or a plugin for the engine.
 compatibility: Python 3.11+, PostgreSQL 17+ with pgvector, pgpm, ffmpeg, whisper.cpp; Chrome or Chromium for video of a page
 metadata:
   author: constructive-io
@@ -72,6 +72,28 @@ name: there is no command that belongs to one voice.
 because the engine's parser is held to the format's own conformance files, kept
 in [`tests/fixtures/conversation-format`](../../../tests/fixtures/conversation-format).
 A script that `conv check` passes is a script `media conv` passes.
+
+## Where work goes
+
+Put engine work in a space, not a folder of your own. Before a piece of work
+that makes files (a cut, shorts, an audition, a render to look at):
+
+```sh
+cd "$(media space harbour-shorts --note "what this is for")"
+export CONSTRUCTIVE_MEDIA_SPACE=harbour-shorts
+```
+
+`media space NAME` makes or reuses `spaces/YYYY-MM-DD_NAME/` in the work folder
+and prints its path. With `CONSTRUCTIVE_MEDIA_SPACE` set, `media render`, `export`,
+`pull`, `audition`, `ab` and `eval` given no `--out` write there (`media generate`
+still writes to the work folder's `generated`), and a command run in a space notes
+what it wrote in `space.json`. `media spaces` shows what is being worked on. A space
+is cache: copy a final out of it, and `media space NAME --keep` one that must
+stay. Review verdicts, and any file the engine did not write as it is (a `.conv`
+you edited, a file you put there), keep their space on their own. A
+folder that already exists is taken in where it is with
+`media space --adopt PATH NAME`, never moved. Where everything else goes:
+[docs/STORAGE.md](../../../docs/STORAGE.md).
 
 ## Set up, once
 
@@ -168,7 +190,9 @@ The words file is timed by the listening each line already had, so a render or
 its film is never put through Whisper again to be captioned or cut into shorts.
 
 Each line is said, listened back to with Whisper, compared with its words, and
-said again with another seed until a take passes. The first render downloads
+said again with another seed until a take passes. A take that stutters, or
+that stops in the middle of its last word, does not pass; a line of one word
+is not judged by its ending, so listen to those yourself. The first render downloads
 the Whisper model (about 1.6 GB) into `~/.constructive-media/models`.
 
 **6. Change one thing.** Edit the script, then say again only what changed.
@@ -967,6 +991,9 @@ media shorts sentences take:panel-01 --from 180 --to 340   # the numbered senten
 media shorts run plan.toml                            # many cuts, unattended, until its budget is spent
 media shorts review out/                              # go through a run's cuts: k keep, m maybe, x kill
 media shorts review out/ --report                     # the keep rate of the top, by source, aspect, look
+media shorts check short-01.conv                      # a finished cut looked over by machine: findings, with when and why
+media shorts check out/                               # a run's cuts not checked yet
+media shorts report out/                              # a run's numbers: made, not made and why, findings, scores
 ```
 
 - **Edited by a local model, when one is set:** with the text slot set
@@ -1079,6 +1106,21 @@ media shorts review out/ --report                     # the keep rate of the top
   spans and variations. `--report` prints the keep rate of the top 30, by sample,
   source, aspect and look, the reasons, and whether the higher score won pairs.
   Hand the person the review; never answer for them.
+- **Checked by machine (`media shorts check CUT.conv|FOLDER`):** faults that need
+  no taste, each a finding with a time and a reason: a cut point inside a word
+  (the recording's words and the cut's sound must both say so), a face at the
+  frame's edge or no face where the cut shows faces (the `faces` slot), captions
+  that are not what is heard (the `transcription` slot), no sound, loudness off
+  by more than 3 LU, dark frames. A check whose model is not set is not made and
+  says so; `--no-model` skips them. A run checks each cut as it makes it
+  (`[run] checks = "quick"` or `"off"` for less), keeps the findings with it,
+  takes them from its score, and a cut held back never tops a review. A folder's
+  findings go to its `checks.jsonl` (`--findings FILE`). A finding is a reason to
+  look, not a verdict: say what was found and let the person judge.
+- **A run's numbers (`media shorts report FOLDER`):** cuts made and an hour, what
+  was not made by reason, findings by kind, the spread of scores, and once a
+  review has answers, the keep and kill rates and how often each check's flagged
+  cuts were not kept, and which faults a person named that the checks missed.
 - **Read `index.md`** in the folder: each short's title, times and why it was
   picked. Watch a short before calling it good: counting finds lively stretches,
   not always the best ones.
@@ -1383,11 +1425,22 @@ The same templates work with `pgpm init --repo`. More in
 3 lines, 9.2 seconds: out/scene.flac
 left out, having no file: THUNDER
 1 need a listen: 3
+1 passed, worth a listen for an ending or a pause: 2
 ```
 
 - **No `need a listen`.** A line named there had no take that passed. In
   `out/scene.manifest.json` that is `needs_review` above 0, and the line's
   `status` is `needs_review`. Say it again with `--only 3`, or reword it.
+- **Hear what is `worth a listen`.** A line named there passed and has a
+  `listen` in the manifest: an `ending` that is quiet but not gone (`end_db` from -45 to -36),
+  which may be a last word cut short, or a `pause` of `seconds` between the
+  words `after` and `before` where the script has nothing to pause for. The
+  engine never says a line again for these, and the words a pause is put
+  between can be one out. Play `out/scene.lines/line_002.wav`. If the ending
+  is clipped, give the line another seed (`ADA[seed:31]: ...`) and say it again
+  with `--only 2`; if the pause is heard, join the words it splits with a
+  hyphen or reword them. Tell the person which lines were noted and which you
+  listened to.
 - **No `left out`.** A sound named there was not in the mix, for want of a
   file: `sound.left_out` in the manifest. Give it a `file:`, or point
   `--sounds` at the folder it is in.
@@ -1453,6 +1506,8 @@ Two things this renderer asks of a script:
 | `` `GRACE` speaks as `grace`, and `grace` has no voice `` | `media voice grace <the server's name for a voice> --new` |
 | the speech server refuses the request | It may not take a `seed`. `export CONSTRUCTIVE_MEDIA_EXTRA_SPEECH='{"seed": null}'` |
 | a line is marked `needs_review` | No take of it passed. Listen to `out/scene.lines/`, reword the line, or raise `--attempts` |
+| a line's `reason` is `cut_off` | No take passed, and the one kept stopped in the middle of its last word (`tail_db` is how loud it ended). Give the line a seed of its own, or end it on another word |
+| a line's `listen` in the manifest is a list and not `null` | It passed. Listen to it: an `ending` may be a word cut short, a `pause` a hesitation where nothing is written. Nothing is said again unless you ask |
 | `this command needs the '...' package` | Install the extra it names: `pip install ".[all]"` |
 | `no Chrome or Chromium was found` | Install one, or export `CONSTRUCTIVE_MEDIA_MODEL_BROWSER` as the program. In a container, `CONSTRUCTIVE_MEDIA_EXTRA_BROWSER='{"flags": ["--no-sandbox"]}'` |
 | `this is not a library yet` | `media library check` listed what is missing above that line. A voice with no `consent` is the usual one |
@@ -1484,7 +1539,9 @@ Environment variables, all starting `CONSTRUCTIVE_MEDIA_`:
 | `MODEL_<SLOT>`, `URL_<SLOT>`, `KEY_<SLOT>`, `EXTRA_<SLOT>` | The model, server, key and extra request fields for a slot |
 | `SCRATCH_DIR` | Where temporary folders are made: `constructive-media` in the system's temporary folder unless you say. Put it on a bigger disk for long renders; its path has no spaces or quotes |
 | `SCRATCH_KEEP` | `on` leaves every temporary folder in place to look into, until `media tidy --yes` |
-| `WORK_CAP_GB`, `WORK_CAP_<KIND>_GB` | How big `proxies` and `frames` in the work folder may grow, `20` unless you say; `off` for no cap |
+| `WORK_CAP_GB`, `WORK_CAP_<KIND>_GB` | How big `proxies`, `frames` and `spaces` in the work folder may grow, `20` unless you say; `off` for no cap |
+| `SPACE` | The space (`media space NAME`) that `render`, `export`, `pull`, `audition`, `ab` and `eval` given no `--out` write into: a name or its folder |
+| `AGENT` | Who is running the engine, written into the spaces it makes (`AI_AGENT` is read too) |
 
 Never print or commit a key. Say where it is kept, not what it is.
 
