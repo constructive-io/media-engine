@@ -30,9 +30,11 @@ it:
 **A camera's own sound** hears the room. A take with no microphone at all is heard through it as it always was. In
 a take that has microphones, a line is heard through a camera only when none of them was recording then, and its
 notes say so with a warning (`warning: line N: heard through the camera's own sound`), which a run takes off the
-cut's score. When a microphone that could have been heard is not to be had (kept only in the cloud and not
-fetched, or not yet placed by `media sync`), the line is refused instead (`ShootError`), unless the take was loaded
-with `camera_sound="allow"`. A line that names a camera's `sound:` itself is heard through it, with the same warning
+cut's score. A microphone kept only in the cloud is heard from the sound copy the engine kept of it when it was
+heard (`transcription.hearings`), when that copy is of the file as it is and all of it: nothing is brought down. When
+a microphone that could have been heard is not to be had (kept only in the cloud with no such copy and not fetched,
+or not yet placed by `media sync`), the line is refused instead (`ShootError`), unless the take was loaded with
+`camera_sound="allow"`. A line that names a camera's `sound:` itself is heard through it, with the same warning
 when a microphone was recording then.
 
 `[sound mix]` hears each line through the take's microphones mixed to follow whoever speaks (`takes.mix`), as
@@ -97,8 +99,9 @@ class Recording:
     names: tuple[str, ...] = ()
     #: Its asset in the engine's database, when it has one.
     key: Any = None
-    #: Whether its file is here to read. One kept only in the cloud (`cloud.in_cloud`), in a take loaded without
-    #: fetching, keeps its words but is never read: no camera or microphone chosen for a line is one.
+    #: Whether its file is here to read. One kept only in the cloud (`cloud.in_cloud`) with no sound copy to stand
+    #: in (`placed`), in a take loaded without fetching, keeps its words but is never read: no camera or microphone
+    #: chosen for a line is one.
     here: bool = True
 
     @property
@@ -230,13 +233,12 @@ class Shoot:
     @classmethod
     def load(cls, name: str, *, fetch: bool = True, camera_sound: str = "refuse") -> Shoot:
         """The take called `name`, from the engine's database: its placed recordings, who wore which, and each
-        one's words from its transcript. Without `fetch`, a recording whose file is kept only in the cloud
-        (`cloud.in_cloud`) is marked as not here: its words are used, its file is never read. `camera_sound` is
-        as `Shoot` takes it."""
+        one's words from its transcript. A microphone whose file is kept only in the cloud (`cloud.in_cloud`) is heard
+        from its sound copy when it has a whole one (`placed`); without one and without `fetch`, it is marked as not
+        here: its words are used, its file is never read. `camera_sound` is as `Shoot` takes it."""
         if camera_sound not in CAMERA_SOUND:
             raise ShootError(f"camera_sound is {' or '.join(CAMERA_SOUND)}, not {camera_sound!r}")
         from .. import db, takes
-        from ..cloud import in_cloud
 
         try:
             take = takes.find(name)
@@ -244,32 +246,53 @@ class Shoot:
             raise ShootError(str(error)) from None
         cur = db.cursor()
         cur.execute(
-            """SELECT a.id, a.path, a.proxy_path, p.name, p.slug
+            """SELECT a.id, a.path, a.proxy_path, a.content_hash, p.name, p.slug
                  FROM media.take_assets ta JOIN media.assets a ON a.id = ta.asset_id
                  LEFT JOIN media.personas p ON p.id = ta.persona_id
                 WHERE ta.take_id = %s""",
             (take.id,),
         )
-        found = {str(asset_id): (path, proxy, (person, slug) if person else ())
-                 for asset_id, path, proxy, person, slug in cur.fetchall()}
+        found = {str(asset_id): (path, proxy, content, (person, slug) if person else ())
+                 for asset_id, path, proxy, content, person, slug in cur.fetchall()}
         recordings, unplaced, unplaced_microphones = [], [], []
         for member in takes.members(take.id):
-            path, proxy, wearer = found.get(str(member.asset_id), (member.source, None, ()))
+            path, proxy, content, wearer = found.get(str(member.asset_id), (member.source, None, None, ()))
             if not member.placed:
                 unplaced.append(member.label)
                 if member.has_audio and (member.role in MICROPHONES or any(wearer)):
                     unplaced_microphones.append(member.label)
                 continue
-            # The original makes the sharper picture; its proxy stands in where the original is not here.
-            file = Path(path) if path and Path(path).is_file() else Path(proxy or member.source)
-            recordings.append(Recording(
-                label=member.label, file=file, offset=float(member.offset_s),
-                seconds=float(member.duration_s) if member.duration_s is not None else None,
-                picture=member.medium == "video", sound=bool(member.has_audio), role=member.role,
-                primary=bool(member.is_primary), wearer=tuple(w for w in wearer if w), names=(path,) if path else (),
-                key=member.asset_id, here=fetch or not in_cloud(file)))
+            recordings.append(placed(member, path, proxy, content, tuple(w for w in wearer if w), fetch=fetch))
         return cls(take.name, recordings, words=_transcript, unplaced=tuple(unplaced),
                    unplaced_microphones=tuple(unplaced_microphones), camera_sound=camera_sound)
+
+
+def placed(member: Any, path: str | None, proxy: str | None, content: str | None, wearer: tuple[str, ...] = (), *,
+           fetch: bool = True, copy: Callable[..., Path | None] | None = None) -> Recording:
+    """A placed member of a take (`takes.members`) as a recording to cut from: `path`, `proxy` and `content` are its
+    asset's file, proxy and content hash. The original makes the sharper picture; its proxy stands in where the
+    original is not here. A recording with no picture whose file is kept only in the cloud is heard from its sound
+    copy when one was kept of that very file and is all of it (`hearings.standing_in`; `copy` stands in for it in
+    tests): read from this disk, never brought down, at the same offset. Without one, and without `fetch`, it is
+    marked as not here."""
+    from ..cloud import in_cloud
+
+    file = Path(path) if path and Path(path).is_file() else Path(proxy or member.source)
+    seconds = float(member.duration_s) if member.duration_s is not None else None
+    picture = member.medium == "video"
+    here = True
+    if in_cloud(file):
+        if copy is None:
+            from ..transcription.hearings import standing_in as copy
+        kept = None if picture or not member.has_audio else copy(file, content, seconds)
+        if kept is not None:
+            file = kept
+        else:
+            here = fetch
+    return Recording(
+        label=member.label, file=file, offset=float(member.offset_s), seconds=seconds, picture=picture,
+        sound=bool(member.has_audio), role=member.role, primary=bool(member.is_primary), wearer=wearer,
+        names=(path,) if path else (), key=member.asset_id, here=here)
 
 
 def _transcript(recording: Recording) -> list[dict[str, Any]] | None:
