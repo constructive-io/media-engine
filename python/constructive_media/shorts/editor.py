@@ -73,6 +73,8 @@ OPEN_BY, OPEN_AT_LEAST = 1.5, 1.5
 SCREEN_MOST = 40
 #: The most letters of what is on screen an editor is shown beside a sentence.
 SCREEN_LETTERS = 120
+#: A pause between two sentences longer than this, in seconds, ends a run of them (`cuttable`).
+BREAK = 3.0
 #: Why an ask came to nothing, in a few words, as `how["reasons"]` holds them and a run counts them (`run.not_made`).
 TOO_LITTLE = "too little left to ask about"
 NO_OPENING = "no sentence left to open on"
@@ -197,16 +199,36 @@ def parts(shown: Sequence[dict[str, Any]], budget: int = BUDGET, overlap: float 
     return out
 
 
+def cuttable(shown: Sequence[dict[str, Any]]) -> float:
+    """The most seconds a short of these sentences could run: its SPANS longest runs of them, each from its first
+    word to its last, the pauses inside it counted as a short counts them (`made`). A run ends where the next
+    sentence starts more than BREAK after the last ended: what lay between was cut already, or nothing was said."""
+    runs: list[float] = []
+    start = end = None
+    for s in sorted(shown, key=lambda s: s["start"]):
+        if end is not None and s["start"] - end <= BREAK:
+            end = max(end, s["end"])
+            continue
+        if end is not None:
+            runs.append(end - start)
+        start, end = s["start"], s["end"]
+    if end is not None:
+        runs.append(end - start)
+    return sum(sorted(runs, reverse=True)[:SPANS])
+
+
 def unaskable(shown: Sequence[dict[str, Any]], shortest: float, longest: float) -> tuple[str, str]:
-    """Why no short can be cut from these numbered sentences, so nobody is asked about them, as a reason (TOO_LITTLE,
-    NO_OPENING, TOO_LONG) and a line saying it; two empty strings when one may be. A short is not used when it runs
-    under SHORT_BY of `shortest`, opens on a sentence that may not open one, or runs past `longest` by a quarter
-    (`made`): sentences that add up to less, hold no opening, or open only on one longer than that, make none."""
+    """Why a model would find no short in these numbered sentences, so it is not asked about them, as a reason
+    (TOO_LITTLE, NO_OPENING, TOO_LONG) and a line saying it; two empty strings when it may. A short it chooses is
+    not used when it runs under SHORT_BY of `shortest`, opens on a sentence that may not open one, or runs past
+    `longest` by a quarter (`made`): sentences whose longest runs add up to less (`cuttable`), that hold no opening,
+    or open only on one longer than that, make none. Counting opens on more than a model may (`shorts.opens`), so
+    it may still find one."""
     least = shortest * SHORT_BY
-    seconds = sum(s["end"] - s["start"] for s in shown)
+    seconds = cuttable(shown)
     if seconds < least:
-        return TOO_LITTLE, (f"{seconds:.1f} s of sentences in {len(shown)}, under the {least:.1f} s the shortest "
-                            "short runs")
+        return TOO_LITTLE, (f"{seconds:.1f} s to cut from in {len(shown)} sentence{'s' if len(shown) != 1 else ''}, "
+                            f"under the {least:.1f} s the shortest short runs")
     openers = [s for s in shown if s["opens"]]
     if not openers:
         return NO_OPENING, f"none of its {len(shown)} sentences is one to open on"
@@ -232,8 +254,8 @@ def _number(value: Any) -> int | None:
 def _span(value: Any) -> tuple[int, int] | None:
     """A span as an editor writes it: `[3, 7]`, `{"from": 3, "to": 7}`, `"3-7"` or a single number."""
     if isinstance(value, dict):
-        first = next((value[k] for k in ("from", "first", "start") if k in value), None)
-        value = [first, next((value[k] for k in ("to", "last", "end") if k in value), first)]
+        first = next((value[k] for k in ("from", "first") if k in value), None)
+        value = [first, next((value[k] for k in ("to", "last") if k in value), first)]
     if isinstance(value, str) and re.fullmatch(r"\s*\d+\s*[-–]\s*\d+\s*", value):
         value = re.split(r"[-–]", value)
     if isinstance(value, (list, tuple)) and len(value) in (1, 2):
@@ -271,7 +293,8 @@ def _spans_written(proposed: dict[str, Any]) -> list[Any]:
     """A proposed short's spans as a list of them, however it wrote them: a list of spans; one span alone, as a
     pair of numbers (`[3, 7]`), as `"3-7"` or as `{"from": 3, "to": 7}`; `first` and `last` on the short; or its
     sentences one by one (`[3, 4, 5, 9, 10]` is 3 to 5, then 9 to 10)."""
-    said = next((proposed[k] for k in _SPANS if k in proposed), None)
+    named = next((k for k in _SPANS if k in proposed), None)
+    said = proposed[named] if named else None
     if said is None and ("first" in proposed or "from" in proposed):
         said = proposed
     if isinstance(said, (dict, str, int)) and not isinstance(said, bool):
@@ -279,8 +302,9 @@ def _spans_written(proposed: dict[str, Any]) -> list[Any]:
     if not isinstance(said, list):
         return []
     if said and all(isinstance(n, int) and not isinstance(n, bool) for n in said):
-        # Two bare numbers are one span's first and last, not two spans of a sentence each.
-        if len(said) == 2 and said[0] < said[1]:
+        # Two bare numbers are one span's first and last, not two spans of a sentence each; under `sentences`
+        # they are two sentences.
+        if len(said) == 2 and said[0] < said[1] and named != "sentences":
             return [said]
         # More of them are the sentences themselves: each run of numbers that follow one another is a span.
         runs: list[list[int]] = []
@@ -301,11 +325,9 @@ def _shorts(reply: str | None) -> list[dict[str, Any]]:
     listed_ = next((found[k] for k in _LISTS if isinstance(found.get(k), (list, dict))), None)
     if isinstance(listed_, dict):
         listed_ = [listed_]
-    if listed_ is None and any(k in found for k in _SPANS):
-        listed_ = [found]
     if listed_ is None:
         # No object that holds them: every object in the reply that reads as a short, one inside another not
-        # counted twice (a list written bare, or an answer that ends before its closing brackets).
+        # counted twice (one short or a list written bare, or an answer that ends before its closing brackets).
         reply = reply or ""
         decoder = json.JSONDecoder()
         listed_, at = [], reply.find("{")

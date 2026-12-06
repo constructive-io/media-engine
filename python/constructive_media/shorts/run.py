@@ -375,8 +375,9 @@ def window(rng: random.Random, ranges: Sequence[tuple[float, float]], length: fl
     drawn less often: a start every 15 s is weighed by how little of what follows it is taken.
 
     With `free`, what is left of the source (`left`), a start is weighed by how much of what is left lies in its
-    stretch, and one with less than `least` seconds left, or nothing left that a cut may open on, is never drawn:
-    None when there is no stretch to cut from, so the editor is not asked about what is cut already."""
+    stretch, and one a cut of `least` seconds cannot be made from (`editor.cuttable`: its three longest runs of what
+    is left add up to less), or with nothing left that a cut may open on, is never drawn: None when there is no
+    stretch to cut from, so the editor is not asked about what is cut already."""
     starts = []
     for a, b in ranges:
         last = max(a, b - length)
@@ -384,17 +385,20 @@ def window(rng: random.Random, ranges: Sequence[tuple[float, float]], length: fl
     if not starts:
         return ranges[0]
     if free is not None:
+        from .editor import cuttable
+
         begins = [f[0] for f in free]
         weights = []
         for a, b in starts:
-            seconds = counted = 0.0
-            opening = False
-            for x, y, worth, opens in free[bisect_left(begins, a - 0.01):]:
-                if x > b:
+            inside = []
+            for found in free[bisect_left(begins, a - 0.01):]:
+                if found[0] > b:
                     break
-                if y <= b + 0.01:
-                    seconds, counted, opening = seconds + y - x, counted + worth, opening or opens
-            weights.append(counted if seconds >= least and opening and counted > 0 else 0.0)
+                if found[1] <= b + 0.01:
+                    inside.append(found)
+            counted = sum(worth for _, _, worth, _ in inside)
+            enough = cuttable([{"start": x, "end": y} for x, y, _, _ in inside]) >= least
+            weights.append(counted if enough and counted > 0 and any(opens for *_, opens in inside) else 0.0)
         return rng.choices(starts, weights=weights)[0] if any(weights) else None
     weights = []
     for a, b in starts:
@@ -560,14 +564,16 @@ class Said:
     def shown(self, taken: Sequence[tuple[float, float]] = ()) -> list[dict[str, Any]]:
         """Its sentences as an editor would be shown them now (`editor.numbered`), with what earlier cuts used
         taken out as it is before an ask (`untaken`): none said off the record, each with whether a cut may open on
-        it. For drawing the stretches to read where enough is left; read again only when more is taken."""
+        it, by counting's measure (`shorts.opens`), which lets through all a model may open on and more. For
+        drawing the stretches to read where enough is left; read again only when more is taken."""
         key = tuple((float(a), float(b)) for a, b in taken)
         if self._shown[0] != key:
-            from . import sentences
+            from . import opens, sentences
             from .editor import numbered
 
             lines, heard = self.untaken(self.lines, self.heard, taken)
-            self._shown = (key, numbered(sentences(lines, heard), self.secret) if lines else [])
+            found = sentences(lines, heard) if lines else []
+            self._shown = (key, [{**s, "opens": opens(found, s["at"])} for s in numbered(found, self.secret)])
         return self._shown[1]
 
     def within(self, start: float, end: float) -> tuple[list[dict[str, Any]], Any]:
@@ -867,8 +873,9 @@ class Runner:
         if isinstance(entry, Reel):
             # Music this reel has not been cut to yet, at this shape and length, when there is some.
             made = {(j.get("music"), j["vary"]["aspect"], round(j["vary"]["longest"] / 5))
-                    for j in self.state.jobs.values() if j.get("kind") == "reel" and j.get("source") == entry.name
-                    and j.get("epoch") == epoch and j["status"] not in ("duplicate", "skipped")}
+                    for j in list(self.state.jobs.values()) if j.get("kind") == "reel"
+                    and j.get("source") == entry.name and j.get("epoch") == epoch
+                    and j["status"] not in ("duplicate", "skipped")}
             fresh = [m for m in entry.music if (str(m), vary["aspect"], round(vary["longest"] / 5)) not in made]
             job.update(kind="reel", music=str(rng.choice(fresh or entry.music)))
             return job
@@ -950,21 +957,34 @@ class Runner:
         if not lines:
             return {**job, "status": "duplicate", "why": "everything in its stretch is used already",
                     "reason": CUT_ALREADY}
-        # Nobody is asked, and the lock is not waited for, about a stretch with too little left to make a cut of.
         from . import sentences
 
-        kind, why = editing.unaskable(editing.numbered(sentences(lines, heard), said.secret), vary["shortest"],
-                                      vary["longest"])
-        if kind:
-            return {**job, "status": "skipped", "why": f"not asked: {why}", "reason": kind}
-        asks = self.by is not None and bool(vary.get("model") or self.plan.judge)
+        def choose(by: Any) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+            return editing.choose(lines, 1, shortest=vary["shortest"], longest=vary["longest"], heard=heard, by=by,
+                                  secret=said.secret, opening=bool(vary.get("opening")), name=said.name)
+
+        # The model is not asked, and the lock not waited for, about a stretch it could make no cut of: that one is
+        # counted, which costs nothing and opens on more than a model may.
+        unasked, why = editing.unaskable(editing.numbered(sentences(lines, heard), said.secret), vary["shortest"],
+                                         vary["longest"])
+        model = self.by if vary.get("model") and not unasked else None
+        picks: list[dict[str, Any]] = []
+        how: dict[str, Any] = {}
+        began = time.monotonic()
+        if model is None:
+            picks, how = choose(None)
+            if not picks:
+                return {**job, "status": "skipped", "why": f"not asked: {why}" if unasked else "nothing to pick",
+                        "reason": unasked or COUNTED_NONE}
+            if unasked and self.by is not None and vary.get("model"):
+                how.setdefault("notes", []).append(f"{getattr(self.by, 'model', 'the model')} not asked: {why}")
+        asks = self.by is not None and (model is not None or self.plan.judge)
         with self.lock(f"{job['id']} ({source.name})", self.stop) if asks else _nothing() as held:
             if not held:
                 return {**job, "status": "new"}
-            began = time.monotonic()
-            picks, how = editing.choose(lines, 1, shortest=vary["shortest"], longest=vary["longest"], heard=heard,
-                                        by=self.by if vary.get("model") else None, secret=said.secret,
-                                        opening=bool(vary.get("opening")), name=said.name)
+            if model is not None:
+                began = time.monotonic()
+                picks, how = choose(model)
             if picks:
                 checked_titles(picks, how.setdefault("notes", []))
             judge = judged(self.by, picks[0]) if picks and self.by is not None and self.plan.judge else None
@@ -1053,8 +1073,11 @@ class Runner:
                      + (f" {told.get('seconds')} s \"{told.get('title')}\"" if told else "")
                      + (f", rated {job['judge']['score']}" if (job.get("judge") or {}).get("score") else "")
                      + (f" ({job['why']})" if job.get("why") else ""))
-            if self.dry(job["status"] == "picked"):
-                return
+            try:
+                if self.dry(job["status"] == "picked"):
+                    return
+            except Exception as error:  # noqa: BLE001 - taking stock that fails is told of; the picking goes on
+                self.log(f"could not tell whether the run is running dry: {error}")
 
     def dry(self, fresh: bool) -> bool:
         """Take note of whether a pick came to something, and when `share` of the last `recent` did not, do the
@@ -1099,8 +1122,11 @@ class Runner:
         picking has stopped instead: the round just ended picked nothing new, so another would not either, or the
         run has started as many new rounds as the plan's `[dry]` allows (`rounds`)."""
         epoch = self.state.run["epoch"]
-        fresh = sum(1 for j in self.state.jobs.values() if j.get("epoch") == epoch and j.get("pick")
-                    and j["status"] not in ("duplicate", "skipped"))
+        with self.state.lock:
+            jobs = list(self.state.jobs.values())
+        # What the round sampled and went on to make: cuts with their pick, and reels, which have none.
+        fresh = sum(1 for j in jobs if j.get("epoch") == epoch and j["status"] not in ("duplicate", "skipped")
+                    and (j.get("pick") or j.get("kind") == "reel"))
         unread = not any(isinstance(s, Said) for s in self.said.values()) and not self.plan.reels and \
             bool(self.said) and all(isinstance(s, RunError) for s in self.said.values())
         if not fresh and not unread:
@@ -1831,7 +1857,10 @@ def write_page(plan: Plan, state: State, spent: float, stopped: str = "") -> Non
         expected = min(expected, plan.outputs)
     written = state.run.get("bytes", 0) / 1e9
     free = shutil.disk_usage(plan.folder).free / 1e9
-    status = (f"stopped: {stopped}" if stopped else "running") + \
+    # Dry, with picking stopped and the cuts that waited still being made, it says so while it runs on.
+    dry = f"running, picking stopped ({state.run['dry']}), the cuts that wait being made" if state.run.get("dry") \
+        else "running"
+    status = (f"stopped: {stopped}" if stopped else dry) + \
         f"; {hours:.1f} of {plan.hours:g} h; {len(done)} cuts made ({rate:.1f} an hour, about {expected:.0f} by the " \
         f"end); {', '.join(f'{v} {k}' for k, v in sorted(counts.items()))}; {written:.2f} GB written, {free:.0f} GB free"
     status += f". {not_made_told(jobs)}" if not_made(jobs) else ""

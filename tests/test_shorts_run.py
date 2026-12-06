@@ -283,13 +283,40 @@ class Sampling(unittest.TestCase):
                    "end": 420.0, "vary": {"shortest": 20.0, "longest": 30.0, "model": True, "opening": True}}
             told = runner.pick(job)
             self.assertEqual((told["status"], told["reason"]), ("skipped", editor.TOO_LITTLE))
-            self.assertIn("not asked: 9.0 s of sentences in 1, under the 16.0 s", told["why"])
+            self.assertIn("not asked: 9.0 s to cut from in 1 sentence, under the 16.0 s", told["why"])
             self.assertFalse((Path(folder) / "gpu.lock").exists())
             self.assertNotIn("lock taken", (runner.plan.folder / "run.log").read_text(encoding="utf-8")
                              if (runner.plan.folder / "run.log").exists() else "")
             # With nothing left at all it is a repeat, as before.
             told = runner.pick({**job, "start": 100.0, "end": 280.0})
             self.assertEqual((told["status"], told["reason"]), ("duplicate", run.CUT_ALREADY))
+
+    def test_what_a_model_may_not_open_on_is_still_cut_by_counting_and_the_model_not_asked(self):
+        from constructive_media.shorts import run
+
+        class Never:
+            model = "made-up-editor"
+
+            def write(self, prompt, **_):
+                raise AssertionError("the editor was asked")
+
+        with tempfile.TemporaryDirectory() as folder:
+            root = long_talk(folder)
+            script = root / "talk.conv"                     # every sentence points back: none a model may open on
+            script.write_text(script.read_text(encoding="utf-8").replace("]: Point number", "]: So that's where point"),
+                              encoding="utf-8")
+            path = plan_in(folder)
+            path.write_text(path.read_text(encoding="utf-8").replace("workers = 2", "workers = 2\njudge = false"),
+                            encoding="utf-8")
+            runner = run.Runner(run.load(path))
+            runner.by = Never()
+            job = runner.sample(0, 0)                      # it is drawn all the same: counting may open on it
+            self.assertIsNotNone(job)
+            told = runner.pick({**job, "vary": {**job["vary"], "model": True}})
+            self.assertEqual(told["status"], "picked", told)
+            self.assertTrue(told["pick"]["picked_by"].startswith("counting"))
+            self.assertIn("made-up-editor not asked: none of its", " ".join(told["pick"]["notes"]))
+            self.assertFalse((root / "gpu.lock").exists())
 
     def test_the_same_plan_and_seed_sample_the_same_cuts(self):
         from constructive_media.shorts import run
@@ -426,6 +453,13 @@ class Dry(unittest.TestCase):
             self.assertFalse(runner.new_round("every source is picked over or left out"))
             self.assertEqual((runner.ran_dry, runner.state.run["epoch"]), ("", 1))
             self.assertIn("ran dry: round 0 picked nothing new; waiting 0 s before picking on", self.log(runner))
+        # A round that made only reels made something: a reel has no pick of sentences to count.
+        with tempfile.TemporaryDirectory() as folder:
+            runner = self.runner(folder)
+            runner.state.add({"id": "c00000", "kind": "reel", "source": "party", "epoch": 0, "status": "done",
+                              "music": "bed.mp3", "vary": {"aspect": "9:16", "longest": 30.0}})
+            self.assertFalse(runner.new_round("every source is picked over or left out"))
+            self.assertEqual((runner.ran_dry, runner.state.run["epoch"], runner.rounds), ("", 1, 1))
         # A plan of scripts written elsewhere only has nothing to run dry of: it waits for more of them.
         with tempfile.TemporaryDirectory() as folder, mock.patch.object(run, "RESTED", 0.0):
             path = Path(folder) / "plan.toml"
@@ -493,6 +527,11 @@ class Dry(unittest.TestCase):
                 page = (runner.plan.folder / name).read_text(encoding="utf-8")
                 self.assertIn("stopped: it ran dry: round 0 picked nothing new", page)
                 self.assertIn("2 not made: 1 its stretch is cut already, 1 too little left to ask about", page)
+            # While the cuts that waited are still being made, the page says picking has stopped and why.
+            runner.dried("round 0 picked nothing new")
+            run.write_page(runner.plan, runner.state, 60.0)
+            self.assertIn("running, picking stopped (it ran dry: round 0 picked nothing new), the cuts that wait "
+                          "being made;", (runner.plan.folder / "index.md").read_text(encoding="utf-8"))
 
 
 class Locked(unittest.TestCase):

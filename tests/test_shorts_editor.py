@@ -125,15 +125,25 @@ class Answers(unittest.TestCase):
                       '{"shorts": [' + json.dumps(short) + ', {"title": "Cut off", "spans": [[5,'):   # cut off
             with self.subTest(reply=reply):
                 self.assertEqual([(p["title"], p["spans"]) for p in editor.proposals(reply)], [("The bill", [(2, 4)])])
+        # Every short written whole is read, not only the first: from a list on its own, and from an answer cut off.
+        other = {"title": "The servers", "spans": [[6, 8]]}
+        for reply in (json.dumps([short, other]),
+                      '{"shorts": [' + json.dumps(short) + ", " + json.dumps(other) + ', {"title": "Cut off", "spa'):
+            with self.subTest(reply=reply):
+                self.assertEqual([p["title"] for p in editor.proposals(reply)], ["The bill", "The servers"])
         # A span written alone: a pair of numbers is its first and last, not two spans of one sentence each.
-        for spans in ([2, 4], "2-4", {"from": 2, "to": 4}, {"start": 2, "end": 4}):
+        for spans in ([2, 4], "2-4", {"from": 2, "to": 4}, {"first": 2, "last": 4}):
             with self.subTest(spans=spans):
                 self.assertEqual(editor.proposals(json.dumps({"shorts": [{"spans": spans}]}))[0]["spans"], [(2, 4)])
+        # `start` and `end` are as likely seconds as sentences: not read as numbers.
+        self.assertEqual(editor.proposals(json.dumps({"shorts": [{"spans": [{"start": 2, "end": 4}]}]})), [])
         self.assertEqual(editor.proposals(json.dumps({"shorts": [{"first": 2, "last": 4}]}))[0]["spans"], [(2, 4)])
         self.assertEqual(editor.proposals(json.dumps({"shorts": [{"spans": [4, 2]}]}))[0]["spans"], [(4, 4), (2, 2)])
         # Its sentences named one by one: each run of numbers that follow one another is a span.
         self.assertEqual(editor.proposals(json.dumps({"shorts": [{"sentences": [3, 4, 5, 9, 10]}]}))[0]["spans"],
                          [(3, 5), (9, 10)])
+        self.assertEqual(editor.proposals(json.dumps({"shorts": [{"sentences": [3, 9]}]}))[0]["spans"],
+                         [(3, 3), (9, 9)])                             # two sentences, not all from 3 to 9
 
     def test_why_an_answer_holds_no_short_is_told_without_repeating_it(self):
         from constructive_media.shorts import editor
@@ -514,12 +524,12 @@ class Kept(unittest.TestCase):
 class NotAsked(unittest.TestCase):
     """Sentences no short can be cut from are not shown to a model at all."""
 
-    def some(self, *lengths, opens=True):
+    def some(self, *lengths, opens=True, apart=0.2):
         at, out = 0.0, []
         for k, length in enumerate(lengths):
             out.append({"n": k, "at": k, "start": at, "end": at + length, "who": "GUEST", "text": f"Point {k}.",
                         "opens": opens})
-            at += length + 0.2
+            at += length + apart
         return out
 
     def test_what_no_short_can_be_cut_from(self):
@@ -528,7 +538,14 @@ class NotAsked(unittest.TestCase):
         self.assertEqual(editor.unaskable(self.some(8, 8, 8), 20, 40), ("", ""))
         kind, said = editor.unaskable(self.some(0.4), 20, 40)
         self.assertEqual(kind, editor.TOO_LITTLE)
-        self.assertIn("0.4 s of sentences in 1, under the 16.0 s", said)
+        self.assertIn("0.4 s to cut from in 1 sentence, under the 16.0 s", said)
+        # A short is measured from its first word to its last, pauses and all: so is what there is to cut from.
+        self.assertEqual(editor.cuttable(self.some(2, 2, 2, 2, 2, 2, apart=1.0)), 17.0)
+        self.assertEqual(editor.unaskable(self.some(2, 2, 2, 2, 2, 2, apart=1.0), 20, 40)[0], "")
+        # What lies either side of a stretch cut already is not one run, and a short is three runs at most.
+        self.assertEqual(editor.cuttable(self.some(4, 4, 4, 4, 4, apart=60.0)), 12.0)
+        self.assertEqual(editor.unaskable(self.some(4, 4, 4, 4, 4, apart=60.0), 20, 40)[0], editor.TOO_LITTLE)
+        self.assertEqual(editor.cuttable([]), 0.0)
         # Just under the shortest is still worth asking about (`SHORT_BY`), under four fifths of it is not.
         self.assertEqual(editor.unaskable(self.some(9, 8), 20, 40)[0], "")
         self.assertEqual(editor.unaskable(self.some(8, 7), 20, 40)[0], editor.TOO_LITTLE)
@@ -543,7 +560,7 @@ class NotAsked(unittest.TestCase):
         picks, how = editor.choose(TALK[:1], 1, shortest=20, longest=40, by=writer, opening=False)
         self.assertEqual((writer.asked, picks, how["asks"]), ([], [], 0))
         self.assertEqual(how["reasons"], [editor.TOO_LITTLE])
-        self.assertIn("made-up-editor not asked about 0:00.0-0:06.0: 6.0 s of sentences in 1", how["notes"][0])
+        self.assertIn("made-up-editor not asked about 0:00.0-0:06.0: 6.0 s to cut from in 1 sentence", how["notes"][0])
         self.assertIn("made-up-editor was not asked; picked by counting", how["notes"])
 
     def test_why_each_ask_came_to_nothing_is_kept(self):

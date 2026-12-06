@@ -130,14 +130,17 @@ asking gpt-oss:20b to edit 35 sentences, 3:08.1-5:34.2
    shown in pieces of about 4000 tokens, each overlapping the last by `--longest`, where counting rates
    the recording best, and their shorts are taken strongest first. A piece a model thinks through all
    its tokens over, answering nothing, is asked again in halves, once; so is one whose answer cannot be
-   read (not JSON, or cut off before its end). A run asks six times at most. A piece no short can be cut
-   from is not shown to the model at all: sentences that add up to less than four fifths of
-   `--shortest`, none of them one to open on, or each one to open on far longer than `--longest`.
+   read (not JSON, or cut off before its end). A run asks six times at most. A piece a model could cut no
+   short from is not shown to it at all, and is left to counting: one whose three longest runs of
+   sentences (each from its first word to its last; a run ends at a pause of over three seconds, or at
+   what is not shown) add up to less than four fifths of `--shortest`, one with no sentence to open on, or
+   one where each sentence to open on is far longer than `--longest`.
 2. **What it answers.** Shorts, best first, each one to three spans of sentences by their first and
    last number, in the order they are to be seen: a strong line said later may open, then cut back to
    how the thought began. With a title, what it opens on, why, and how strong it is. The answer is read
    forgivingly: the shorts under another name (`clips`), one short on its own, a list on its own, a span
-   written alone (`"spans": [3, 7]`, `"3-7"`), and, from an answer cut off, each short written whole. An
+   written alone (`"spans": [3, 7]`, `"3-7"`), a short's sentences one by one (`"sentences": [3, 4, 5]`),
+   and, from an answer cut off, each short written whole. An
    answer with no short in it is told of with why (an empty answer, it chose none, JSON that cannot be
    read), never with what it said.
 3. **What is checked.** Only sentences it was shown in that ask are used, so it cannot make up a moment or move an
@@ -920,18 +923,19 @@ What it does:
   holding that folder (made with `mkdir`, the way a shell loop `until mkdir LOCK; do sleep 20; done` takes
   it), and it is let go of after each cut, never held for the run. With no model set, cuts are counted and
   nothing is locked.
-- **Never the same cut twice, and no asking where there is nothing left.** What a round has cut from a
-  source is not shown to the editor again, and the stretch to read is drawn where enough of the source is
-  left for the cut: a stretch with less left than four fifths of the cut's shortest length (what is said off
-  the record not counted), or with no sentence left to open on, is never drawn, and what was read before of
-  which nothing came, for a cut no longer, counts a tenth. A draw for a longer cut than any stretch has
-  left is given the plan's shortest length; a source with no stretch left even for that is picked over for
-  the round, as is one whose last twelve picks all came to nothing. The editor is not asked, and the lock
-  not waited for, about a stretch no cut can be made from. A pick whose stretches still share more than
-  `overlap` (0.6) of the shorter one's time with an earlier pick of the same source is kept as a duplicate
-  and not made. A reel is cut to music it has not been cut to yet, at that shape and length, while there is
-  some. A cut picked by counting needs one run of sentences of the right length, which what is left in
-  pieces may not hold: such a draw is skipped (`counting found nothing to cut`), at no cost to the model.
+- **Never the same cut twice, and no asking where there is nothing left.** What a round has cut from a source
+  is not shown to the editor again, and the stretch to read is drawn where enough of the source is left for
+  the cut: a stretch whose three longest runs of what is left add up to less than four fifths of the cut's
+  shortest length (what is said off the record not counted), or with no sentence left to open on, is never
+  drawn, and what was read before of which nothing came, for a cut no longer, counts a tenth. A draw for a
+  longer cut than any stretch has left is given the plan's shortest length; a source with no stretch left even
+  for that is picked over for the round, as is one whose last twelve picks all came to nothing. The model is
+  not asked, and the lock not waited for, about a stretch it could make no cut of: that pick is counted
+  instead, which costs nothing and may open on more than a model may. A pick whose stretches still share more
+  than `overlap` (0.6) of the shorter one's time with an earlier pick of the same source is kept as a
+  duplicate and not made. A reel is cut to music it has not been cut to yet, at that shape and length, while
+  there is some. A cut picked by counting needs one run of sentences of the right length, which what is left
+  in pieces may not hold: such a draw is skipped (`counting found nothing to cut`), at no cost to the model.
 - **It notices when it runs dry.** When `share` of the last `recent` picks came to nothing (repeats, or
   nothing to cut), the run widens: the editor reads stretches `widen` times as long, and the sources are
   drawn by how much of each is left as well as by weight, so the ones used least come up most. If the next
