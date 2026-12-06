@@ -120,6 +120,45 @@ class TranscriptsTest(DatabaseTest):
                 WHERE t.name LIKE 'made-up %%'""")
         self.assertEqual(left, [("made-up market",)])
 
+    def test_force_keeps_who_said_each_line_but_not_a_name_microphones_gave(self):
+        asset = self.asset("harbour.wav")
+        self.transcribe(FakeTranscriber("We sailed at dawn.", "Nobody saw us leave.", "The gulls knew."))
+        ((voice,),) = self.query("INSERT INTO media_video.speaker_clusters (asset_id, label, method) "
+                                 "VALUES (%s, 'A', 'made-up') RETURNING id",
+                                 (asset,))
+        ((pilot,),) = self.query("INSERT INTO media.personas (slug, name, kind) VALUES ('made-up-pilot', 'Pilot', "
+                                 "'person') RETURNING id")
+        ((cook,),) = self.query("INSERT INTO media.personas (slug, name, kind) VALUES ('made-up-cook', 'Cook', "
+                                "'person') RETURNING id")
+        ids = [i for (i,) in self.query("SELECT id FROM media_video.segments WHERE asset_id = %s ORDER BY idx", (asset,))]
+        self.query("UPDATE media_video.segments SET cluster_id = %s, persona_id = %s WHERE id = %s RETURNING 1",
+                   (voice, pilot, ids[0]))
+        self.query("UPDATE media_video.segments SET persona_id = %s WHERE id = %s RETURNING 1", (cook, ids[2]))
+        # The third line's name was given by `media microphones`, which notes it beside the recording.
+        self.query("UPDATE media.assets SET meta = jsonb_build_object('microphones', jsonb_build_object('lines', "
+                   "jsonb_build_object(%s::text, jsonb_build_array(%s::text)))) WHERE id = %s RETURNING 1",
+                   (str(cook), str(ids[2]), asset))
+
+        # Heard again, word for word: the first line a little longer, the others where they were.
+        again = FakeTranscriber("Um, we sailed at dawn.", "Nobody saw us leave.", "The gulls knew.")
+        transcripts.transcribe(r"harbour", force=True, transcriber=again)
+        rows = self.query(
+            """SELECT s.text, c.label, p.name FROM media_video.segments s
+                 LEFT JOIN media_video.speaker_clusters c ON c.id = s.cluster_id
+                 LEFT JOIN media.personas p ON p.id = s.persona_id
+                WHERE s.asset_id = %s ORDER BY s.idx""", (asset,))
+        self.assertEqual(rows, [("Um, we sailed at dawn.", "A", "Pilot"), ("Nobody saw us leave.", None, None),
+                                ("The gulls knew.", None, None)])
+
+    def test_word_for_word_leaves_out_the_sentence_of_fillers_read_back(self):
+        from constructive_media.transcription.whispercpp import VERBATIM
+
+        asset = self.asset("harbour.wav")
+        listener = FakeTranscriber("Um, we sailed at, uh, dawn.", VERBATIM)
+        listener.verbatim = True
+        self.assertEqual(self.transcribe(listener), [("harbour.wav", 1)])
+        self.assertEqual([text for _, text, _, _ in self.segments(asset)], ["Um, we sailed at, uh, dawn."])
+
     def test_a_recording_with_nothing_said_is_left_to_be_heard_again(self):
         asset = self.asset("wind.wav")
         self.assertEqual(self.transcribe(FakeTranscriber("[MUSIC]")), [("wind.wav", 0)])

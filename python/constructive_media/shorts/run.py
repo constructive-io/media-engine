@@ -1728,7 +1728,7 @@ def _one_short(plan: Plan, job: dict[str, Any], folder: Path, say: Callable[[str
     named = folder / f"{job['id']}-{_slug(job['pick']['title'])}.conv"
     script.replace(named)
     _edited(named, job)
-    made = _render(named, plan, say, shoot=shot)
+    made = _render(named, plan, say, shoot=shot, words=source.words if job["kind"] != "take" else None)
     return {**made, "notes": told.get("editor", {}).get("notes", []) + made["notes"],
             "framed": told["shorts"][0].get("framed"), "title": job["pick"]["title"]}
 
@@ -1763,15 +1763,16 @@ def _edited(script: Path, job: dict[str, Any]) -> None:
 
 
 def _render(script: Path, plan: Plan, say: Callable[[str], None], *, shoot: Any = None,
-            target: Path | None = None) -> dict[str, Any]:
+            target: Path | None = None, words: Path | None = None) -> dict[str, Any]:
     """A short made from its script as a small copy (the full size kept only when the plan says), its stills, and
-    the engine's warnings of it."""
+    the engine's warnings of it. `words` is the source's words file the plan names, to time the script's words by
+    (else the one beside the recording)."""
     from . import money_notes, off_record_notes
     from .edit import preview, render
 
     target = target or script.with_suffix(".mp4")
     told = render(script, target, shoot=shoot, encoder=plan.encoder, hardware=plan.hardware, progress=say,
-                  fillers=plan.fillers, remove=plan.remove)
+                  fillers=plan.fillers, remove=plan.remove, **({"words": str(words)} if words else {}))
     small = preview(target, encoder=plan.encoder)
     if not plan.keep_full:
         target.unlink(missing_ok=True)

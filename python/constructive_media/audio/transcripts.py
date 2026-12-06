@@ -106,8 +106,14 @@ def transcribe(
     for asset_id, path, its_own, its_project in waiting:
         prompt = ", ".join(terms(vocabulary_of or its_project)) if vocabulary else ""
         # Heard before the same way, by its content wherever it was: not heard again unless forced.
-        heard = clean(hearings.hear(Path(source or its_own), transcriber=transcriber, language=language,
-                                    prompt=prompt or None, again=force, settings=settings), prompt or None)
+        heard = hearings.hear(Path(source or its_own), transcriber=transcriber, language=language,
+                              prompt=prompt or None, again=force, settings=settings)
+        if getattr(transcriber, "verbatim", False):
+            from ..conv.written import _echoes_fillers
+
+            # The sentence of fillers it was shown first, read back over a quiet stretch: never said.
+            heard = [segment for segment in heard if not _echoes_fillers(segment.text)]
+        heard = clean(heard, prompt or None)
         if force:
             rewrite(asset_id, heard, transcriber.model, speaker)
         else:
@@ -117,11 +123,53 @@ def transcribe(
 
 
 def rewrite(asset_id: Any, heard: list[Segment], model: str, speaker: str | None = None) -> None:
-    """Replace a recording's transcript with this one, all of it or none."""
+    """Replace a recording's transcript with this one, all of it or none.
+
+    Who said each line is kept: each new line takes the voice `media diarize` found, and a name a person gave, from
+    the old line it overlaps most, when that covers more than half of it. A name `media microphones` gave is not
+    kept: `media microphones TAKE`, run again, gives it to the new lines."""
     with db.transaction():
         cur = db.cursor()
+        said_by = _said_by(cur, asset_id)
         _forget(cur, asset_id)
         _write(cur, asset_id, heard, model, speaker)
+        _give_back(cur, asset_id, said_by)
+
+
+def _said_by(cur: Any, asset_id: Any) -> list[dict[str, Any]]:
+    """A recording's lines that say who said them: when, the voice, and a name a person gave (not one
+    `media microphones` gave, which it notes beside the recording)."""
+    from ..takes.microphones import _NOTED
+
+    cur.execute(
+        """SELECT s.start_s, s.end_s, s.cluster_id,
+                  CASE WHEN jsonb_exists(a.meta #> ARRAY[%s::text, 'lines', s.persona_id::text], s.id::text)
+                       THEN NULL ELSE s.persona_id END
+             FROM media_video.segments s JOIN media.assets a ON a.id = s.asset_id
+            WHERE s.asset_id = %s AND (s.cluster_id IS NOT NULL OR s.persona_id IS NOT NULL)""",
+        (_NOTED, asset_id),
+    )
+    return [{"start_s": float(a), "end_s": float(b), "cluster": str(c) if c else None,
+             "persona": str(p) if p else None} for a, b, c, p in cur.fetchall()]
+
+
+def _give_back(cur: Any, asset_id: Any, said_by: list[dict[str, Any]]) -> None:
+    """Each new line's voice and name, from the old line that overlaps it most, over more than half of it."""
+    if not said_by:
+        return
+    cur.execute(
+        """UPDATE media_video.segments s
+              SET cluster_id = o.cluster, persona_id = coalesce(s.persona_id, o.persona)
+             FROM (SELECT DISTINCT ON (n.id) n.id, k.cluster, k.persona
+                     FROM media_video.segments n
+                     JOIN jsonb_to_recordset(%s) AS k(start_s double precision, end_s double precision,
+                                                      cluster uuid, persona uuid)
+                       ON least(n.end_s, k.end_s) - greatest(n.start_s, k.start_s) > 0.5 * (n.end_s - n.start_s)
+                    WHERE n.asset_id = %s
+                    ORDER BY n.id, least(n.end_s, k.end_s) - greatest(n.start_s, k.start_s) DESC) o
+            WHERE s.id = o.id""",
+        (db.jsonb(said_by), asset_id),
+    )
 
 
 def _forget(cur: Any, asset_id: Any) -> None:

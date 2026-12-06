@@ -53,6 +53,10 @@ def register(commands: Any) -> None:
     command.add_argument("--speaker", metavar="NAME",
                          help="write this beside every line, for a microphone only one person wore")
     command.add_argument("--adapter", help="the transcription adapter to use")
+    command.add_argument("--verbatim", action="store_true",
+                         help="word for word: the ums, uhs and words started over written down, as said, so what "
+                              "reads the transcript (`media shorts`' editor) sees them; with --force, a transcript "
+                              "already written is written again so, and who said each line is kept")
     command.set_defaults(run=run_transcribe)
 
     command = commands.add_parser(
@@ -237,19 +241,33 @@ def run_ab(arguments: argparse.Namespace) -> int | None:
     return None
 
 
-def run_transcribe(arguments: argparse.Namespace) -> None:
+def run_transcribe(arguments: argparse.Namespace) -> int | None:
     from ..audio import transcripts
     from ..transcription import transcriber
 
     listener = transcriber(arguments.adapter)
-    done = transcripts.transcribe(
-        arguments.match, project=arguments.project, language=arguments.language, force=arguments.force,
-        vocabulary=not arguments.no_vocabulary, source=arguments.source, speaker=arguments.speaker,
-        transcriber=listener, vocabulary_of=arguments.vocabulary_of,
-    )
+    if arguments.verbatim:
+        if not hasattr(listener, "verbatim"):
+            print(f"media: --verbatim: the {listener.name} transcriber cannot write a recording down word for word",
+                  file=sys.stderr)
+            return 2
+    # The adapter is shared within the process: word for word is this command's alone.
+    was = getattr(listener, "verbatim", None)
+    if arguments.verbatim:
+        listener.verbatim = True
+    try:
+        done = transcripts.transcribe(
+            arguments.match, project=arguments.project, language=arguments.language, force=arguments.force,
+            vocabulary=not arguments.no_vocabulary, source=arguments.source, speaker=arguments.speaker,
+            transcriber=listener, vocabulary_of=arguments.vocabulary_of,
+        )
+    finally:
+        if arguments.verbatim:
+            listener.verbatim = was
     for name, count in done:
         print(f"  {count:>5} segments  {name}")
-    print(f"{len(done)} recordings transcribed with {listener.name} ({listener.model})")
+    print(f"{len(done)} recordings transcribed with {listener.name} ({listener.model})"
+          + (", word for word" if arguments.verbatim else ""))
 
 
 def run_heard(arguments: argparse.Namespace) -> int | None:

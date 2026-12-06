@@ -760,6 +760,25 @@ class Scripts(unittest.TestCase):
             self.assertIn("[frame follow:faces]", script.read_text(encoding="utf-8"))   # not in it: left as written
 
 
+    def test_a_cut_of_one_recording_is_timed_by_the_words_file_the_plan_names(self):
+        from types import SimpleNamespace
+
+        from constructive_media.shorts import edit, run
+
+        plan = SimpleNamespace(encoder=None, hardware=False, fillers="off", remove=(), keep_full=False)
+        told = {"seconds": 2.0, "size": [1080, 1920], "notes": []}
+        with tempfile.TemporaryDirectory() as folder:
+            script = Path(folder) / "a.conv"
+            script.write_text("@characters\nA: { persona: a }\n---\n[source talk.mp4]\nA[start:1, end:2]: Hi.\n",
+                              encoding="utf-8")
+            with mock.patch.object(edit, "render", return_value=told) as made, \
+                    mock.patch.object(edit, "preview", return_value=script.with_suffix(".small.mp4")), \
+                    mock.patch.object(run, "stills", return_value=None):
+                run._render(script, plan, lambda line: None, words=Path(folder) / "talk.verbatim.words.json")
+                run._render(script, plan, lambda line: None)
+            self.assertEqual(made.call_args_list[0].kwargs["words"], str(Path(folder) / "talk.verbatim.words.json"))
+            self.assertNotIn("words", made.call_args_list[1].kwargs)
+
 class Scored(unittest.TestCase):
     def test_warnings_take_from_the_editors_rating(self):
         from constructive_media.shorts import run

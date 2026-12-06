@@ -1160,7 +1160,10 @@ media shorts report out/                              # a run's numbers: made, n
   words, none by default); the script is left as written. `media shorts render
   SHORT.conv OUT.mp4 --fillers standard` does the same for one short (off by
   default there). For the editor to see the ums when it picks, transcribe word
-  for word: `media transcript --verbatim`.
+  for word: `media transcript REC OUT.conv --verbatim --save-words OUT.words.json`
+  for one recording (the plan's `script` and `words`), and `media transcribe
+  --match '^/full/path/of/REC$' --force --verbatim` (a regular expression: anchor it) for each recording of a take (who said each
+  line is kept; run `media microphones TAKE` again after).
 - **Reviewing a run (`media shorts review FOLDER`):** a page on 127.0.0.1:8793
   (`--host 0.0.0.0` for a phone on the network) plays one cut at a time with its
   title, score, source, notes and script lines. `k`/`m`/`x` keep, maybe, kill and
