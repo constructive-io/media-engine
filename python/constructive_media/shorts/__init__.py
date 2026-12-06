@@ -62,6 +62,10 @@ STRONG = {"never", "always", "first", "best", "worst", "biggest", "secret", "mis
           "everyone", "only", "fail", "failed", "bug", "bugs", "fast", "faster", "million", "billion"}
 #: The most words a caption shows at once.
 CAPTION_WORDS = 5
+#: Words that are only a filler, as a word-for-word transcript (`media transcript --verbatim`) writes them down.
+FILLERS = {"um", "uh", "umm", "uhm", "erm", "er", "ah", "hmm", "mm", "eh"}
+#: What a stretch loses for its fillers: this much for each one in a hundred words, at most FILLED_MOST.
+FILLED, FILLED_MOST = 0.25, 1.5
 
 
 class ShortsError(RuntimeError):
@@ -381,6 +385,11 @@ def score(window: Sequence[dict[str, Any]], *, aim: float) -> tuple[float, list[
         why.append(f"lively ({pace:.1f} words a second)")
     gaps = sum(1 for a, b in zip(window, window[1:]) if b["start"] - a["end"] > 2.0)
     said -= 1.0 * gaps
+    filled = sum(1 for w in words if w in FILLERS)
+    if filled and words:
+        # Seen only in a word-for-word transcript: a stretch said haltingly plays badly, even with them taken out.
+        said -= min(FILLED * 100 * filled / len(words), FILLED_MOST)
+        why.append(f"{filled} filler{'s' if filled != 1 else ''} (um, uh)")
     if any(line["who"].upper().startswith("UNKNOWN") for line in window):
         said -= 0.5
     said -= abs(span - aim) / aim

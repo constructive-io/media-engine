@@ -491,7 +491,8 @@ def video_of(script: Path) -> Path | None:
 
 def check(script: str | Path | None, video: str | Path, *, models: bool = True, hear: bool | str = True, finder: Any = None,
           transcriber: Any = None, settings: Settings | None = None, shoot: Any = None,
-          hearing: Callable[[], Any] | None = None, say: Callable[[str], None] | None = None) -> dict[str, Any]:
+          hearing: Callable[[], Any] | None = None, say: Callable[[str], None] | None = None,
+          taken: Sequence[dict[str, Any]] | None = None) -> dict[str, Any]:
     """A finished cut's findings: `{"findings": [...], "not_checked": [...], "seconds": ...}`.
 
     `script` is the `.conv` it was made from (None, or another kind of script, for a cut with no lines, as a reel
@@ -499,7 +500,8 @@ def check(script: str | Path | None, video: str | Path, *, models: bool = True, 
     off, the cut is not heard, so its captions are not checked; with `hear="later"`, the words its captions show are
     given back as `shown`, for `heard_findings` to check when it is heard. `finder` and `transcriber` stand in for
     the configured face finder and transcriber; `shoot` is a take, as `edit.plan` takes it; `hearing` is a context
-    to hold while the cut is heard (a lock)."""
+    to hold while the cut is heard (a lock). `taken` is what was taken out of it as it was made (its render's
+    `fillers`), so its lines are found where they are; by default read from the result.json beside the script."""
     from . import edit
 
     video = Path(video).expanduser()
@@ -517,7 +519,8 @@ def check(script: str | Path | None, video: str | Path, *, models: bool = True, 
         try:
             from . import _words_beside
 
-            made = edit.plan(script, words=lambda recording: _words_beside(recording), shoot=shoot)
+            made = edit.plan(script, words=lambda recording: _words_beside(recording), shoot=shoot,
+                             fillers=taken if taken is not None else taken_beside(script))
             found, told = mid_word(cut_points(made["clips"]), _words_of(made), heard)
         except Exception as error:  # noqa: BLE001 - a script that cannot be planned: its sound and picture only
             made = None
@@ -550,6 +553,16 @@ def check(script: str | Path | None, video: str | Path, *, models: bool = True, 
     findings.sort(key=lambda f: (f["at"], f["check"]))
     return {"findings": findings, "not_checked": not_checked, "seconds": round(seconds, 2),
             **({"shown": later} if later is not None else {})}
+
+
+def taken_beside(script: Path) -> list[dict[str, Any]]:
+    """What was taken out of a run's cut as it was made (`shorts.fillers`), from the result.json beside its script."""
+    try:
+        made = json.loads((script.parent / "result.json").read_text(encoding="utf-8"))
+        taken = (made.get("fillers") or {}).get("taken") or []
+        return [h for h in taken if isinstance(h, dict) and {"start", "end"} <= set(h)]
+    except (OSError, ValueError, AttributeError):
+        return []
 
 
 def _words_of(made: dict[str, Any]) -> Callable[[dict[str, Any]], Sequence[dict[str, Any]] | None]:
@@ -815,7 +828,8 @@ def for_run(plan: Any, job: dict[str, Any], result: dict[str, Any],
 
             return Shoot.load(name, fetch=not plan.local_only, camera_sound=plan.camera_sound)
     try:
-        told = check(result.get("conv"), video, shoot=shoot, hear=False if how == "quick" else "later", say=say)
+        told = check(result.get("conv"), video, shoot=shoot, hear=False if how == "quick" else "later", say=say,
+                     taken=(result.get("fillers") or {}).get("taken") or [])
     except Exception as error:  # noqa: BLE001
         return {"findings": [], "not_checked": [f"everything: {str(error).splitlines()[0][:200]}"]}
     return {k: told[k] for k in ("findings", "not_checked", "shown") if k in told}

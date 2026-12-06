@@ -99,6 +99,8 @@ Sentences marked (no opening) can never open a short. The opening span may come 
 than the spans after it: a strong line said later can come first, then cut back to how it began
 - a question and its answer make a good short: open on the question or on the answer's strongest line
 - makes sense to someone who saw nothing else, and ends on a whole thought that lands, not one that trails off
+- is said cleanly: where the sentences show the ums and uhs, a span thick with them, or with words started over, \
+plays badly; prefer the sentences said fluently
 - does not use a sentence another short uses
 Leave out greetings, thanks, housekeeping and anything that only makes sense in the room.
 Answer ONLY with a JSON object:
