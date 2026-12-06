@@ -6,7 +6,8 @@
 What a run made and what it did not, and how what the machine found sits with what a person said:
 
 - **made**, by kind, and how many an hour;
-- **not made**, by reason: the reasons kept in jobs.json with what differs from one to the next taken out (a time,
+- **not made**, by reason: the reason the run kept with each job (`too little left to ask about`, `the model chose
+  nothing`), and for a job kept without one what it says, with what differs from one to the next taken out (a time,
   another cut's name, a title, the model's name), so "the editor answered nothing usable" counts once;
 - **checks**: how many cuts have each kind of finding (`checks`), how many are held back, what the engine's own
   warnings took from (money, a camera's sound), and which checks were not made, and why;
@@ -84,7 +85,8 @@ def of(jobs: list[dict[str, Any]], run: dict[str, Any] | None = None, *, later: 
     not_made = Counter()
     for job in jobs:
         if job.get("status") in ("skipped", "duplicate", "failed"):
-            not_made[(job["status"], reason(job.get("why") or job.get("error")))] += 1
+            # The reason the run kept with the job (`run.reason`), where it kept one; else what the job says.
+            not_made[(job["status"], str(job.get("reason") or reason(job.get("why") or job.get("error"))))] += 1
 
     # What the checks found.
     kinds: Counter = Counter()

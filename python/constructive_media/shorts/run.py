@@ -24,8 +24,17 @@ processor's: `workers` cuts at once, each in a process of its own, so one that f
 **Sampled, seeded, logged.** Each cut's variations are drawn from the plan by a generator seeded with the plan's
 seed and the cut's number, and kept in jobs.json, with the stretch the editor read: the same plan makes the same
 choices, and any cut can be made again from what was kept. A pick whose stretches overlap an earlier one's by
-more than `overlap` is not made. When every source is picked over, the run starts a new round with a new seed and
-keeps going, until its budget is spent.
+more than `overlap` is not made. The stretch the editor reads is drawn where the source has enough left to cut
+(`window`): away from what this round has cut, and less often from what was read before and came to nothing; a
+source with no such stretch left is picked over. Nobody is asked about a stretch too short to cut from
+(`editor.unaskable`). When every source is picked over, the run starts a new round with a new seed.
+
+**It notices when it runs dry.** When `share` of the last `recent` picks came to nothing (a repeat, or nothing to
+cut), the run first widens: the editor reads stretches `widen` times as long, and the sources are drawn by how
+much of each is left. Still dry, it starts a new round, `rounds` times at most; then it stops picking, makes the
+cuts that wait, and stops, saying so in run.log and on the page (the plan's `[dry]`; `stop = false` keeps it
+going). A round that ends because every source is picked over counts among those rounds too. Why each pick not
+made was not is counted there too (`not_made`).
 
 **Made to be left alone.** A run continues where the last left off (a cut being made when it stopped is made
 again), stops at its budget (hours, cuts, gigabytes written), or when the disk's free space falls under its floor,
@@ -59,6 +68,8 @@ import subprocess
 import sys
 import threading
 import time
+from bisect import bisect_left
+from collections import deque
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field
@@ -76,8 +87,18 @@ OVERLAP = 0.6
 PICKED_OVER = 12
 #: How long the editor reads for one cut: this many times the longest cut, within these bounds, in seconds.
 WINDOW_TIMES, WINDOW_LEAST, WINDOW_MOST = 6, 120.0, 480.0
+#: What a plan's `[run] checks` may say: every check, all but the one that hears the cut, or none.
+CHECKED = ("all", "quick", "off")
 #: How long to wait before a new round when the last one picked nothing new, in seconds: the sources are used up.
 RESTED = 120.0
+#: Running dry, when the plan's `[dry]` does not say: how many of the last picks are looked at, the share of them
+#: that came to nothing at which the run is dry, how many times as long a stretch the editor then reads, how many
+#: new rounds a run starts at most (a round ends when it is dry still, or every source is picked over), and whether
+#: it stops when they are used.
+DRY = {"recent": 40, "share": 0.8, "widen": 2.0, "rounds": 1, "stop": True}
+#: How much less a line counts, in drawing a stretch to read, when it was read before for a cut no longer and
+#: nothing came of it.
+TRIED = 0.1
 #: How often a folder of scripts is looked at again for new ones, in seconds.
 RESCAN = 300.0
 #: The kinds of a source in a plan.
@@ -154,6 +175,10 @@ class Plan:
     judge: bool
     local_only: bool
     text: dict[str, Any]
+    #: When the run is running dry and what it does then (`DRY`).
+    dry: dict[str, Any] = field(default_factory=lambda: dict(DRY))
+    #: How much each cut is checked when it is made (`checks.for_run`): `all`, `quick` (not heard) or `off`.
+    checks: str = "all"
     #: Bring down a take's microphone kept only in the cloud, and give it back when the run stops.
     fetch_cloud: bool = False
     #: What a take's line no microphone can be had for is heard through (`shoot.CAMERA_SOUND`).
@@ -198,6 +223,28 @@ def _vary(said: Any, where: str) -> dict[str, Any]:
     return dict(said)
 
 
+def _dry(said: Any, where: str) -> dict[str, Any]:
+    """A plan's `[dry]`: when the run is running dry, and what it does then; `DRY` where it does not say."""
+    if said is None:
+        return dict(DRY)
+    if not isinstance(said, dict) or set(said) - set(DRY):
+        unknown = ", ".join(sorted(set(said) - set(DRY))) if isinstance(said, dict) else "that"
+        raise RunError(f"{where}: [dry] has nothing called {unknown} (it has {', '.join(DRY)})")
+    try:
+        out = {"recent": int(said.get("recent", DRY["recent"])), "share": float(said.get("share", DRY["share"])),
+               "widen": float(said.get("widen", DRY["widen"])), "rounds": int(said.get("rounds", DRY["rounds"])),
+               "stop": said.get("stop", DRY["stop"])}
+    except (TypeError, ValueError):
+        raise RunError(f"{where}: [dry] takes numbers (recent, share, widen, rounds) and stop = true or false") \
+            from None
+    if not isinstance(out["stop"], bool):
+        raise RunError(f"{where}: [dry] stop is true or false")
+    if out["recent"] < 1 or not 0 < out["share"] <= 1 or out["widen"] < 1 or out["rounds"] < 0:
+        raise RunError(f"{where}: [dry] wants recent of 1 or more, share over 0 and up to 1, widen of 1 or more, "
+                       "rounds of 0 or more")
+    return out
+
+
 def load(path: str | Path, folder: str | Path | None = None) -> Plan:
     """A plan read from its TOML file, its paths made whole (relative ones from the plan's folder)."""
     import tomllib
@@ -208,7 +255,7 @@ def load(path: str | Path, folder: str | Path | None = None) -> Plan:
     except (OSError, tomllib.TOMLDecodeError) as error:
         raise RunError(f"{where}: {error}") from None
     base = where.parent
-    known = {"seed", "folder", "budget", "run", "text", "vary", "source", "reel"}
+    known = {"seed", "folder", "budget", "run", "text", "vary", "source", "reel", "dry"}
     if set(said) - known:
         raise RunError(f"{where.name}: nothing called {', '.join(sorted(set(said) - known))} in a plan")
     budget, run, text = said.get("budget", {}), said.get("run", {}), said.get("text", {})
@@ -253,6 +300,9 @@ def load(path: str | Path, folder: str | Path | None = None) -> Plan:
     camera_sound = str(run.get("camera_sound", "refuse"))
     if camera_sound not in CAMERA_SOUND:
         raise RunError(f"{where.name}: camera_sound is {' or '.join(CAMERA_SOUND)}, not {camera_sound!r}")
+    checked = str(run.get("checks", "all"))
+    if checked not in CHECKED:
+        raise RunError(f"{where.name}: checks is {' or '.join(CHECKED)}, not {checked!r}")
     out = Path(folder).expanduser() if folder else _path(said.get("folder", "."), base)
     return Plan(
         path=where, folder=out.resolve(), seed=int(said.get("seed", 1)), sources=sources, reels=reels,
@@ -266,6 +316,7 @@ def load(path: str | Path, folder: str | Path | None = None) -> Plan:
         hardware=bool(run.get("hardware", False)), keep_full=bool(run.get("keep_full", False)),
         judge=bool(run.get("judge", True)), local_only=bool(run.get("local_only", True)),
         text={k: text[k] for k in ("model", "url", "extra") if text.get(k)},
+        dry=_dry(said.get("dry"), where.name), checks=checked,
         fetch_cloud=bool(run.get("fetch_cloud", False)), camera_sound=camera_sound)
 
 
@@ -303,16 +354,60 @@ def variation(plan: Plan, entry: Source | Reel, rng: random.Random) -> dict[str,
     return out
 
 
+def left(lines: Sequence[dict[str, Any]], taken: Sequence[tuple[float, float]],
+         tried: Sequence[tuple[float, float, float]] = (), shortest: float = 0.0
+         ) -> list[tuple[float, float, float, bool]]:
+    """What is left of a source to cut from: each of its sentences (or lines) that shares no time with a stretch
+    already `taken`, as (start, end, how much it counts, whether a cut may open on it), in time order. One counts
+    its seconds, and TRIED of them when it lies in a stretch `tried` before (start, end, the shortest cut asked of
+    it) for a cut no longer than `shortest`, of which nothing came: what failed for a short cut fails for a longer
+    one. One with no `opens` of its own may open a cut."""
+    out = []
+    cut = _merged(taken)
+    begins = [x for x, _ in cut]
+    for line in sorted(lines, key=lambda line: line["start"]):
+        a, b = float(line["start"]), float(line["end"])
+        at = bisect_left(begins, b) - 1         # the last stretch taken that starts before the line ends
+        if b <= a or (at >= 0 and cut[at][1] > a):
+            continue
+        again = any(x - 0.01 <= a and b <= y + 0.01 and least <= shortest + 1e-6 for x, y, least in tried)
+        out.append((a, b, (b - a) * (TRIED if again else 1.0), bool(line.get("opens", True))))
+    return out
+
+
 def window(rng: random.Random, ranges: Sequence[tuple[float, float]], length: float,
-           taken: Sequence[tuple[float, float]]) -> tuple[float, float]:
+           taken: Sequence[tuple[float, float]], *, free: Sequence[tuple[float, float, float, bool]] | None = None,
+           least: float = 0.0, runs: int = 3) -> tuple[float, float] | None:
     """A stretch `length` long inside `ranges` for the editor to read, the stretches already `taken` from it
-    drawn less often: a start every 15 s is weighed by how little of what follows it is taken."""
+    drawn less often: a start every 15 s is weighed by how little of what follows it is taken.
+
+    With `free`, what is left of the source (`left`), a start is weighed by how much of what is left lies in its
+    stretch, and one a cut of `least` seconds cannot be made from (`editor.cuttable`: its `runs` longest runs of
+    what is left add up to less; an editor's cut is three runs at most, a counted one is one), or with nothing left
+    that a cut may open on, is never drawn: None when there is no stretch to cut from, so the editor is not asked
+    about what is cut already."""
     starts = []
     for a, b in ranges:
         last = max(a, b - length)
         starts += [(a + 15.0 * k, min(b, a + 15.0 * k + length)) for k in range(int((last - a) // 15.0) + 1)]
     if not starts:
         return ranges[0]
+    if free is not None:
+        from .editor import cuttable
+
+        begins = [f[0] for f in free]
+        weights = []
+        for a, b in starts:
+            inside = []
+            for found in free[bisect_left(begins, a - 0.01):]:
+                if found[0] > b:
+                    break
+                if found[1] <= b + 0.01:
+                    inside.append(found)
+            counted = sum(worth for _, _, worth, _ in inside)
+            enough = cuttable([{"start": x, "end": y} for x, y, _, _ in inside], runs, taken) >= least
+            weights.append(counted if enough and counted > 0 and any(opens for *_, opens in inside) else 0.0)
+        return rng.choices(starts, weights=weights)[0] if any(weights) else None
     weights = []
     for a, b in starts:
         covered = sum(max(0.0, min(b, y) - max(a, x)) for x, y in taken) / max(b - a, 1e-6)
@@ -472,6 +567,22 @@ class Said:
             raise RunError(f"{source.name}: nothing is said in it")
         self.secret = off_record(sentences(self.lines, self.heard))
         self.ranges = source.ranges or [(self.lines[0]["start"], self.lines[-1]["end"])]
+        self._shown: tuple[Any, list[dict[str, Any]]] = (None, [])
+
+    def shown(self, taken: Sequence[tuple[float, float]] = ()) -> list[dict[str, Any]]:
+        """Its sentences as an editor would be shown them now (`editor.numbered`), with what earlier cuts used
+        taken out as it is before an ask (`untaken`): none said off the record, each with whether a cut may open on
+        it, by counting's measure (`shorts.opens`), which lets through all a model may open on and more. For
+        drawing the stretches to read where enough is left; read again only when more is taken."""
+        key = tuple((float(a), float(b)) for a, b in taken)
+        if self._shown[0] != key:
+            from . import opens, sentences
+            from .editor import numbered
+
+            lines, heard = self.untaken(self.lines, self.heard, taken)
+            found = sentences(lines, heard) if lines else []
+            self._shown = (key, [{**s, "opens": opens(found, s["at"])} for s in numbered(found, self.secret)])
+        return self._shown[1]
 
     def within(self, start: float, end: float) -> tuple[list[dict[str, Any]], Any]:
         from . import within
@@ -583,6 +694,60 @@ def judged(by: Any, pick: dict[str, Any]) -> dict[str, Any] | None:
     return {"score": max(1.0, min(10.0, score)), "why": str(said.get("why") or "")[:300]}
 
 
+# ------------------------------------------------------------------------------------------------ not made
+
+#: Why a pick was not made, in a few words, beside the editor's own (`editor.TOO_LITTLE` and the rest).
+CUT_ALREADY = "its stretch is cut already"
+SAME = "the same as another cut"
+SAME_REEL = "the same reel again"
+COUNTED_NONE = "counting found nothing to cut"
+LEFT_OUT = "its source is left out"
+FAILED = "the pick failed"
+NOT_HERE = "its footage is not here"
+UNUSABLE = "the model answered nothing usable"
+#: The words that tell why, in a job kept before reasons were (`reason`), looked for in this order.
+_SAID = [("everything in its stretch is used already", CUT_ALREADY), ("the same reel as", SAME_REEL),
+         ("the same as", SAME), ("source left out", LEFT_OUT), ("pick failed", FAILED), ("not there:", NOT_HERE),
+         ("in the cloud:", NOT_HERE), ("answered nothing usable", UNUSABLE), ("answered nothing for", UNUSABLE),
+         ("not used:", "the model's picks could not be used"), ("could not be asked", "the model could not be asked"),
+         ("nothing to pick", COUNTED_NONE)]
+
+
+def reason(job: dict[str, Any]) -> str:
+    """Why a job that was not made was not, in a few words: what was kept with it, or read from what it says."""
+    if job.get("reason"):
+        return str(job["reason"])
+    why = str(job.get("why") or "")
+    return next((reason for said, reason in _SAID if said in why), "another reason")
+
+
+def not_made(jobs: Sequence[dict[str, Any]]) -> dict[str, int]:
+    """How many picks were not made (repeats and skips), by why, the most first."""
+    counts: dict[str, int] = {}
+    for job in jobs:
+        if job.get("status") in ("duplicate", "skipped"):
+            counts[reason(job)] = counts.get(reason(job), 0) + 1
+    return dict(sorted(counts.items(), key=lambda found: (-found[1], found[0])))
+
+
+def not_made_told(jobs: Sequence[dict[str, Any]]) -> str:
+    """`not_made` in a line: `120 not made: 80 its stretch is cut already, 40 ...`; nothing when all were made."""
+    counts = not_made(jobs)
+    return f"{sum(counts.values())} not made: " + ", ".join(f"{n} {why}" for why, n in counts.items()) if counts \
+        else ""
+
+
+def _merged(spans: Sequence[Sequence[float]]) -> list[tuple[float, float]]:
+    """Stretches in time order, those that touch made one."""
+    out: list[tuple[float, float]] = []
+    for a, b in sorted((float(s[0]), float(s[1])) for s in spans):
+        if out and a <= out[-1][1]:
+            out[-1] = (out[-1][0], max(out[-1][1], b))
+        else:
+            out.append((a, b))
+    return out
+
+
 # ------------------------------------------------------------------------------------------------ the run
 
 
@@ -597,6 +762,13 @@ class Runner:
         self.by, self.why_no_model = None, None
         self.saturated: set[str] = set()
         self.dups: dict[str, int] = {}
+        #: Running dry: whether each of the last picks came to something, whether the run has widened, how many
+        #: new rounds it has started, and why it stopped picking (when it has).
+        self.recent: deque[bool] = deque(maxlen=plan.dry["recent"])
+        self.widened = False
+        self.rounds = 0
+        self.ran_dry = ""
+        self.dry_scanned = False
         self.page_lock = threading.Lock()
         self.began = time.monotonic()
         self.spent_before = float(self.state.run.get("spent_s", 0.0))
@@ -635,6 +807,8 @@ class Runner:
             return f"{plan.outputs} cuts are made"
         if plan.disk_gb and self.state.run.get("bytes", 0) >= plan.disk_gb * 1e9:
             return f"{plan.disk_gb:g} GB are written"
+        if self.ran_dry and self.dry_scanned and not self.state.of("picked", "rendering"):
+            return self.ran_dry                   # picking stopped; the cuts that waited are made
         if self.low_disk():
             # Swap and other programs make the free space come and go: nothing new is started while it is under
             # the floor, and the run stops only when it stays there.
@@ -697,25 +871,103 @@ class Runner:
         if not entries:
             return None
         rng = random.Random(f"{self.plan.seed}:{epoch}:{n}")
-        entry = rng.choices(entries, weights=[max(e.weight, 0.0) + 1e-9 for e in entries])[0]
+        # Widened, the sources are drawn by how much of each is left as well: the ones used least come up most.
+        entry = rng.choices(entries, weights=[max(e.weight, 0.0) * (self.share_left(e, epoch) if self.widened
+                                                                    else 1.0) + 1e-9 for e in entries])[0]
         vary = variation(self.plan, entry, rng)
         job: dict[str, Any] = {"id": f"c{epoch:02d}{n:05d}" if epoch else f"c{n:05d}", "n": n, "epoch": epoch,
                                "seed": self.plan.seed, "source": entry.name, "vary": vary, "status": "new",
                                "attempts": 0}
         if isinstance(entry, Reel):
-            job.update(kind="reel", music=str(rng.choice(entry.music)))
+            # Music this reel has not been cut to yet, at this shape and length, when there is some.
+            made = {(j.get("music"), j["vary"]["aspect"], round(j["vary"]["longest"] / 5))
+                    for j in list(self.state.jobs.values()) if j.get("kind") == "reel"
+                    and j.get("source") == entry.name and j.get("epoch") == epoch
+                    and j["status"] not in ("duplicate", "skipped")}
+            fresh = [m for m in entry.music if (str(m), vary["aspect"], round(vary["longest"] / 5)) not in made]
+            job.update(kind="reel", music=str(rng.choice(fresh or entry.music)))
             return job
         said = self.source_said(entry)
         if said is None:
             return self.sample(n, epoch)      # left out now: drawn again from the sources that are left
         length = float(vary.get("window") or 0) * 60 or \
             min(max(WINDOW_TIMES * vary["longest"], WINDOW_LEAST), WINDOW_MOST)
-        taken = [s for j in self.state.jobs.values() if j.get("source") == entry.name and j.get("epoch") == epoch
-                 and j.get("pick") for s in j["pick"]["spans"]]
-        a, b = window(rng, said.ranges, length, taken)
+        if self.widened:
+            length *= self.plan.dry["widen"]
+        from .editor import SHORT_BY, SPANS
+
+        taken, tried = self.used(entry.name, epoch)
+        # An editor's cut is three runs of sentences at most and may run a fifth short; a counted one is one run.
+        runs, by = (SPANS, SHORT_BY) if vary.get("model") else (1, 1.0)
+        found = window(rng, said.ranges, length, taken, free=left(said.shown(taken), [], tried, vary["shortest"]),
+                       least=by * vary["shortest"], runs=runs)
+        lowest = self.lowest(entry)
+        if found is None and lowest < vary["shortest"]:
+            # No stretch has enough left for a cut this long: one as short as the plan allows is asked for.
+            found = window(rng, said.ranges, length, taken, free=left(said.shown(taken), [], tried, lowest),
+                           least=by * lowest, runs=runs)
+            if found is not None:
+                vary["shortest"] = lowest
+        if found is None and not vary.get("model"):
+            # Nothing left in one run for a counted cut; an editor's, of up to three, may yet be made here: the
+            # source is not picked over while one may (this draw's counting costs nothing, and likely finds none).
+            found = window(rng, said.ranges, length, taken, free=left(said.shown(taken), [], tried, lowest),
+                           least=SHORT_BY * lowest, runs=SPANS)
+        widest = self.widest(entry)
+        if found is None and widest > length:
+            # Nor is it while the longest stretch the plan reads holds a cut that this draw's shorter one does not.
+            found = window(rng, said.ranges, widest, taken, free=left(said.shown(taken), [], tried, lowest),
+                           least=SHORT_BY * lowest, runs=SPANS)
+            if found is not None:
+                vary["shortest"] = min(vary["shortest"], lowest)
+        if found is None:
+            self.saturated.add(entry.name)
+            self.log(f"{entry.name}: picked over for round {epoch}: no stretch of it has {SHORT_BY * lowest:.0f} s "
+                     "left to cut, with a sentence to open on")
+            return self.sample(n, epoch)
+        a, b = found
         job.update(kind="take" if entry.kind == "take" else "file", target=entry.target, start=round(a, 2),
                    end=round(b, 2))
         return job
+
+    def used(self, source: str, epoch: int) -> tuple[list[tuple[float, float]], list[tuple[float, float, float]]]:
+        """What this round has cut from a source (its picks' stretches), and the stretches read for it of which
+        nothing came, each with the shortest cut asked of it (the last 200 of them)."""
+        taken, tried = [], []
+        for job in list(self.state.jobs.values()):
+            if job.get("source") != source or job.get("epoch") != epoch or "start" not in job:
+                continue
+            if job["status"] in ("duplicate", "skipped"):
+                tried.append((float(job["start"]), float(job["end"]), float(job["vary"]["shortest"])))
+            elif job.get("pick"):
+                taken += [(float(a), float(b)) for a, b in job["pick"]["spans"]]
+        return taken, tried[-200:]
+
+    def widest(self, entry: Source) -> float:
+        """The longest stretch the plan reads of a source for one cut, in seconds, widened when the run is."""
+        said = {**self.plan.vary, **entry.vary}
+        some = lambda value: [float(x) for x in (value if isinstance(value, (list, dict)) else [value])]  # noqa: E731
+        found = [60 * minutes for minutes in some(said.get("window") or 0) if minutes > 0]
+        if len(found) < len(some(said.get("window") or 0)):
+            # A window left to the engine is some times the cut's longest length, within its bounds.
+            found.append(min(max(WINDOW_TIMES * max(some(said["seconds"]), default=0.0), WINDOW_LEAST), WINDOW_MOST))
+        return max(found) * (self.plan.dry["widen"] if self.widened else 1.0)
+
+    def lowest(self, entry: Source) -> float:
+        """The shortest cut the plan allows of a source, in seconds."""
+        said = {**self.plan.vary, **entry.vary}["seconds"]
+        found = [float(x) for x in (said if isinstance(said, (list, dict)) else [said])]
+        return max(1.0, min(found)) if found else 1.0
+
+    def share_left(self, entry: Source | Reel, epoch: int) -> float:
+        """How much of a source this round has not cut, 0 to 1 (1 for a reel, and for a source not read yet)."""
+        said = self.said.get(entry.name)
+        if not isinstance(said, Said):
+            return 1.0
+        within = lambda found: sum(s["end"] - s["start"] for s in found  # noqa: E731
+                                   if any(a - 0.01 <= s["start"] and s["end"] <= b + 0.01 for a, b in said.ranges))
+        whole = within(said.lines)
+        return min(1.0, within(said.shown(self.used(entry.name, epoch)[0])) / whole) if whole > 0 else 0.0
 
     def pick(self, job: dict[str, Any]) -> dict[str, Any]:
         """Ask the editor for the cut a job samples (when its variation has the model on and one is set), and
@@ -726,7 +978,7 @@ class Runner:
         source = next(s for s in self.plan.sources if s.name == job["source"])
         said = self.source_said(source)
         if said is None:
-            return {**job, "status": "skipped", "why": "source left out"}
+            return {**job, "status": "skipped", "why": "source left out", "reason": LEFT_OUT}
         vary = job["vary"]
         lines, heard = said.within(job["start"], job["end"])
         # What earlier cuts of this round used is not shown again: the editor finds the next best, not the same.
@@ -735,21 +987,46 @@ class Runner:
                  for s in j["pick"]["spans"]]
         lines, heard = said.untaken(lines, heard, taken)
         if not lines:
-            return {**job, "status": "duplicate", "why": "everything in its stretch is used already"}
-        asks = self.by is not None and bool(vary.get("model") or self.plan.judge)
+            return {**job, "status": "duplicate", "why": "everything in its stretch is used already",
+                    "reason": CUT_ALREADY}
+        from . import sentences
+
+        def choose(by: Any) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+            return editing.choose(lines, 1, shortest=vary["shortest"], longest=vary["longest"], heard=heard, by=by,
+                                  secret=said.secret, opening=bool(vary.get("opening")), name=said.name,
+                                  holes=taken)
+
+        # The model is not asked, and the lock not waited for, about a stretch it could make no cut of: that one is
+        # counted, which costs nothing and opens on more than a model may.
+        unasked, why = editing.unaskable(editing.numbered(sentences(lines, heard), said.secret), vary["shortest"],
+                                         vary["longest"], taken)
+        model = self.by if vary.get("model") and not unasked else None
+        picks: list[dict[str, Any]] = []
+        how: dict[str, Any] = {}
+        began = time.monotonic()
+        if model is None:
+            picks, how = choose(None)
+            if not picks:
+                return {**job, "status": "skipped", "why": f"not asked: {why}" if unasked else "nothing to pick",
+                        "reason": unasked or COUNTED_NONE}
+            if unasked and self.by is not None and vary.get("model"):
+                how.setdefault("notes", []).append(f"{getattr(self.by, 'model', 'the model')} not asked: {why}")
+        asks = self.by is not None and (model is not None or self.plan.judge)
         with self.lock(f"{job['id']} ({source.name})", self.stop) if asks else _nothing() as held:
             if not held:
                 return {**job, "status": "new"}
-            began = time.monotonic()
-            picks, how = editing.choose(lines, 1, shortest=vary["shortest"], longest=vary["longest"], heard=heard,
-                                        by=self.by if vary.get("model") else None, secret=said.secret,
-                                        opening=bool(vary.get("opening")), name=said.name)
+            if model is not None:
+                began = time.monotonic()
+                picks, how = choose(model)
             if picks:
                 checked_titles(picks, how.setdefault("notes", []))
             judge = judged(self.by, picks[0]) if picks and self.by is not None and self.plan.judge else None
             asked_s = time.monotonic() - began
         if not picks:
-            return {**job, "status": "skipped", "why": "; ".join(how.get("notes") or []) or "nothing to pick"}
+            # Why the editor's asks came to nothing, the commonest of them; with no editor, counting found none.
+            said_why = how.get("reasons") or [COUNTED_NONE]
+            return {**job, "status": "skipped", "why": "; ".join(how.get("notes") or []) or "nothing to pick",
+                    "reason": max(dict.fromkeys(said_why), key=said_why.count)}
         chosen = picks[0]
         return {**job, "status": "picked", "asked_s": round(asked_s, 1), "judge": judge, "pick": {
             "spans": _spans(chosen), "numbers": said.numbers(chosen, job["start"], job["end"], taken),
@@ -797,7 +1074,8 @@ class Runner:
             try:
                 job = self.sample(n, epoch)
                 if job is None:
-                    self.new_round("every source is picked over or left out")
+                    if self.new_round("every source is picked over or left out"):
+                        return
                     continue
                 if job["kind"] == "reel":
                     job["status"] = "picked"
@@ -808,34 +1086,101 @@ class Runner:
             except Exception as error:  # noqa: BLE001 - one pick that fails is told of and skipped
                 said = str(error).splitlines()[0] if str(error) else repr(error)
                 job = {**(job or {"id": f"c{epoch:02d}{n:05d}" if epoch else f"c{n:05d}", "n": n, "epoch": epoch,
-                                  "source": "?"}), "status": "skipped", "why": f"pick failed: {said}"[:500]}
+                                  "source": "?"}), "status": "skipped", "why": f"pick failed: {said}"[:500],
+                       "reason": FAILED}
             if job["status"] == "picked":
                 why = self.duplicate(job)
                 if why:
-                    job.update(status="duplicate", why=why)
-                    self.dups[job["source"]] = self.dups.get(job["source"], 0) + 1
-                    if self.dups[job["source"]] >= PICKED_OVER:
-                        self.saturated.add(job["source"])
-                        self.log(f"{job['source']}: picked over for round {epoch}")
-                else:
-                    self.dups[job["source"]] = 0
+                    job.update(status="duplicate", why=why, reason=SAME_REEL if job["kind"] == "reel" else SAME)
+            # A source whose picks keep coming to nothing, repeats and skips alike, is picked over for this round.
+            if job["status"] == "picked":
+                self.dups[job["source"]] = 0
+            else:
+                self.dups[job["source"]] = self.dups.get(job["source"], 0) + 1
+                if self.dups[job["source"]] >= PICKED_OVER and job["source"] not in self.saturated:
+                    self.saturated.add(job["source"])
+                    self.log(f"{job['source']}: picked over for round {epoch}")
             self.state.add(job)
             told = job.get("pick", {})
             self.log(f"{job['id']} {job['status']}: {job.get('source')}"
                      + (f" {told.get('seconds')} s \"{told.get('title')}\"" if told else "")
                      + (f", rated {job['judge']['score']}" if (job.get("judge") or {}).get("score") else "")
                      + (f" ({job['why']})" if job.get("why") else ""))
+            try:
+                if self.dry(job["status"] == "picked"):
+                    return
+            except Exception as error:  # noqa: BLE001 - taking stock that fails is told of; the picking goes on
+                self.log(f"could not tell whether the run is running dry: {error}")
 
-    def new_round(self, why: str) -> None:
-        epoch = self.state.run["epoch"]
-        fresh = sum(1 for j in self.state.jobs.values() if j.get("epoch") == epoch and j.get("pick")
-                    and j["status"] not in ("duplicate", "skipped"))
-        if not fresh:
-            # Nothing new came of the last round: wait, so a run with little to cut from does not spin.
-            self.log(f"round {epoch} picked nothing new; waiting {RESTED:.0f} s before the next")
+    def dry(self, fresh: bool) -> bool:
+        """Take note of whether a pick came to something, and when `share` of the last `recent` did not, do the
+        next thing for a run running dry: widen (longer stretches read, the sources used least drawn most), then a
+        new round (`new_round`, which stops picking when the plan's `[dry]` allows no more of them). Whether
+        picking has stopped."""
+        said = self.plan.dry
+        self.recent.append(fresh)
+        nothing = sum(1 for each in self.recent if not each)
+        if len(self.recent) < said["recent"] or nothing < said["share"] * len(self.recent):
+            return False
+        told = f"running dry: {nothing} of the last {len(self.recent)} picks were repeats or had nothing to cut"
+        self.recent.clear()
+        if not self.widened:
+            self.widened = True
+            self.saturated.clear()
+            self.dups.clear()
+            self.log(f"{told}; widening: stretches {said['widen']:g} times as long are read, and the sources used "
+                     "least are drawn most")
+            return False
+        self.log(f"{told}, widened")
+        return self.new_round(f"{nothing} of the last {said['recent']} picks were repeats or had nothing to cut, "
+                              "after widening")
+
+    def dried(self, why: str) -> bool:
+        """The run has run dry and nothing more helps: picking stops, and the run when the cuts that wait are made
+        (`over`); with `stop = false` in the plan's `[dry]`, it rests and picks on. Whether picking has stopped."""
+        if not self.plan.dry["stop"]:
+            self.log(f"ran dry: {why}; waiting {RESTED:.0f} s before picking on (`stop = false` in the plan's [dry])")
             self.stop.wait(RESTED)
+            return self.stop.is_set()
+        self.ran_dry = f"it ran dry: {why}"
+        self.scanned = -math.inf                  # scripts written elsewhere are looked for once more, and made
+        with self.state.lock:
+            self.state.run["dry"] = self.ran_dry
+            self.state.save()
+        self.log(f"ran dry: {why}; picking stops, and the run when the {self.waiting()} cuts that wait are made")
+        return True
+
+    def new_round(self, why: str) -> bool:
+        """Start the next round, with a new seed: the same stretches may be cut again, in other variations. Whether
+        picking has stopped instead: the round just ended picked nothing new, so another would not either, or the
+        run has started as many new rounds as the plan's `[dry]` allows (`rounds`)."""
+        epoch = self.state.run["epoch"]
+        with self.state.lock:
+            jobs = list(self.state.jobs.values())
+        # What the round sampled and went on to make: cuts with their pick, and reels, which have none.
+        fresh = sum(1 for j in jobs if j.get("epoch") == epoch and j["status"] not in ("duplicate", "skipped")
+                    and (j.get("pick") or j.get("kind") == "reel"))
+        unread = not any(isinstance(s, Said) for s in self.said.values()) and not self.plan.reels and \
+            bool(self.said) and all(isinstance(s, RunError) for s in self.said.values())
+        if not fresh and not unread:
+            if any(s.kind != "convs" for s in self.plan.sources) or self.plan.reels:
+                if self.dried(f"round {epoch} picked nothing new"):
+                    return True
+            else:
+                # Only scripts written elsewhere to make: wait for more of them.
+                self.log(f"round {epoch} picked nothing new; waiting {RESTED:.0f} s before the next")
+                self.stop.wait(RESTED)
             if self.stop.is_set():
-                return
+                return True
+        elif not unread and self.rounds >= self.plan.dry["rounds"]:
+            most = self.plan.dry["rounds"]
+            if self.dried(f"{why}" + (f", and the {most} new round{'s' if most != 1 else ''} the plan allows "
+                                      f"{'are' if most != 1 else 'is'} used" if most
+                                      else ", and the plan allows no new round")):
+                return True
+        self.rounds += 1
+        self.widened = False
+        self.recent.clear()
         with self.state.lock:
             self.state.run["epoch"] += 1
             self.state.run["next"] = 0
@@ -843,10 +1188,11 @@ class Runner:
         self.saturated.clear()
         self.dups.clear()
         self.log(f"round {self.state.run['epoch']} begins, with a new seed: {why}")
-        if not any(isinstance(s, Said) for s in self.said.values()) and not self.plan.reels and \
-                self.said and all(isinstance(s, RunError) for s in self.said.values()):
+        if unread:
             self.log("no source can be read; the run stops")
             self.stop.set()
+            return True
+        return False
 
     # -- scripts written by others --
 
@@ -855,6 +1201,7 @@ class Runner:
         if time.monotonic() - self.scanned < RESCAN:
             return
         self.scanned = time.monotonic()
+        dry = bool(self.ran_dry)            # read after: a run that dries during this look is looked at once more
         # A take refused for its sound is looked at again: its microphone may have been brought down or placed since.
         self.ready = {take: why for take, why in self.ready.items() if not why}
         for source in self.plan.sources:
@@ -904,6 +1251,7 @@ class Runner:
                                 "vary": {},
                                 "epoch": self.state.run["epoch"]})
                 self.log(f"{ident} picked: {script}")
+        self.dry_scanned = dry
 
     def of_take(self, script: Path, file: Path) -> str | None:
         """The take a script's one file is a camera of, when that take has microphones placed and the script can be
@@ -1170,6 +1518,7 @@ class Runner:
                 job["status"] = "picked" if job.get("attempts", 0) < 2 else "failed"
                 job.setdefault("error", "the run stopped while it was being made, twice")
             self.state.run["runs"] = self.state.run.get("runs", 0) + 1
+            self.state.run.pop("dry", None)          # why an earlier run stopped picking: this one finds out again
             self.state.save()
         self.rescored()
         self.by, self.why_no_model = writer(self.plan)
@@ -1213,6 +1562,10 @@ class Runner:
             self.state.save()
         self.give_back()
         self.page()
+        with self.state.lock:
+            unmade = not_made_told(list(self.state.jobs.values()))
+        if unmade:
+            self.log(unmade)                         # why each pick not made was not, counted
         done = self.done()
         if self.why_stopped.startswith("a STOP file"):
             (self.plan.folder / "STOP").unlink(missing_ok=True)       # done its work: the next run goes on
@@ -1247,6 +1600,7 @@ class Runner:
         self.lock.path, self.lock.yield_s = plan.lock, plan.yield_s
         self.said = {name: said for name, said in self.said.items() if not isinstance(said, RunError)}
         self.saturated.clear()
+        self.recent = deque(self.recent, maxlen=plan.dry["recent"])
         self.log("the plan was changed: read again, used from the next cut")
 
     def rescored(self) -> None:
@@ -1551,9 +1905,13 @@ def write_page(plan: Plan, state: State, spent: float, stopped: str = "") -> Non
         expected = min(expected, plan.outputs)
     written = state.run.get("bytes", 0) / 1e9
     free = shutil.disk_usage(plan.folder).free / 1e9
-    status = (f"stopped: {stopped}" if stopped else "running") + \
+    # Dry, with picking stopped and the cuts that waited still being made, it says so while it runs on.
+    dry = f"running, picking stopped ({state.run['dry']}), the cuts that wait being made" if state.run.get("dry") \
+        else "running"
+    status = (f"stopped: {stopped}" if stopped else dry) + \
         f"; {hours:.1f} of {plan.hours:g} h; {len(done)} cuts made ({rate:.1f} an hour, about {expected:.0f} by the " \
         f"end); {', '.join(f'{v} {k}' for k, v in sorted(counts.items()))}; {written:.2f} GB written, {free:.0f} GB free"
+    status += f". {not_made_told(jobs)}" if not_made(jobs) else ""
 
     def rel(path: str | None) -> str:
         return os.path.relpath(path, plan.folder) if path else ""
@@ -1665,14 +2023,17 @@ def run(plan_file: str | Path, folder: str | Path | None = None, *, workers: int
 
     if threading.current_thread() is threading.main_thread():
         signal.signal(signal.SIGTERM, stop)
-    return runner.go()
+    told = runner.go()
+    with runner.state.lock:
+        told["not_made"] = not_made(list(runner.state.jobs.values()))
+    return told
 
 
 def dry(plan_file: str | Path, folder: str | Path | None = None, count: int = 10) -> list[dict[str, Any]]:
     """The first `count` cuts a plan would sample, nothing asked or made: each source's stretch and variations."""
     plan = load(plan_file, folder)
     runner = Runner.__new__(Runner)
-    runner.plan, runner.said, runner.saturated, runner.dups = plan, {}, set(), {}
+    runner.plan, runner.said, runner.saturated, runner.dups, runner.widened = plan, {}, set(), {}, False
     runner.state = type("S", (), {"jobs": {}})()
     runner.log = lambda line: None  # type: ignore[method-assign]
     return [job for n in range(count) if (job := runner.sample(n, 0)) is not None]
