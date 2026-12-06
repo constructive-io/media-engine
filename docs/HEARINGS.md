@@ -72,7 +72,8 @@ hearing kept of it, however it was heard, and with none kept it leaves its check
 hears a recording.
 
 Hearing again: `--again` on `media transcript`, `media captions` and `media shorts` (not on a
-take, whose words are its recordings' transcripts: `media transcribe --force`); `--force` on
+take, whose words are its recordings' transcripts: `media transcribe --force`, with `--verbatim` to write
+them word for word, keeping the voices and the names a person gave each line); `--force` on
 `media transcribe`; and `media relisten` always hears anew. The new
 hearing is kept in place of the old one made the same way. `media fillers` has no switch of its
 own: `media heard` names what it kept, and `CONSTRUCTIVE_MEDIA_HEARINGS=off` hears anew.
