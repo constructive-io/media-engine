@@ -17,7 +17,8 @@ FILLERS = frozenset({"um", "uh", "erm", "uhm", "mm", "hmm", "ah", "er", "eh", "u
                     | _ENGINE_FILLERS)
 #: Words said twice on purpose.
 EMPHATIC = frozenset({"yeah", "yes", "no", "okay", "ok", "oh", "very", "really", "right", "so", "well",
-                      "bye", "ha", "hey", "wow", "now", "never", "please", "that", "had"} | _ENGINE_EMPHATIC)
+                      "bye", "ha", "hey", "wow", "now", "never", "please", "that", "had", "much", "far", "many",
+                      "more", "over", "way"} | _ENGINE_EMPHATIC)
 #: Phrases that often carry nothing, and often do. Looked at, never cut on sight.
 HEDGES = (("you", "know"), ("i", "mean"), ("sort", "of"), ("like",))
 #: What the acoustic model writes for a filler.

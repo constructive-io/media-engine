@@ -232,7 +232,9 @@ so a long turn is said at the pace of a short one; the pieces are checked one
 by one and joined. Each line's `wpm` in the manifest is the words a minute it
 came out at, and `pace` at its top is the middle of them and the lines more
 than a fifth away from it, which `media say` prints: read that before
-listening for a line that runs away.
+listening for a line that runs away. A line is not far from the others for
+being asked to be slower or faster: the speed asked of its words (the line's
+`speed` in the manifest) is divided out first.
 
 **How words are said: layers.** The voice is not handed the script as it is
 written. Layers lay how each line is said over what it says, and the script
@@ -352,6 +354,14 @@ All of it is in [docs/VOICES.md](../../../docs/VOICES.md) and
 ```sh
 media say --voice ada "The lantern is lit at dusk." out/line.wav
 media say --voice ada --emotion whisper "Bring the map." out/quiet.wav
+```
+
+It prints how the words came out, and under that what is worth a listen in a
+take that passed, as a script's lines have it:
+
+```
+ada/neutral seed 4100, 1 take, clean: out/line.wav
+  worth a listen (it may stop early: -40 dB at its end)
 ```
 
 **Record a voice, mood by mood**, in a browser: `media record LIBRARY` serves a
@@ -557,6 +567,7 @@ media fillers talk.mp4 out/ --script out/script.txt  # the cut a person marked i
 media transcript talk.mp4 talk.conv               # the recording as a .conv: a line a turn (a long turn broken at about 20 s), placed in it
 media transcript talk.mp4 talk.conv --glossary names.txt --save-words talk.words.json   # names mended; the words kept too
 media transcript talk.conv mended.conv --glossary names.txt   # a script already written, mended without hearing it
+media transcript talk.mp4 talk.conv --verbatim    # word for word: the ums, uhs and words started over written down
 media hear-again talk.mp4 --model large-v3 --from 240 --to 300   # the words a second hearing writes differently, with when
 media hear-again talk.mp4 --with voices.wav --model large-v3      # the second hearing of a cleaner copy of the sound
 media heard footage/                              # each recording heard or not (a recording is heard once, kept by its content)
@@ -1143,7 +1154,13 @@ media shorts report out/                              # a run's numbers: made, n
   editor's reasons and 1–10 rating, the warnings); `--dry-run --count 20` shows
   what it would draw. `[run] encoder = "auto"` and `hardware = true` (also
   `media shorts render --encoder auto --hardware`) encode and decode on the
-  machine's video hardware, falling back to software.
+  machine's video hardware, falling back to software. A run takes the ums,
+  uhs and stutters out of each cut as it makes it (`[run] fillers =
+  "standard"`, or `off`, `gentle`, `tight`; `remove = ["you know"]` for named
+  words, none by default); the script is left as written. `media shorts render
+  SHORT.conv OUT.mp4 --fillers standard` does the same for one short (off by
+  default there). For the editor to see the ums when it picks, transcribe word
+  for word: `media transcript --verbatim`.
 - **Reviewing a run (`media shorts review FOLDER`):** a page on 127.0.0.1:8793
   (`--host 0.0.0.0` for a phone on the network) plays one cut at a time with its
   title, score, source, notes and script lines. `k`/`m`/`x` keep, maybe, kill and
@@ -1485,8 +1502,10 @@ left out, having no file: THUNDER
 - **No line `far from it`.** A line named there was said more than a fifth
   faster or slower than the middle pace of the script's lines (`pace` in the
   manifest, each line's `wpm`). A long line that hurries is said with
-  `--sentences`, or given a `speed:` of its own; a line meant to be slow or
-  quick is left as it is.
+  `--sentences`, or given a `speed:` of its own. A line written with a
+  `speed:` is held against the others with that speed divided out, so it is
+  named only when the voice itself hurried or dragged; it is then shown with
+  what was asked, as `5 (131 at speed 0.8)`.
 - **Hear what is `worth a listen`.** A line named there passed and has a
   `listen` in the manifest: an `ending` that is quiet but not gone (`end_db` from -45 to -36),
   which may be a last word cut short, or a `pause` of `seconds` between the
@@ -1496,7 +1515,9 @@ left out, having no file: THUNDER
   is clipped, give the line another seed (`ADA[seed:31]: ...`) and say it again
   with `--only 2`; if the pause is heard, join the words it splits with a
   hyphen or reword them. Tell the person which lines were noted and which you
-  listened to.
+  listened to. A voice model that speaks much quieter or louder than most has
+  every line noted, or none: move the levels with the `LISTEN_…` settings
+  below, and say that you did.
 - **No `left out`.** A sound named there was not in the mix, for want of a
   file: `sound.left_out` in the manifest. Give it a `file:`, or point
   `--sounds` at the folder it is in.
@@ -1599,6 +1620,8 @@ Environment variables, all starting `CONSTRUCTIVE_MEDIA_`:
 | `WORK_CAP_GB`, `WORK_CAP_<KIND>_GB` | How big `proxies`, `frames` and `spaces` in the work folder may grow, `20` unless you say; `off` for no cap |
 | `SPACE` | The space (`media space NAME`) that `render`, `export`, `pull`, `audition`, `ab` and `eval` given no `--out` write into: a name or its folder |
 | `AGENT` | Who is running the engine, written into the spaces it makes (`AI_AGENT` is read too) |
+| `LISTEN_STOPPED_DB`, `LISTEN_UNSURE_DB`, `LISTEN_SPEAKING_DB` | How a line said by a voice is judged by its ending, in dB: its last moment above `-36` after speech above `-40` is a line stopped and said again, above `-45` is worth a listen. For a voice model much quieter or louder than most |
+| `LISTEN_PAUSE_S`, `LISTEN_PAUSE_DB` | A pause worth a listen: `0.2` seconds or more between two words, under `-45` dB |
 
 Never print or commit a key. Say where it is kept, not what it is.
 

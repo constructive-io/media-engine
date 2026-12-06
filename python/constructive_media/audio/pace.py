@@ -19,6 +19,8 @@ few to a piece, so each piece is said as a line of its own length would be.
 
 `words_a_minute` measures what came out, and `drift` names the lines whose
 pace is far from the others', so a script's pace is seen without hearing it.
+A line is not far from the others for being asked to be slower or faster:
+the speed asked of it is divided out before it is held against them.
 """
 
 from __future__ import annotations
@@ -158,17 +160,42 @@ def words_a_minute(text: str, seconds: float) -> int | None:
     return round(said * 60.0 / seconds) if said and seconds > 0 else None
 
 
+def asked(segments: Sequence[dict[str, Any]], line: Any = None) -> float:
+    """The speed a line's words were asked to be said at, taken together: 1.0 when nothing asked for another.
+
+    `line` is the speed of the line, and a piece that asks for one of its
+    own (`overrides`) is said at that. Each piece takes its words over its
+    speed to say, so the whole is the words over the sum of those.
+    """
+    took = said = 0.0
+    for piece in segments:
+        if piece["type"] != "text":
+            continue
+        words = count(piece["text"])
+        said += words
+        took += words / speed((piece.get("overrides") or {}).get("speed", line))
+    return round(said / took, 3) if took else speed(line)
+
+
 def drift(lines: Sequence[dict[str, Any]]) -> dict[str, Any]:
     """The middle pace of a render's lines, and the lines far from it.
 
-    Each line is a record with its `line`, `text` and `wpm`. Lines too short
-    for a pace to mean much are left out of both. `median` is None when
-    there are fewer than three lines to take a middle of.
+    Each line is a record with its `line`, `text` and `wpm`, and the `speed`
+    it was asked to be said at when that is not 1. Lines too short for a
+    pace to mean much are left out of both. `median` is the middle of the
+    paces as they are heard, None when there are fewer than three lines to
+    take a middle of.
+
+    A line asked to be slower is slower, and is not far from anything for
+    that. So what is compared is the pace the voice set for itself: each
+    line's pace with the speed asked of it divided out, against the middle
+    of those. A line named has the `speed` asked of it when one was.
     """
     measured = [one for one in lines if one.get("wpm") and count(one.get("text") or "") >= LEAST_WORDS]
     if len(measured) < 3:
         return {"median": None, "far": []}
-    middle = statistics.median(one["wpm"] for one in measured)
-    far = [{"line": one["line"], "wpm": one["wpm"]} for one in measured
-           if abs(one["wpm"] / middle - 1.0) > FAR]
-    return {"median": round(middle), "far": far}
+    own = [one["wpm"] / float(one.get("speed") or 1.0) for one in measured]
+    middle = statistics.median(own)
+    far = [{"line": one["line"], "wpm": one["wpm"], **({"speed": one["speed"]} if one.get("speed") else {})}
+           for one, its in zip(measured, own) if abs(its / middle - 1.0) > FAR]
+    return {"median": round(statistics.median(one["wpm"] for one in measured)), "far": far}

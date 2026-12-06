@@ -533,7 +533,8 @@ def _say_script(arguments: argparse.Namespace) -> int | None:
     print(f"  every word, with when it was said: {report['words']}")
     paced = report["pace"]
     if paced["median"]:
-        far = ", ".join(f"{one['line']} ({one['wpm']})" for one in paced["far"])
+        far = ", ".join(f"{one['line']} ({one['wpm']}" + (f" at speed {one['speed']:g})" if one.get("speed") else ")")
+                        for one in paced["far"])
         print(f"  pace: {paced['median']} words a minute in the middle" + (f"; far from it: {far}" if far else ""))
     if report["sound"]["left_out"]:
         print(f"left out, having no file: {', '.join(report['sound']['left_out'])}")
@@ -565,6 +566,10 @@ def _say_words(arguments: argparse.Namespace) -> int | None:
     if told["status"] == line.NEEDS_REVIEW:
         print(f"no take passed; this is the best of them. It was heard as: {told['heard']}")
         return 1
+    if told["listen"]:
+        from ..audio import scene
+
+        print(f"  worth a listen ({', '.join(scene.heard_in(note) for note in told['listen'])})")
     return None
 
 

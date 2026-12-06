@@ -256,6 +256,24 @@ class Choosing(unittest.TestCase):
                     words=given)["clips"][0]
         self.assertEqual([round(a, 2) for a, _ in clip["timed"]], [4.9, 5.5])
 
+    def test_a_line_from_before_the_primary_started_keeps_its_sound(self):
+        from constructive_media.shorts.shoot import Recording, Shoot
+
+        # Take time is the primary's own: a camera and a microphone that rolled before it are before zero.
+        found = recordings() + [
+            Recording("CAM0", Path("/nowhere/cam0.mp4"), -30.0, 25.0, picture=True, sound=True),
+            Recording("LAV0", Path("/nowhere/lav0.wav"), -40.0, 60.0, sound=True, role="lav",
+                      wearer=("Jo Host", "jo-host")),
+        ]
+        found = [r for r in found if r.label != "LAV1"]
+        made = plan("HOST[start:-20, end:-18, camera:CAM0]: one\n[cut lead:0.4]\n"
+                    "HOST[start:-12, end:-10, camera:CAM0]: two\n", Shoot("panel-01", found))
+        first, second = (c["sound"] for c in made["clips"])
+        self.assertEqual((first["at"], first["from"]), (0.0, -20.0))
+        self.assertGreater(first["seconds"], 1.5)                         # heard, though take time is before zero
+        self.assertAlmostEqual(second["from"], -12 - 0.44, places=3)       # and a lead reaches back as it does after
+        self.assertAlmostEqual(first["seconds"] + second["seconds"], 4.0, delta=0.1)
+
     def test_a_pause_no_camera_saw_is_cut(self):
         from dataclasses import replace
 

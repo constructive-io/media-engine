@@ -556,6 +556,35 @@ There a file named with `under:` or `at:` ends with a sound file's ending (`.wav
 a path, so it is not taken for a recording's label; one named with neither is a file when it is named so and is
 beside the script, and otherwise a recording of the take.
 
+### The ums taken out
+
+`--fillers LEVEL` takes the ums, uhs and stutters out of each line as the short is made, as `media fillers --level`
+would (`gentle`: sure fillers only; `standard`: also stutters, and pauses over 1.5 s brought down to 0.8 s;
+`tight`: also phrases said twice, and pauses over 0.8 s brought down to 0.5 s). The script is not changed:
+
+```
+media shorts render short-01.conv short-01.mp4 --fillers standard
+media shorts render short-01.conv short-01.mp4 --fillers standard --remove "you know"   # and these words
+```
+
+Each run of lines that follow each other in one recording, heard through one microphone, is listened to once
+(with a little room either side) as `media fillers` listens: two passes of Whisper, one shown a sentence full of
+fillers so it writes them down, and the acoustic model to time them. What comes out has its ends found in the
+sound, and is listened back to: a cut that would take a word is put back. Each line is then cut into the pieces
+left, each joined to the last by a cut crossfaded as `media fillers` crossfades it. A piece shorter than a second
+between two cuts is not left as a flash: the cuts either side are joined, or the shorter is put back. The keys,
+marks, name cards and overlays at a word stay with that word, and the captions are timed as before, piece by
+piece, so they keep with the speech. A word of the script heard inside what was taken out (an "um," that a
+word-for-word transcript wrote down) is not captioned. In a 9:16 short, a jump where something was taken out is
+hidden as a change of framing: the piece after it is shown 1.15 times closer, and back at a later jump, each
+framing held at least 3 s.
+
+A line heard through a file of sound (`[sound FILE]`) or through a take's microphones mixed is left as it is. The
+render says what was taken out (`fillers`: each stretch, its line and what it was) and adds a note. Without
+`whisper-cli`, or `torch` with `transformers`, the short is made with the fillers in, and a note says why.
+
+Off by default for `media shorts render`; on, at `standard`, for a run (`fillers` under `[run]`, below).
+
 ### Several recordings in one short
 
 A night's recap tells its story from more than one recording: the opening, a talk, an interview after. Write
@@ -886,6 +915,8 @@ judge = true                         # the editor rates each cut, 1 to 10
 local_only = true                    # never read a file kept only in the cloud
 fetch_cloud = false                  # true: bring down a take's microphone kept only in the cloud, give it back after
 camera_sound = "refuse"              # "allow": cut a take whose microphone cannot be heard with the cameras' sound
+fillers = "standard"                 # the ums taken out of each cut as it is made: off, gentle, standard, tight
+remove = []                          # words taken out with them, as `media fillers --remove` takes them: none
 
 [text]                               # the editor: the text slot as set, unless named here
 extra = { keep_alive = "30m" }       # sent with every question (here: keep a local model loaded)
@@ -1072,13 +1103,13 @@ not made, and a line says so; the rest still are.
 
 | Check | A finding when | It costs |
 |---|---|---|
-| mid-word | the cut starts, ends or jumps at least 0.08 s inside a word (one heard as no longer than a second) of the recording the line is heard through (the words kept beside it as `RECORDING.words.json`, or a take's), **and** the cut's own sound is at speech level right there (within 12 dB of the level its louder quarter reaches, over 0.06 s). Word times alone are a tenth of a second out as often as not, and a cut that starts on a word starts loud, so both must say it. Not checked without the words. | 5 |
-| face cut off | a frame is looked at in the middle of each line (eight at most) by the face finder (the `faces` slot): a face at least a tenth of the frame's height whose box reaches the frame's edge. | 8 |
-| no face | one of those frames shows no face, in a cut that shows one in at least half of them: the frame has lost who it followed. A slide or a cutaway shown on purpose is flagged too. | 8 |
+| mid-word | the cut starts, ends or jumps at least 0.08 s inside a word (one heard as no longer than a second) of the recording the line is heard through, **and** the recording's own sound does not pause there: a second or so of it is read around the point, and it pauses when, within 0.08 s either side, some 0.03 s is on average 15 dB or more under the level the sound around reaches. Word times alone are a tenth of a second out as often as not, so the sound must say it too. Where the recording's sound cannot be read (it is not here, the line is heard through a take's microphones mixed or a file of sound laid over), the cut's own sound must be at speech level right at the point instead (within 12 dB of the level its louder quarter reaches, over 0.06 s). The words are the ones kept beside the recording (`RECORDING.words.json`), a take's, or else those of the last hearing kept of it ([docs/HEARINGS.md](./HEARINGS.md)): a recording is never heard for this check, and with no words anywhere it is not checked. | 5 |
+| face cut off | the face finder (the `faces` slot) looks at up to 24 frames: one just after each line starts (0.1 s in, where a fault of framing shows first; twelve at most), the rest spread evenly through the cut, a second apart at the closest; all read in one pass. A face is cut off when it is at least a tenth of the frame's height, is who the frame is of (the largest face in it, or one at least half that one's area: somebody small at the side is not), its box reaches the frame's edge, **and** the face itself is there, not its hair, a cap or the back of its head. That is told by the finder's five points, in the face's own size (eyes to mouth): the eyes within 0.9 of the top, a point within 0.1 of a side, or the mouth within 0.4 of the bottom. A finder that gives no points is taken at its box. | 8 |
+| no face | at least a tenth of those frames show no face (three of 24), in a cut that shows one in at least half of them: the frame has lost who it followed, or shows their back. A slide or a cutaway shown on purpose is flagged too. | 8 |
 | captions | the cut is heard (the `transcription` slot; kept, so a cut is heard once) and under six in ten of the words its captions show were heard: the captions are wrong, or the sound is too poor to hear the words in. Under four in ten, the cut is held back. Fewer than eight words shown are not compared. | 15 |
 | silent | the cut has no sound, or none is heard in it (held back); or there is none for three seconds. | 40 |
 | loudness | it is more than 3 LU from the loudness its script asks for (`[output loud:]`). | 5 |
-| dark | its frames are nearly all black for 0.15 s or more (ffmpeg's `blackdetect`): a body filling the frame, a camera covered. A slide designed dark is flagged too. | 5 |
+| dark | its frames are nearly all black for 0.15 s or more (ffmpeg's `blackdetect`) **and** nothing in them is lit: a frame from the stretch (its middle, and near both ends of one over 0.3 s; twelve frames a cut at most) has under a thousandth of it brighter than half, and is grainy as a camera's dark is (its brightness spreads by 1% of full scale or more) or black outright. That is a body filling the frame, a lens covered, a picture gone. A slide drawn dark is passed over: its words are lit, and its empty background is even. | 5 |
 
 - **What it is not.** What the engine already warns of when it makes a cut (money, words off the record, a
   camera's own sound, a carried zoom) is not looked for again; those stay the render's notes, and the score

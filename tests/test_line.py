@@ -9,6 +9,7 @@ import unittest
 from pathlib import Path
 
 from constructive_media.audio import check
+from constructive_media.settings import Settings
 from constructive_media.speech import GivenVoices, Voice
 from constructive_media.text import TextError
 
@@ -212,6 +213,64 @@ class Speaking(Said):
         self.assertAlmostEqual(note["seconds"], 0.3, delta=0.05)
         # The stand-in hears the ten words evenly over the first second: the quiet begins in the fifth of them.
         self.assertEqual((note["after"], note["before"]), ("harbour", "wall"))
+
+    def marks(self, **told):
+        return Settings.from_env({f"CONSTRUCTIVE_MEDIA_LISTEN_{name.upper()}": str(value)
+                                  for name, value in told.items()})
+
+    def test_the_levels_an_ending_is_judged_by_are_the_settings(self):
+        # It ends at -40 dB: a note as things are, a line stopped for a quieter voice, nothing for a louder one.
+        trails = lambda text, seed: "trails"                                    # noqa: E731
+        take = self.speak(wrong=trails, settings=self.marks(), more_seeds=1)
+        self.assertEqual((take.status, [note["what"] for note in take.notes]), (line.CLEAN, [line.ENDING]))
+        take = self.speak(wrong=trails, settings=self.marks(stopped_db=-42), more_seeds=1)
+        self.assertEqual((take.status, take.verdict.reason, take.notes), (line.NEEDS_REVIEW, line.CUT_OFF, ()))
+        self.assertAlmostEqual(take.tail_db, -40.0, delta=1.0)
+        take = self.speak(wrong=trails, settings=self.marks(unsure_db=-38))
+        self.assertEqual((take.status, take.attempts, take.notes), (line.CLEAN, 1, ()))
+        # Stopped at its loudest, and let through where speech is said to be louder than this voice ever is.
+        take = self.speak(wrong=lambda text, seed: "cut", settings=self.marks(speaking_db=-5))
+        self.assertEqual((take.status, take.attempts, take.notes), (line.CLEAN, 1, ()))
+
+    def test_how_long_and_how_quiet_a_pause_is_are_the_settings(self):
+        pause = lambda text, seed: "pause"                                      # noqa: E731
+        take = self.speak(wrong=pause, settings=self.marks())
+        self.assertEqual([note["what"] for note in take.notes], [line.PAUSE])
+        # The quiet lasts 0.3 seconds, 60 dB under the voice.
+        self.assertEqual(self.speak(wrong=pause, settings=self.marks(pause_s=0.4)).notes, ())
+        self.assertEqual(self.speak(wrong=pause, settings=self.marks(pause_db=-88)).notes, ())
+        note, = self.speak(wrong=pause, settings=self.marks(pause_s=0.25, pause_db=-50)).notes
+        self.assertAlmostEqual(note["seconds"], 0.3, delta=0.05)
+
+    def test_a_line_asked_to_be_slower_is_not_pausing_for_being_slower(self):
+        def gap(seconds):
+            speaker = Speaker()
+            say = speaker.say
+
+            def quiet(text, target, *, voice, seed=None):
+                say(text, target, voice=voice, seed=seed)
+                sound = pcm.read(target, stereo=False)
+                sound[int(0.45 * speaker.rate):int((0.45 + seconds) * speaker.rate)] *= 0.001
+                return pcm.write(target, sound, speaker.rate, bits=16)
+
+            speaker.say = quiet
+            return speaker
+
+        def notes(seconds, **how):
+            speaker = gap(seconds)
+            return line.speak(LINE, ADA, self.folder, synthesizer=speaker, transcriber=Listener(speaker), seed=500,
+                              **how).notes
+
+        # 0.15 seconds between two words is no pause, and at 0.6 of the speed it is a quarter of a second of quiet.
+        self.assertEqual(notes(0.15), ())
+        self.assertEqual(notes(0.15, speed=0.6), ())
+        # A pause is one at any speed, and is as long as it is heard.
+        note, = notes(0.3, speed=0.6)
+        self.assertEqual(note["what"], line.PAUSE)
+        self.assertAlmostEqual(note["seconds"], 0.5, delta=0.05)
+        self.assertAlmostEqual(note["at"], 0.75, delta=0.05)
+        note, = notes(0.3, speed=1.6)
+        self.assertAlmostEqual(note["seconds"], 0.19, delta=0.03)
 
     def test_a_take_that_did_not_pass_has_no_notes(self):
         take = self.speak(wrong=lambda text, seed: "pause", hears=lambda text, seed: MUDDLE, attempts=1)

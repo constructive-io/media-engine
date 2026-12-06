@@ -329,6 +329,53 @@ class SayTest(unittest.TestCase):
         told = voice.say("The lantern is lit at dusk.", self.folder / "three.wav", persona="ada", **how)
         self.assertEqual((told["attempts"], told["status"]), (2, "healed"))
 
+    def test_what_is_worth_a_listen_in_a_take_that_passed_is_told(self):
+        _, how = self.stand_ins()
+        self.assertEqual(voice.say("The lantern is lit.", self.folder / "plain.wav", persona="ada", **how)["listen"], [])
+        _, how = self.stand_ins(wrong=lambda text, seed: "trails")
+        told = voice.say("The lantern is lit.", self.folder / "trails.wav", persona="ada", **how)
+        note, = told["listen"]
+        self.assertEqual((told["status"], note["what"]), ("clean", "ending"))
+        self.assertAlmostEqual(note["end_db"], -40.0, delta=1.0)
+        # The settings it is given are the ones a take is judged by.
+        louder = Settings.from_env({"CONSTRUCTIVE_MEDIA_LISTEN_UNSURE_DB": "-38"})
+        told = voice.say("The lantern is lit.", self.folder / "louder.wav", persona="ada", settings=louder, **how)
+        self.assertEqual((told["status"], told["listen"]), ("clean", []))
+        # A take that did not pass is listened to anyway.
+        _, how = self.stand_ins(wrong=lambda text, seed: "pause", hears=lambda text, seed: "ba ko mi ru te")
+        told = voice.say("The lantern is lit at dusk.", self.folder / "bad.wav", persona="ada", attempts=1, **how)
+        self.assertEqual((told["status"], told["listen"]), ("needs_review", []))
+
+    def test_the_command_says_what_is_worth_a_listen_in_the_words_it_was_given(self):
+        from unittest import mock
+
+        def said(wrong, *more):
+            speaker = Speaker(wrong)
+            with mock.patch.object(voice, "StoredVoices", lambda: self.voices), \
+                    mock.patch.object(voice, "speech_adapter", lambda engine, settings=None: speaker), \
+                    mock.patch.object(voice, "transcription_adapter", lambda settings=None: Listener(speaker)):
+                return run("say", "--voice", "ada", "I am on my way over there now.", str(self.folder / "said.wav"),
+                           *more)
+
+        status, out, err = said(None)
+        self.assertEqual((status, err), (0, ""))
+        self.assertRegex(out, r"^ada/neutral seed \d+, 1 take, clean: \S+said\.wav\n$")
+        status, out, err = said(lambda text, seed: "trails")
+        self.assertEqual((status, err), (0, ""))
+        self.assertRegex(out, r"1 take, clean: \S+said\.wav\n  worth a listen \(it may stop early: -40 dB at its end\)\n$")
+        status, out, err = said(lambda text, seed: "pause")
+        self.assertEqual((status, err), (0, ""))
+        self.assertRegex(out, r"\n  worth a listen \(a pause of 0\.[23]\d seconds at 0\.4\d*, after 'my' and before 'way'\)\n$")
+        # The marks are the environment's, as every setting is.
+        with mock.patch.dict("os.environ", {"CONSTRUCTIVE_MEDIA_LISTEN_PAUSE_S": "0.5"}):
+            status, out, err = said(lambda text, seed: "pause")
+        self.assertEqual((status, err), (0, ""))
+        self.assertNotIn("worth a listen", out)
+        with mock.patch.dict("os.environ", {"CONSTRUCTIVE_MEDIA_LISTEN_PAUSE_S": "long"}):
+            status, out, err = said(lambda text, seed: "pause")
+        self.assertEqual(status, 1)
+        self.assertIn("CONSTRUCTIVE_MEDIA_LISTEN_PAUSE_S is a length in seconds", err)
+
     def test_nobody_and_nothing_are_refused(self):
         _, how = self.stand_ins()
         with self.assertRaises(SpeechError) as raised:

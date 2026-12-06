@@ -256,6 +256,8 @@ def _stutters(words: Sequence[tuple[int, Token]], level: str) -> list[Edit]:
             first, after = words[n][1], words[n + size][1]
             if after.start - words[n + size - 1][1].end > 0.6:
                 continue
+            if words[n + size - 1][1].text.rstrip("\"')”’").endswith((".", "?", "!")):
+                continue    # a sentence ends, and the next starts with the same word: "built by agents. Agents ..."
             if size == 1 and a[0] in EMPHATIC:
                 continue
             ruling = CUT if (size == 1 and level != "gentle") or (size > 1 and level == "tight") else REVIEW

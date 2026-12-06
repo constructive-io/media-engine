@@ -613,6 +613,25 @@ between two words with nothing written between them, are written on the line
 in the manifest as `listen`, for a person, and are never a reason for another
 take.
 
+Those levels are the take's own, before a mix is brought to its loudness, and
+they are settings, for a voice model that speaks much quieter or louder than
+most:
+
+| Variable | What it is | Default |
+| --- | --- | --- |
+| `CONSTRUCTIVE_MEDIA_LISTEN_STOPPED_DB` | The last 50 ms above this, in dB, is a line stopped: it is said again | `-36` |
+| `CONSTRUCTIVE_MEDIA_LISTEN_UNSURE_DB` | Above this and not above that, the ending is noted; never over `LISTEN_STOPPED_DB` | `-45` |
+| `CONSTRUCTIVE_MEDIA_LISTEN_SPEAKING_DB` | The 100 ms before must be above this for the line to have still been speech | `-40` |
+| `CONSTRUCTIVE_MEDIA_LISTEN_PAUSE_S` | Seconds of quiet between two words that is a pause to note | `0.2` |
+| `CONSTRUCTIVE_MEDIA_LISTEN_PAUSE_DB` | The level a line is under to be quiet there | `-45` |
+
+Each is a level from -90 to 0, or a length over 0; anything else is refused
+when the command starts. They are read by `Settings` (`Settings.listen`) and
+handed to `listen.ending` and `listen.quiets` by `audio.line.speak`, which
+takes `settings=`. A line said at a speed of its own (`speed:`) has its quiets
+made longer or shorter with it, so the length of a pause is divided by the
+speed; the levels of an ending are judged on the take as it will be heard.
+
 `media say scene.conv out/scene.flac` does this for every line of a
 [`.conv`](https://github.com/constructive-io/conversation-format) script and mixes the
 result (`constructive_media.audio.scene`).

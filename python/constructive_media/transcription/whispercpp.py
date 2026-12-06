@@ -154,6 +154,7 @@ class WhisperCpp:
         speech_only: bool = True,
         program: str = PROGRAM,
         speech_program: str = SPEECH_PROGRAM,
+        verbatim: bool = False,
     ) -> None:
         settings = settings or Settings.from_env()
         chosen = model or settings.model("transcription") or DEFAULT_MODEL
@@ -164,12 +165,14 @@ class WhisperCpp:
         self.speech_only = speech_only
         self.program = program
         self.speech_program = speech_program
+        #: Word for word: Whisper is shown a sentence full of fillers first, so it writes the ums and uhs down.
+        self.verbatim = verbatim
         self._models_dir = settings.models_dir / "transcription"
 
     @property
     def heard_with(self) -> dict[str, Any]:
-        """What else changes the words it writes: whether only the speech is heard."""
-        return {"speech_only": self.speech_only}
+        """What else changes the words it writes: whether only the speech is heard, and whether word for word."""
+        return {"speech_only": self.speech_only, **({"verbatim": True} if self.verbatim else {})}
 
     def weights(self) -> Path:
         """The model file, downloading a known model if needed."""
@@ -219,9 +222,12 @@ class WhisperCpp:
 
     def _written(self, weights: Path, wavs: Sequence[Path], language: str,
                  prompt: str | None) -> list[list[dict[str, Any]]]:
-        """whisper.cpp's segments for each file, the vocabulary shown where it is safe."""
-        if not prompt or self._family in HEEDLESS:
+        """whisper.cpp's segments for each file, the vocabulary shown where it is safe (and word for word, the
+        sentence of fillers before it)."""
+        shown_first = what_is_shown(prompt, verbatim=self.verbatim)
+        if not shown_first or self._family in HEEDLESS:
             return self._recognise(weights, wavs, language, None)
+        prompt = shown_first
         fits = [regions.duration(wav) <= WINDOW_S for wav in wavs]
         shown = iter(self._recognise(weights, [w for w, fit in zip(wavs, fits) if fit], language, prompt))
         plain = iter(self._recognise(weights, [w for w, fit in zip(wavs, fits) if not fit], language, None))
@@ -273,13 +279,26 @@ class WhisperCpp:
 
 
 def _context(prompt: str | None) -> list[str]:
-    """What Whisper is shown before it listens: the vocabulary, or nothing.
+    """What Whisper is shown before it listens (`what_is_shown`), or nothing.
 
     `-mc 0` is what keeps its own earlier text out. It also switches the
     prompt off, so it is only passed when there is no prompt; a prompted file
     fits one window, and has next to no earlier text to be shown.
     """
-    return ["--prompt", worded(prompt)] if prompt else ["-mc", "0"]
+    return ["--prompt", prompt] if prompt else ["-mc", "0"]
+
+
+#: Shown first for a word-for-word transcript: Whisper, left to itself, writes what a tidy speaker would have said
+#: and drops the ums; after a sentence full of them it writes them down (`fillers.asr`).
+VERBATIM = "Um, so, uh, I- I was like, you know, uh, we started, um, the company. Hmm, er, okay."
+
+
+def what_is_shown(prompt: str | None, *, verbatim: bool = False) -> str | None:
+    """What Whisper is shown before each piece: word for word, the sentence of fillers; then the vocabulary."""
+    said = [VERBATIM] if verbatim else []
+    if prompt:
+        said.append(worded(prompt))
+    return " ".join(said) or None
 
 
 def worded(prompt: str) -> str:

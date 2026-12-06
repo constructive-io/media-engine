@@ -128,6 +128,14 @@ class Parts(unittest.TestCase):
         edits = decide(toks, "standard")
         self.assertEqual([(e.kind, e.text, e.ruling) for e in edits], [("stutter", "i", "cut")])
 
+    def test_a_sentence_ending_on_the_word_the_next_starts_with_is_not_a_stutter(self):
+        from constructive_media.fillers.decide import decide
+        from constructive_media.fillers.transcript import Token
+
+        words = ["made", "by", "robots.", "Robots", "already", "make", "much,", "much", "more."]
+        toks = [Token("word", n * 0.3, n * 0.3 + 0.2, w) for n, w in enumerate(words)]
+        self.assertEqual([e for e in decide(toks, "standard") if e.kind in ("stutter", "repeat")], [])
+
 
     def test_a_word_taken_out_is_never_split(self):
         # Sound all through, but for a 10 ms stop inside the word taken out ("li-ke").

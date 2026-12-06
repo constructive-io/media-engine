@@ -26,6 +26,11 @@ lives, or which adapter to use, asks for a `Settings`.
 | `CONSTRUCTIVE_MEDIA_WORK_CAP_<KIND>_GB` | The same for one cache, such as `WORK_CAP_PROXIES_GB` or `WORK_CAP_SPACES_GB` | `WORK_CAP_GB` |
 | `CONSTRUCTIVE_MEDIA_SPACE`            | The space (`media space NAME`) that `render`, `export`, `pull`, `audition`, `ab` and `eval` with no `--out` write into: a name or a folder (`spaces`) | none: where each command always wrote |
 | `CONSTRUCTIVE_MEDIA_AGENT`            | Who is running the engine, written into the spaces it makes; `AI_AGENT` is read too | none |
+| `CONSTRUCTIVE_MEDIA_LISTEN_STOPPED_DB` | How loud the last moment of a line said by a voice is, in dB, above which the line was stopped and is said again (`audio.listen.ending`) | `-36` |
+| `CONSTRUCTIVE_MEDIA_LISTEN_UNSURE_DB` | The level above which that last moment is noted as worth a listen; never over `LISTEN_STOPPED_DB` | `-45` |
+| `CONSTRUCTIVE_MEDIA_LISTEN_SPEAKING_DB` | The level the moment before the last must be above for the line to have still been speech | `-40` |
+| `CONSTRUCTIVE_MEDIA_LISTEN_PAUSE_S`   | How many seconds of quiet between two words is a pause worth a listen (`audio.listen.quiets`) | `0.2` |
+| `CONSTRUCTIVE_MEDIA_LISTEN_PAUSE_DB`  | The level a line is under, in dB, to be quiet there | `-45` |
 | `CONSTRUCTIVE_MEDIA_PERSON`           | Who a note added by hand is from (`media notes add`): a person's id, as `ada` or `person:ada` | `person:me` |
 
 Without a database URL the standard `PGHOST`, `PGPORT`, `PGUSER`, `PGPASSWORD`
@@ -65,6 +70,13 @@ SESSIONS = ("CLAUDE_SESSION_ID", "CLAUDE_CODE_SESSION_ID", "CODEX_SESSION_ID")
 #: How big each trimmed cache in the work folder may grow, in GB, unless told otherwise.
 DEFAULT_WORK_CAP_GB = 20.0
 _CAP = ENV_PREFIX + "WORK_CAP_"
+_LISTEN = ENV_PREFIX + "LISTEN_"
+#: What a line said by a voice is judged by when it is listened back to (`audio.listen`), unless told otherwise:
+#: the levels of an ending, in dB under the top of the scale, and the length and the level of a pause.
+DEFAULT_LISTEN: Mapping[str, float] = MappingProxyType({
+    "stopped_db": -36.0, "unsure_db": -45.0, "speaking_db": -40.0, "pause_s": 0.2, "pause_db": -45.0})
+#: The quietest level that can be asked for: under it is the silence a model pads a line with.
+QUIETEST_DB = -90.0
 _OFF = ("off", "no", "none", "0", "false")
 
 
@@ -92,6 +104,30 @@ def _gb(name: str, raw: str | None, default: float | None) -> float | None:
     if not math.isfinite(gb) or gb < 0 or gb > 1 << 30:
         raise SettingsError(f"{name} is a size in GB, or off; {raw!r} is neither")
     return gb
+
+
+def _listen(env: Mapping[str, str]) -> Mapping[str, float]:
+    """What a line is judged by when it is listened back to: the defaults, with what `env` says laid over them."""
+    marks = dict(DEFAULT_LISTEN)
+    for mark in marks:
+        name = _LISTEN + mark.upper()
+        raw = env.get(name)
+        if raw is None or not raw.strip():
+            continue
+        level = mark.endswith("_db")
+        what = (f"a level in dB from {QUIETEST_DB:g} to 0, such as {DEFAULT_LISTEN[mark]:g}" if level
+                else f"a length in seconds, more than 0, such as {DEFAULT_LISTEN[mark]:g}")
+        try:
+            value = float(raw)
+        except ValueError:
+            raise SettingsError(f"{name} is {what}; {raw!r} is not") from None
+        if not math.isfinite(value) or not (QUIETEST_DB <= value <= 0 if level else value > 0):
+            raise SettingsError(f"{name} is {what}; {raw!r} is not")
+        marks[mark] = value
+    if marks["unsure_db"] > marks["stopped_db"]:
+        raise SettingsError(f"{_LISTEN}UNSURE_DB ({marks['unsure_db']:g}) is the lower of the two levels an ending "
+                            f"is judged by, and is over {_LISTEN}STOPPED_DB ({marks['stopped_db']:g})")
+    return MappingProxyType(marks)
 
 
 class SettingsError(ValueError):
@@ -180,6 +216,8 @@ class Settings:
     #: Who is running the engine, when it is an agent, and its session: written into the spaces it makes.
     agent: str | None = None
     session: str | None = None
+    #: What a line said by a voice is judged by when it is listened back to: see `DEFAULT_LISTEN`.
+    listen: Mapping[str, float] = DEFAULT_LISTEN
     #: Who a note added by hand is from (`media notes add`), as `ada` or `person:ada`.
     person: str | None = None
 
@@ -227,6 +265,7 @@ class Settings:
             agent=value("AGENT") or env.get("AI_AGENT") or ("claude-code" if env.get("CLAUDECODE") else None),
             person=value("PERSON"),
             session=next((env[name] for name in SESSIONS if env.get(name)), None),
+            listen=_listen(env),
             work_cap_gb=_gb(_CAP + "GB", value("WORK_CAP_GB"), DEFAULT_WORK_CAP_GB),
             work_caps=MappingProxyType({
                 key[len(_CAP):-len("_GB")].lower(): _gb(key, raw, None)

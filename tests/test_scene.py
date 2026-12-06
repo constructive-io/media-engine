@@ -366,6 +366,25 @@ class Speaking(Rendered):
         again = self.render(keep=True)
         self.assertEqual([one["listen"] for one in again["lines"]], [one["listen"] for one in report["lines"]])
 
+    def test_the_marks_a_line_is_listened_back_by_are_the_settings_a_render_is_given(self):
+        from constructive_media.settings import Settings
+
+        wrongs = {"lantern": "trails", "way": "pause"}
+        self.speaker.wrong = lambda text, seed: next((how for word, how in wrongs.items() if word in text), None)
+        body = "ADA: The lantern is lit.\nGRACE: I am on my way over there now."
+        tuned = Settings.from_env({"CONSTRUCTIVE_MEDIA_HOME": str(self.here / "home"),
+                                   "CONSTRUCTIVE_MEDIA_LISTEN_UNSURE_DB": "-38",
+                                   "CONSTRUCTIVE_MEDIA_LISTEN_PAUSE_S": "0.5"})
+        report = self.render(body, settings=tuned)
+        self.assertEqual([(one["status"], one["listen"]) for one in report["lines"]], [(line.CLEAN, None)] * 2)
+        # A voice that is quieter: an ending at -40 dB is a line stopped, in every take of it.
+        quieter = Settings.from_env({"CONSTRUCTIVE_MEDIA_HOME": str(self.here / "home"),
+                                     "CONSTRUCTIVE_MEDIA_LISTEN_STOPPED_DB": "-42"})
+        report = self.render(body, settings=quieter, attempts=1, more_seeds=1)
+        stopped, paused = report["lines"]
+        self.assertEqual((stopped["status"], stopped["reason"]), (line.NEEDS_REVIEW, line.CUT_OFF))
+        self.assertEqual([note["what"] for note in paused["listen"]], ["pause"])
+
     def test_a_line_cut_off_in_every_take_says_how_loud_it_ended(self):
         self.speaker.wrong = lambda text, seed: "cut" if "step" in text else None
         report = self.render("GRACE: I am on my way over.\nADA: Mind the step by the old door.", attempts=2, more_seeds=1)
@@ -770,6 +789,8 @@ class Paced(Rendered):
         slow = self.render(f"GRACE: {self.ONE} {{speed:0.5: {self.TWO}}}", target="out/slow.wav", loudness=None)
         self.assertEqual(self.asked()[-2:], [self.ONE, self.TWO])
         self.assertGreater(self.seconds(slow)[0], self.seconds(plain)[0] + 2.0)
+        # Half its words at half the speed: three halves of the time, so two thirds of the speed taken together.
+        self.assertEqual((plain["lines"][0].get("speed"), slow["lines"][0]["speed"]), (None, round(2 / 3, 3)))
         self.assertIsNone(slow["lines"][0]["piece_effects"])
 
     def test_a_changed_speed_says_a_line_again_and_the_same_speed_keeps_it(self):
@@ -849,7 +870,9 @@ class Paced(Rendered):
         # A break written in a line is not part of its pace.
         self.assertAlmostEqual(paces[3], paces[0], delta=12)
         self.assertEqual(report["pace"]["median"], round(sorted(paces[:4])[1] / 2 + sorted(paces[:4])[2] / 2))
-        self.assertEqual(report["pace"]["far"], [{"line": 3, "wpm": paces[2]}])
+        # The line asked to be slower is slower, and is not far from the rest for that.
+        self.assertEqual(report["pace"]["far"], [])
+        self.assertEqual([one.get("speed") for one in report["lines"]], [None, None, 0.6, None, None])
         written = json.loads((self.here / "out/night.manifest.json").read_text())
         self.assertEqual((written["pace"], [one["wpm"] for one in written["lines"]]), (report["pace"], paces))
 
