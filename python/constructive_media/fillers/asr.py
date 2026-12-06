@@ -27,8 +27,7 @@ import numpy as np
 from .media import LISTEN_RATE, run, write_wav
 from .words import Word
 from .. import scratch
-
-VERBATIM_PROMPT = "Um, so, uh, I- I was like, you know, uh, we started, um, the company. Hmm, er, okay."
+from ..transcription.whispercpp import VERBATIM as VERBATIM_PROMPT
 LONGEST_S = 28.0
 SHORTEST_S = 18.0
 

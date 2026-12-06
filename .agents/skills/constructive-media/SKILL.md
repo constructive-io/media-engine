@@ -530,6 +530,7 @@ media fillers talk.mp4 out/ --script out/script.txt  # the cut a person marked i
 media transcript talk.mp4 talk.conv               # the recording as a .conv: a line a turn (a long turn broken at about 20 s), placed in it
 media transcript talk.mp4 talk.conv --glossary names.txt --save-words talk.words.json   # names mended; the words kept too
 media transcript talk.conv mended.conv --glossary names.txt   # a script already written, mended without hearing it
+media transcript talk.mp4 talk.conv --verbatim    # word for word: the ums, uhs and words started over written down
 media hear-again talk.mp4 --model large-v3 --from 240 --to 300   # the words a second hearing writes differently, with when
 media hear-again talk.mp4 --with voices.wav --model large-v3      # the second hearing of a cleaner copy of the sound
 media heard footage/                              # each recording heard or not (a recording is heard once, kept by its content)
@@ -1093,7 +1094,13 @@ media shorts report out/                              # a run's numbers: made, n
   editor's reasons and 1–10 rating, the warnings); `--dry-run --count 20` shows
   what it would draw. `[run] encoder = "auto"` and `hardware = true` (also
   `media shorts render --encoder auto --hardware`) encode and decode on the
-  machine's video hardware, falling back to software.
+  machine's video hardware, falling back to software. A run takes the ums,
+  uhs and stutters out of each cut as it makes it (`[run] fillers =
+  "standard"`, or `off`, `gentle`, `tight`; `remove = ["you know"]` for named
+  words, none by default); the script is left as written. `media shorts render
+  SHORT.conv OUT.mp4 --fillers standard` does the same for one short (off by
+  default there). For the editor to see the ums when it picks, transcribe word
+  for word: `media transcript --verbatim`.
 - **Reviewing a run (`media shorts review FOLDER`):** a page on 127.0.0.1:8793
   (`--host 0.0.0.0` for a phone on the network) plays one cut at a time with its
   title, score, source, notes and script lines. `k`/`m`/`x` keep, maybe, kill and

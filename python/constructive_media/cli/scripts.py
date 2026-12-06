@@ -40,6 +40,9 @@ def register(commands: Any) -> None:
     command.add_argument("--save-words", metavar="FILE", help="also keep every word heard, with when it was said, "
                          "as `media captions --save-words` does (RECORDING.words.json beside the recording is "
                          "where `media shorts` looks)")
+    command.add_argument("--verbatim", action="store_true", help="word for word: the ums, uhs and words started "
+                         "over written down, as said, so an editor reading the script sees them (whisper.cpp is shown "
+                         "a sentence full of them first); `media shorts` takes them out of what it makes")
     command.add_argument("--voices", type=people, metavar="N", help="how many people speak, when you know")
     command.add_argument("--language", default="en", help="the language spoken (default: en)")
     command.add_argument("--again", action="store_true", help="hear the recording again, though it was heard before "
@@ -331,11 +334,16 @@ def run_transcript(arguments: argparse.Namespace) -> int:
         told = written.write(arguments.recording, arguments.output, voices=arguments.voices,
                              language=arguments.language, by_word=not arguments.whole_segments,
                              glossary=glossary, words=arguments.save_words, again=arguments.again,
-                             word_settings={"step": arguments.word_step, "around": arguments.word_around,
+                             verbatim=arguments.verbatim, word_settings={"step": arguments.word_step, "around": arguments.word_around,
                                             "margin": arguments.word_margin, "shortest": arguments.shortest_run})
     except OSError as error:
         print(f"media: {arguments.output}: {error.strerror or error}", file=sys.stderr)
         return 1
+    except ValueError as error:
+        if not arguments.verbatim:
+            raise
+        print(f"media: --verbatim: {error}", file=sys.stderr)
+        return 2
     print(f"{told['output']}: {told['lines']} lines, {told['voices']} voices"
           + (f", {told['unknown']} lines nobody could be told from" if told["unknown"] else ""))
     for who, offered in told["offers"].items():
