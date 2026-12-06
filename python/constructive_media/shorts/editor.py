@@ -111,6 +111,13 @@ SENTENCES:
 {listing}"""
 
 
+#: Added to PROMPT when the model answered that there was no short where one fits: it is shown one that does.
+ONE = """
+
+There is at least one short here: sentences [{first}] to [{last}] run {seconds:g} seconds in all. Do not answer \
+with none: give the best short you can, that one or a better one."""
+
+
 OPENING = """You are a video editor. A short vertical video is cut from the numbered sentences below, played in \
 this order: {order}. It now opens on [{current}]: "{opening}"
 
@@ -172,11 +179,31 @@ def listed(shown: Sequence[dict[str, Any]], name: Callable[[str], str] = lambda 
 
 
 def asked(shown: Sequence[dict[str, Any]], count: int, shortest: float, longest: float,
-          name: Callable[[str], str] = lambda who: who) -> str:
-    """What the model is asked: the numbered sentences, and the shorts wanted of them."""
+          name: Callable[[str], str] = lambda who: who, one: tuple[int, int, float] | None = None) -> str:
+    """What the model is asked: the numbered sentences, and the shorts wanted of them. With `one`, a run of them
+    that is the right length (`fits`), it is told of it: for a model that answered there was none."""
     wanted = f"{count + EXTRA} or fewer" if count + EXTRA > 1 else "one"
-    return PROMPT.format(asked=wanted, shortest=shortest, longest=longest, aim=round((shortest + longest) / 2),
-                         listing=listed(shown, name))
+    prompt = PROMPT.format(asked=wanted, shortest=shortest, longest=longest, aim=round((shortest + longest) / 2),
+                           listing=listed(shown, name))
+    return prompt + (ONE.format(first=one[0], last=one[1], seconds=one[2]) if one else "")
+
+
+def fits(shown: Sequence[dict[str, Any]], shortest: float, longest: float) -> tuple[int, int, float] | None:
+    """A run of these numbered sentences that is a short's length, as its first and last number and its seconds:
+    the first that opens on a sentence that may open one and runs on, with no pause over BREAK, to about halfway
+    between `shortest` and `longest`. None when no run fits. An example for the model, not a pick."""
+    for at, first in enumerate(shown):
+        if not first["opens"]:
+            continue
+        last = at
+        while last + 1 < len(shown) and shown[last]["end"] - first["start"] < (shortest + longest) / 2 \
+                and shown[last + 1]["start"] - shown[last]["end"] <= BREAK:
+            last += 1
+        if last > at and shown[last]["end"] - first["start"] > longest:
+            last -= 1                                   # the sentence that took it past the longest is left off
+        if shortest <= shown[last]["end"] - first["start"] <= longest:
+            return first["n"], shown[last]["n"], round(shown[last]["end"] - first["start"])
+    return None
 
 
 def parts(shown: Sequence[dict[str, Any]], budget: int = BUDGET, overlap: float = 60.0) -> list[list[dict[str, Any]]]:
@@ -226,15 +253,16 @@ def unaskable(shown: Sequence[dict[str, Any]], shortest: float, longest: float) 
     or open only on one longer than that, make none. Counting opens on more than a model may (`shorts.opens`), so
     it may still find one."""
     least = shortest * SHORT_BY
-    seconds = cuttable(shown)
+    # A sentence that alone runs past what a short may is in none: what lies either side of it is not one run.
+    seconds = cuttable([s for s in shown if s["end"] - s["start"] <= longest * 1.25])
+    openers = [s for s in shown if s["opens"]]
+    if cuttable(shown) >= least and openers and all(s["end"] - s["start"] > longest * 1.25 for s in openers):
+        return TOO_LONG, f"each sentence to open on runs over {longest * 1.25:.0f} s"
     if seconds < least:
         return TOO_LITTLE, (f"{seconds:.1f} s to cut from in {len(shown)} sentence{'s' if len(shown) != 1 else ''}, "
                             f"under the {least:.1f} s the shortest short runs")
-    openers = [s for s in shown if s["opens"]]
     if not openers:
         return NO_OPENING, f"none of its {len(shown)} sentences is one to open on"
-    if all(s["end"] - s["start"] > longest * 1.25 for s in openers):
-        return TOO_LONG, f"each sentence to open on runs over {longest * 1.25:.0f} s"
     return "", ""
 
 
@@ -843,14 +871,15 @@ def _choose(lines: Sequence[dict[str, Any]], count: int, found: list[dict[str, A
             pieces = [pieces[k] for k in keep]
         proposed = []
         began = time.monotonic()
-        waiting = [(piece, False) for piece in pieces]
+        waiting: list[tuple[list[dict[str, Any]], bool, tuple[int, int, float] | None]] = \
+            [(piece, False, None) for piece in pieces]
         tried = 0
         while waiting:
             if tried >= MOST_ASKS:
                 notes.append(f"{model} was asked {tried} times, as many as a run asks; {len(waiting)} "
                              f"piece{'s' if len(waiting) != 1 else ''} of the recording not read")
                 break
-            piece, halved = waiting.pop(0)
+            piece, halved, one = waiting.pop(0)
             # Nobody is asked about sentences no short can be cut from: too few seconds of them, or none to open on.
             kind, why_not = unaskable(piece, shortest, longest)
             if kind:
@@ -863,14 +892,14 @@ def _choose(lines: Sequence[dict[str, Any]], count: int, found: list[dict[str, A
                 progress(f"asking {model} to edit {len(piece)} sentences, {_clock(piece[0]['start'])}-"
                          f"{_clock(piece[-1]['end'])}")
             try:
-                reply = by.write(asked(piece, count, shortest, longest, name), limit=4000, as_json=True)
+                reply = by.write(asked(piece, count, shortest, longest, name, one), limit=4000, as_json=True)
             except Spent as error:
                 # It thought through all it was allowed: half as much at once, each half asked on its own, once.
                 if not halved and len(piece) >= 2 * FEWEST:
                     halves = parts(piece, len(listed(piece)) // 2 + max(len(listed([x])) + 1 for x in piece), overlap=0)
                     notes.append(f"{model} thought through all it was allowed on {len(piece)} sentences; asked "
                                  f"again in {len(halves)} pieces")
-                    waiting[:0] = [(half, True) for half in halves]
+                    waiting[:0] = [(half, True, None) for half in halves]
                     continue
                 notes.append(f"{model} answered nothing for {_clock(piece[0]['start'])}-{_clock(piece[-1]['end'])}"
                              f" ({_first(error)})")
@@ -894,7 +923,12 @@ def _choose(lines: Sequence[dict[str, Any]], count: int, found: list[dict[str, A
                     # An answer that cannot be read is often one too long to finish: half as much at once, once.
                     halves = parts(piece, len(listed(piece)) // 2 + max(len(listed([x])) + 1 for x in piece), overlap=0)
                     notes.append(f"asked again in {len(halves)} pieces")
-                    waiting[:0] = [(half, True) for half in halves]
+                    waiting[:0] = [(half, True, None) for half in halves]
+                elif kind == CHOSE_NONE and one is None and (fit := fits(piece, shortest, longest)):
+                    # A model that thinks little gives up on adding the lengths: asked once more, shown a run of
+                    # sentences that is the right length, which it may use or better.
+                    notes.append(f"asked again, shown that [{fit[0]}]-[{fit[1]}] run {fit[2]:g} s")
+                    waiting.insert(0, (piece, halved, fit))
             proposed += here
         seconds = time.monotonic() - began
         # From several asks, the strongest first; from one, in the order the editor put them.

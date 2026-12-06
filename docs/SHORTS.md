@@ -130,10 +130,14 @@ asking gpt-oss:20b to edit 35 sentences, 3:08.1-5:34.2
    shown in pieces of about 4000 tokens, each overlapping the last by `--longest`, where counting rates
    the recording best, and their shorts are taken strongest first. A piece a model thinks through all
    its tokens over, answering nothing, is asked again in halves, once; so is one whose answer cannot be
-   read (not JSON, or cut off before its end). A run asks six times at most. A piece a model could cut no
+   read (not JSON, or cut off before its end). A model that answers there is no short, where a run of
+   the sentences is the right length, is asked once more and shown that run ("sentences [4] to [9] run 31
+   seconds in all"), to use or better: a model that thinks little gives up on adding the lengths. A run
+   asks six times at most. A piece a model could cut no
    short from is not shown to it at all, and is left to counting: one whose three longest runs of
-   sentences (each from its first word to its last; a run ends at a pause of over three seconds, or at
-   what is not shown) add up to less than four fifths of `--shortest`, one with no sentence to open on, or
+   sentences (each from its first word to its last; a run ends at a pause of over three seconds, at
+   what is not shown, or at a sentence too long for any short) add up to less than four fifths of
+   `--shortest`, one with no sentence to open on, or
    one where each sentence to open on is far longer than `--longest`.
 2. **What it answers.** Shorts, best first, each one to three spans of sentences by their first and
    last number, in the order they are to be seen: a strong line said later may open, then cut back to
