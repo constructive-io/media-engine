@@ -18,6 +18,8 @@ What is tried, in order:
 
 A line asked for at a speed of its own is brought to it as each take is made,
 before it is listened back to (`pace`): what is checked is what will be heard.
+Only a stutter is listened for in the take as the voice said it, since a
+take stretched in time has moments laid over themselves that sound like one.
 """
 
 from __future__ import annotations
@@ -166,11 +168,16 @@ def _take(spoken: str, voice: Voice, path: Path, seed: int, status: str, made: i
     repeat, tail_db, words = None, None, ()
     try:
         try:
-            pace.say(synthesizer, spoken, path, voice=voice, seed=seed, speed=speed)
+            paced = pace.say(synthesizer, spoken, path, voice=voice, seed=seed, speed=speed)
         except Exception as error:  # noqa: BLE001 - whatever a model does, a long script goes on past one line
             raise SpeechError(_said(error)) from error
         if not path.is_file() or path.stat().st_size < _SMALLEST:
             raise SpeechError("nothing was said")
+        as_said = None
+        if paced == pace.STRETCHED:
+            # A stutter is listened for in what the voice said, kept from before the stretch.
+            as_said = pcm.read(path, rate=listen.LISTENING_RATE, stereo=False) if repeats else None
+            pace.stretch(path, speed)
         rate = pcm.rate(path)
         # Once, here, and never again on the same take.
         sound = listen.clean_start(pcm.read(path, stereo=False), rate)
@@ -185,7 +192,14 @@ def _take(spoken: str, voice: Voice, path: Path, seed: int, status: str, made: i
         verdict = evals.speech(spoken, heard, reference=voice.reference_text or "", audio=path)
         if verdict.ok and repeats:
             try:
-                repeat = listen.stutter(pcm.read(path, rate=listen.LISTENING_RATE, stereo=False))
+                if as_said is None:
+                    repeat = listen.stutter(pcm.read(path, rate=listen.LISTENING_RATE, stereo=False))
+                else:
+                    repeat = listen.stutter(as_said)
+                    if repeat is not None:
+                        # Where it falls in the take as it is now.
+                        repeat = listen.Repeat(repeat.first_s / speed, repeat.second_s / speed,
+                                               repeat.gap_s / speed, repeat.similarity)
             except (FfmpegError, ValueError):
                 repeat = None  # a check that could not be made is not a failed line
             if repeat is not None:

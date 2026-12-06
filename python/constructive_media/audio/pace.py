@@ -9,7 +9,9 @@ A voice that can be told how fast to speak is told: its adapter says so with
 words at its own pace and the take is stretched in time by ffmpeg (`atempo`),
 which leaves its pitch where it was. Either way it is done to the take before
 it is listened back to, so what is checked, and what times its words, is what
-will be heard.
+will be heard. One check is made on the take as the voice said it: a stretch
+lays a sound over itself to make it longer, which is what a stutter sounds
+like to whatever listens for one, so a stutter is listened for before.
 
 A speech model sets its own pace line by line, and a long line is often said
 faster than a short one. `sentences` cuts a long line into whole sentences, a
@@ -69,9 +71,13 @@ def speed(asked: Any) -> float:
 
 def say(synthesizer: Synthesizer, text: str, target: Path, *, voice: Voice, seed: int | None,
         speed: float = 1.0) -> str | None:
-    """Have `synthesizer` say `text` at `speed`, and return how it came by that speed: None at the voice's own.
+    """Have `synthesizer` say `text`, and return how the take comes by `speed`: None at the voice's own.
 
-    A synthesizer that is never asked for a speed is called as it always was.
+    A synthesizer that can be told a speed is told it, and the take is at
+    that speed (`BY_THE_VOICE`). Any other is called as it always was, and
+    the take is still at the voice's own pace (`STRETCHED`): `stretch` is
+    whoever asked's to call, once it has heard what it wants of the take as
+    it was said.
     """
     if speed == 1.0:
         synthesizer.say(text, target, voice=voice, seed=seed)
@@ -80,8 +86,6 @@ def say(synthesizer: Synthesizer, text: str, target: Path, *, voice: Voice, seed
         synthesizer.say(text, target, voice=voice, seed=seed, speed=speed)
         return BY_THE_VOICE
     synthesizer.say(text, target, voice=voice, seed=seed)
-    if Path(target).is_file() and Path(target).stat().st_size:
-        stretch(target, speed)
     return STRETCHED
 
 

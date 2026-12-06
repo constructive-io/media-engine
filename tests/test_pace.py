@@ -8,6 +8,7 @@ where its pitch is what matters.
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from constructive_media.speech import GivenVoices, SpeechError, Voice
 
@@ -147,6 +148,27 @@ class Said(unittest.TestCase):
                 self.assertAlmostEqual(pcm.seconds(take.path), pcm.seconds(plain.path) / speed, delta=0.08)
         # It was never told a speed: it has nowhere to be told one.
         self.assertEqual(self.speaker.asked, [(LINE, ADA, 500)] * 3)
+
+    def test_a_stretched_take_is_listened_to_for_a_stutter_as_the_voice_said_it(self):
+        # A stretch lays a sound over itself to make it longer: that is not the voice stuttering.
+        plain = pcm.seconds(self.speak(name="plain").path)
+        heard = []
+
+        def stutter(samples, rate=16_000, **how):
+            heard.append(len(samples) / rate)
+            return None
+
+        with mock.patch.object(line.listen, "stutter", stutter):
+            take = self.speak(speed=0.8, name="slow")
+        self.assertEqual(take.status, line.CLEAN)
+        self.assertAlmostEqual(heard[0], plain, delta=0.02)
+        self.assertAlmostEqual(pcm.seconds(take.path), plain / 0.8, delta=0.08)
+        # A voice that does stutter is still caught, and where is told in the take as it is kept.
+        self.speaker = Speaker(lambda words, seed: "stutter")
+        take = self.speak(speed=0.8, attempts=1, more_seeds=0, name="twice")
+        self.assertEqual((take.status, take.verdict.reason), (line.NEEDS_REVIEW, line.STUTTER))
+        self.assertAlmostEqual(take.repeat.first_s, 1.0 / 0.8, delta=0.06)
+        self.assertAlmostEqual(take.repeat.gap_s, 0.24 / 0.8, delta=0.03)
 
     def test_a_voice_that_can_be_told_how_fast_is_told_and_not_stretched(self):
         self.speaker = Told()
