@@ -10,7 +10,8 @@
 
 import { Box, FrameKey, Note, NotesFile, Member, Source, Span, Where } from './types';
 
-const JOIN = 0.001;
+/** Pieces of a source one after the other, the second starting within this many seconds of the first's end, are one stretch. */
+export const NEAR = 3;
 export const ms = (value: number): number => Math.round(value * 1000) / 1000;
 export const frac = (value: number): number => Math.round(value * 1e6) / 1e6;
 
@@ -90,7 +91,7 @@ function across(t: number, out: Span, src: Span): number {
   return src[0] + (t - out[0]) * scale;
 }
 
-/** The stretches of a source a span of the output shows, joined where they run on; undefined with no spans. */
+/** The stretches of a source a span of the output shows, joined where they run on or are within NEAR seconds; undefined with no spans. */
 export function outToSrc(when: Span | undefined, source: Source): Span[] | undefined {
   const all = pairs(source);
   if (!all.length) return undefined;
@@ -116,7 +117,7 @@ export function outToSrc(when: Span | undefined, source: Source): Span[] | undef
   const joined: Span[] = [];
   for (const piece of pieces) {
     const last = joined[joined.length - 1];
-    if (last && Math.abs(piece[0] - last[1]) <= JOIN && piece[0] !== piece[1]) last[1] = piece[1];
+    if (last && piece[0] !== piece[1] && last[0] <= piece[0] && piece[0] <= last[1] + NEAR) last[1] = Math.max(last[1], piece[1]);
     else joined.push(piece);
   }
   return joined;

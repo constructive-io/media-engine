@@ -337,12 +337,9 @@ def _person_id(name: str, people: dict[str, str]) -> str:
 
 
 def default_by() -> str:
-    from ..settings import Settings
+    from ..notes.store import person
 
-    person = Settings.from_env().person
-    if not person:
-        return "person:me"
-    return person if person.startswith("person:") else f"person:{person}"
+    return person()
 
 
 def _add(arguments: argparse.Namespace, media: Path, kind: str) -> int:

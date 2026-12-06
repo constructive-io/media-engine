@@ -49,6 +49,14 @@ def now() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"
 
 
+def person(settings: Settings | None = None) -> str:
+    """Who a note said by hand is from: `person:` and the id in `CONSTRUCTIVE_MEDIA_PERSON`, or `person:me`."""
+    said = (settings or Settings.from_env()).person
+    if not said:
+        return "person:me"
+    return said if said.startswith("person:") else f"person:{said}"
+
+
 def identify(media: str | Path) -> str | None:
     """`qh1:` and the engine's quick hash of a file (size, first and last MiB); None for a file kept only in the
     cloud, which is not read for this, or one that is not there."""
@@ -168,9 +176,10 @@ def write(path: str | Path, data: dict[str, Any]) -> None:
 
 
 def append(notes_file: str | Path, notes: Sequence[dict[str, Any]], *,
-           create: Callable[[], dict[str, Any]] | None = None) -> list[dict[str, Any]]:
+           create: Callable[[], dict[str, Any]] | None = None, again: bool = True) -> list[dict[str, Any]]:
     """Add notes to the end of a notes file, under its lock; made with `create()` when it is not there yet. A note
-    whose id the file holds already is left out. What was added is returned."""
+    whose id the file holds already is left out; without `again`, so is one that says what a note there says
+    (`said_the_same`). What was added is returned."""
     notes_file = Path(notes_file)
     for note in notes:
         check_note(note)
@@ -186,11 +195,33 @@ def append(notes_file: str | Path, notes: Sequence[dict[str, Any]], *,
             raise NotesError(["there is no notes file here"], str(notes_file))
         have = {one.get("id") for one in data.get("notes", [])}
         added = [dict(note) for note in notes if note["id"] not in have]
+        if not again:
+            said = {said_the_same(one) for one in data.get("notes", [])}
+            fresh = []
+            for one in added:
+                if said_the_same(one) not in said:
+                    said.add(said_the_same(one))
+                    fresh.append(one)
+            added = fresh
         if not added and notes_file.exists():
             return []
         data.setdefault("notes", []).extend(added)
         write(notes_file, data)
     return added
+
+
+def said_the_same(one: dict[str, Any]) -> str:
+    """What a note says, without its id or when it was written: two notes alike here say the same thing."""
+    from .view import canonical
+
+    return canonical({key: value for key, value in one.items() if key not in ("id", "at")})
+
+
+def append_new(notes_file: str | Path, notes: Sequence[dict[str, Any]], *,
+               create: Callable[[], dict[str, Any]] | None = None) -> list[dict[str, Any]]:
+    """`append`, leaving out each note the file already says (`said_the_same`): what a command that may run again
+    over the same files writes (a tagger, a render made again), so it never says a thing twice."""
+    return append(notes_file, notes, create=create, again=False)
 
 
 def note(by: str, kind: str, *, at: str | None = None, **fields: Any) -> dict[str, Any]:

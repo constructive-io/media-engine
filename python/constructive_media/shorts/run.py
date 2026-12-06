@@ -372,13 +372,14 @@ def variation(plan: Plan, entry: Source | Reel, rng: random.Random) -> dict[str,
 
 
 def left(lines: Sequence[dict[str, Any]], taken: Sequence[tuple[float, float]],
-         tried: Sequence[tuple[float, float, float]] = (), shortest: float = 0.0
-         ) -> list[tuple[float, float, float, bool]]:
+         tried: Sequence[tuple[float, float, float]] = (), shortest: float = 0.0,
+         favour: Callable[[float, float], float] | None = None) -> list[tuple[float, float, float, bool]]:
     """What is left of a source to cut from: each of its sentences (or lines) that shares no time with a stretch
     already `taken`, as (start, end, how much it counts, whether a cut may open on it), in time order. One counts
     its seconds, and TRIED of them when it lies in a stretch `tried` before (start, end, the shortest cut asked of
     it) for a cut no longer than `shortest`, of which nothing came: what failed for a short cut fails for a longer
-    one. One with no `opens` of its own may open a cut."""
+    one. One with no `opens` of its own may open a cut. `favour` is how much more or less a sentence counts by what
+    the source's notes say of it (`steer.Steer.factor`): a stretch people kept cuts of is read more often."""
     out = []
     cut = _merged(taken)
     begins = [x for x, _ in cut]
@@ -388,7 +389,8 @@ def left(lines: Sequence[dict[str, Any]], taken: Sequence[tuple[float, float]],
         if b <= a or (at >= 0 and cut[at][1] > a):
             continue
         again = any(x - 0.01 <= a and b <= y + 0.01 and least <= shortest + 1e-6 for x, y, least in tried)
-        out.append((a, b, (b - a) * (TRIED if again else 1.0), bool(line.get("opens", True))))
+        worth = (b - a) * (TRIED if again else 1.0) * (favour(a, b) if favour is not None else 1.0)
+        out.append((a, b, worth, bool(line.get("opens", True))))
     return out
 
 
@@ -582,7 +584,12 @@ class Said:
             self.away = []
         if not self.lines:
             raise RunError(f"{source.name}: nothing is said in it")
-        self.secret = off_record(sentences(self.lines, self.heard))
+        # What the source's notes say (`steer`): stretches never to use are hidden as what is said off the record is.
+        from . import steer as steering
+
+        self.steer = steering.for_take(shot) if source.kind == "take" else steering.for_file(source.target)
+        self.secret = off_record(sentences(self.lines, self.heard)) + self.steer.avoided()
+        self.factor = self.steer.factor if self.steer else None
         self.ranges = source.ranges or [(self.lines[0]["start"], self.lines[-1]["end"])]
         self._shown: tuple[Any, list[dict[str, Any]]] = (None, [])
 
@@ -914,27 +921,28 @@ class Runner:
         from .editor import SHORT_BY, SPANS
 
         taken, tried = self.used(entry.name, epoch)
+
+        def free(shortest: float) -> list[tuple[float, float, float, bool]]:
+            return left(said.shown(taken), [], tried, shortest, favour=said.factor)
+
         # An editor's cut is three runs of sentences at most and may run a fifth short; a counted one is one run.
         runs, by = (SPANS, SHORT_BY) if vary.get("model") else (1, 1.0)
-        found = window(rng, said.ranges, length, taken, free=left(said.shown(taken), [], tried, vary["shortest"]),
-                       least=by * vary["shortest"], runs=runs)
+        found = window(rng, said.ranges, length, taken, free=free(vary["shortest"]), least=by * vary["shortest"],
+                       runs=runs)
         lowest = self.lowest(entry)
         if found is None and lowest < vary["shortest"]:
             # No stretch has enough left for a cut this long: one as short as the plan allows is asked for.
-            found = window(rng, said.ranges, length, taken, free=left(said.shown(taken), [], tried, lowest),
-                           least=by * lowest, runs=runs)
+            found = window(rng, said.ranges, length, taken, free=free(lowest), least=by * lowest, runs=runs)
             if found is not None:
                 vary["shortest"] = lowest
         if found is None and not vary.get("model"):
             # Nothing left in one run for a counted cut; an editor's, of up to three, may yet be made here: the
             # source is not picked over while one may (this draw's counting costs nothing, and likely finds none).
-            found = window(rng, said.ranges, length, taken, free=left(said.shown(taken), [], tried, lowest),
-                           least=SHORT_BY * lowest, runs=SPANS)
+            found = window(rng, said.ranges, length, taken, free=free(lowest), least=SHORT_BY * lowest, runs=SPANS)
         widest = self.widest(entry)
         if found is None and widest > length:
             # Nor is it while the longest stretch the plan reads holds a cut that this draw's shorter one does not.
-            found = window(rng, said.ranges, widest, taken, free=left(said.shown(taken), [], tried, lowest),
-                           least=SHORT_BY * lowest, runs=SPANS)
+            found = window(rng, said.ranges, widest, taken, free=free(lowest), least=SHORT_BY * lowest, runs=SPANS)
             if found is not None:
                 vary["shortest"] = min(vary["shortest"], lowest)
         if found is None:
@@ -1011,7 +1019,7 @@ class Runner:
         def choose(by: Any) -> tuple[list[dict[str, Any]], dict[str, Any]]:
             return editing.choose(lines, 1, shortest=vary["shortest"], longest=vary["longest"], heard=heard, by=by,
                                   secret=said.secret, opening=bool(vary.get("opening")), name=said.name,
-                                  holes=taken)
+                                  holes=taken, favour=said.steer.favour if said.steer else None)
 
         # The model is not asked, and the lock not waited for, about a stretch it could make no cut of: that one is
         # counted, which costs nothing and opens on more than a model may.
@@ -1045,7 +1053,14 @@ class Runner:
             return {**job, "status": "skipped", "why": "; ".join(how.get("notes") or []) or "nothing to pick",
                     "reason": max(dict.fromkeys(said_why), key=said_why.count)}
         chosen = picks[0]
-        return {**job, "status": "picked", "asked_s": round(asked_s, 1), "judge": judge, "pick": {
+        noted: list[str] = []
+        if said.steer:
+            steer = said.steer.fresh()
+            steer.kept_out(job["start"], job["end"])
+            steer.picked(_spans(chosen))
+            noted = list(dict.fromkeys(steer.used.values()))
+        return {**job, "status": "picked", **({"noted": noted} if noted else {}), "asked_s": round(asked_s, 1),
+                "judge": judge, "pick": {
             "spans": _spans(chosen), "numbers": said.numbers(chosen, job["start"], job["end"], taken),
             "title": chosen.get("title") or _title(chosen["lines"][0]["text"]),
             "seconds": round(sum(b - a for a, b in _spans(chosen)), 1), "why": chosen.get("why") or [],
@@ -1692,6 +1707,10 @@ def one(plan: Plan, ident: str) -> dict[str, Any]:
         from . import checks
 
         result.update(checks.for_run(plan, job, result, say))      # what a machine can find wrong with it
+        if result.get("findings") and result.get("small"):
+            from . import noted
+
+            noted.add_said(result["small"], noted.check_notes(result["findings"]))
     except Exception as error:  # noqa: BLE001 - told in result.json; the run goes on
         import traceback
 
@@ -1728,9 +1747,20 @@ def _one_short(plan: Plan, job: dict[str, Any], folder: Path, say: Callable[[str
     named = folder / f"{job['id']}-{_slug(job['pick']['title'])}.conv"
     script.replace(named)
     _edited(named, job)
-    made = _render(named, plan, say, shoot=shot, words=source.words if job["kind"] != "take" else None)
+    _steered(named, source, shot)
+    made = _render(named, plan, say, shoot=shot, words=source.words if job["kind"] != "take" else None, job=job)
     return {**made, "notes": told.get("editor", {}).get("notes", []) + made["notes"],
             "framed": told["shorts"][0].get("framed"), "title": job["pick"]["title"]}
+
+
+def _steered(script: Path, source: Source, shot: Any) -> None:
+    """A cut's script changed as its source's notes say (`steer`): its start and end, framing, cameras, microphones,
+    who says each line; each note that did so said at its head."""
+    from . import steer as steering
+
+    steer = steering.for_take(shot) if shot is not None else steering.for_file(source.target)
+    if steer:
+        steer.apply(script, shot=shot, picture=steering.sizes(source.target if shot is None else None, shot))
 
 
 def _edited(script: Path, job: dict[str, Any]) -> None:
@@ -1759,30 +1789,37 @@ def _edited(script: Path, job: dict[str, Any]) -> None:
         notes.append("# editor: " + "; ".join(pick["why"])[:400])
     if judge.get("score"):
         notes.append(f"# rated {judge['score']:g}/10: {judge.get('why', '')}")
+    notes += [f"# notes: {said}" for said in job.get("noted") or []]
     script.write_text("\n".join(notes) + "\n" + head + sep + body, encoding="utf-8")
 
 
 def _render(script: Path, plan: Plan, say: Callable[[str], None], *, shoot: Any = None,
-            target: Path | None = None, words: Path | None = None) -> dict[str, Any]:
+            target: Path | None = None, words: Path | None = None, job: dict[str, Any] | None = None
+            ) -> dict[str, Any]:
     """A short made from its script as a small copy (the full size kept only when the plan says), its stills, and
     the engine's warnings of it. `words` is the source's words file the plan names, to time the script's words by
-    (else the one beside the recording)."""
-    from . import money_notes, off_record_notes
+    (else the one beside the recording). The small copy's notes say what it was made from (`shorts.noted`), with
+    what the run drew it with (`job`)."""
+    from . import money_notes, noted, off_record_notes
     from .edit import preview, render
 
     target = target or script.with_suffix(".mp4")
     told = render(script, target, shoot=shoot, encoder=plan.encoder, hardware=plan.hardware, progress=say,
-                  fillers=plan.fillers, remove=plan.remove, **({"words": str(words)} if words else {}))
+                  fillers=plan.fillers, remove=plan.remove, **({"words": str(words)} if words else {}),
+                  recipe=noted._recipe(job) if job else None)
     small = preview(target, encoder=plan.encoder)
     if not plan.keep_full:
         target.unlink(missing_ok=True)
+        if told.get("notes_file") and Path(told["notes_file"]).parent == target.parent:
+            Path(told["notes_file"]).unlink(missing_ok=True)     # the small copy's notes say it all
     sheet = stills(small, small.with_name(small.name.replace(".small.mp4", ".sheet.jpg")), told["seconds"])
     warned = off_record_notes(script) + money_notes(script)
     return {"conv": str(script), "small": str(small), "full": str(target) if plan.keep_full else None,
             "sheet": str(sheet) if sheet else None, "seconds": round(told["seconds"], 1), "size": told["size"],
             "notes": warned + told["notes"], "encoder": told.get("encoder"),
             "grade": ", ".join(sorted({k for g in told.get("graded", []) for k in g if k != "line"})) or "none",
-            **({"fillers": told["fillers"]} if told.get("fillers") else {})}
+            **({"fillers": told["fillers"]} if told.get("fillers") else {}),
+            **({"origin": told["origin"]} if told.get("origin") else {})}
 
 
 def _one_conv(plan: Plan, job: dict[str, Any], folder: Path, say: Callable[[str], None]) -> dict[str, Any]:
@@ -1807,7 +1844,7 @@ def _one_conv(plan: Plan, job: dict[str, Any], folder: Path, say: Callable[[str]
             made_from.write_text(moved, encoding="utf-8")
             say(f"made from take {shot.name}")
     try:
-        made = _render(made_from, plan, say, shoot=shot, target=folder / f"{job['id']}-{script.stem}.mp4")
+        made = _render(made_from, plan, say, shoot=shot, target=folder / f"{job['id']}-{script.stem}.mp4", job=job)
     finally:
         shutil.copy2(made_from, folder / script.name)
         if made_from != script:

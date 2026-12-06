@@ -72,6 +72,7 @@ How it is made, in one pass of ffmpeg:
 
 from __future__ import annotations
 
+import bisect
 import math
 import os
 import re
@@ -1211,9 +1212,14 @@ def render(script: str | Path, target: str | Path, *, video: str | Path | None =
            font: str | Path | None = None, captions: bool = True, settings: Settings | None = None,
            progress: Callable[[str], None] | None = None, words: Any = None, transcribe: bool = False,
            transcriber: Any = None, shoot: Any = None, again: bool = False, encoder: str | None = None,
-           hardware: bool = False, fillers: str | None = None, remove: Sequence[str] = ()) -> dict[str, Any]:
+           hardware: bool = False, fillers: str | None = None, remove: Sequence[str] = (),
+           notes_file: bool = True, recipe: dict[str, Any] | None = None) -> dict[str, Any]:
     """Make the short a script describes into `target`, and say what was made. `font` and `captions=False`
     win over the script's `[captions]`.
+
+    With `notes_file`, the short's notes are written beside it (`shorts.noted`, docs/MEDIA-NOTES.md): what it was
+    made from, each stretch of it from which stretch of which recording and the part of the picture shown, with
+    `recipe` added to what its origin says it was made by (a run's seed and variation, say); told in `origin`.
 
     `encoder` is the video encoder (`ENCODERS`; `auto` for the first this machine's ffmpeg has, libx264 by default);
     with `hardware`, the recordings are also read through the machine's video decoder (ffmpeg's `-hwaccel auto`). A
@@ -1426,6 +1432,9 @@ def render(script: str | Path, target: str | Path, *, video: str | Path | None =
         notes.append(f"{who}: their face found by their voice ({why}, in {len(theirs)} of their lines{heard_through})")
         return True
 
+    from . import noted
+
+    trace = noted.Trace()
     with scratch.folder("shorts-edit", settings=settings) as work:
         sounds = _sounds(made, Path(work), notes, progress)
         for k, clip in enumerate(clips):
@@ -1470,6 +1479,12 @@ def render(script: str | Path, target: str | Path, *, video: str | Path | None =
             held, how = _held(clip, file, mine["a"])
             if held > 0:
                 settled_told.append({"line": clip["line"], "held": held, "how": how})
+            # Where the short shows this recording, and which part of its picture: for the short's notes. A frame
+            # held while a slide settles shows its first settled frame, so it maps to no stretch of it.
+            boxes = frame_boxes(clip, keys, spans, paths, (width, height), window, clip["whole"]["placed"])
+            trace.add(file, "picture", (clip["at"] + held, clip["at"] + clip["seconds"]),
+                      (mine["a"] + held, mine["b"]), [(clip["at"] + t, box) for t, box in boxes if t >= held],
+                      name=clip["seen"]["recording"].shown if shot is not None else None)
             graph.append(_picture(k, clip, keys, spans, paths, mine["a"] - first, (width, height), window, size, fps,
                                   source=picture, grade=grading(grade), placed=clip["whole"]["placed"], settled=held))
             if shot is not None:
@@ -1480,6 +1495,7 @@ def render(script: str | Path, target: str | Path, *, video: str | Path | None =
             if heard is None:
                 continue
             placed = _from(sound, sound["from"] - heard["offset"])
+            _traced(trace, heard, placed, sound, shot)
             if together:
                 graph.append(_sound(k, placed, placed["from"] - first, source=picture, gain=heard.get("gain", 0.0)))
             elif placed["seconds"] > 0:
@@ -1491,6 +1507,8 @@ def render(script: str | Path, target: str | Path, *, video: str | Path | None =
             if sounds[k] is not None and heard.get("under") is not None:
                 # `under:` is below the file of sound, so the room moves with it when it is evened with other recordings.
                 low = _from(sound, sound["from"] - heard.get("own_offset", 0.0))
+                trace.add(heard["own"], "sound", (low["at"], low["at"] + low["seconds"]),
+                          (low["from"], low["from"] + low["seconds"]))
                 gain = heard.get("gain", 0.0) + heard["under"]
                 if beneath:
                     graph.append(_sound(k, low, low["from"] - first, source=picture, gain=gain, name=f"u{k}"))
@@ -1566,7 +1584,52 @@ def render(script: str | Path, target: str | Path, *, video: str | Path | None =
                            "punched": sum(1 for c in clips if c.get("punch"))}
     if shot is not None:
         told.update(take=made["take"], heard=heard_told)
+    if notes_file:
+        _noted(told, trace, made, clips, sounds, shot, keys, first_shown, recipe, settings)
     return told
+
+
+def _traced(trace: Any, heard: dict[str, Any], placed: dict[str, Any], sound: dict[str, Any], shot: Any) -> None:
+    """A line's sound, as the short's notes say where it came from: the recording it was heard through, or for the
+    microphones mixed, each of them that led the mix."""
+    out = (placed["at"], placed["at"] + placed["seconds"])
+    if not heard.get("mixed"):
+        recording = heard.get("recording")
+        trace.add(heard["file"], "sound", out, (placed["from"], placed["from"] + placed["seconds"]),
+                  name=recording.shown if recording is not None else None)
+        return
+    led = set(heard.get("led") or ())
+    for microphone in (shot.microphones if shot is not None else []):
+        if led and microphone.shown not in led and microphone.label not in led:
+            continue
+        start = sound["from"] - microphone.offset
+        trace.add(microphone.file, "sound", (sound["at"], sound["at"] + sound["seconds"]),
+                  (start, start + sound["seconds"]), name=microphone.shown)
+
+
+def _noted(told: dict[str, Any], trace: Any, made: dict[str, Any], clips: Sequence[dict[str, Any]],
+           sounds: Sequence[dict[str, Any] | None], shot: Any, keys: Sequence[dict[str, Any]], shown: Any,
+           recipe: dict[str, Any] | None, settings: Settings | None) -> None:
+    """The short's notes file, beside it (`shorts.noted`): what it was made from, stretch by stretch, and what the
+    engine found making it. One that cannot be written is said in the short's notes, and the short stands."""
+    from . import noted
+
+    said = {"aspect": made["aspect"], "lines": noted._lines(clips, sounds), "cast": noted._cast(made),
+            "framing": noted.framing(clips, keys), **(recipe or {})}
+    if made.get("take"):
+        said["take"] = made["take"]
+    if told.get("fillers"):
+        said["fillers"] = {k: told["fillers"][k] for k in ("level", "remove", "seconds") if k in told["fillers"]}
+    engine = noted.filler_notes(made.get("fillers") or [], clips) + noted.camera_sound_notes(clips, sounds, shot)
+    try:
+        made_from = noted.origin(trace, script=made["script"], recipe=said)
+        path = noted.write(told["output"], made_from, said=engine, seconds=told["seconds"], size=told["size"],
+                           rate=getattr(shown, "fps", None), settings=settings)
+    except Exception as error:  # noqa: BLE001 - a short is made whether or not its notes can be written
+        told["notes"].append(f"its notes file was not written: {str(error).splitlines()[0][:200]}")
+        return
+    told["origin"] = made_from
+    told["notes_file"] = str(path)
 
 
 def _filler_holes(level: str | None, remove: Sequence[str], settings: Settings | None, notes: list[str],
@@ -1701,7 +1764,7 @@ def _sounds(made: dict[str, Any], work: Path, notes: list[str],
             if made_mix is not None:
                 led = ", ".join(f"{name} {share:.0%}" for name, share in sorted(made_mix.led.items(), key=lambda x: -x[1]))
                 out.append({"file": made_mix.file, "offset": sound["from"], "told": "the microphones mixed",
-                            "why": f"led: {led}", "mixed": True})
+                            "why": f"led: {led}", "mixed": True, "led": sorted(made_mix.led)})
                 continue
             if mixing and mixing.able:
                 notes.append(f"line {clip['line']}: not every microphone was recording through it to mix; heard "
@@ -1828,21 +1891,8 @@ def _picture(k: int, clip: dict[str, Any], keys: Sequence[dict[str, Any]], spans
     zoom = expression(keys, "zoom", clip["at"], clip["seconds"], t)
     x = expression(keys, "x", clip["at"], clip["seconds"], t)
     y = expression(keys, "y", clip["at"], clip["seconds"], t)
-    middles, heights, following, zooms, lifts = [], [], [], [], []
+    middles, heights, following, zooms, lifts = _moves(spans, paths)
     fitted = _whole_spans(spans, paths)
-    for a, b, who in spans:
-        if who in ("wide", "fit", "centre"):
-            middles.append((a, 0.5, False))
-            heights.append((a, 0.5, False))
-            following.append((a, 0.0))
-            zooms.append((a, 1.0))
-            continue
-        held = paths[who]
-        following.append((a, 1.0))
-        lifts.append((a, held.get("raise", HEADROOM)))
-        middles += _within(held["x"], a, b)
-        heights += _within(held["y"], a, b)
-        zooms += [(at, z) for at, z, _ in _within([(at, z, False) for at, z in held["zoom"]], a, b)]
     mx, my, f = glide(middles, t, 0.5), glide(heights, t, 0.5), steps(following, t, 0.0)
     closer, lift = steps(zooms, t, 1.0), steps(lifts, t, HEADROOM)
     if closer != "1":
@@ -1880,6 +1930,124 @@ def _picture(k: int, clip: dict[str, Any], keys: Sequence[dict[str, Any]], spans
             f"[r{k}]{cut}scale={placed.width}:{placed.height}[w{k}];"
             f"[b{k}][w{k}]overlay={placed.x}:{placed.y},setsar=1[fit{k}];"
             f"[f{k}][fit{k}]overlay=0:0:enable='{when}',setsar=1,{tail}")
+
+
+def _moves(spans: Sequence[tuple[float, float, str]], paths: dict[str, Any]) -> tuple[list, list, list, list, list]:
+    """How a clip's frame moves, in its own seconds: where its middle is across and down the picture (from, value,
+    eased), whether it follows someone (1) or sits in the middle (0), how far it is zoomed in on a small face, and
+    the headroom above a face (from, value)."""
+    middles, heights, following, zooms, lifts = [], [], [], [], []
+    for a, b, who in spans:
+        if who in ("wide", "fit", "centre"):
+            middles.append((a, 0.5, False))
+            heights.append((a, 0.5, False))
+            following.append((a, 0.0))
+            zooms.append((a, 1.0))
+            continue
+        held = paths[who]
+        following.append((a, 1.0))
+        lifts.append((a, held.get("raise", HEADROOM)))
+        middles += _within(held["x"], a, b)
+        heights += _within(held["y"], a, b)
+        zooms += [(at, z) for at, z, _ in _within([(at, z, False) for at, z in held["zoom"]], a, b)]
+    return middles, heights, following, zooms, lifts
+
+
+def _steps_at(points: Sequence[tuple[float, float]], t: float, default: float) -> float:
+    """`steps` read at `t`, in Python."""
+    kept = [p for n, p in enumerate(points) if n == 0 or abs(p[1] - points[n - 1][1]) > 1e-9]
+    if not kept:
+        return default
+    return float(kept[bisect.bisect_right([at for at, _ in kept[1:]], t)][1])
+
+
+def _glide_at(points: Sequence[tuple[float, float, Any]], t: float, default: float, over: float = EASE) -> float:
+    """`glide` read at `t`, in Python: the same pieces, each a value or a move between two."""
+    pieces: list[tuple[float, Any, str | None]] = []
+    before, since = None, None
+
+    def towards(start: float, value: float, at: float, length: float, smooth: bool) -> Callable[[float], float]:
+        def at_t(when: float) -> float:
+            p = min(max((when - at) / length, 0.0), 1.0)
+            return start + (value - start) * (p * p * (3 - 2 * p) if smooth else p)
+        return at_t
+
+    for n, (at, value, eased) in enumerate(points):
+        following = points[n + 1][0] if n + 1 < len(points) else math.inf
+        if eased == "linear" and before is not None and since is not None and abs(value - before) > 1e-9 and at > since:
+            if pieces and pieces[-1][0] >= since:
+                pieces.pop()
+            pieces.append((since, towards(before, value, since, at - since, False), None))
+            pieces.append((at, float(value), f"{value:.6g}"))
+            before, since = value, at
+            continue
+        if eased and before is not None and abs(value - before) > 1e-9 and following > at:
+            span = min(over, following - at)
+            pieces.append((at, towards(before, value, at, span, True), None))
+            if at + span < following:
+                pieces.append((at + span, float(value), f"{value:.6g}"))
+        elif not pieces or pieces[-1][2] != f"{value:.6g}":
+            pieces.append((at, float(value), f"{value:.6g}"))
+        before, since = value, at
+    if not pieces:
+        return default
+    chosen = pieces[bisect.bisect_right([at for at, _, _ in pieces[1:]], t)][1]
+    return chosen(t) if callable(chosen) else chosen
+
+
+#: How often the frame of a short is read to say where it is on its source, in seconds of the short.
+FRAME_EVERY = 0.5
+
+
+def frame_boxes(clip: dict[str, Any], keys: Sequence[dict[str, Any]], spans: Sequence[tuple[float, float, str]],
+                paths: dict[str, Any], picture: tuple[int, int], window: tuple[int, int],
+                placed: Any = None) -> list[tuple[float, list[float]]]:
+    """The part of its source a clip's picture shows, as (seconds into the clip, [x, y, w, h] in fractions of the
+    source), read every FRAME_EVERY seconds and where it changes, from the same moves its picture is made with
+    (`_picture`): what a short's notes say is its `frame` (docs/MEDIA-NOTES.md). Keys a straight line between their
+    neighbours would give are left out."""
+    width, height = picture
+    middles, heights, following, zooms, lifts = _moves(spans, paths)
+    fitted = _whole_spans(spans, paths)
+    whole = [0.0, 0.0, 1.0, 1.0]
+    if placed is not None and getattr(placed, "crop", None):
+        cx, cy, cw, ch = placed.crop
+        whole = [cx / width, cy / height, cw / width, ch / height]
+    seconds = clip["seconds"]
+    times = {round(k * FRAME_EVERY, 3) for k in range(int(seconds / FRAME_EVERY) + 1)}
+    times |= {round(a, 3) for a, _, _ in spans} | {round(at, 3) for at, *_ in middles if 0 <= at <= seconds}
+    times |= {round(b - 1e-3, 3) for _, b, _ in spans if b > 1e-3}
+    times |= {round(seconds, 3)}
+    punch = float(clip.get("punch") or 1.0)
+    out = []
+    for t in sorted(x for x in times if 0 <= x <= seconds):
+        if any(a <= t <= b for a, b in fitted):
+            box = list(whole)
+        else:
+            zoom = float(value_at(keys, "zoom", clip["at"] + t)) * _steps_at(zooms, t, 1.0) * punch
+            x, y = float(value_at(keys, "x", clip["at"] + t)), float(value_at(keys, "y", clip["at"] + t))
+            f = _steps_at(following, t, 0.0)
+            mx, my = _glide_at(middles, t, 0.5), _glide_at(heights, t, 0.5)
+            lift = _steps_at(lifts, t, HEADROOM)
+            wr, hr = window[0] / zoom, window[1] / zoom
+            cx = mx * width + x * (f * wr / 2 + (1 - f) * (width - wr) / 2)
+            cx = min(max(cx, wr / 2), width - wr / 2)
+            cy = f * (my * height + lift * hr) + (1 - f) * height / 2 + y * (f * hr / 2 + (1 - f) * (height - hr) / 2)
+            cy = min(max(cy, hr / 2), height - hr / 2)
+            box = [(cx - wr / 2) / width, (cy - hr / 2) / height, wr / width, hr / height]
+        box = [min(max(v, 0.0), 1.0) for v in box]
+        box[2], box[3] = min(box[2], 1.0 - box[0]), min(box[3], 1.0 - box[1])
+        out.append((t, [round(v, 6) for v in box]))
+    kept: list[tuple[float, list[float]]] = []
+    for n, (t, box) in enumerate(out):
+        if 0 < n < len(out) - 1 and kept:
+            t0, b0 = kept[-1]
+            t1, b1 = out[n + 1]
+            share = (t - t0) / (t1 - t0) if t1 > t0 else 0.0
+            if all(abs(b0[i] + (b1[i] - b0[i]) * share - box[i]) < 1e-3 for i in range(4)):
+                continue
+        kept.append((t, box))
+    return kept
 
 
 def _whole_spans(spans: Sequence[tuple[float, float, str]], paths: dict[str, Any]) -> list[tuple[float, float]]:
@@ -2406,4 +2574,10 @@ def preview(video: str | Path, *, width: int = PREVIEW_WIDTH, encoder: str | Non
         part.replace(target)
     finally:
         part.unlink(missing_ok=True)
+    try:
+        from . import noted
+
+        noted.copy(target, video)          # the same origin as the short's: its picture, smaller
+    except Exception:  # noqa: BLE001 - a small copy is made whether or not its notes can be written
+        pass
     return target

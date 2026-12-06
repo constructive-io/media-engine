@@ -811,7 +811,8 @@ def choose(lines: Sequence[dict[str, Any]], count: int, *, shortest: float, long
            name: Callable[[str], str] = lambda who: who, budget: int = BUDGET,
            progress: Callable[[str], None] | None = None, secret: Sequence[dict[str, Any]] | None = None,
            opening: bool = True, screen: Callable[[list[dict[str, Any]]], str] | None = None,
-           holes: Sequence[tuple[float, float]] = ()) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+           holes: Sequence[tuple[float, float]] = (), favour: Callable[..., tuple[float, list[str]]] | None = None
+           ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     """The `count` shorts of a script's lines, and how they were picked: `{picked_by, editor, notes}`. `holes` are
     stretches taken out of `lines` before (cut already): what is left either side of one is not one run.
 
@@ -825,7 +826,10 @@ def choose(lines: Sequence[dict[str, Any]], count: int, *, shortest: float, long
     With `opening`, each short chosen by the model or by counting then opens on its strongest sentence (`opened`):
     the model is asked once more for each, OPENING_ASKS times at most in a run; without one, it is counted. Shorts
     chosen by hand (`spans`) keep the order they were given in. `screen` fills in what is on screen at each
-    numbered sentence (`screen_of`) before the model reads them, and says in a line how much it read."""
+    numbered sentence (`screen_of`) before the model reads them, and says in a line how much it read.
+
+    `favour` is what the source's notes say of a stretch (`steer.Steer.favour`): counting's picks are scored by it,
+    and the editor's are ranked by it, its own order breaking ties."""
     from . import off_record, sentences
 
     found = sentences(lines, heard)
@@ -837,7 +841,7 @@ def choose(lines: Sequence[dict[str, Any]], count: int, *, shortest: float, long
             progress(said)
     chosen, how = _choose(lines, count, found, shown, secret, shortest=shortest, longest=longest, heard=heard,
                           left_out=left_out, by=by, spans=spans, name=name, budget=budget, progress=progress,
-                          holes=holes)
+                          holes=holes, favour=favour)
     if screen is not None and by is not None and spans is None:
         how["screen"] = sum(1 for s in shown if s.get("screen"))
     if not opening or spans is not None or not chosen:
@@ -863,11 +867,13 @@ def choose(lines: Sequence[dict[str, Any]], count: int, *, shortest: float, long
 def _choose(lines: Sequence[dict[str, Any]], count: int, found: list[dict[str, Any]], shown: list[dict[str, Any]],
             secret: list[dict[str, Any]], *, shortest: float, longest: float, heard: Any, left_out: Any, by: Any,
             spans: str | None, name: Callable[[str], str], budget: int, progress: Callable[[str], None] | None,
-            holes: Sequence[tuple[float, float]] = ()) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+            holes: Sequence[tuple[float, float]] = (), favour: Callable[..., tuple[float, list[str]]] | None = None
+            ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     """`choose`, before the opening pass."""
     from . import pick
 
-    counted = pick(lines, count, shortest=shortest, longest=longest, heard=heard, left_out=left_out, secret=secret)
+    counted = pick(lines, count, shortest=shortest, longest=longest, heard=heard, left_out=left_out, secret=secret,
+                   favour=favour)
     if by is None and spans is None:
         return counted, {"picked_by": "counting (no model)", "editor": None, "notes": []}
     notes: list[str] = []
@@ -952,6 +958,16 @@ def _choose(lines: Sequence[dict[str, Any]], count: int, found: list[dict[str, A
         # From several asks, the strongest first; from one, in the order the editor put them.
         if asks > 1:
             proposed.sort(key=lambda p: -p["strength"])
+        if favour is not None and proposed:
+            # What the notes say of each proposal's stretches comes first; the order above breaks ties.
+            at = {one["n"]: one for one in shown}
+
+            def liked(proposal: dict[str, Any]) -> float:
+                stretches = [(at[a]["start"], at[b]["end"]) for a, b in proposal.get("spans") or []
+                             if a in at and b in at]
+                return favour(stretches)[0] if stretches else 0.0
+
+            proposed = sorted(proposed, key=lambda p: -liked(p))
     chosen: list[dict[str, Any]] = []
     for proposal in proposed:
         if len(chosen) == count:

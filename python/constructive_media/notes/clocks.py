@@ -19,8 +19,12 @@ from typing import Any
 
 Span = tuple[float, float]
 
-#: Two pieces of a source closer than this (in seconds) are one stretch.
+#: Two pieces of a source closer than this (in seconds) run on: one stretch.
 JOIN = 0.001
+#: Two pieces of a source a cut shows one after the other, the second starting no more than this after the first
+#: ends (in seconds), are carried back as one stretch: a short of many lines makes a note or two on its footage, not
+#: one a line.
+NEAR = 3.0
 
 
 def seconds(text: str) -> float:
@@ -102,8 +106,9 @@ def _across(t: float, out: Span, src: Span) -> float:
 
 
 def out_to_src(when: Span | None, source: dict[str, Any]) -> list[Span] | None:
-    """The stretches of one source a span of the output shows, joined where they run on; [] when it shows none of
-    it, None when the source has no spans (a picture, or a source used whole and timeless)."""
+    """The stretches of one source a span of the output shows, joined where they run on or one starts within NEAR
+    seconds of the end of the one before; [] when it shows none of it, None when the source has no spans (a
+    picture, or a source used whole and timeless)."""
     pairs = _pairs(source)
     if not pairs:
         return None
@@ -128,8 +133,8 @@ def out_to_src(when: Span | None, source: dict[str, Any]) -> list[Span] | None:
         pieces = pieces[:1]
     joined: list[Span] = []
     for piece in pieces:
-        if joined and abs(piece[0] - joined[-1][1]) <= JOIN and piece[0] != piece[1]:
-            joined[-1] = (joined[-1][0], piece[1])
+        if joined and piece[0] != piece[1] and joined[-1][0] <= piece[0] <= joined[-1][1] + NEAR:
+            joined[-1] = (joined[-1][0], max(joined[-1][1], piece[1]))
         else:
             joined.append(piece)
     return joined
