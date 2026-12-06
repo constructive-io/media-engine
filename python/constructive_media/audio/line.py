@@ -22,6 +22,8 @@ What is tried, in order:
 
 A line asked for at a speed of its own is brought to it as each take is made,
 before it is listened back to (`pace`): what is checked is what will be heard.
+A quiet in it is as much longer or shorter as the line is, so how long a quiet
+must be to be noted as a pause is divided by the speed.
 Only a stutter is listened for in the take as the voice said it, since a
 take stretched in time has moments laid over themselves that sound like one.
 """
@@ -29,7 +31,7 @@ take stretched in time has moments laid over themselves that sound like one.
 from __future__ import annotations
 
 import re
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
@@ -38,7 +40,7 @@ from .. import effects as effects_slot
 from .. import evals
 from ..effects import Effects
 from ..ffmpeg import FfmpegError
-from ..settings import Settings
+from ..settings import DEFAULT_LISTEN, Settings
 from ..speech import SpeechError, Synthesizer, Voice, Voices
 from ..text import TextError, Writer
 from ..transcription import Transcriber, TranscriptionError
@@ -121,7 +123,7 @@ def speak(
     text: str, voice: Voice, folder: str | Path, *, synthesizer: Synthesizer, transcriber: Transcriber, seed: int,
     name: str = "line", attempts: int = ATTEMPTS, more_seeds: int = MORE_SEEDS, short: int = SHORT,
     reword: Callable[[str], str] | None = None, rewordings: int = REWORDINGS, repeats: bool = True,
-    language: str = "en", speed: float | None = None,
+    language: str = "en", speed: float | None = None, settings: Settings | None = None,
 ) -> Take:
     """Say `text` in `voice` until a take passes, and return that take.
 
@@ -130,9 +132,12 @@ def speak(
     take is not listened to for stutters. `reword` is given a text and
     returns another way of saying it. `speed` is how fast it is said against
     the voice's own pace (`pace`): 1, or None, leaves the voice as it is.
+    How loud an ending and how long a pause are judged by is the settings'
+    (`Settings.listen`).
     """
     folder = Path(folder)
     speed = pace.speed(speed)
+    marks = (settings or Settings.from_env()).listen
     calmed, changed = check.calm(text)
     first = voice.seed if voice.seed is not None else seed
     best: Take | None = None
@@ -144,7 +149,7 @@ def speak(
         made += 1
         take = _take(spoken, voice, folder / f"{name}_a{made}.wav", with_seed, status, made,
                      synthesizer=synthesizer, transcriber=transcriber, repeats=repeats, language=language,
-                     speed=speed)
+                     speed=speed, marks=marks)
         if not take.ok:
             reasons.add(take.verdict.reason)
         if best is None or take.verdict.word_error <= best.verdict.word_error:
@@ -176,8 +181,9 @@ def speak(
 
 
 def _take(spoken: str, voice: Voice, path: Path, seed: int, status: str, made: int, *, synthesizer: Synthesizer,
-          transcriber: Transcriber, repeats: bool, language: str, speed: float = 1.0) -> Take:
-    """Say it once at its speed, clean its start, listen back and judge."""
+          transcriber: Transcriber, repeats: bool, language: str, speed: float = 1.0,
+          marks: Mapping[str, float] = DEFAULT_LISTEN) -> Take:
+    """Say it once at its speed, clean its start, listen back and judge, an ending and a pause by `marks`."""
     from ..captions import words_in
 
     repeat, tail_db, words = None, None, ()
@@ -222,14 +228,17 @@ def _take(spoken: str, voice: Voice, path: Path, seed: int, status: str, made: i
                 verdict = replace(verdict, ok=False, reason=STUTTER)
         # A line of any length is judged by how it ends, but for one word: a single word can fairly end loud.
         if verdict.ok and len(spoken.split()) > 1:
-            end = listen.ending(sound, rate)
+            end = listen.ending(sound, rate, stopped=marks["stopped_db"], unsure=marks["unsure_db"],
+                                speaking=marks["speaking_db"])
             if end.state == listen.STOPPED:
                 verdict, tail_db = replace(verdict, ok=False, reason=CUT_OFF), end.end_db
             elif end.state == listen.UNSURE:
                 notes.append({"what": ENDING, "at": round(len(sound) / rate, 3), "end_db": end.end_db,
                               "before_db": end.before_db})
         if verdict.ok:
-            notes += pauses(sound, rate, spoken, words)
+            # A line asked to be slower has every quiet in it made longer, and is not hesitating for that: a pause
+            # is as long as it would have to be at the voice's own pace.
+            notes += pauses(sound, rate, spoken, words, least=marks["pause_s"] / speed, under=marks["pause_db"])
     except (SpeechError, TranscriptionError, FfmpegError, OSError) as error:
         verdict = check.Verdict(False, ERROR, 1.0, 0.0, _said(error))
         return Take(path if path.is_file() and path.stat().st_size >= _SMALLEST else None,
@@ -237,7 +246,8 @@ def _take(spoken: str, voice: Voice, path: Path, seed: int, status: str, made: i
     return Take(path, seed, spoken, verdict, status, made, repeat, tail_db, words, tuple(notes))
 
 
-def pauses(sound: Any, rate: int, spoken: str, words: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
+def pauses(sound: Any, rate: int, spoken: str, words: Sequence[dict[str, Any]],
+           **how: Any) -> list[dict[str, Any]]:
     """The quiets in the middle of a take that fall where its words do not stop.
 
     A voice may pause at a comma or a full stop. A fifth of a second of
@@ -245,13 +255,14 @@ def pauses(sound: Any, rate: int, spoken: str, words: Sequence[dict[str, Any]]) 
     hesitation a listener hears. Where each quiet is comes from the sound;
     which words it falls between comes from when the words were heard,
     which is rough and can be a word out. So this is a place to listen to,
-    and never a reason to say a line again.
+    and never a reason to say a line again. `how` is what a quiet is
+    (`listen.quiets`): `least` seconds of it, `under` a level in dB.
     """
     from ..captions import as_written
 
     written = as_written(words, spoken)
     found: list[dict[str, Any]] = []
-    for at, seconds in listen.quiets(sound, rate) if len(written) > 1 else ():
+    for at, seconds in listen.quiets(sound, rate, **how) if len(written) > 1 else ():
         begun = [n for n, word in enumerate(written) if word["start"] < at]
         if not begun or begun[-1] + 1 >= len(written):
             continue
@@ -330,7 +341,7 @@ def perform(
     if len(said) == 1 and len(segments) == 1 and not said[0].get("overrides"):
         voice = _pinned(voices.find(persona, emotion), line_seed)
         take = speak(given(said[0]["text"]), voice, folder, synthesizer=synthesizer(voice.engine),
-                     transcriber=transcriber, seed=seed, name=name, speed=speed, **how)
+                     transcriber=transcriber, seed=seed, name=name, speed=speed, settings=settings, **how)
         return Line(take, voice, said[0]["text"])
 
     pieces: list[tuple[str, Any]] = []
@@ -349,7 +360,7 @@ def perform(
         # Each piece has takes of its own, so each has a name of its own.
         take = speak(given(piece["text"]), voice, folder, synthesizer=synthesizer(voice.engine),
                      transcriber=transcriber, seed=seed + len(takes) * 7, name=f"{name}_s{len(takes)}",
-                     speed=asked.get("speed", speed), **how)
+                     speed=asked.get("speed", speed), settings=settings, **how)
         takes.append(take)
         if take.path is None:
             continue

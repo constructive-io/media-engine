@@ -108,6 +108,33 @@ class Measured(unittest.TestCase):
         # Too few lines to have a middle.
         self.assertEqual(pace.drift([one(1, 160), one(2, 260)]), {"median": None, "far": []})
 
+    def test_a_line_asked_to_be_slower_is_not_far_from_the_rest_for_being_slower(self):
+        def one(number, wpm, speed=None, words=LINE):
+            return {"line": number, "text": words, "wpm": wpm, **({"speed": speed} if speed else {})}
+
+        # Line 3 was asked for at 0.8 and came out at 0.8 of the others: the voice kept its pace.
+        told = pace.drift([one(1, 160), one(2, 170), one(3, 132, 0.8), one(4, 165), one(5, 168)])
+        self.assertEqual(told, {"median": 165, "far": []})
+        # Line 3 was asked for at 0.8 and hurried all the same; line 4 was asked to be faster and was not.
+        told = pace.drift([one(1, 160), one(2, 170), one(3, 168, 0.8), one(4, 165, 1.5), one(5, 168)])
+        self.assertEqual(told["far"], [{"line": 3, "wpm": 168, "speed": 0.8}, {"line": 4, "wpm": 165, "speed": 1.5}])
+        # Every line slower by the same: none is far, and the middle is the pace as it is heard.
+        told = pace.drift([one(n, wpm, 0.9) for n, wpm in enumerate((144, 153, 149, 150), 1)])
+        self.assertEqual(told, {"median": 150, "far": []})
+
+    def test_the_speed_asked_of_a_line_is_that_of_its_words_taken_together(self):
+        def text(words, **overrides):
+            return {"type": "text", "text": words, "overrides": overrides}
+
+        whole = [text("one two three four")]
+        self.assertEqual((pace.asked(whole), pace.asked(whole, 0.8), pace.asked([], 0.8)), (1.0, 0.8, 0.8))
+        # Two words at the line's speed and two at half of it take three words' time between them.
+        pieces = [text("one two"), {"type": "break", "seconds": 1.0}, text("three four", speed=0.5)]
+        self.assertEqual(pace.asked(pieces), round(4 / 6, 3))
+        self.assertEqual(pace.asked([text("one two", speed=1), text("three four", emotion="warm")], 0.5), round(4 / 6, 3))
+        with self.assertRaisesRegex(SpeechError, "a speed is a number from 0.5 to 2"):
+            pace.asked([text("one two", speed="fast")])
+
     def test_a_speed_is_a_number_a_line_can_be_said_at(self):
         self.assertEqual((pace.speed(None), pace.speed(1), pace.speed("0.9"), pace.speed(2)), (1.0, 1.0, 0.9, 2.0))
         for wrong in (0.4, 2.5, "fast", True, 0):
