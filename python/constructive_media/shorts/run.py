@@ -398,7 +398,7 @@ def window(rng: random.Random, ranges: Sequence[tuple[float, float]], length: fl
                 if found[1] <= b + 0.01:
                     inside.append(found)
             counted = sum(worth for _, _, worth, _ in inside)
-            enough = cuttable([{"start": x, "end": y} for x, y, _, _ in inside], runs) >= least
+            enough = cuttable([{"start": x, "end": y} for x, y, _, _ in inside], runs, taken) >= least
             weights.append(counted if enough and counted > 0 and any(opens for *_, opens in inside) else 0.0)
         return rng.choices(starts, weights=weights)[0] if any(weights) else None
     weights = []
@@ -906,6 +906,13 @@ class Runner:
             # source is not picked over while one may (this draw's counting costs nothing, and likely finds none).
             found = window(rng, said.ranges, length, taken, free=left(said.shown(taken), [], tried, lowest),
                            least=SHORT_BY * lowest, runs=SPANS)
+        widest = self.widest(entry)
+        if found is None and widest > length:
+            # Nor is it while the longest stretch the plan reads holds a cut that this draw's shorter one does not.
+            found = window(rng, said.ranges, widest, taken, free=left(said.shown(taken), [], tried, lowest),
+                           least=SHORT_BY * lowest, runs=SPANS)
+            if found is not None:
+                vary["shortest"] = min(vary["shortest"], lowest)
         if found is None:
             self.saturated.add(entry.name)
             self.log(f"{entry.name}: picked over for round {epoch}: no stretch of it has {SHORT_BY * lowest:.0f} s "
@@ -928,6 +935,16 @@ class Runner:
             elif job.get("pick"):
                 taken += [(float(a), float(b)) for a, b in job["pick"]["spans"]]
         return taken, tried[-200:]
+
+    def widest(self, entry: Source) -> float:
+        """The longest stretch the plan reads of a source for one cut, in seconds, widened when the run is."""
+        said = {**self.plan.vary, **entry.vary}
+        some = lambda value: [float(x) for x in (value if isinstance(value, (list, dict)) else [value])]  # noqa: E731
+        found = [60 * minutes for minutes in some(said.get("window") or 0) if minutes > 0]
+        if len(found) < len(some(said.get("window") or 0)):
+            # A window left to the engine is some times the cut's longest length, within its bounds.
+            found.append(min(max(WINDOW_TIMES * max(some(said["seconds"]), default=0.0), WINDOW_LEAST), WINDOW_MOST))
+        return max(found) * (self.plan.dry["widen"] if self.widened else 1.0)
 
     def lowest(self, entry: Source) -> float:
         """The shortest cut the plan allows of a source, in seconds."""
@@ -969,12 +986,13 @@ class Runner:
 
         def choose(by: Any) -> tuple[list[dict[str, Any]], dict[str, Any]]:
             return editing.choose(lines, 1, shortest=vary["shortest"], longest=vary["longest"], heard=heard, by=by,
-                                  secret=said.secret, opening=bool(vary.get("opening")), name=said.name)
+                                  secret=said.secret, opening=bool(vary.get("opening")), name=said.name,
+                                  holes=taken)
 
         # The model is not asked, and the lock not waited for, about a stretch it could make no cut of: that one is
         # counted, which costs nothing and opens on more than a model may.
         unasked, why = editing.unaskable(editing.numbered(sentences(lines, heard), said.secret), vary["shortest"],
-                                         vary["longest"])
+                                         vary["longest"], taken)
         model = self.by if vary.get("model") and not unasked else None
         picks: list[dict[str, Any]] = []
         how: dict[str, Any] = {}

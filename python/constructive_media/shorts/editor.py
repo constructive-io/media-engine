@@ -73,8 +73,6 @@ OPEN_BY, OPEN_AT_LEAST = 1.5, 1.5
 SCREEN_MOST = 40
 #: The most letters of what is on screen an editor is shown beside a sentence.
 SCREEN_LETTERS = 120
-#: A pause between two sentences longer than this, in seconds, ends a run of them (`cuttable`).
-BREAK = 3.0
 #: Why an ask came to nothing, in a few words, as `how["reasons"]` holds them and a run counts them (`run.not_made`).
 TOO_LITTLE = "too little left to ask about"
 NO_OPENING = "no sentence left to open on"
@@ -188,21 +186,36 @@ def asked(shown: Sequence[dict[str, Any]], count: int, shortest: float, longest:
     return prompt + (ONE.format(first=one[0], last=one[1], seconds=one[2]) if one else "")
 
 
-def fits(shown: Sequence[dict[str, Any]], shortest: float, longest: float) -> tuple[int, int, float] | None:
+def _joined(before: dict[str, Any], end: float, after: dict[str, Any],
+            holes: Sequence[tuple[float, float]]) -> bool:
+    """Whether a sentence runs on from the one before it (whose run ends at `end`) in one span: nothing lies
+    between them that is not shown, by their places (`at`) where they have them, and by `holes`, the stretches
+    taken out of what is shown. A pause is no break: a span plays through it."""
+    if "at" in before and "at" in after and after["at"] != before["at"] + 1:
+        return False
+    return not any(a < after["start"] and b > end for a, b in holes)
+
+
+def fits(shown: Sequence[dict[str, Any]], shortest: float, longest: float,
+         holes: Sequence[tuple[float, float]] = ()) -> tuple[int, int, float] | None:
     """A run of these numbered sentences that is a short's length, as its first and last number and its seconds:
-    the first that opens on a sentence that may open one and runs on, with no pause over BREAK, to about halfway
-    between `shortest` and `longest`. None when no run fits. An example for the model, not a pick."""
+    the first that opens on a sentence that may open one and runs on, with nothing between that is not shown
+    (`holes`, and places left out), to about halfway between `shortest` and `longest`. Its end is the latest any
+    of its sentences ends: lines spoken over each other end out of order. None when no run fits. An example for
+    the model, not a pick."""
     for at, first in enumerate(shown):
         if not first["opens"]:
             continue
-        last = at
-        while last + 1 < len(shown) and shown[last]["end"] - first["start"] < (shortest + longest) / 2 \
-                and shown[last + 1]["start"] - shown[last]["end"] <= BREAK:
+        last, ends = at, [first["end"]]
+        while last + 1 < len(shown) and ends[-1] - first["start"] < (shortest + longest) / 2 \
+                and _joined(shown[last], ends[-1], shown[last + 1], holes):
             last += 1
-        if last > at and shown[last]["end"] - first["start"] > longest:
+            ends.append(max(ends[-1], shown[last]["end"]))
+        if last > at and ends[-1] - first["start"] > longest:
             last -= 1                                   # the sentence that took it past the longest is left off
-        if shortest <= shown[last]["end"] - first["start"] <= longest:
-            return first["n"], shown[last]["n"], round(shown[last]["end"] - first["start"])
+            ends.pop()
+        if shortest <= ends[-1] - first["start"] <= longest:
+            return first["n"], shown[last]["n"], round(ends[-1] - first["start"])
     return None
 
 
@@ -226,37 +239,38 @@ def parts(shown: Sequence[dict[str, Any]], budget: int = BUDGET, overlap: float 
     return out
 
 
-def cuttable(shown: Sequence[dict[str, Any]], most: int = SPANS) -> float:
+def cuttable(shown: Sequence[dict[str, Any]], most: int = SPANS, holes: Sequence[tuple[float, float]] = ()) -> float:
     """The most seconds a short of these sentences could run: its `most` longest runs of them (a short is SPANS
     spans at most; one picked by counting is one), each from its first word to its last, the pauses inside it
-    counted as a short counts them (`made`). A run ends where the next sentence starts more than BREAK after the
-    last ended: what lay between was cut already, or nothing was said."""
+    counted as a short counts them (`made`). A run ends where something not shown lies before the next sentence:
+    one of `holes`, the stretches taken out (what was cut already), or a sentence left out, by their places."""
     runs: list[float] = []
-    start = end = None
+    start = end = before = None
     for s in sorted(shown, key=lambda s: s["start"]):
-        if end is not None and s["start"] - end <= BREAK:
-            end = max(end, s["end"])
+        if before is not None and _joined(before, end, s, holes):
+            end, before = max(end, s["end"]), s
             continue
-        if end is not None:
+        if before is not None:
             runs.append(end - start)
-        start, end = s["start"], s["end"]
-    if end is not None:
+        start, end, before = s["start"], s["end"], s
+    if before is not None:
         runs.append(end - start)
     return sum(sorted(runs, reverse=True)[:most])
 
 
-def unaskable(shown: Sequence[dict[str, Any]], shortest: float, longest: float) -> tuple[str, str]:
+def unaskable(shown: Sequence[dict[str, Any]], shortest: float, longest: float,
+              holes: Sequence[tuple[float, float]] = ()) -> tuple[str, str]:
     """Why a model would find no short in these numbered sentences, so it is not asked about them, as a reason
     (TOO_LITTLE, NO_OPENING, TOO_LONG) and a line saying it; two empty strings when it may. A short it chooses is
     not used when it runs under SHORT_BY of `shortest`, opens on a sentence that may not open one, or runs past
     `longest` by a quarter (`made`): sentences whose longest runs add up to less (`cuttable`), that hold no opening,
-    or open only on one longer than that, make none. Counting opens on more than a model may (`shorts.opens`), so
-    it may still find one."""
+    or open only on one longer than that, make none. `holes` are the stretches taken out of what is shown, which
+    no span plays across. Counting opens on more than a model may (`shorts.opens`), so it may still find one."""
     least = shortest * SHORT_BY
     # A sentence that alone runs past what a short may is in none: what lies either side of it is not one run.
-    seconds = cuttable([s for s in shown if s["end"] - s["start"] <= longest * 1.25])
+    seconds = cuttable([s for s in shown if s["end"] - s["start"] <= longest * 1.25], holes=holes)
     openers = [s for s in shown if s["opens"]]
-    if cuttable(shown) >= least and openers and all(s["end"] - s["start"] > longest * 1.25 for s in openers):
+    if cuttable(shown, holes=holes) >= least and openers and all(s["end"] - s["start"] > longest * 1.25 for s in openers):
         return TOO_LONG, f"each sentence to open on runs over {longest * 1.25:.0f} s"
     if seconds < least:
         return TOO_LITTLE, (f"{seconds:.1f} s to cut from in {len(shown)} sentence{'s' if len(shown) != 1 else ''}, "
@@ -365,7 +379,7 @@ def _shorts(reply: str | None) -> list[dict[str, Any]]:
                 one, used = decoder.raw_decode(reply[at:])
             except ValueError:
                 one, used = None, 1
-            if isinstance(one, dict) and any(k in one for k in _SPANS):
+            if isinstance(one, dict) and (any(k in one for k in _SPANS) or "first" in one or "from" in one):
                 listed_.append(one)
                 at = reply.find("{", at + used)
             else:
@@ -794,9 +808,10 @@ def choose(lines: Sequence[dict[str, Any]], count: int, *, shortest: float, long
            left_out: list[dict[str, Any]] | None = None, by: Any = None, spans: str | None = None,
            name: Callable[[str], str] = lambda who: who, budget: int = BUDGET,
            progress: Callable[[str], None] | None = None, secret: Sequence[dict[str, Any]] | None = None,
-           opening: bool = True, screen: Callable[[list[dict[str, Any]]], str] | None = None
-           ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
-    """The `count` shorts of a script's lines, and how they were picked: `{picked_by, editor, notes}`.
+           opening: bool = True, screen: Callable[[list[dict[str, Any]]], str] | None = None,
+           holes: Sequence[tuple[float, float]] = ()) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """The `count` shorts of a script's lines, and how they were picked: `{picked_by, editor, notes}`. `holes` are
+    stretches taken out of `lines` before (cut already): what is left either side of one is not one run.
 
     `by` is the editor, a text model (`text.Writer`); with none, or when it cannot be asked or answers nothing
     that can be used, the picks are counted (`shorts.pick`) and that is said in `notes`. `spans` are shorts
@@ -819,7 +834,8 @@ def choose(lines: Sequence[dict[str, Any]], count: int, *, shortest: float, long
         if said and progress:
             progress(said)
     chosen, how = _choose(lines, count, found, shown, secret, shortest=shortest, longest=longest, heard=heard,
-                          left_out=left_out, by=by, spans=spans, name=name, budget=budget, progress=progress)
+                          left_out=left_out, by=by, spans=spans, name=name, budget=budget, progress=progress,
+                          holes=holes)
     if screen is not None and by is not None and spans is None:
         how["screen"] = sum(1 for s in shown if s.get("screen"))
     if not opening or spans is not None or not chosen:
@@ -844,8 +860,8 @@ def choose(lines: Sequence[dict[str, Any]], count: int, *, shortest: float, long
 
 def _choose(lines: Sequence[dict[str, Any]], count: int, found: list[dict[str, Any]], shown: list[dict[str, Any]],
             secret: list[dict[str, Any]], *, shortest: float, longest: float, heard: Any, left_out: Any, by: Any,
-            spans: str | None, name: Callable[[str], str], budget: int, progress: Callable[[str], None] | None
-            ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+            spans: str | None, name: Callable[[str], str], budget: int, progress: Callable[[str], None] | None,
+            holes: Sequence[tuple[float, float]] = ()) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     """`choose`, before the opening pass."""
     from . import pick
 
@@ -881,7 +897,7 @@ def _choose(lines: Sequence[dict[str, Any]], count: int, found: list[dict[str, A
                 break
             piece, halved, one = waiting.pop(0)
             # Nobody is asked about sentences no short can be cut from: too few seconds of them, or none to open on.
-            kind, why_not = unaskable(piece, shortest, longest)
+            kind, why_not = unaskable(piece, shortest, longest, holes)
             if kind:
                 notes.append(f"{model} not asked about {_clock(piece[0]['start'])}-{_clock(piece[-1]['end'])}: "
                              f"{why_not}")
@@ -924,7 +940,7 @@ def _choose(lines: Sequence[dict[str, Any]], count: int, found: list[dict[str, A
                     halves = parts(piece, len(listed(piece)) // 2 + max(len(listed([x])) + 1 for x in piece), overlap=0)
                     notes.append(f"asked again in {len(halves)} pieces")
                     waiting[:0] = [(half, True, None) for half in halves]
-                elif kind == CHOSE_NONE and one is None and (fit := fits(piece, shortest, longest)):
+                elif kind == CHOSE_NONE and one is None and (fit := fits(piece, shortest, longest, holes)):
                     # A model that thinks little gives up on adding the lengths: asked once more, shown a run of
                     # sentences that is the right length, which it may use or better.
                     notes.append(f"asked again, shown that [{fit[0]}]-[{fit[1]}] run {fit[2]:g} s")

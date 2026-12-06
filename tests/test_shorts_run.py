@@ -209,8 +209,11 @@ class Sampling(unittest.TestCase):
         # What is left in pieces is enough for an editor's cut, of up to three runs, and not for a counted one,
         # which is one run: measured as a cut is, from a run's first word to its last.
         pieces = run.left([{"start": 70.0 * k, "end": 70.0 * k + 9} for k in range(8)], [])
-        self.assertIsNotNone(run.window(rng, [(0.0, 600.0)], 240.0, [], free=pieces, least=16.0, runs=3))
-        self.assertIsNone(run.window(rng, [(0.0, 600.0)], 240.0, [], free=pieces, least=16.0, runs=1))
+        cut = [(70.0 * k + 10, 70.0 * k + 69) for k in range(8)]              # what lay between is cut already
+        self.assertIsNotNone(run.window(rng, [(0.0, 600.0)], 240.0, cut, free=pieces, least=16.0, runs=3))
+        self.assertIsNone(run.window(rng, [(0.0, 600.0)], 240.0, cut, free=pieces, least=16.0, runs=1))
+        # With nothing cut between them they are one run, pauses and all: a span plays through a pause.
+        self.assertIsNotNone(run.window(rng, [(0.0, 600.0)], 240.0, [], free=pieces, least=16.0, runs=1))
         whole = run.left([{"start": 3.0 * k, "end": 3.0 * k + 2} for k in range(6)], [])      # 12 s said in 17 s
         self.assertIsNotNone(run.window(rng, [(0.0, 60.0)], 60.0, [], free=whole, least=16.0, runs=1))
         # Nor a stretch where nothing left is a sentence to open on.
@@ -239,6 +242,13 @@ class Sampling(unittest.TestCase):
             # Another round is another matter: what an earlier round cut may be cut again, in other variations.
             self.assertTrue(any(job["end"] < 300.0 or job["start"] > 330.0
                                 for job in (runner.sample(n, 1) for n in range(40))))
+            # Before a source is picked over, the longest stretch the plan reads is tried: six times its longest
+            # cut here, and twice that when the run has widened.
+            entry = next(s for s in runner.plan.sources if s.name == "talk")
+            self.assertEqual(runner.widest(entry), 180.0)
+            runner.widened = True
+            self.assertEqual(runner.widest(entry), 360.0)
+            runner.widened = False
             # Nothing left that the shortest cut fits in: the source is picked over, said once, and nothing is drawn.
             runner.state.add(cut("c00002", [(300.0, 325.0)]))
             self.assertIsNone(runner.sample(41, 0))

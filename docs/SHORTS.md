@@ -135,8 +135,8 @@ asking gpt-oss:20b to edit 35 sentences, 3:08.1-5:34.2
    seconds in all"), to use or better: a model that thinks little gives up on adding the lengths. A run
    asks six times at most. A piece a model could cut no
    short from is not shown to it at all, and is left to counting: one whose three longest runs of
-   sentences (each from its first word to its last; a run ends at a pause of over three seconds, at
-   what is not shown, or at a sentence too long for any short) add up to less than four fifths of
+   sentences (each from its first word to its last, pauses and all; a run ends at what is not shown: what
+   was cut already, what is off the record, or a sentence too long for any short) add up to less than four fifths of
    `--shortest`, one with no sentence to open on, or
    one where each sentence to open on is far longer than `--longest`.
 2. **What it answers.** Shorts, best first, each one to three spans of sentences by their first and
@@ -933,7 +933,7 @@ What it does:
   shortest length (what is said off the record not counted), or with no sentence left to open on, is never
   drawn, and what was read before of which nothing came, for a cut no longer, counts a tenth. A draw for a
   longer cut than any stretch has left is given the plan's shortest length; a source with no stretch left even
-  for that is picked over for the round, as is one whose last twelve picks all came to nothing. The model is
+  for that, in the longest stretch the plan reads, is picked over for the round, as is one whose last twelve picks all came to nothing. The model is
   not asked, and the lock not waited for, about a stretch it could make no cut of: that pick is counted
   instead, which costs nothing and may open on more than a model may. A pick whose stretches still share more
   than `overlap` (0.6) of the shorter one's time with an earlier pick of the same source is kept as a

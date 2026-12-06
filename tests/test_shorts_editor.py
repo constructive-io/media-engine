@@ -135,6 +135,8 @@ class Answers(unittest.TestCase):
         for spans in ([2, 4], "2-4", {"from": 2, "to": 4}, {"first": 2, "last": 4}):
             with self.subTest(spans=spans):
                 self.assertEqual(editor.proposals(json.dumps({"shorts": [{"spans": spans}]}))[0]["spans"], [(2, 4)])
+        # One short on its own that names its first and last sentence, with no list of spans.
+        self.assertEqual(editor.proposals('{"title": "The bill", "first": 2, "last": 4}')[0]["spans"], [(2, 4)])
         # `start` and `end` are as likely seconds as sentences: not read as numbers.
         self.assertEqual(editor.proposals(json.dumps({"shorts": [{"spans": [{"start": 2, "end": 4}]}]})), [])
         self.assertEqual(editor.proposals(json.dumps({"shorts": [{"first": 2, "last": 4}]}))[0]["spans"], [(2, 4)])
@@ -542,9 +544,17 @@ class NotAsked(unittest.TestCase):
         # A short is measured from its first word to its last, pauses and all: so is what there is to cut from.
         self.assertEqual(editor.cuttable(self.some(2, 2, 2, 2, 2, 2, apart=1.0)), 17.0)
         self.assertEqual(editor.unaskable(self.some(2, 2, 2, 2, 2, 2, apart=1.0), 20, 40)[0], "")
+        # A pause is no break, however long: a span plays through it.
+        self.assertEqual(editor.cuttable(self.some(4, 4, 4, 4, apart=4.0)), 28.0)
+        self.assertEqual(editor.unaskable(self.some(4, 4, 4, 4, apart=4.0), 25, 30)[0], "")
         # What lies either side of a stretch cut already is not one run, and a short is three runs at most.
-        self.assertEqual(editor.cuttable(self.some(4, 4, 4, 4, 4, apart=60.0)), 12.0)
-        self.assertEqual(editor.unaskable(self.some(4, 4, 4, 4, 4, apart=60.0), 20, 40)[0], editor.TOO_LITTLE)
+        apart = self.some(4, 4, 4, 4, 4, apart=60.0)
+        cut = [(s["end"] + 1, s["end"] + 59) for s in apart[:-1]]
+        self.assertEqual(editor.cuttable(apart, holes=cut), 12.0)
+        self.assertEqual(editor.cuttable(apart, 1, cut), 4.0)
+        self.assertEqual(editor.unaskable(apart, 20, 40, cut)[0], editor.TOO_LITTLE)
+        # Nor is what lies either side of a sentence left out (said off the record), by their places.
+        self.assertEqual(editor.cuttable([s for s in self.some(8, 8, 8, 8, 8) if s["at"] != 2]), 32.4)
         self.assertEqual(editor.cuttable([]), 0.0)
         # A sentence too long for any short is in none: beside two short ones it leaves too little, though it
         # is long, and though one of them may open a short.
@@ -563,7 +573,12 @@ class NotAsked(unittest.TestCase):
                 for k in range(8)]
         self.assertEqual(editor.fits(self.some(8, 8, 8, 8), 20, 30), (0, 2, 24))
         self.assertIsNone(editor.fits(self.some(8, 8, 8, 8, opens=False), 20, 30))
-        self.assertIsNone(editor.fits(self.some(8, 8, 8, 8, apart=10.0), 20, 30))      # no run without a long pause
+        gone = self.some(8, 8, 8, 8, apart=10.0)                      # nothing runs on across what was cut away
+        self.assertIsNone(editor.fits(gone, 20, 30, [(s["end"] + 1, s["end"] + 9) for s in gone]))
+        # A reply spoken over a long sentence ends before it does: the run ends when the last of them ends.
+        over = self.some(25, 2)
+        over[1].update(start=10.0, end=12.0)
+        self.assertEqual(editor.fits(over, 20, 40), (0, 1, 25))
         # It gave up; told of a run that fits, it answers: one more ask, and the short is the model's.
         writer = Writer({"shorts": []}, {"shorts": [{"title": "Second go", "spans": [[2, 4]]}]})
         picks, how = editor.choose(talk, 1, shortest=20, longest=40, by=writer, opening=False)
