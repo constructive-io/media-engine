@@ -569,7 +569,7 @@ def notes_for(cut: dict[str, Any], folder: Path) -> Path:
         made_from = noted.approximate(script, shoot=shot) if script is not None else None
         if made_from is None:
             raise ReviewError("what this cut was made from is not known (no notes beside it, no script to read)")
-        noted.write(small, made_from, seconds=cut.get("seconds"))
+        noted.write(small, made_from, seconds=noted._probed(small)[0] or cut.get("seconds"))
     return small
 
 
