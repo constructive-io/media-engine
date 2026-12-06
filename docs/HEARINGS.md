@@ -67,6 +67,10 @@ then found in the original.
 "heard before" in one line when it finds a hearing, and "heard … in N s; kept" when it makes
 one.
 
+`media shorts check` only reads: for a recording with no words file beside it, it takes the words of the last
+hearing kept of it, however it was heard, and with none kept it leaves its check of cut points unmade. It never
+hears a recording.
+
 Hearing again: `--again` on `media transcript`, `media captions` and `media shorts` (not on a
 take, whose words are its recordings' transcripts: `media transcribe --force`); `--force` on
 `media transcribe`; and `media relisten` always hears anew. The new

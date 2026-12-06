@@ -118,6 +118,26 @@ class Hear(unittest.TestCase):
         return hearings.hear(path, transcriber=listener, settings=self.settings, say=self.said.append,
                              store_=self.store, **more)
 
+    def test_what_was_kept_is_read_without_hearing_anything(self):
+        path = self.recording()
+        self.assertIsNone(hearings.kept(path, store_=self.store))            # never heard: nothing, and not heard now
+        first = self.hear(path, Listener(), prompt="Ada, Otto")              # heard some way of its own
+        self.said.clear()
+        self.assertEqual(hearings.kept(path, store_=self.store), first)
+        self.assertEqual(self.said, [])                                       # and nothing is said of it
+        moved = self.folder / "elsewhere.mov"
+        shutil.copy(path, moved)
+        self.assertEqual(hearings.kept(moved, store_=self.store), first)     # known by its content
+        self.assertIsNone(hearings.kept(self.folder / "gone.mov", store_=self.store))
+        # A hearing with no time for each word is no use to what asks for them.
+        other = self.recording("other.mov", b"another made-up recording " * 1000)
+        wordless = Listener()
+        wordless.transcribe = lambda audio, **how: [Segment(0.0, 2.0, "We cut the bill in half.")]
+        self.hear(other, wordless)
+        self.assertIsNone(hearings.kept(other, store_=self.store))
+        with mock.patch.dict(os.environ, {"CONSTRUCTIVE_MEDIA_HEARINGS": "off"}):
+            self.assertIsNone(hearings.kept(path))                           # switched off: nothing is looked for
+
     def test_heard_once_then_found_wherever_it_is_and_heard_again_only_when_asked(self):
         path = self.recording()
         listener = Listener()

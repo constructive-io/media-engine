@@ -34,8 +34,14 @@ ADA[start:0:04.0, end:0:05.5]: Into the column names, mostly, I would say.
 """
 
 
-def face(x, y, w, h):
-    return SimpleNamespace(x=x, y=y, w=w, h=h, score=0.9)
+def face(x, y, w, h, points=()):
+    return SimpleNamespace(x=x, y=y, w=w, h=h, score=0.9, landmarks=tuple(points))
+
+
+def points(eyes, mouth, left, right):
+    """A face's five points: its eyes at one height and the corners of its mouth at another, between two sides."""
+    middle = (left + right) / 2
+    return (left, eyes, right, eyes, middle, (eyes + mouth) / 2, left, mouth, right, mouth)
 
 
 class Faces:
@@ -109,6 +115,41 @@ class TheSound(unittest.TestCase):
         self.assertFalse(checks.loud_at(sound((3, -80)), 1.0, after=True))
 
 
+class TheDark(unittest.TestCase):
+    def frame(self, *shares):
+        """A frame of 10,000 grey pixels: (how bright, what share of it) in turn."""
+        return b"".join(bytes([value]) * round(share * 10000) for value, share in shares)
+
+    def test_a_covered_lens_is_told_from_a_slide_drawn_dark(self):
+        slide = self.frame((18, 0.99), (235, 0.01))                    # dark, with its words lit
+        empty = self.frame((18, 1.0))                                  # a slide's dark background, even
+        black = self.frame((0, 1.0))                                   # no picture at all
+        grain = bytes((k * 37) % 23 for k in range(10000))             # a camera's dark: uneven, nothing lit
+        glint = grain[:9995] + bytes([200]) * 5                        # a glint at the edge of a body is not words
+        self.assertEqual([checks.unlit(f) for f in (slide, empty, black, grain, glint, b"")],
+                         [False, False, True, True, True, False])
+
+    @needs_ffmpeg
+    def test_only_the_dark_stretches_with_nothing_lit_are_findings(self):
+        with tempfile.TemporaryDirectory() as folder:
+            video = Path(folder) / "reel.mp4"
+            parts = ["color=c=0x305080", "color=c=0x121212,drawbox=x=60:y=40:w=40:h=4:color=white:t=fill",
+                     "color=c=0x305080", "color=c=0x121212", "color=c=0x305080", "color=c=black"]
+            inputs = [x for part in parts for x in ("-f", "lavfi", "-i", part.replace(",", ":s=160x90:r=25:d=1,", 1)
+                                                    if "," in part else f"{part}:s=160x90:r=25:d=1")]
+            ffmpeg.encode(*inputs, "-filter_complex", "".join(f"[{k}:v]" for k in range(6)) + "concat=n=6:v=1[v]",
+                          "-map", "[v]", "-c:v", "{vcodec}", "-b:v", "1M", "-pix_fmt", "yuv420p", video)
+            _, dark = checks.measured(video)
+            unlit = checks.unlit_stretches(video, dark)
+            none = checks.unlit_stretches(video, dark, most=2)       # the first two looked at: neither is unlit
+        self.assertEqual([round(a) for a, _ in dark], [1, 3, 5])       # all three are nearly black
+        self.assertEqual([round(a) for a, _ in unlit], [5])            # the slide and its background are passed over
+        self.assertEqual(none, [])
+        found = checks.dark_findings(unlit)
+        self.assertEqual([f["check"] for f in found], ["dark"])
+        self.assertIn("nothing lit in the picture", found[0]["why"])
+
+
 class CutPoints(unittest.TestCase):
     def clips(self):
         return [{"a": 10.0, "b": 12.0, "at": 0.0, "seconds": 2.0, "recording": "talk"},
@@ -146,12 +187,83 @@ class CutPoints(unittest.TestCase):
         self.assertEqual(checks.mid_word(points, lambda clip: None, loud), ([], 0))
 
 
+    def test_a_recording_that_pauses_at_a_cut_point_was_not_cut_inside_a_word(self):
+        points = checks.cut_points(self.clips())
+        words = [{"start": 9.7, "end": 10.3, "text": "general,"}, {"start": 30.6, "end": 31.4, "text": "anyway"}]
+        loud, quiet = sound((5, -20)), sound((0.2, -70), (4.6, -20), (0.2, -70))
+        # Where the recording's own sound is read, it is what counts, whatever the cut sounds like at its edge.
+        runs_on = checks.mid_word(points, lambda clip: words, quiet, paused=lambda point: False)[0]
+        self.assertEqual([f["at"] for f in runs_on], [0.0, 5.0])
+        self.assertIn("the recording does not pause there", runs_on[0]["why"])
+        self.assertEqual(checks.mid_word(points, lambda clip: words, loud, paused=lambda point: True)[0], [])
+        # Where it cannot be read, the cut's own sound says, as before.
+        unread = checks.mid_word(points, lambda clip: words, loud, paused=lambda point: None)[0]
+        self.assertEqual([f["at"] for f in unread], [0.0, 5.0])
+        self.assertIn("the sound is at speech level there", unread[0]["why"])
+        self.assertEqual(checks.mid_word(points, lambda clip: words, quiet, paused=lambda point: None)[0], [])
+        # A function of words may carry the one that reads the recording.
+        carried = lambda clip: words  # noqa: E731
+        carried.paused = lambda point: point["what"] == "starts"
+        self.assertEqual([f["at"] for f in checks.mid_word(points, carried, loud)[0]], [5.0])
+
+    def test_a_pause_is_a_short_stretch_well_under_the_speech_around_it_near_the_point(self):
+        speech = sound((0.6, -20), (0.6, -22))
+        self.assertFalse(checks.pause_at(speech, 60))                              # speech runs through it
+        self.assertTrue(checks.pause_at(sound((0.55, -20), (0.04, -50), (0.61, -20)), 60))    # a gap just before
+        self.assertTrue(checks.pause_at(sound((0.6, -20), (0.04, -45), (0.56, -20)), 60))     # or just after
+        self.assertFalse(checks.pause_at(sound((0.3, -20), (0.1, -50), (0.8, -20)), 60))      # a gap a fifth of a second off
+        self.assertFalse(checks.pause_at(sound((0.58, -20), (0.04, -30), (0.58, -20)), 60))   # a dip, not a pause
+        # A recording as its recorder made it may be very quiet: its levels are set against each other.
+        self.assertFalse(checks.pause_at(sound((1.2, -62)), 60))
+        self.assertTrue(checks.pause_at(sound((0.55, -60), (0.04, -78), (0.61, -60)), 60))
+        self.assertTrue(checks.pause_at(sound((1.2, -95)), 60))                    # no sound at all
+        self.assertTrue(checks.pause_at([], 0))
+
+    @needs_ffmpeg
+    def test_a_recordings_sound_is_read_only_around_the_moment(self):
+        with tempfile.TemporaryDirectory() as folder:
+            talk = Path(folder) / "talk.wav"
+            ffmpeg.run(ffmpeg.FFMPEG, "-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i",
+                       "sine=frequency=440:duration=8,volume=0:enable='between(t,5,8)'", talk)
+            near, first = checks.levels_near(talk, 5.0)
+            start, _ = checks.levels_near(talk, 0.2)
+        self.assertEqual((len(near), first), (120, 60))                # 0.6 s either side, a hundredth each
+        self.assertGreater(min(near[:55]), -30)                        # the tone before it
+        self.assertLess(max(near[65:]), -60)                           # nothing after
+        self.assertEqual(len(start), 80)                               # the recording starts 0.2 s before
+        self.assertTrue(checks.pause_at(near, first))
+
+
 class TheFaces(unittest.TestCase):
     def test_a_face_at_the_frames_edge_is_cut_off(self):
         whole, top, small = face(0.3, 0.2, 0.3, 0.3), face(0.4, 0.0, 0.3, 0.2), face(0.0, 0.4, 0.05, 0.06)
         found = checks.face_findings([(1.0, [whole]), (5.0, [top]), (9.0, [whole, small]), (12.0, [face(0.8, 0.3, 0.2, 0.2)])])
         self.assertEqual([(f["check"], f["at"]) for f in found], [("face cut off", 5.0)])
         self.assertIn("top edge in 2 of the 4 frames looked at: 0:05.0, 0:12.0", found[0]["why"])
+
+    def test_a_cap_at_the_top_or_the_back_of_a_head_at_the_side_is_no_face_cut_off(self):
+        # In a frame as wide as it is tall, eyes to mouth a tenth of it: the face's own size.
+        cap = face(0.3, 0.0, 0.3, 0.4, points(0.2, 0.3, 0.4, 0.5))            # eyes two sizes down: a cap, or hair
+        brow = face(0.3, 0.0, 0.3, 0.3, points(0.06, 0.16, 0.4, 0.5))         # eyes just under the edge: the brow is gone
+        turned = face(0.0, 0.3, 0.3, 0.3, points(0.4, 0.5, 0.1, 0.2))         # its box at the side, the face well in
+        halved = face(0.0, 0.3, 0.2, 0.3, points(0.4, 0.5, 0.005, 0.1))       # an eye at the side
+        chin = face(0.3, 0.7, 0.3, 0.3, points(0.87, 0.97, 0.4, 0.5))         # the mouth at the bottom
+        self.assertEqual([checks.cut_off(f) for f in (cap, brow, turned, halved, chin)],
+                         [None, "top", None, "left", "bottom"])
+        self.assertIsNone(checks.cut_off(face(0.3, 0.3, 0.3, 0.3, points(0.4, 0.5, 0.4, 0.5))))
+        # In a tall frame the same points across are nearer each other: a size is measured in the frame's height.
+        near = face(0.0, 0.3, 0.3, 0.3, points(0.4, 0.5, 0.015, 0.2))
+        self.assertEqual((checks.cut_off(near, 1.0), checks.cut_off(near, 9 / 16)), (None, "left"))
+        found = checks.face_findings([(1.0, [cap]), (2.0, [turned]), (3.0, [brow])])
+        self.assertEqual([(f["check"], f["at"]) for f in found], [("face cut off", 3.0)])
+        self.assertIn("cut off by the frame's top edge (1 of the 3 frames looked at)", found[0]["why"])
+
+    def test_somebody_small_beside_who_the_frame_is_of_is_not_who_is_cut_off(self):
+        whole = face(0.3, 0.2, 0.4, 0.4)
+        beside, alike = face(0.0, 0.4, 0.15, 0.2), face(0.0, 0.3, 0.3, 0.35)
+        self.assertEqual(checks.face_findings([(1.0, [whole, beside])]), [])
+        self.assertEqual([f["check"] for f in checks.face_findings([(1.0, [whole, alike])])], ["face cut off"])
+        self.assertEqual([f["check"] for f in checks.face_findings([(1.0, [beside])])], ["face cut off"])   # alone
 
     def test_a_frame_with_no_face_in_a_cut_of_faces_has_lost_who_it_followed(self):
         whole = face(0.3, 0.2, 0.3, 0.3)
@@ -162,13 +274,47 @@ class TheFaces(unittest.TestCase):
         self.assertEqual(checks.face_findings([(1.0, []), (5.0, [])]), [])
         self.assertEqual(checks.face_findings([]), [])
 
-    def test_a_frame_is_looked_at_in_the_middle_of_each_line(self):
+    def test_frames_are_looked_at_as_each_line_starts_and_spread_through_the_cut(self):
         clips = [{"at": 0.0, "seconds": 2.0}, {"at": 2.0, "seconds": 0.2}, {"at": 2.2, "seconds": 4.0}]
-        self.assertEqual(checks.frame_times(clips, 6.2), [1.0, 4.2])
-        many = [{"at": float(k), "seconds": 1.0} for k in range(30)]
-        times = checks.frame_times(many, 30.0)
-        self.assertEqual((len(times), times[0], times[-1]), (checks.FRAMES, 0.5, 29.5))
+        times = checks.frame_times(clips, 6.2)
+        self.assertEqual(times[:2], [0.1, 0.44])                     # the first line's first frame, then the spread
+        self.assertIn(2.3, times)                                    # the third line's; the second is too short to see
+        self.assertNotIn(2.21, times)                                # one of the spread, too near it, gave way
+        self.assertEqual(len(times), 8)                              # two starts, and one a second of the rest
+        self.assertEqual(times, sorted(times))
+        many = [{"at": float(k), "seconds": 1.0} for k in range(60)]
+        times = checks.frame_times(many, 60.0)
+        self.assertEqual(len(times), checks.FRAMES)
+        starts = [t for t in times if round(t % 1, 2) == 0.1]
+        self.assertEqual((len(starts), starts[0], starts[-1]), (checks.FRAMES // 2, 0.1, 59.1))   # thinned evenly
         self.assertEqual(len(checks.frame_times(None, 40.0)), checks.FRAMES)
+        self.assertEqual(checks.frame_times(None, 3.0), [0.5, 1.5, 2.5])
+        self.assertEqual(checks.frame_times(None, 0.0), [])
+
+    @needs_ffmpeg
+    def test_the_frames_are_read_in_one_pass_and_are_the_ones_asked_for(self):
+        with tempfile.TemporaryDirectory() as folder:
+            video = make_video(Path(folder) / "short.mp4", colours=("red", "0x103818", "0xd0d8ff"), seconds=1.0)
+            first = checks.stills(video, [0.2, 0.5, 1.5, 2.5], Path(folder))
+            with mock.patch.object(ffmpeg, "frame", side_effect=AssertionError("sought")):
+                again = checks.stills(video, [0.2, 0.5, 1.5, 2.5], Path(folder))
+            colours = [ffmpeg.frame(still, 0.0, size=(1, 1)) for _, still in first]
+            past = checks.stills(video, [0.5, 9.0], Path(folder))     # one past its end: each sought, one found
+        self.assertEqual([at for at, _ in first], [0.2, 0.5, 1.5, 2.5])
+        self.assertEqual(len(again), 4)
+        self.assertEqual(colours[0], colours[1])                       # two frames of the first shot
+        self.assertEqual(len({bytes(c) for c in colours}), 3)          # then one of each of the others
+        self.assertGreater(colours[0][0], 150)                         # red
+        self.assertEqual([at for at, _ in past], [0.5])
+
+    def test_a_frame_or_two_with_no_face_among_many_is_not_a_cut_that_lost_who_it_followed(self):
+        whole = face(0.3, 0.2, 0.3, 0.3)
+        looked = [(float(k), [whole]) for k in range(24)]
+        for k in (5, 6):
+            looked[k] = (float(k), [])
+        self.assertEqual(checks.face_findings(looked), [])
+        looked[7] = (7.0, [])
+        self.assertEqual([(f["check"], f["at"]) for f in checks.face_findings(looked)], [("no face", 5.0)])
 
 
 class TheCaptions(unittest.TestCase):
@@ -256,7 +402,7 @@ class OneCut(unittest.TestCase):
         kinds = [f["check"] for f in told["findings"]]
         self.assertIn("face cut off", kinds)
         self.assertIn("captions", kinds)
-        self.assertEqual(finder.asked, 2)                                # a frame in the middle of each line
+        self.assertEqual(finder.asked, len(checks.frame_times(None, 5.5)) + 2)   # as each line starts, and spread
         self.assertEqual(hears.asked, 1)
         self.assertTrue(checks.held(told["findings"]))                   # the captions are another moment's
         self.assertEqual([f["check"] for f in again["findings"]], ["loudness"])
@@ -273,6 +419,51 @@ class OneCut(unittest.TestCase):
         self.assertEqual([f["at"] for f in found], [0.0, 3.5])
         self.assertIn('starts inside "Elsewhere"', found[0]["why"])
         self.assertIn('ends inside "saying"', found[1]["why"])
+        self.assertFalse(any("mid-word" in line for line in told["not_checked"]))
+
+    def recording(self, folder, quiet_from=5.2):
+        """The recording the script names, beside it: a tone that stops at `quiet_from`."""
+        talk = Path(folder) / "talk.mp4"
+        ffmpeg.run(ffmpeg.FFMPEG, "-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i",
+                   f"sine=frequency=440:duration=7,volume=0:enable='between(t,{quiet_from},7)'", "-c:a", "aac", talk)
+        return talk
+
+    def test_the_recording_itself_says_whether_it_pauses_where_the_words_put_a_cut_inside_a_word(self):
+        words = [{"start": 0.6, "end": 1.4, "text": "Elsewhere"}, {"start": 1.4, "end": 2.9, "text": "does"},
+                 {"start": 5.3, "end": 5.9, "text": "saying"}]
+        with tempfile.TemporaryDirectory() as folder, nothing_set():
+            script, video = self.cut(folder, words=words)
+            self.recording(folder)                       # it runs on through 1.0, and has stopped by 5.5
+            told = checks.check(script, video, models=False)
+        found = [f for f in told["findings"] if f["check"] == "mid-word"]
+        self.assertEqual([f["at"] for f in found], [0.0])            # the cut's own sound is a tone to its end
+        self.assertIn('starts inside "Elsewhere"', found[0]["why"])
+        self.assertIn("the recording does not pause there", found[0]["why"])
+
+    def test_with_no_words_beside_the_recording_the_words_of_a_hearing_kept_are_used_and_nothing_is_heard(self):
+        from constructive_media.transcription import hearings
+
+        class Heard:
+            name, model, remembers, asked = "stand-in", "made-up", True, 0
+
+            def transcribe(self, audio, *, language="en", prompt=None):
+                self.asked += 1
+                return [Segment(0.6, 5.9, "Elsewhere does saying",
+                                (Word(0.6, 1.4, "Elsewhere", 0.9), Word(1.4, 2.9, "does", 0.9),
+                                 Word(5.3, 5.9, "saying", 0.9)), -0.2)]
+
+        kept, heard = hearings.MemoryStore(), Heard()
+        with tempfile.TemporaryDirectory() as folder, nothing_set():
+            script, video = self.cut(folder)
+            talk = self.recording(folder, quiet_from=6.5)
+            with mock.patch.object(hearings, "store", lambda *a, **k: kept):
+                before = checks.check(script, video, models=False)                # never heard: said, not heard now
+                hearings.hear(talk, transcriber=heard, store_=kept, say=lambda line: None)
+                told = checks.check(script, video, models=False)
+        self.assertTrue(any(line.startswith("mid-word: the words of the recording are not kept beside it")
+                            and "no hearing of it is kept" in line for line in before["not_checked"]))
+        self.assertEqual(heard.asked, 1)                             # the check itself heard nothing
+        self.assertEqual([f["at"] for f in told["findings"] if f["check"] == "mid-word"], [0.0, 3.5])
         self.assertFalse(any("mid-word" in line for line in told["not_checked"]))
 
     def test_no_sound_and_black_frames_are_found_with_no_script_at_all(self):

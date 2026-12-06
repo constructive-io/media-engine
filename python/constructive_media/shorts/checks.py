@@ -8,21 +8,28 @@
 Each check looks for a fault that needs no taste, and gives a finding: which check, when in the cut, and why.
 
 - **mid-word** A cut that starts, ends or jumps inside a word. Two things must agree: the words of the recording
-  the line is heard through (kept beside it, `RECORDING.words.json`, or a take's own) put the cut point at least
-  `INSIDE_WORD` seconds inside a word (one no longer than `LONGEST_WORD`), and the cut's own sound is at speech level right there (within `EDGE_DB` of
-  the level of its speech, over `EDGE_S`). Word times alone are a tenth of a second out as often as not, and most
-  cuts start loud because they start on a word, so neither says it alone. Not checked without the words.
-- **face cut off**, **no face** A frame is looked at in the middle of each line (`FRAMES` at most) by the face
-  finder (the `faces` slot). A face at least `FACE_TALL` of the frame's height whose box reaches the frame's edge
-  is cut off; a frame with no face, in a cut that shows one in at least half the frames looked at, has lost who it
-  followed. A slide or a cutaway shown on purpose is flagged too: it is a frame worth a look.
+  the line is heard through put the cut point at least `INSIDE_WORD` seconds inside a word (one no longer than
+  `LONGEST_WORD`), and the recording's own sound does not pause there (`pause_at`: a second or so of it is read
+  around the point). Where that sound cannot be read, the cut's own sound must be at speech level right there
+  (within `EDGE_DB` of the level of its speech, over `EDGE_S`). Word times alone are a tenth of a second out as
+  often as not, so they never say it alone. The words are those kept beside the recording
+  (`RECORDING.words.json`), a take's own, or the last hearing kept of it (`transcription.hearings.kept`); it is
+  never heard for this, and with no words it is not checked.
+- **face cut off**, **no face** Frames are looked at by the face finder (the `faces` slot), `FRAMES` at most: one
+  just after each line starts, the rest spread through the cut (`frame_times`). A face at least `FACE_TALL` of
+  the frame's height, who the frame is of (not somebody small beside them: `FACE_BESIDE`), is cut off when its
+  box reaches the frame's edge and the face itself is there, by the finder's five points (`cut_off`): hair, a cap
+  or the back of a head at the edge is not a face cut off. A cut that shows a face in at least half the frames
+  looked at and none in `NO_FACE` of them has lost who it followed. A slide or a cutaway shown on purpose is
+  flagged too: it is a frame worth a look.
 - **captions** The cut is heard (the `transcription` slot, kept by `transcription.hearings` so it is heard once)
   and the words heard are set against the words its captions show. Under `CAPTIONS_HEARD` of them heard is a
   finding, with the longest stretch that differs: the captions are wrong, or the sound is too poor to hear the
   words in. Under `CAPTIONS_HOLD` the cut is held back.
 - **silent**, **loudness**, **dark** No sound, or none for `SILENT_S`; more than `LOUD_OFF` LU from the loudness
-  the script asks for; frames nearly all black for `DARK_S` (ffmpeg's `blackdetect`; a slide designed dark is
-  flagged too).
+  the script asks for; frames nearly all black for `DARK_S` (ffmpeg's `blackdetect`) with nothing lit in them
+  (`unlit`: a lens covered, a body filling the frame; a slide drawn dark, its words lit or its background even, is
+  passed over).
 
 A check that needs a model none is set for is not made, and a line says so (`not_checked`); the rest still are.
 What the engine already warns of when it makes a cut (money, words off the record, a camera's own sound, carried
@@ -41,6 +48,7 @@ import json
 import math
 import re
 import tempfile
+from collections import Counter
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager, nullcontext
 from difflib import SequenceMatcher
@@ -64,20 +72,43 @@ INSIDE_WORD, LONGEST_WORD = 0.08, 1.0
 #: The sound right at a cut point is taken over this long, in seconds, and is speech when it is within this many
 #: decibels of the cut's speech level (the level its louder quarter reaches).
 EDGE_S, EDGE_DB = 0.06, 12.0
+#: A cut point the words put inside a word is not one when the recording's own sound pauses there: its sound is
+#: read this long either side of the point, and it pauses when, within the second number of the point, a stretch
+#: as long as the third is on average this many decibels under the level the sound around reaches.
+NEAR_S, PAUSE_NEAR, PAUSE_S, PAUSE_DB = 0.6, 0.08, 0.03, 15.0
+#: A recording whose sound around a point never reaches this level, in dB below full scale, has nothing in it there.
+NOTHING_DB = -80.0
 #: Samples a second the sound is read at, and how long each level is taken over, in seconds.
 RATE, STEP_S = 8000, 0.01
 #: Sound under this level, in dB below full scale, is silence; a cut with this long of it has a hole.
 SILENT_DB, SILENT_S = -50.0, 3.0
 #: How far from the loudness asked for, in LU, is worth saying.
 LOUD_OFF = 3.0
-#: Frames nearly all black for this long, in seconds, are a finding.
+#: Frames nearly all black for this long, in seconds, are looked at.
 DARK_S = 0.15
-#: How many frames are looked at for faces, at most.
-FRAMES = 8
+#: A dark frame with this share of it brighter than half has something lit in it: a slide's words.
+DARK_LIT = 0.001
+#: A dark frame whose brightness spreads this much (its standard deviation, as a share of full scale) is grainy, as
+#: a camera's dark is; one this dark on average or darker is black outright.
+DARK_GRAIN, DARK_BLACK = 0.01, 0.02
+#: How many frames of a cut's dark stretches are looked at, at most; a stretch longer than the second number, in
+#: seconds, is looked at near both its ends too.
+DARK_FRAMES, DARK_ENDS = 12, 0.3
+#: How many frames are looked at for faces, at most; how far into a line its first is, in seconds; and how close
+#: together, in seconds, those spread through the cut may be.
+FRAMES, FIRST, EVERY = 24, 0.1, 1.0
+#: The share of the frames looked at that must show no face for the cut to have lost who it followed.
+NO_FACE = 0.1
 #: A face this share of the frame's height or more counts; smaller is someone in the background.
 FACE_TALL = 0.10
 #: A face's box this near the frame's edge, as a share of the frame, reaches it.
 FACE_EDGE = 0.01
+#: A face is cut off by an edge its box reaches when the face itself is there. In the distance from its eyes to its
+#: mouth: its eyes nearer the top than the first, a point of it nearer a side than the second, or its mouth nearer
+#: the bottom than the third.
+FACE_TOP, FACE_SIDE, FACE_BOTTOM = 0.9, 0.1, 0.4
+#: A face under this share of the area of the largest face in its frame is somebody beside who the frame is of.
+FACE_BESIDE = 0.5
 #: The share of the words shown that must be heard; under the second, the cut is held back.
 CAPTIONS_HEARD, CAPTIONS_HOLD = 0.6, 0.4
 #: Fewer words shown than this are too few to compare.
@@ -178,7 +209,40 @@ def dark_findings(dark: Sequence[tuple[float, float]]) -> list[dict[str, Any]]:
         return []
     total = sum(b - a for a, b in dark)
     return [finding("dark", dark[0][0], f"nearly black for {total:.1f} s"
-                    + (f", {len(dark)} times" if len(dark) > 1 else ""))]
+                    + (f", {len(dark)} times" if len(dark) > 1 else "") + ", with nothing lit in the picture")]
+
+
+def unlit(pixels: bytes) -> bool:
+    """Whether a frame, as its grey pixels, is dark as a covered lens is and not as a slide drawn dark is: nothing
+    in it is lit (under `DARK_LIT` of it brighter than half), and it is grainy as a camera's dark is (`DARK_GRAIN`)
+    or black outright (`DARK_BLACK`). A dark slide has its words lit; a slide's empty dark background is even."""
+    size = len(pixels)
+    if not size:
+        return False
+    if size - len(pixels.translate(None, bytes(range(128, 256)))) >= DARK_LIT * size:
+        return False
+    counted = Counter(pixels)
+    mean = sum(value * n for value, n in counted.items()) / size
+    spread = math.sqrt(sum(n * (value - mean) ** 2 for value, n in counted.items()) / size)
+    return mean / 255 <= DARK_BLACK or spread / 255 >= DARK_GRAIN
+
+
+def unlit_stretches(video: str | Path, dark: Sequence[tuple[float, float]],
+                    most: int = DARK_FRAMES) -> list[tuple[float, float]]:
+    """The dark stretches in which a frame looked at is unlit (`unlit`): each stretch's middle, and near both ends
+    of one longer than `DARK_ENDS`, `most` frames in all (the middles first). One not looked at is passed over."""
+    middles = [(k, (a + b) / 2) for k, (a, b) in enumerate(dark)]
+    ends = [(k, a + (b - a) * share) for k, (a, b) in enumerate(dark) if b - a > DARK_ENDS for share in (0.1, 0.9)]
+    found: set[int] = set()
+    for k, at in (middles + ends)[:most]:
+        if k in found:
+            continue
+        try:
+            if unlit(ffmpeg.frame(video, at, pix_fmt="gray")):
+                found.add(k)
+        except ffmpeg.FfmpegError:
+            continue
+    return [dark[k] for k in sorted(found)]
 
 
 # ------------------------------------------------------------------------------------------------ the cut points
@@ -209,8 +273,14 @@ def inside_word(words: Sequence[dict[str, Any]], at: float) -> dict[str, Any] | 
 
 
 def mid_word(points: Sequence[dict[str, Any]], words_of: Callable[[dict[str, Any]], Sequence[dict[str, Any]] | None],
-             heard: Sequence[float]) -> tuple[list[dict[str, Any]], int]:
-    """The cut points inside a word, by the words and by the sound; and how many points had words to tell by."""
+             heard: Sequence[float], paused: Callable[[dict[str, Any]], bool | None] | None = None
+             ) -> tuple[list[dict[str, Any]], int]:
+    """The cut points inside a word, by the words and by the sound; and how many points had words to tell by.
+    `paused` says whether the recording's own sound pauses at a point (`pause_at`; None when it cannot be read).
+    Where it says, it is the sound that counts: a point the words put inside a word is one when the recording
+    does not pause there. Where it does not, the cut's own sound must be at speech level right at the point.
+    Left unsaid, it is the one `words_of` carries (`words_of.paused`, as `_words_of` gives it), if any."""
+    paused = paused if paused is not None else getattr(words_of, "paused", None)
     out, told = [], 0
     for point in points:
         words = words_of(point["clip"])
@@ -218,69 +288,147 @@ def mid_word(points: Sequence[dict[str, Any]], words_of: Callable[[dict[str, Any
             continue
         told += 1
         word = inside_word(words, point["source"])
-        if word is None or not loud_at(heard, point["at"], after=point["into"]):
+        if word is None:
+            continue
+        ran_on = None if paused is None else paused(point)
+        if ran_on or (ran_on is None and not loud_at(heard, point["at"], after=point["into"])):
             continue
         out.append(finding("mid-word", point["at"], f"{point['what']} inside \"{word['text'].strip()}\" "
                            f"({point['source'] - word['start']:.2f} s into it, {word['end'] - point['source']:.2f} s "
-                           "before its end), and the sound is at speech level there"))
+                           "before its end), and " + ("the recording does not pause there" if ran_on is False
+                                                      else "the sound is at speech level there")))
     return out, told
+
+
+def levels_near(file: str | Path, at: float, span: float = NEAR_S) -> tuple[list[float], int]:
+    """The level of a recording's sound every `STEP_S` from `span` before a moment of it to `span` after, and
+    which of them starts at the moment. Only that much of the recording is read."""
+    start = max(at - span, 0.0)
+    raw = ffmpeg.run(ffmpeg.FFMPEG, "-hide_banner", "-loglevel", "error", "-ss", f"{start:.3f}", "-t",
+                     f"{at - start + span:.3f}", "-i", file, "-vn", "-f", "s16le", "-ac", "1", "-ar", str(RATE), "-",
+                     binary=True).stdout
+    held = array.array("h")
+    held.frombytes(raw[:len(raw) // 2 * 2])
+    size = int(RATE * STEP_S)
+    return ([10 * math.log10(sum(x * x for x in held[k:k + size]) / size / 32768.0 ** 2 + 1e-12)
+             for k in range(0, len(held) - size + 1, size)], round((at - start) / STEP_S))
+
+
+def pause_at(near: Sequence[float], first: int) -> bool:
+    """Whether the sound pauses at a moment: within `PAUSE_NEAR` of it, either side, a stretch of `PAUSE_S` is on
+    average more than `PAUSE_DB` under the level the sound around it reaches (its louder quarter). `near` is the
+    level every `STEP_S` and `first` which of them starts at the moment (`levels_near`). The levels are set against
+    each other, never against full scale: a recording as its recorder made it may be far quieter than a finished
+    cut. Sound with nothing in it at all (under `NOTHING_DB`) pauses; so does none."""
+    speech = speech_level(near)
+    if speech is None or speech < NOTHING_DB:
+        return True
+    reach, run = round(PAUSE_NEAR / STEP_S), max(1, round(PAUSE_S / STEP_S))
+    window = near[max(first - reach, 0):first + reach]
+    if len(window) < run:
+        return True
+    return any(sum(window[k:k + run]) / run < speech - PAUSE_DB for k in range(len(window) - run + 1))
 
 
 # ------------------------------------------------------------------------------------------------ the faces
 
 
-def face_findings(looked: Sequence[tuple[float, Sequence[Any]]]) -> list[dict[str, Any]]:
-    """What the faces in the frames looked at say: (time in the cut, the faces found there) for each frame."""
+def cut_off(face: Any, aspect: float = 1.0) -> str | None:
+    """The edge of the frame a face is cut off by, or None: its box reaches that edge (`FACE_EDGE`), and the face
+    itself is there, not its hair, a cap or the back of its head. That is told by the finder's five points (the
+    eyes, the nose, the corners of the mouth), measured in the face's own size, the distance from its eyes to its
+    mouth: the eyes within `FACE_TOP` of the top, the mouth within `FACE_BOTTOM` of the bottom, or any point within
+    `FACE_SIDE` of a side. `aspect` is the frame's width over its height. A face with no points is told by its box."""
+    reaches = (("left", face.x <= FACE_EDGE), ("right", face.x + face.w >= 1 - FACE_EDGE),
+               ("top", face.y <= FACE_EDGE), ("bottom", face.y + face.h >= 1 - FACE_EDGE))
+    sides = [name for name, near in reaches if near]
+    points = tuple(getattr(face, "landmarks", ()) or ())
+    if not sides or len(points) < 10:
+        return sides[0] if sides else None
+    across, down = points[0:10:2], points[1:10:2]
+    eyes = ((across[0] + across[1]) / 2, (down[0] + down[1]) / 2)
+    mouth = ((across[3] + across[4]) / 2, (down[3] + down[4]) / 2)
+    size = math.hypot((mouth[0] - eyes[0]) * aspect, mouth[1] - eyes[1])
+    if size <= 0:
+        return sides[0]
+    room = {"top": (eyes[1] / size, FACE_TOP), "bottom": ((1 - mouth[1]) / size, FACE_BOTTOM),
+            "left": (min(across) * aspect / size, FACE_SIDE), "right": ((1 - max(across)) * aspect / size, FACE_SIDE)}
+    return next((name for name in sides if room[name][0] < room[name][1]), None)
+
+
+def face_findings(looked: Sequence[tuple[float, Sequence[Any]]], aspect: float = 1.0) -> list[dict[str, Any]]:
+    """What the faces in the frames looked at say: (time in the cut, the faces found there) for each frame. Only
+    who a frame is of can be cut off by it: its largest face, and any at least `FACE_BESIDE` of that one's area."""
     if not looked:
         return []
-    cut_off = []
+    found = []
     for at, faces in looked:
+        largest = max((face.w * face.h for face in faces), default=0.0)
         for face in faces:
-            if face.h < FACE_TALL:
+            if face.h < FACE_TALL or face.w * face.h < FACE_BESIDE * largest:
                 continue
-            sides = [name for name, near in (("left", face.x <= FACE_EDGE), ("right", face.x + face.w >= 1 - FACE_EDGE),
-                                             ("top", face.y <= FACE_EDGE), ("bottom", face.y + face.h >= 1 - FACE_EDGE))
-                     if near]
-            if sides:
-                cut_off.append((at, sides[0]))
+            side = cut_off(face, aspect)
+            if side:
+                found.append((at, side))
                 break
     out = []
-    if cut_off:
-        out.append(finding("face cut off", cut_off[0][0], f"a face reaches the frame's {cut_off[0][1]} edge"
-                           + (f" in {len(cut_off)} of the {len(looked)} frames looked at: "
-                              + ", ".join(clock(at) for at, _ in cut_off) if len(cut_off) > 1
+    if found:
+        out.append(finding("face cut off", found[0][0], f"a face is cut off by the frame's {found[0][1]} edge"
+                           + (f" in {len(found)} of the {len(looked)} frames looked at: "
+                              + ", ".join(clock(at) for at, _ in found) if len(found) > 1
                               else f" (1 of the {len(looked)} frames looked at)")))
     empty = [at for at, faces in looked if not faces]
-    if empty and len(looked) - len(empty) >= len(looked) / 2:
+    if len(empty) >= NO_FACE * len(looked) and len(looked) - len(empty) >= len(looked) / 2:
         out.append(finding("no face", empty[0], f"no face in the frame at {', '.join(clock(at) for at in empty)}; "
                            f"the other {len(looked) - len(empty)} frames looked at show one"))
     return out
 
 
 def frame_times(clips: Sequence[dict[str, Any]] | None, seconds: float, most: int = FRAMES) -> list[float]:
-    """When to look at a cut: the middle of each line long enough to see, thinned evenly to `most`; with no lines
-    known, `most` moments spread evenly."""
-    if clips:
-        times = [clip["at"] + clip["seconds"] / 2 for clip in clips if clip["seconds"] >= 0.4]
-    else:
-        times = [seconds * (k + 0.5) / most for k in range(most)] if seconds > 0 else []
-    if len(times) > most:
-        times = [times[round(k * (len(times) - 1) / (most - 1))] for k in range(most)]
-    return [round(t, 2) for t in dict.fromkeys(times)]
+    """When to look at a cut, `most` moments at most. Half of them are where a fault of framing shows first: just
+    after each line starts (`FIRST` in; a line too short to see is passed over; thinned evenly when there are too
+    many). The rest are spread evenly through the cut, no closer than `EVERY` seconds. No two are within `FIRST`."""
+    starts = [clip["at"] + FIRST for clip in clips or () if clip["seconds"] >= 0.4]
+    if len(starts) > most // 2:
+        starts = [starts[round(k * (len(starts) - 1) / (most // 2 - 1))] for k in range(most // 2)] if most >= 4 else []
+    spread = min(most - len(starts), math.ceil(seconds / EVERY)) if seconds > 0 else 0
+    times: list[float] = []
+    for at in [*starts, *(seconds * (k + 0.5) / spread for k in range(spread))]:       # a line's start comes first
+        if all(abs(at - other) >= FIRST for other in times) and (seconds <= 0 or at < seconds):
+            times.append(round(at, 2))
+    return sorted(times)
+
+
+def stills(video: Path, times: Sequence[float], work: Path) -> list[tuple[float, Path]]:
+    """A cut's frames at `times` (in order), as pictures in `work`: the first frame at or after each, all in one
+    pass of ffmpeg; where that gives another number of frames than asked for, each is sought on its own."""
+    if len(times) > 1:
+        wanted = "+".join([f"isnan(prev_selected_t)*gte(t,{times[0]:.3f})",
+                           *(f"lt(prev_selected_t,{at:.3f})*gte(t,{at:.3f})" for at in times)])
+        try:
+            ffmpeg.run(ffmpeg.FFMPEG, "-hide_banner", "-loglevel", "error", "-y", "-i", video, "-an", "-vf",
+                       f"select='{wanted}',setpts=N/TB", "-r", "1", "-q:v", "3", work / "all-%03d.jpg")
+            made = sorted(work.glob("all-*.jpg"))
+            if len(made) == len(times):
+                return list(zip(times, made))
+        except ffmpeg.FfmpegError:
+            pass
+    out = []
+    for k, at in enumerate(times):
+        still = work / f"{k:03d}.jpg"
+        try:
+            ffmpeg.frame(video, at, still=still, size=(16, 16))
+        except ffmpeg.FfmpegError:
+            continue
+        if still.is_file():
+            out.append((at, still))
+    return out
 
 
 def look(video: Path, times: Sequence[float], finder: Any) -> list[tuple[float, list[Any]]]:
     """The faces the finder sees in the cut's frames at `times`."""
     with tempfile.TemporaryDirectory(prefix="media-checks-") as work:
-        frames = []
-        for k, at in enumerate(times):
-            still = Path(work) / f"{k:02d}.jpg"
-            try:
-                ffmpeg.frame(video, at, still=still, size=(16, 16))
-            except ffmpeg.FfmpegError:
-                continue
-            if still.is_file():
-                frames.append((at, still))
+        frames = stills(video, sorted(times), Path(work))
         found = finder.find([still for _, still in frames]) if frames else []
         return [(at, list(faces)) for (at, _), faces in zip(frames, found)]
 
@@ -380,13 +528,14 @@ def check(script: str | Path | None, video: str | Path, *, models: bool = True, 
                                f"({str(error).splitlines()[0][:160]})")
     loudness, dark = measured(video)
     findings += sound_findings(heard, loudness, made["loud"] if made else None)
-    findings += dark_findings(dark)
+    findings += dark_findings(unlit_stretches(video, dark))
     later = None
     if made is not None:
         clips = made["clips"]
         findings += found
         if not told:
-            not_checked.append("mid-word: the words of the recording are not kept beside it (RECORDING.words.json)")
+            not_checked.append("mid-word: the words of the recording are not kept beside it (RECORDING.words.json), "
+                               "and no hearing of it is kept")
         if not models:
             not_checked.append("faces, captions: asked not to use a model")
         else:
@@ -418,7 +567,8 @@ def taken_beside(script: Path) -> list[dict[str, Any]]:
 
 def _words_of(made: dict[str, Any]) -> Callable[[dict[str, Any]], Sequence[dict[str, Any]] | None]:
     """A function giving the words near a line, in the times its lines are written in: a take's, from the
-    recording the line is heard through; a recording's, from the words file beside it."""
+    recording the line is heard through; a recording's, from the words file beside it, else from the last hearing
+    kept of it (`words_heard`)."""
     from . import _words_beside
 
     kept: dict[Any, Any] = {}
@@ -433,11 +583,50 @@ def _words_of(made: dict[str, Any]) -> Callable[[dict[str, Any]], Sequence[dict[
                 return None
         recording = clip.get("recording")
         if recording not in kept:
-            kept[recording] = _words_beside(recording) if recording is not None else None
+            kept[recording] = (_words_beside(recording) or words_heard(recording)) if recording is not None else None
         near = kept[recording]
         return [w for w in near if w["end"] >= clip["a"] - 2.0 and w["start"] <= clip["b"] + 2.0] if near else None
 
+    def paused(point: dict[str, Any]) -> bool | None:
+        """Whether the sound a line is heard through pauses at a cut point: read from the recording itself, a
+        second or so of it. None when it is not one recording's sound (a take's microphones mixed, a file of sound
+        laid over), or is not here to read."""
+        clip = point["clip"]
+        try:
+            if made.get("shoot") is not None:
+                through = clip.get("heard") or {}
+                recording = through.get("recording")
+                if recording is None or through.get("mix") or not getattr(recording, "here", True):
+                    return None
+                file, at = recording.file, point["source"] - recording.offset
+            else:
+                if clip.get("dubbed") is not None or clip.get("recording") is None:
+                    return None
+                file, at = clip["recording"], point["source"]
+            from .. import cloud
+
+            if at < 0 or not Path(file).is_file() or cloud.in_cloud(file):
+                return None
+            near, first = levels_near(file, at)
+            return pause_at(near, first) if near else None
+        except Exception:  # noqa: BLE001 - sound that cannot be read says nothing
+            return None
+
+    words.paused = paused  # type: ignore[attr-defined]
     return words
+
+
+def words_heard(recording: str | Path) -> list[dict[str, Any]] | None:
+    """A recording's words from the last time it was heard (`transcription.hearings`), when a hearing of it is
+    kept: it is never heard for this."""
+    try:
+        from .. import captions as said
+        from ..transcription import clean, hearings
+
+        heard = hearings.kept(recording)
+        return said.words_in(clean(heard)) if heard else None
+    except Exception:  # noqa: BLE001 - no words: not told by them
+        return None
 
 
 def _faces(video: Path, clips: Sequence[dict[str, Any]], seconds: float, finder: Any, settings: Settings | None,
@@ -450,7 +639,9 @@ def _faces(video: Path, clips: Sequence[dict[str, Any]], seconds: float, finder:
         not_checked.append("faces: no face finder is set (the `faces` slot)")
         return []
     try:
-        return face_findings(look(video, frame_times(clips, seconds), finder))
+        shown = ffmpeg.probe(video)
+        aspect = shown.width / shown.height if shown is not None and shown.width and shown.height else 1.0
+        return face_findings(look(video, frame_times(clips, seconds), finder), aspect)
     except Exception as error:  # noqa: BLE001 - a finder that fails is a check not made, never a failed cut
         not_checked.append(f"faces: the face finder failed ({str(error).splitlines()[0][:160] if str(error) else error!r})")
         return []

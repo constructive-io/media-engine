@@ -441,6 +441,32 @@ def hear(recording: str | Path, *, transcriber: Any = None, language: str = "en"
     return segments
 
 
+def kept(recording: str | Path, *, settings: Settings | None = None, store_: Any = None) -> list[Segment] | None:
+    """What was written of a recording the last time it was heard with the time of each word, however it was heard
+    then; None when no such hearing is kept, or none can be read. Nothing is heard, and nothing is said: for what
+    can do without the words (a check of a finished cut), never a reason to hear an hour of sound."""
+    try:
+        keeping = store_ if store_ is not None else store(settings, say=lambda line: None)
+        if keeping is None:
+            return None
+        found = fingerprint(Path(recording).expanduser(), store=keeping)
+        for heard in sorted(keeping.of(found), key=lambda h: _when(h.heard_at), reverse=True):
+            whole = keeping.get(found, heard.recipe)
+            if whole is not None and any(segment.words for segment in whole.segments):
+                return whole.segments
+    except Exception:  # noqa: BLE001 - a recording gone, or a store that fails: nothing kept, as far as can be told
+        return None
+    return None
+
+
+def _when(heard_at: Any) -> float:
+    stamp = getattr(heard_at, "timestamp", None)
+    try:
+        return float(stamp() if stamp is not None else heard_at)
+    except (TypeError, ValueError):
+        return 0.0
+
+
 def remember(recording: str | Path, what: dict[str, Any], make: Callable[[], Any], *, again: bool = False,
              settings: Settings | None = None, say: Say | None = None, store_: Any = None) -> Any:
     """Anything heard from a recording that is not the transcription slot's own hearing (a pass of fillers, say),
