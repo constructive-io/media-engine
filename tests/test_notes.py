@@ -371,6 +371,18 @@ class StoreTest(unittest.TestCase):
         self.assertEqual(made.path, notes.in_store(store.identify(clip), self.settings))
         self.assertEqual([note.value["label"] for note in store.gather(clip).notes], ["kept elsewhere"])
 
+    def test_a_notes_file_in_the_store_is_read_once_and_found_by_its_name(self):
+        stored = notes.in_store("qh1:" + "ab" * 32, self.settings)
+        stored.parent.mkdir(parents=True)
+        store.write(stored, store.new_file({"kind": "video", "name": "far.mov", "hash": "qh1:" + "ab" * 32}))
+        store.append(stored, [notes.note("person:ada", "moment", when=[1, 2], sign=-1,
+                                         value={"label": "cut", "verdict": "kill", "stars": 1})])
+        self.assertEqual([path for path, _ in store.gather(paths.media_for(stored)).files], [stored])
+        status, out, _ = run_cli("notes", str(stored))
+        self.assertIn("not: cut: kill, 1 star", out)
+        status, out, _ = run_cli("notes", "find", str(self.folder / "home"), "--label", "kill")
+        self.assertIn("far.mov (in the engine's store)", out)
+
     def test_a_file_changed_in_place_starts_new_notes_and_keeps_the_old(self):
         clip = write_bytes(self.folder / "talk.mov", 100, b"a")
         store.add(clip, notes.note("person:ada", "tag", value={"label": "before"}))
