@@ -807,6 +807,8 @@ class Runner:
         self.scanned = -math.inf
         self.ready: dict[str, str] = {}
         self.fetching = threading.Lock()
+        #: A trial (`dry`) brings nothing down from the cloud and keeps nothing: it says what a run would do.
+        self.trial = False
 
     # -- log and budget --
 
@@ -1332,7 +1334,9 @@ class Runner:
                         f"on its timeline, so it is not heard (`media sync {take}` places it)")
         away = shot.away if self.plan.local_only else []
         failed = []
-        if away and self.plan.fetch_cloud:
+        if away and self.plan.fetch_cloud and self.trial:
+            told.append(f"take {take}: a run would bring {', '.join(r.shown for r in away)} down from the cloud")
+        elif away and self.plan.fetch_cloud:
             # One download at a time, so each is measured against the free space the others left.
             with self.fetching:
                 for recording in away:
@@ -2086,11 +2090,27 @@ def run(plan_file: str | Path, folder: str | Path | None = None, *, workers: int
     return told
 
 
-def dry(plan_file: str | Path, folder: str | Path | None = None, count: int = 10) -> list[dict[str, Any]]:
-    """The first `count` cuts a plan would sample, nothing asked or made: each source's stretch and variations."""
+class _Trial:
+    """A run's state that is kept nowhere: what `dry` samples against."""
+
+    def __init__(self) -> None:
+        self.jobs: dict[str, dict[str, Any]] = {}
+        self.run: dict[str, Any] = {}
+        self.lock = threading.RLock()
+
+    def save(self) -> None:
+        pass
+
+
+def dry(plan_file: str | Path, folder: str | Path | None = None, count: int = 10,
+        say: Callable[[str], None] | None = None) -> list[dict[str, Any]]:
+    """The first `count` cuts a plan would sample, nothing asked, made, written or brought down from the cloud:
+    each source's stretch and variations. `say` is told what a run would write in its log of each source: how many
+    lines it has, or why it is left out."""
     plan = load(plan_file, folder)
     runner = Runner.__new__(Runner)
     runner.plan, runner.said, runner.saturated, runner.dups, runner.widened = plan, {}, set(), {}, False
-    runner.state = type("S", (), {"jobs": {}})()
-    runner.log = lambda line: None  # type: ignore[method-assign]
+    runner.ready, runner.fetching, runner.trial = {}, threading.Lock(), True
+    runner.state = _Trial()  # type: ignore[assignment]
+    runner.log = say or (lambda line: None)  # type: ignore[method-assign]
     return [job for n in range(count) if (job := runner.sample(n, 0)) is not None]
