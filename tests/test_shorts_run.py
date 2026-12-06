@@ -131,6 +131,21 @@ class Plans(unittest.TestCase):
 
 
 class DryPlans(unittest.TestCase):
+    def test_how_much_a_cut_is_checked_is_the_plans_to_say(self):
+        from constructive_media.shorts import checks, run
+
+        with tempfile.TemporaryDirectory() as folder:
+            self.assertEqual(run.load(plan_in(folder)).checks, "all")
+            path = plan_in(folder)
+            text = path.read_text(encoding="utf-8")
+            path.write_text(text.replace("workers = 2", 'workers = 2\nchecks = "quick"'), encoding="utf-8")
+            plan = run.load(path)
+            self.assertEqual((plan.checks, checks.mode(plan)), ("quick", "quick"))
+            path.write_text(text.replace("workers = 2", 'workers = 2\nchecks = "sometimes"'), encoding="utf-8")
+            with self.assertRaises(run.RunError) as raised:
+                run.load(path)
+            self.assertIn("checks is all or quick or off, not 'sometimes'", str(raised.exception))
+
     def test_when_a_run_is_dry_and_what_it_does_then_are_the_plans_to_say(self):
         from constructive_media.shorts import run
 

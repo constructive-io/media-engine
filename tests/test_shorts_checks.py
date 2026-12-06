@@ -470,6 +470,11 @@ class Numbers(unittest.TestCase):
         self.assertEqual(told["by_kind"], {"file": 15, "take": 5})
         self.assertEqual(told["not_made"][0], {"status": "skipped", "why": "the editor answered nothing usable", "jobs": 5})
         self.assertEqual({(r["status"], r["jobs"]) for r in told["not_made"][1:]}, {("duplicate", 1), ("failed", 1)})
+        # A job the run kept a reason with is counted by it, whatever else its line says.
+        kept = [{"id": f"c{k}", "status": "skipped", "why": f"not asked: {k}.5 s to cut from in 2 sentences",
+                 "reason": "too little left to ask about"} for k in range(3)]
+        self.assertEqual(report.of(kept)["not_made"],
+                         [{"status": "skipped", "why": "too little left to ask about", "jobs": 3}])
         found = told["checks"]
         self.assertEqual((found["checked"], found["flagged"], found["held"]), (19, 5, 1))
         self.assertEqual(found["by_kind"], {"silent": 1, "mid-word": 4})

@@ -631,7 +631,10 @@ def for_run(plan: Any, job: dict[str, Any], result: dict[str, Any],
 
 
 def mode(plan: Any) -> str:
-    """How much a plan has its cuts checked: its `[run] checks`, `all` when it does not say."""
+    """How much a plan has its cuts checked: its `[run] checks` as it was loaded (`run.load`), `all` when it does
+    not say. For a plan that was not loaded, the file it names is read."""
+    if getattr(plan, "checks", None) in ("all", "quick", "off"):
+        return plan.checks
     try:
         import tomllib
 

@@ -87,6 +87,8 @@ OVERLAP = 0.6
 PICKED_OVER = 12
 #: How long the editor reads for one cut: this many times the longest cut, within these bounds, in seconds.
 WINDOW_TIMES, WINDOW_LEAST, WINDOW_MOST = 6, 120.0, 480.0
+#: What a plan's `[run] checks` may say: every check, all but the one that hears the cut, or none.
+CHECKED = ("all", "quick", "off")
 #: How long to wait before a new round when the last one picked nothing new, in seconds: the sources are used up.
 RESTED = 120.0
 #: Running dry, when the plan's `[dry]` does not say: how many of the last picks are looked at, the share of them
@@ -175,6 +177,8 @@ class Plan:
     text: dict[str, Any]
     #: When the run is running dry and what it does then (`DRY`).
     dry: dict[str, Any] = field(default_factory=lambda: dict(DRY))
+    #: How much each cut is checked when it is made (`checks.for_run`): `all`, `quick` (not heard) or `off`.
+    checks: str = "all"
     #: Bring down a take's microphone kept only in the cloud, and give it back when the run stops.
     fetch_cloud: bool = False
     #: What a take's line no microphone can be had for is heard through (`shoot.CAMERA_SOUND`).
@@ -296,6 +300,9 @@ def load(path: str | Path, folder: str | Path | None = None) -> Plan:
     camera_sound = str(run.get("camera_sound", "refuse"))
     if camera_sound not in CAMERA_SOUND:
         raise RunError(f"{where.name}: camera_sound is {' or '.join(CAMERA_SOUND)}, not {camera_sound!r}")
+    checked = str(run.get("checks", "all"))
+    if checked not in CHECKED:
+        raise RunError(f"{where.name}: checks is {' or '.join(CHECKED)}, not {checked!r}")
     out = Path(folder).expanduser() if folder else _path(said.get("folder", "."), base)
     return Plan(
         path=where, folder=out.resolve(), seed=int(said.get("seed", 1)), sources=sources, reels=reels,
@@ -309,7 +316,7 @@ def load(path: str | Path, folder: str | Path | None = None) -> Plan:
         hardware=bool(run.get("hardware", False)), keep_full=bool(run.get("keep_full", False)),
         judge=bool(run.get("judge", True)), local_only=bool(run.get("local_only", True)),
         text={k: text[k] for k in ("model", "url", "extra") if text.get(k)},
-        dry=_dry(said.get("dry"), where.name),
+        dry=_dry(said.get("dry"), where.name), checks=checked,
         fetch_cloud=bool(run.get("fetch_cloud", False)), camera_sound=camera_sound)
 
 
