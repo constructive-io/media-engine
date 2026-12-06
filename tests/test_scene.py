@@ -341,6 +341,39 @@ class Speaking(Rendered):
         self.assertIsNone(bad["effects"])                   # and left as it was said, for whoever listens
         self.assertIn("needs a listen (garbled", self.told[-1])
 
+    def test_what_is_worth_a_listen_in_a_line_that_passed_is_in_the_manifest(self):
+        wrongs = {"lantern": "trails", "way": "pause"}
+        self.speaker.wrong = lambda text, seed: next((how for word, how in wrongs.items() if word in text), None)
+        report = self.render("ADA: The lantern is lit.\nGRACE: I am on my way over there now.\n"
+                             "ADA: Mind the step.")
+        ends, pauses, plain = report["lines"]
+        # Nothing was said again, and nothing needs a listen: these are notes.
+        self.assertEqual([one["status"] for one in report["lines"]], [line.CLEAN] * 3)
+        self.assertEqual([one["attempts"] for one in report["lines"]], [1, 1, 1])
+        self.assertEqual(report["needs_review"], 0)
+        note, = ends["listen"]
+        self.assertEqual(note["what"], "ending")
+        self.assertAlmostEqual(note["end_db"], -40.0, delta=1.0)
+        note, = pauses["listen"]
+        self.assertEqual((note["what"], note["after"], note["before"]), ("pause", "my", "way"))
+        self.assertAlmostEqual(note["seconds"], 0.3, delta=0.05)
+        self.assertIsNone(plain["listen"])
+        self.assertEqual([one["tail_db"] for one in report["lines"]], [None] * 3)
+        told = "\n".join(self.told)
+        self.assertIn("clean  worth a listen (it may stop early: -40 dB at its end)", told)
+        self.assertRegex(told, r"worth a listen \(a pause of 0\.[23]\d seconds at 0\.4\d*, after 'my' and before 'way'\)")
+        # A line kept as it was keeps its notes.
+        again = self.render(keep=True)
+        self.assertEqual([one["listen"] for one in again["lines"]], [one["listen"] for one in report["lines"]])
+
+    def test_a_line_cut_off_in_every_take_says_how_loud_it_ended(self):
+        self.speaker.wrong = lambda text, seed: "cut" if "step" in text else None
+        report = self.render("GRACE: I am on my way over.\nADA: Mind the step by the old door.", attempts=2, more_seeds=1)
+        bad = report["lines"][1]
+        self.assertEqual((bad["status"], bad["reason"], bad["attempts"]), (line.NEEDS_REVIEW, line.CUT_OFF, 3))
+        self.assertGreater(bad["tail_db"], -36)
+        self.assertIsNone(bad["listen"])
+
     def test_when_the_first_line_cannot_be_said_at_all_the_render_stops(self):
         self.speaker.wrong = lambda text, seed: ConnectionError("nobody is answering")
         with self.assertRaises(SpeechError) as raised:
@@ -831,6 +864,7 @@ class Recording(DatabaseTest, Rendered):
 
     def test_the_command_says_a_script_and_writes_it_down(self):
         self.listener.hears = lambda text, seed: MUDDLE if "step" in text else text
+        self.speaker.wrong = lambda text, seed: "pause" if "way" in text else None
         script = self.script("[DING]\nGRACE: I am on my way over.\nADA: Mind the step by the old door.",
                              head=CAST + SOUNDS + 'WIND: { prompt: "wind over water" }\n')
         target = self.here / "out/night.flac"
@@ -841,6 +875,7 @@ class Recording(DatabaseTest, Rendered):
             self.assertIn("[001] grace/neutral seed 507, 1 take, clean", out)
             self.assertIn(f"2 lines, {pcm.seconds(target):.1f} seconds: {target}", out)
             self.assertIn("1 need a listen: 2", out)
+            self.assertIn("1 passed, worth a listen for an ending or a pause: 1", out)
             self.assertTrue((self.here / "out/night.stems/dialogue.wav").is_file())
             self.assertEqual(self.rows("SELECT engine_tts FROM media_audio.renders WHERE label = 'harbour'"), [("stand-in",)])
             # Only one of them again, as loud as it comes, with the gap wider.

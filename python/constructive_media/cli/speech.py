@@ -515,6 +515,9 @@ def _say_script(arguments: argparse.Namespace) -> int | None:
     listen = [str(one["line"]) for one in said if one["status"] == line.NEEDS_REVIEW]
     if listen:
         print(f"{len(listen)} need a listen: {', '.join(listen)}")
+    worth = [str(one["line"]) for one in said if one.get("listen")]
+    if worth:
+        print(f"{len(worth)} passed, worth a listen for an ending or a pause: {', '.join(worth)}")
     return None
 
 

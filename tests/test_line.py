@@ -40,6 +40,57 @@ class Said(unittest.TestCase):
         return [seed for _, _, seed in self.speaker.asked]
 
 
+@needs_numpy
+class Pauses(unittest.TestCase):
+    """Quiets put into a made-up voice, and words said to have been heard around them."""
+
+    RATE = 24_000
+
+    def sound(self, *stretches, seconds=4.0):
+        from .support import voiced
+
+        sound = voiced(seconds, self.RATE)
+        for start, length in stretches:
+            sound[int(start * self.RATE):int((start + length) * self.RATE)] *= 0.001
+        return sound
+
+    def heard(self, text, seconds=4.0):
+        """Each word heard for as long as any other, one after another."""
+        parts = text.split()
+        step = seconds / len(parts)
+        return [{"start": round(n * step, 3), "end": round((n + 1) * step, 3), "text": part}
+                for n, part in enumerate(parts)]
+
+    def test_a_quiet_between_two_words_with_nothing_written_between_them_is_a_pause(self):
+        text = "Mind the step by the old door"       # eight words: `by` is heard from 1.5 to 2.0
+        note, = line.pauses(self.sound((1.9, 0.3)), self.RATE, text, self.heard(text + "."))
+        self.assertEqual((note["what"], note["after"], note["before"]), (line.PAUSE, "by", "the"))
+        self.assertAlmostEqual(note["at"], 1.9, delta=0.021)
+        self.assertAlmostEqual(note["seconds"], 0.3, delta=0.021)
+
+    def test_a_quiet_where_something_is_written_to_pause_for_is_not(self):
+        for text in ("Mind the step by, the old door.", "Mind the step by. The old door.",
+                     "Mind the step by — the old door.", "Mind the step by… the old door.",
+                     "Mind the step by (the old door).", "Mind the step by: the old door.",
+                     'Mind the "step by" the old door.'):
+            heard = self.heard(text.replace(" —", ""))
+            self.assertEqual(line.pauses(self.sound((1.9, 0.3)), self.RATE, text, heard), [], text)
+        # An apostrophe ends a word and stops nobody.
+        text = "Mind the step by the keepers' old door."
+        heard = self.heard(text, seconds=3.2)                     # `keepers'` is heard from 2.0 to 2.4
+        note, = line.pauses(self.sound((2.3, 0.3)), self.RATE, text, heard)
+        self.assertEqual((note["after"], note["before"]), ("keepers'", "old"))
+
+    def test_a_quiet_shorter_than_a_fifth_of_a_second_or_after_the_last_word_is_not(self):
+        text = "Mind the step by the old door."
+        self.assertEqual(line.pauses(self.sound((1.9, 0.1)), self.RATE, text, self.heard(text)), [])
+        self.assertEqual(line.pauses(self.sound((3.6, 0.3)), self.RATE, text, self.heard(text)), [])
+
+    def test_with_no_words_heard_there_is_nothing_to_say_where_a_quiet_falls(self):
+        self.assertEqual(line.pauses(self.sound((1.9, 0.3)), self.RATE, "Mind the step by the old door.", []), [])
+        self.assertEqual(line.pauses(self.sound((1.9, 0.3)), self.RATE, "Mind.", self.heard("Mind.")), [])
+
+
 class Speaking(Said):
     def test_a_line_that_comes_out_right_is_said_once(self):
         take = self.speak()
@@ -111,7 +162,60 @@ class Speaking(Said):
     def test_a_line_that_stops_in_the_middle_of_a_sound_was_cut_off(self):
         take = self.speak(wrong=lambda text, seed: "cut", more_seeds=1)
         self.assertEqual((take.status, take.attempts, take.verdict.reason), (line.NEEDS_REVIEW, 6, line.CUT_OFF))
-        self.assertGreater(take.tail_db, -20)
+        self.assertGreater(take.tail_db, -36)
+
+    def test_a_line_cut_off_is_said_again_with_another_seed(self):
+        take = self.speak(wrong=lambda text, seed: "cut" if seed == 500 else None)
+        self.assertEqual((take.status, take.attempts, take.seed), (line.HEALED, 2, 757))
+        self.assertIsNone(take.tail_db)
+        self.assertEqual(take.notes, ())
+
+    def test_a_short_line_cut_off_is_caught_too(self):
+        # Two words, under three seconds of sound.
+        short = Speaker()
+        say = short.say
+
+        def stopped(text, target, *, voice, seed=None):
+            say(text, target, voice=voice, seed=seed)
+            sound = pcm.read(target, stereo=False)
+            return pcm.write(target, sound[:len(sound) // 2], short.rate, bits=16)   # ended where it was loudest
+
+        short.say = stopped
+        take = line.speak("Mind out.", ADA, self.folder, synthesizer=short, transcriber=Listener(short), seed=500,
+                          more_seeds=1)
+        self.assertLess(pcm.seconds(take.path), 3.0)
+        self.assertEqual((take.status, take.verdict.reason), (line.NEEDS_REVIEW, line.CUT_OFF))
+
+    def test_one_word_may_end_loud(self):
+        take = self.speak("Never.", wrong=lambda text, seed: "cut")
+        self.assertEqual((take.status, take.attempts, take.notes), (line.CLEAN, 1, ()))
+        take = self.speak("Never.", wrong=lambda text, seed: "trails")
+        self.assertEqual((take.status, take.attempts, take.notes), (line.CLEAN, 1, ()))
+
+    def test_an_ending_nobody_can_say_of_is_noted_and_the_line_is_not_said_again(self):
+        take = self.speak(wrong=lambda text, seed: "trails")
+        self.assertEqual((take.status, take.attempts, take.seed), (line.CLEAN, 1, 500))
+        self.assertTrue(take.ok)
+        self.assertIsNone(take.tail_db)
+        note, = take.notes
+        self.assertEqual(note["what"], line.ENDING)
+        self.assertAlmostEqual(note["end_db"], -40.0, delta=1.0)
+        self.assertGreater(note["before_db"], -40)
+        self.assertAlmostEqual(note["at"], pcm.seconds(take.path), places=2)
+
+    def test_a_quiet_where_the_words_do_not_stop_is_noted_and_the_line_is_not_said_again(self):
+        take = self.speak(wrong=lambda text, seed: "pause")
+        self.assertEqual((take.status, take.attempts), (line.CLEAN, 1))
+        note, = take.notes
+        self.assertEqual(note["what"], line.PAUSE)
+        self.assertAlmostEqual(note["at"], 0.45, delta=0.05)
+        self.assertAlmostEqual(note["seconds"], 0.3, delta=0.05)
+        # The stand-in hears the ten words evenly over the first second: the quiet begins in the fifth of them.
+        self.assertEqual((note["after"], note["before"]), ("harbour", "wall"))
+
+    def test_a_take_that_did_not_pass_has_no_notes(self):
+        take = self.speak(wrong=lambda text, seed: "pause", hears=lambda text, seed: MUDDLE, attempts=1)
+        self.assertEqual((take.status, take.notes), (line.NEEDS_REVIEW, ()))
 
     def test_the_voice_s_own_recording_leaking_into_the_line_gets_more_seeds(self):
         voice = Voice("ada", reference_text="The tide comes in at seven.")
@@ -254,6 +358,21 @@ class Performing(Said):
         pieces = sum(pcm.seconds(self.folder / f"line_004_s{n}_a1.wav") for n in range(4))
         # Three joins of thirty thousandths of a second are overlaps; the break is not joined to anything.
         self.assertAlmostEqual(pcm.seconds(said.take.path), pieces + 0.5 - 0.03 * 2, delta=0.02)
+
+    def test_what_is_noted_in_a_piece_is_noted_where_it_falls_in_the_whole_line(self):
+        wrongs = {"Come": "pause", "And": "trails"}
+        said = self.perform([text("The lantern is lit."), {"type": "break", "seconds": 0.5},
+                             text("Come closer to the harbour wall now."), {"type": "break", "seconds": 0.5},
+                             text("And listen to the tide.")],
+                            wrong=lambda words, seed: wrongs.get(words.split()[0]), name="line_007")
+        self.assertEqual((said.take.status, said.take.attempts), (line.CLEAN, 3))
+        first, second, third = (pcm.seconds(self.folder / f"line_007_s{n}_a1.wav") for n in range(3))
+        pause, ending = said.take.notes
+        self.assertEqual((pause["what"], pause["after"], pause["before"]), (line.PAUSE, "the", "harbour"))
+        self.assertAlmostEqual(pause["at"], first + 0.5 + 0.45, delta=0.05)
+        self.assertEqual(ending["what"], line.ENDING)
+        self.assertAlmostEqual(ending["at"], first + 0.5 + second + 0.5 + third, delta=0.02)
+        self.assertAlmostEqual(ending["at"], pcm.seconds(said.take.path), delta=0.02)
 
     def test_words_with_a_mark_between_them_are_said_in_one_breath(self):
         mark = {"type": "mark", "kind": "slide", "data": {"id": "one", "step": 1}}

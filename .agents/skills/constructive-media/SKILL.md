@@ -190,7 +190,9 @@ The words file is timed by the listening each line already had, so a render or
 its film is never put through Whisper again to be captioned or cut into shorts.
 
 Each line is said, listened back to with Whisper, compared with its words, and
-said again with another seed until a take passes. The first render downloads
+said again with another seed until a take passes. A take that stutters, or
+that stops in the middle of its last word, does not pass; a line of one word
+is not judged by its ending, so listen to those yourself. The first render downloads
 the Whisper model (about 1.6 GB) into `~/.constructive-media/models`.
 
 **6. Change one thing.** Edit the script, then say again only what changed.
@@ -1399,11 +1401,22 @@ The same templates work with `pgpm init --repo`. More in
 3 lines, 9.2 seconds: out/scene.flac
 left out, having no file: THUNDER
 1 need a listen: 3
+1 passed, worth a listen for an ending or a pause: 2
 ```
 
 - **No `need a listen`.** A line named there had no take that passed. In
   `out/scene.manifest.json` that is `needs_review` above 0, and the line's
   `status` is `needs_review`. Say it again with `--only 3`, or reword it.
+- **Hear what is `worth a listen`.** A line named there passed and has a
+  `listen` in the manifest: an `ending` that is quiet but not gone (`end_db` from -45 to -36),
+  which may be a last word cut short, or a `pause` of `seconds` between the
+  words `after` and `before` where the script has nothing to pause for. The
+  engine never says a line again for these, and the words a pause is put
+  between can be one out. Play `out/scene.lines/line_002.wav`. If the ending
+  is clipped, give the line another seed (`ADA[seed:31]: ...`) and say it again
+  with `--only 2`; if the pause is heard, join the words it splits with a
+  hyphen or reword them. Tell the person which lines were noted and which you
+  listened to.
 - **No `left out`.** A sound named there was not in the mix, for want of a
   file: `sound.left_out` in the manifest. Give it a `file:`, or point
   `--sounds` at the folder it is in.
@@ -1469,6 +1482,8 @@ Two things this renderer asks of a script:
 | `` `GRACE` speaks as `grace`, and `grace` has no voice `` | `media voice grace <the server's name for a voice> --new` |
 | the speech server refuses the request | It may not take a `seed`. `export CONSTRUCTIVE_MEDIA_EXTRA_SPEECH='{"seed": null}'` |
 | a line is marked `needs_review` | No take of it passed. Listen to `out/scene.lines/`, reword the line, or raise `--attempts` |
+| a line's `reason` is `cut_off` | No take passed, and the one kept stopped in the middle of its last word (`tail_db` is how loud it ended). Give the line a seed of its own, or end it on another word |
+| a line's `listen` in the manifest is a list and not `null` | It passed. Listen to it: an `ending` may be a word cut short, a `pause` a hesitation where nothing is written. Nothing is said again unless you ask |
 | `this command needs the '...' package` | Install the extra it names: `pip install ".[all]"` |
 | `no Chrome or Chromium was found` | Install one, or export `CONSTRUCTIVE_MEDIA_MODEL_BROWSER` as the program. In a container, `CONSTRUCTIVE_MEDIA_EXTRA_BROWSER='{"flags": ["--no-sandbox"]}'` |
 | `this is not a library yet` | `media library check` listed what is missing above that line. A voice with no `consent` is the usual one |
