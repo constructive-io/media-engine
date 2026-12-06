@@ -226,7 +226,15 @@ def run_plan(arguments: argparse.Namespace) -> int:
         told = run.one(run.load(arguments.folder, folder), arguments.one)
         return 0 if told.get("status") == "done" else 1
     if arguments.dry:
-        jobs = run.dry(arguments.folder, folder, count=arguments.count if arguments.count is not None else 3)
+        told: list[str] = []
+        jobs = run.dry(arguments.folder, folder, count=arguments.count if arguments.count is not None else 3,
+                       say=told.append)
+        # Why a source is left out is always said; with nothing to draw, so is everything else a run would log.
+        for line in told:
+            if not jobs or " left out" in line or line.startswith("warning"):
+                print(line, file=sys.stderr)
+        if not jobs:
+            print("nothing to draw: no source of the plan can be cut from", file=sys.stderr)
         if arguments.json:
             print(json.dumps(jobs, indent=2, ensure_ascii=False))
             return 0

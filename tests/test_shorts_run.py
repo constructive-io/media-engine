@@ -379,6 +379,31 @@ class Sampling(unittest.TestCase):
             jobs = run.dry(path, count=4)
             self.assertEqual({j["source"] for j in jobs}, {"talk"})
 
+    def test_a_trial_reads_a_take_says_why_one_is_left_out_and_keeps_nothing(self):
+        from constructive_media.shorts import run, shoot
+
+        board = shoot.Recording("BOARD", Path("/nowhere/board.wav"), 0.0, 100.0, sound=True, role="board",
+                                primary=True, here=False)
+        camera = shoot.Recording("CAM", Path("/nowhere/cam.mov"), 0.0, 100.0, picture=True, sound=True)
+        made = lambda *_, **__: shoot.Shoot("made-up", [board, camera])  # noqa: E731
+
+        def unread(*_, **__):
+            raise run.RunError("take made-up: nothing heard in it yet")
+
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(shoot.Shoot, "load", made), \
+                mock.patch.object(run.Said, "__init__", unread), \
+                mock.patch("constructive_media.cloud.fetch") as fetched:
+            path = Path(folder) / "plan.toml"
+            path.write_text('seed = 7\n[run]\nfetch_cloud = true\n[[source]]\ntake = "made-up"\n', encoding="utf-8")
+            told: list[str] = []
+            self.assertEqual(run.dry(path, Path(folder) / "out", count=3, say=told.append), [])
+            fetched.assert_not_called()
+            self.assertFalse((Path(folder) / "out").exists())
+            said = " ".join(told)
+            self.assertIn("a run would bring BOARD down from the cloud", said)
+            self.assertIn("left out: take made-up: nothing heard in it yet", said)      # its own reason, not a crash
+            self.assertNotIn("has no attribute", said)
+
     def test_a_stretch_already_taken_is_drawn_less_often(self):
         import random
 

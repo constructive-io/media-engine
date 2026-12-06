@@ -1036,7 +1036,8 @@ What it does:
 - **Changed while it runs.** The plan is read again when its file changes: new weights, variations, sources,
   budget and lock are used from the next cut on (`workers` waits for the next run).
 - **Seeing what it would do.** `media shorts run plan.toml --dry-run --count 20` prints the first cuts it
-  would draw (source, stretch, variations) and makes nothing.
+  would draw (source, stretch, variations) and makes nothing: no folder, no log, and nothing brought down
+  from the cloud (it says what a run would bring down). A source it would leave out is named with the reason.
 - **Encoding.** `encoder = "auto"` makes the cuts with the machine's hardware encoder (VideoToolbox on a
   Mac) and `hardware = true` reads the recordings through its video decoder, which leaves the processor
   to framing and captions; either falls back to libx264 in software, with a note. `media shorts render
