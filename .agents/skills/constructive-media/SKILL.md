@@ -1018,6 +1018,9 @@ media shorts sentences take:panel-01 --from 180 --to 340   # the numbered senten
 media shorts run plan.toml                            # many cuts, unattended, until its budget is spent
 media shorts review out/                              # go through a run's cuts: k keep, m maybe, x kill
 media shorts review out/ --report                     # the keep rate of the top, by source, aspect, look
+media shorts check short-01.conv                      # a finished cut looked over by machine: findings, with when and why
+media shorts check out/                               # a run's cuts not checked yet
+media shorts report out/                              # a run's numbers: made, not made and why, findings, scores
 ```
 
 - **Edited by a local model, when one is set:** with the text slot set
@@ -1096,8 +1099,14 @@ media shorts review out/ --report                     # the keep rate of the top
   the `[run] lock` folder per cut (as `until mkdir LOCK; …; rmdir LOCK` does), never
   for the run; `workers` cuts are made at once, each in its own process, as a
   small copy and its script (`keep_full` for the full size). It goes on where it
-  left off, skips a pick that overlaps an earlier one (`overlap`), starts a new
-  round with a new seed when the sources are picked over, starts nothing new while
+  left off, reads only stretches with enough left to cut (never asking the editor
+  about less than a cut), skips a pick that overlaps an earlier one (`overlap`),
+  and notices when it runs dry (`[dry]`: when `share` 0.8 of the last `recent` 40
+  picks were repeats or had nothing to cut, it reads stretches `widen` 2 times as
+  long and draws the sources used least; a round ends when that is dry too or
+  every source is picked over; after `rounds` 1 new round it stops by itself,
+  saying `it ran dry`, with why each pick was not made counted in run.log and on
+  the page; `stop = false` keeps it picking). It starts nothing new while
   the disk is under `free_gb` (stopping if that lasts `floor_wait_min`) or memory
   under `memory_gb`, stops at its budget or when `touch FOLDER/STOP`, and never reads a file kept only in the cloud.
   A take is heard through its microphones, never silently through a camera's own sound: a take whose
@@ -1124,6 +1133,21 @@ media shorts review out/ --report                     # the keep rate of the top
   spans and variations. `--report` prints the keep rate of the top 30, by sample,
   source, aspect and look, the reasons, and whether the higher score won pairs.
   Hand the person the review; never answer for them.
+- **Checked by machine (`media shorts check CUT.conv|FOLDER`):** faults that need
+  no taste, each a finding with a time and a reason: a cut point inside a word
+  (the recording's words and the cut's sound must both say so), a face at the
+  frame's edge or no face where the cut shows faces (the `faces` slot), captions
+  that are not what is heard (the `transcription` slot), no sound, loudness off
+  by more than 3 LU, dark frames. A check whose model is not set is not made and
+  says so; `--no-model` skips them. A run checks each cut as it makes it
+  (`[run] checks = "quick"` or `"off"` for less), keeps the findings with it,
+  takes them from its score, and a cut held back never tops a review. A folder's
+  findings go to its `checks.jsonl` (`--findings FILE`). A finding is a reason to
+  look, not a verdict: say what was found and let the person judge.
+- **A run's numbers (`media shorts report FOLDER`):** cuts made and an hour, what
+  was not made by reason, findings by kind, the spread of scores, and once a
+  review has answers, the keep and kill rates and how often each check's flagged
+  cuts were not kept, and which faults a person named that the checks missed.
 - **Read `index.md`** in the folder: each short's title, times and why it was
   picked. Watch a short before calling it good: counting finds lively stretches,
   not always the best ones.

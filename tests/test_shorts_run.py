@@ -130,7 +130,226 @@ class Plans(unittest.TestCase):
             run._ranges(["2:00-1:00"], "x")
 
 
+class DryPlans(unittest.TestCase):
+    def test_how_much_a_cut_is_checked_is_the_plans_to_say(self):
+        from constructive_media.shorts import checks, run
+
+        with tempfile.TemporaryDirectory() as folder:
+            self.assertEqual(run.load(plan_in(folder)).checks, "all")
+            path = plan_in(folder)
+            text = path.read_text(encoding="utf-8")
+            path.write_text(text.replace("workers = 2", 'workers = 2\nchecks = "quick"'), encoding="utf-8")
+            plan = run.load(path)
+            self.assertEqual((plan.checks, checks.mode(plan)), ("quick", "quick"))
+            path.write_text(text.replace("workers = 2", 'workers = 2\nchecks = "sometimes"'), encoding="utf-8")
+            with self.assertRaises(run.RunError) as raised:
+                run.load(path)
+            self.assertIn("checks is all or quick or off, not 'sometimes'", str(raised.exception))
+
+    def test_when_a_run_is_dry_and_what_it_does_then_are_the_plans_to_say(self):
+        from constructive_media.shorts import run
+
+        with tempfile.TemporaryDirectory() as folder:
+            self.assertEqual(run.load(plan_in(folder)).dry,
+                             {"recent": 40, "share": 0.8, "widen": 2.0, "rounds": 1, "stop": True})
+            said = run.load(plan_in(folder, more="\n[dry]\nrecent = 12\nshare = 0.5\nrounds = 0\nstop = false\n")).dry
+            self.assertEqual(said, {"recent": 12, "share": 0.5, "widen": 2.0, "rounds": 0, "stop": False})
+            for wrong, why in (("often = 3", "nothing called often"), ("recent = 0", "recent of 1 or more"),
+                               ("share = 1.5", "share over 0 and up to 1"), ("widen = 0.5", "widen of 1 or more"),
+                               ('recent = "many"', "takes numbers"), ('stop = "yes"', "stop is true or false")):
+                with self.subTest(wrong=wrong):
+                    with self.assertRaises(run.RunError) as raised:
+                        run.load(plan_in(folder, more=f"\n[dry]\n{wrong}\n"))
+                    self.assertIn(why, str(raised.exception))
+
+
+def long_talk(folder, lines=60):
+    """A recording of `lines` sentences, ten seconds apart, with its script; and a plan of it alone."""
+    root = Path(folder)
+    (root / "talk.mp4").write_bytes(b"x")
+    (root / "talk.conv").write_text(
+        "@characters\nGUEST: { persona: guest }\n---\n[source talk.mp4]\n"
+        + "\n".join(f"GUEST[start:{10.0 * k:.2f}, end:{10.0 * k + 9:.2f}]: Point number {k} is a claim that stands "
+                    "up on its own." for k in range(lines)) + "\n", encoding="utf-8")
+    return root
+
+
+def cut(ident, spans, status="done", **more):
+    """A job that cut `spans` from the talk in round 0, as jobs.json keeps one."""
+    return {"id": ident, "kind": "file", "source": "talk", "epoch": 0, "status": status, "start": 0.0, "end": 600.0,
+            "vary": {"shortest": 10.0, "longest": 30.0}, "pick": {"spans": [list(s) for s in spans]}, **more}
+
+
 class Sampling(unittest.TestCase):
+    def test_what_is_left_of_a_source_leaves_out_what_is_cut_and_counts_what_was_tried_for_less(self):
+        from constructive_media.shorts import run
+
+        lines = [{"start": 10.0 * k, "end": 10.0 * k + 9} for k in range(6)]
+        free = run.left(lines, [(9.5, 21.0), (20.0, 25.0)])                # stretches that touch are one
+        self.assertEqual([(a, b) for a, b, *_ in free], [(0.0, 9.0), (30.0, 39.0), (40.0, 49.0), (50.0, 59.0)])
+        self.assertEqual({(worth, opens) for _, _, worth, opens in free}, {(9.0, True)})
+        # Read before for a cut of 20 s, of which nothing came: it counts for little for a cut as long or longer,
+        # and in full for a shorter one, which may yet be found there.
+        tried = [(25.0, 50.0, 20.0)]
+        self.assertEqual([round(w, 1) for _, _, w, _ in run.left(lines, [], tried, shortest=30.0)],
+                         [9.0, 9.0, 9.0, 0.9, 0.9, 9.0])
+        self.assertEqual({w for _, _, w, _ in run.left(lines, [], tried, shortest=12.0)}, {9.0})
+
+    def test_a_stretch_is_drawn_where_enough_is_left_and_none_when_nowhere_is(self):
+        import random
+
+        from constructive_media.shorts import run
+
+        lines = [{"start": 10.0 * k, "end": 10.0 * k + 9} for k in range(60)]
+        taken = [(0.0, 400.0)]
+        rng = random.Random(3)
+        free = run.left(lines, taken)
+        drawn = [run.window(rng, [(0.0, 600.0)], 120.0, taken, free=free, least=40.0) for _ in range(300)]
+        self.assertEqual(min(b for _, b in drawn) > 440, True)             # never a stretch with under 40 s left
+        self.assertGreater(len(set(drawn)), 5)
+        # The old draw, which this replaces, came back to what was cut already now and then.
+        old = [run.window(rng, [(0.0, 600.0)], 120.0, taken) for _ in range(3000)]
+        self.assertTrue(any(b <= 400 for _, b in old))
+        # What was read before and came to nothing is drawn less often than what was not.
+        within = lambda drawn: sum(1 for _, b in drawn if b <= 500) / len(drawn)  # noqa: E731
+        drawn = [run.window(rng, [(0.0, 600.0)], 60.0, taken, free=free, least=16.0) for _ in range(400)]
+        self.assertGreater(within(drawn), 0.25)
+        tried = run.left(lines, taken, [(400.0, 500.0, 20.0)], shortest=20.0)
+        drawn = [run.window(rng, [(0.0, 600.0)], 60.0, taken, free=tried, least=16.0) for _ in range(400)]
+        self.assertLess(within(drawn), 0.2)
+        # Nowhere with enough left: none, not a stretch to find a repeat in.
+        self.assertIsNone(run.window(rng, [(0.0, 600.0)], 120.0, taken, free=run.left(lines, [(0.0, 585.0)]),
+                                     least=16.0))
+        self.assertIsNone(run.window(rng, [(0.0, 600.0)], 120.0, taken, free=[], least=0.0))
+        # What is left in pieces is enough for an editor's cut, of up to three runs, and not for a counted one,
+        # which is one run: measured as a cut is, from a run's first word to its last.
+        pieces = run.left([{"start": 70.0 * k, "end": 70.0 * k + 9} for k in range(8)], [])
+        cut = [(70.0 * k + 10, 70.0 * k + 69) for k in range(8)]              # what lay between is cut already
+        self.assertIsNotNone(run.window(rng, [(0.0, 600.0)], 240.0, cut, free=pieces, least=16.0, runs=3))
+        self.assertIsNone(run.window(rng, [(0.0, 600.0)], 240.0, cut, free=pieces, least=16.0, runs=1))
+        # With nothing cut between them they are one run, pauses and all: a span plays through a pause.
+        self.assertIsNotNone(run.window(rng, [(0.0, 600.0)], 240.0, [], free=pieces, least=16.0, runs=1))
+        whole = run.left([{"start": 3.0 * k, "end": 3.0 * k + 2} for k in range(6)], [])      # 12 s said in 17 s
+        self.assertIsNotNone(run.window(rng, [(0.0, 60.0)], 60.0, [], free=whole, least=16.0, runs=1))
+        # Nor a stretch where nothing left is a sentence to open on.
+        replies = run.left([{**line, "opens": line["start"] < 300} for line in lines], [(0.0, 200.0)])
+        drawn = [run.window(rng, [(0.0, 600.0)], 60.0, taken, free=replies, least=16.0) for _ in range(200)]
+        self.assertTrue(all(a < 300 for a, _ in drawn))
+
+    def test_a_cut_is_sampled_away_from_what_the_round_has_cut(self):
+        from constructive_media.shorts import run
+
+        with tempfile.TemporaryDirectory() as folder:
+            long_talk(folder)
+            path = plan_in(folder)
+            path.write_text(path.read_text(encoding="utf-8").replace('[[source]]\nname = "written"\nconvs = "written"'
+                                                                     '\nskip = ["draft"]\n', ""), encoding="utf-8")
+            runner = run.Runner(run.load(path))
+            runner.state.add(cut("c00000", [(0.0, 300.0)]))
+            runner.state.add(cut("c00001", [(330.0, 600.0)], status="picked"))
+            jobs = [runner.sample(n, 0) for n in range(40)]
+            for job in jobs:                       # each stretch read holds enough of the 30 s left, 300 to 330 s
+                inside = sum(9.0 for k in (30, 31, 32) if job["start"] <= 10.0 * k and 10.0 * k + 9 <= job["end"])
+                self.assertGreaterEqual(inside, 0.8 * job["vary"]["shortest"], job)
+            # A draw for a cut longer than what is left is given the shortest the plan allows; the rest are as drawn.
+            self.assertIn(10.0, {job["vary"]["shortest"] for job in jobs})
+            self.assertTrue(any(10.0 < job["vary"]["shortest"] <= 33.75 for job in jobs))
+            # Another round is another matter: what an earlier round cut may be cut again, in other variations.
+            self.assertTrue(any(job["end"] < 300.0 or job["start"] > 330.0
+                                for job in (runner.sample(n, 1) for n in range(40))))
+            # Before a source is picked over, the longest stretch the plan reads is tried: six times its longest
+            # cut here, and twice that when the run has widened.
+            entry = next(s for s in runner.plan.sources if s.name == "talk")
+            self.assertEqual(runner.widest(entry), 180.0)
+            runner.widened = True
+            self.assertEqual(runner.widest(entry), 360.0)
+            runner.widened = False
+            # Nothing left that the shortest cut fits in: the source is picked over, said once, and nothing is drawn.
+            runner.state.add(cut("c00002", [(300.0, 325.0)]))
+            self.assertIsNone(runner.sample(41, 0))
+            self.assertEqual(runner.saturated, {"talk"})
+            log = (runner.plan.folder / "run.log").read_text(encoding="utf-8")
+            self.assertEqual(log.count("talk: picked over for round 0: no stretch of it has 8 s left to cut, with a "
+                                       "sentence to open on"), 1)
+
+    def test_widened_the_stretch_read_is_longer_and_the_sources_used_least_come_up_most(self):
+        from constructive_media.shorts import run
+
+        with tempfile.TemporaryDirectory() as folder:
+            long_talk(folder, lines=120)
+            path = plan_in(folder, more="\n[dry]\nwiden = 3\n")
+            path.write_text(path.read_text(encoding="utf-8").replace('convs = "written"\nskip = ["draft"]',
+                                                                     'file = "talk.mp4"\nscript = "talk.conv"'),
+                            encoding="utf-8")
+            runner = run.Runner(run.load(path))
+            usual = [runner.sample(n, 0) for n in range(30)]
+            runner.widened = True
+            wide = [runner.sample(n, 0) for n in range(30)]
+            for a, b in zip(usual, wide):
+                self.assertAlmostEqual(b["end"] - b["start"], 3 * (a["end"] - a["start"]), delta=0.1)
+            # "talk" weighs twice "written"; with nearly all of it cut, widened, "written" comes up far more.
+            runner.state.add(cut("c00000", [(0.0, 1100.0)]))
+            self.assertAlmostEqual(runner.share_left(runner.plan.sources[0], 0), 10 / 120, places=2)
+            self.assertEqual(runner.share_left(runner.plan.sources[1], 0), 1.0)
+            wide = [runner.sample(n, 0)["source"] for n in range(60)]
+            self.assertGreater(wide.count("written"), 45)
+            runner.widened = False
+            self.assertLess([runner.sample(n, 0)["source"] for n in range(60)].count("written"), 35)
+
+    def test_nobody_is_asked_about_a_stretch_with_less_left_than_a_cut(self):
+        from constructive_media.shorts import editor, run
+
+        class Never:
+            model = "made-up-editor"
+
+            def write(self, prompt, **_):
+                raise AssertionError("the editor was asked")
+
+        with tempfile.TemporaryDirectory() as folder:
+            long_talk(folder)
+            runner = run.Runner(run.load(plan_in(folder)))
+            runner.by = Never()
+            runner.state.add(cut("c00000", [(0.0, 300.0)]))
+            runner.state.add(cut("c00001", [(310.0, 600.0)]))
+            job = {"id": "c00002", "kind": "file", "source": "talk", "epoch": 0, "status": "new", "start": 240.0,
+                   "end": 420.0, "vary": {"shortest": 20.0, "longest": 30.0, "model": True, "opening": True}}
+            told = runner.pick(job)
+            self.assertEqual((told["status"], told["reason"]), ("skipped", editor.TOO_LITTLE))
+            self.assertIn("not asked: 9.0 s to cut from in 1 sentence, under the 16.0 s", told["why"])
+            self.assertFalse((Path(folder) / "gpu.lock").exists())
+            self.assertNotIn("lock taken", (runner.plan.folder / "run.log").read_text(encoding="utf-8")
+                             if (runner.plan.folder / "run.log").exists() else "")
+            # With nothing left at all it is a repeat, as before.
+            told = runner.pick({**job, "start": 100.0, "end": 280.0})
+            self.assertEqual((told["status"], told["reason"]), ("duplicate", run.CUT_ALREADY))
+
+    def test_what_a_model_may_not_open_on_is_still_cut_by_counting_and_the_model_not_asked(self):
+        from constructive_media.shorts import run
+
+        class Never:
+            model = "made-up-editor"
+
+            def write(self, prompt, **_):
+                raise AssertionError("the editor was asked")
+
+        with tempfile.TemporaryDirectory() as folder:
+            root = long_talk(folder)
+            script = root / "talk.conv"                     # every sentence points back: none a model may open on
+            script.write_text(script.read_text(encoding="utf-8").replace("]: Point number", "]: So that's where point"),
+                              encoding="utf-8")
+            path = plan_in(folder)
+            path.write_text(path.read_text(encoding="utf-8").replace("workers = 2", "workers = 2\njudge = false"),
+                            encoding="utf-8")
+            runner = run.Runner(run.load(path))
+            runner.by = Never()
+            job = runner.sample(0, 0)                      # it is drawn all the same: counting may open on it
+            self.assertIsNotNone(job)
+            told = runner.pick({**job, "vary": {**job["vary"], "model": True}})
+            self.assertEqual(told["status"], "picked", told)
+            self.assertTrue(told["pick"]["picked_by"].startswith("counting"))
+            self.assertIn("made-up-editor not asked: none of its", " ".join(told["pick"]["notes"]))
+            self.assertFalse((root / "gpu.lock").exists())
+
     def test_the_same_plan_and_seed_sample_the_same_cuts(self):
         from constructive_media.shorts import run
 
@@ -190,6 +409,161 @@ class Sampling(unittest.TestCase):
         self.assertEqual(run.overlap([(0, 10)], [(5, 25)]), 0.5)
         self.assertEqual(run.overlap([(0, 10), (20, 30)], [(0, 10)]), 1.0)
         self.assertEqual(run.overlap([(0, 10)], [(10, 20)]), 0.0)
+
+
+class Dry(unittest.TestCase):
+    def runner(self, folder, dry="recent = 5\nrounds = 1\n"):
+        from constructive_media.shorts import run
+
+        long_talk(folder)
+        return run.Runner(run.load(plan_in(folder, more=f"\n[dry]\n{dry}")))
+
+    def log(self, runner):
+        return (runner.plan.folder / "run.log").read_text(encoding="utf-8")
+
+    def test_dry_it_widens_then_starts_a_new_round_then_stops_picking(self):
+        with tempfile.TemporaryDirectory() as folder:
+            runner = self.runner(folder)
+            runner.state.add(cut("c00000", [(0.0, 20.0)]))
+            for fresh in (True, True, False, False, False):          # three of five came to nothing: not dry
+                self.assertFalse(runner.dry(fresh))
+            self.assertFalse(runner.widened)
+            self.assertFalse(runner.dry(False))                      # now four of the last five
+            self.assertTrue(runner.widened)
+            self.assertIn("running dry: 4 of the last 5 picks were repeats or had nothing to cut; widening: "
+                          "stretches 2 times as long are read", self.log(runner))
+            # The count starts again: only when the next five are dry too does it go on to a new round.
+            self.assertEqual([runner.dry(False) for _ in range(4)], [False] * 4)
+            self.assertEqual((runner.state.run["epoch"], runner.widened), (0, True))
+            self.assertFalse(runner.dry(False))
+            self.assertEqual((runner.state.run["epoch"], runner.widened, runner.rounds), (1, False, 1))
+            self.assertIn("round 1 begins, with a new seed: 5 of the last 5 picks were repeats or had nothing to "
+                          "cut, after widening", self.log(runner))
+            # The new round picks something, runs dry, widens, and is dry still: the plan's one new round is used.
+            runner.state.add({**cut("c0100000", [(40.0, 60.0)]), "epoch": 1})
+            self.assertEqual([runner.dry(False) for _ in range(9)], [False] * 9)
+            self.assertTrue(runner.widened)
+            self.assertTrue(runner.dry(False))
+            self.assertEqual(runner.ran_dry, "it ran dry: 5 of the last 5 picks were repeats or had nothing to cut, "
+                                             "after widening, and the 1 new round the plan allows is used")
+            self.assertEqual(runner.state.run["epoch"], 1)
+            self.assertIn("picking stops, and the run when the 0 cuts that wait are made", self.log(runner))
+            self.assertEqual(json.loads(runner.state.file.read_text(encoding="utf-8"))["run"]["dry"], runner.ran_dry)
+
+    def test_it_stops_only_when_the_cuts_that_wait_are_made_and_scripts_looked_for_once_more(self):
+        with tempfile.TemporaryDirectory() as folder:
+            runner = self.runner(folder, "recent = 2\nrounds = 0\n")
+            runner.state.add(cut("c00000", [(0.0, 20.0)], status="picked"))
+            self.assertEqual([runner.dry(False) for _ in range(4)], [False, False, False, True])
+            self.assertIn("and the plan allows no new round", runner.ran_dry)
+            self.assertEqual(runner.over(), "")                        # scripts written elsewhere not looked for yet
+            runner.scan()
+            self.assertEqual(runner.over(), "")                        # a cut waits to be made
+            runner.state.update("c00000", status="rendering")
+            self.assertEqual(runner.over(), "")
+            runner.state.update("c00000", status="done")
+            self.assertEqual(runner.over(), runner.ran_dry)
+
+    def test_a_round_that_picks_nothing_new_or_the_last_round_allowed_ends_the_picking(self):
+        from constructive_media.shorts import run
+
+        with tempfile.TemporaryDirectory() as folder:
+            runner = self.runner(folder)
+            self.assertTrue(runner.new_round("every source is picked over or left out"))
+            self.assertEqual(runner.ran_dry, "it ran dry: round 0 picked nothing new")
+        with tempfile.TemporaryDirectory() as folder:
+            runner = self.runner(folder)
+            runner.state.add(cut("c00000", [(0.0, 20.0)]))
+            self.assertFalse(runner.new_round("every source is picked over or left out"))
+            runner.state.add({**cut("c0100000", [(0.0, 20.0)]), "epoch": 1})
+            self.assertTrue(runner.new_round("every source is picked over or left out"))
+            self.assertEqual(runner.ran_dry, "it ran dry: every source is picked over or left out, and the 1 new "
+                                             "round the plan allows is used")
+        # `stop = false`: it rests and picks on, as a run that waits for more to cut from wants.
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(run, "RESTED", 0.0):
+            runner = self.runner(folder, "recent = 2\nrounds = 0\nstop = false\n")
+            self.assertFalse(runner.new_round("every source is picked over or left out"))
+            self.assertEqual((runner.ran_dry, runner.state.run["epoch"]), ("", 1))
+            self.assertIn("ran dry: round 0 picked nothing new; waiting 0 s before picking on", self.log(runner))
+        # A round that made only reels made something: a reel has no pick of sentences to count.
+        with tempfile.TemporaryDirectory() as folder:
+            runner = self.runner(folder)
+            runner.state.add({"id": "c00000", "kind": "reel", "source": "party", "epoch": 0, "status": "done",
+                              "music": "bed.mp3", "vary": {"aspect": "9:16", "longest": 30.0}})
+            self.assertFalse(runner.new_round("every source is picked over or left out"))
+            self.assertEqual((runner.ran_dry, runner.state.run["epoch"], runner.rounds), ("", 1, 1))
+        # A plan of scripts written elsewhere only has nothing to run dry of: it waits for more of them.
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(run, "RESTED", 0.0):
+            path = Path(folder) / "plan.toml"
+            path.write_text('[[source]]\nname = "written"\nconvs = "written"\n', encoding="utf-8")
+            runner = run.Runner(run.load(path))
+            self.assertIsNone(runner.sample(0, 0))
+            self.assertFalse(runner.new_round("every source is picked over or left out"))
+            self.assertEqual(runner.ran_dry, "")
+
+    def test_picks_that_keep_coming_to_nothing_end_the_picking_and_not_the_hours(self):
+        from constructive_media.shorts import editor, run
+
+        with tempfile.TemporaryDirectory() as folder:
+            runner = self.runner(folder, "recent = 14\n")
+            drawn = []
+
+            def sample(n, epoch):
+                drawn.append(n)
+                return {"id": f"c{n:05d}", "n": n, "epoch": epoch, "kind": "file", "source": "talk",
+                        "status": "new", "start": 0.0, "end": 120.0, "vary": {"shortest": 20.0, "longest": 30.0}}
+
+            def pick(job):
+                return {**job, "status": "skipped", "why": "made-up-editor answered nothing usable for 0:00.0-2:00.0: "
+                        "it chose no short", "reason": editor.CHOSE_NONE}
+
+            with mock.patch.object(runner, "sample", sample), mock.patch.object(runner, "pick", pick):
+                runner.picker()                                         # comes back by itself: it is not stopped
+            self.assertFalse(runner.stop.is_set())
+            self.assertEqual(len(drawn), 28)                # fourteen to widen, as many again and no round to try
+            self.assertEqual(runner.ran_dry, "it ran dry: round 0 picked nothing new")
+            log = self.log(runner)
+            self.assertIn("talk: picked over for round 0", log)         # skips count against a source, as repeats do
+            self.assertEqual(run.not_made(list(runner.state.jobs.values())), {editor.CHOSE_NONE: 28})
+
+    def test_why_picks_were_not_made_is_counted_for_the_summary(self):
+        from constructive_media.shorts import editor, run
+
+        jobs = [{"status": "done"}, {"status": "skipped", "reason": editor.TOO_LITTLE},
+                {"status": "skipped", "reason": editor.TOO_LITTLE}, {"status": "duplicate", "reason": run.CUT_ALREADY},
+                # Kept by a run before reasons were: read from what each says.
+                {"status": "duplicate", "why": "everything in its stretch is used already"},
+                {"status": "duplicate", "why": "83% the same as c00012"},
+                {"status": "duplicate", "why": "the same reel as c00003"},
+                {"status": "skipped", "why": "made-up-editor answered nothing usable for 1:00.0-3:00.0; nothing "
+                                             "made-up-editor chose could be used; picked by counting"},
+                {"status": "skipped", "why": "made-up-editor's \"A title\" not used: it runs 4 s, under 20 s"},
+                {"status": "skipped", "why": "nothing to pick"}, {"status": "skipped", "why": "source left out"},
+                {"status": "skipped", "why": "in the cloud: a.mp4"}, {"status": "skipped", "why": "odd"}]
+        self.assertEqual(run.not_made(jobs), {
+            editor.TOO_LITTLE: 2, run.CUT_ALREADY: 2, "another reason": 1, run.COUNTED_NONE: 1, run.NOT_HERE: 1,
+            run.LEFT_OUT: 1, run.SAME: 1, run.UNUSABLE: 1, editor.REFUSED: 1, run.SAME_REEL: 1})
+        self.assertTrue(run.not_made_told(jobs).startswith(
+            "12 not made: 2 its stretch is cut already, 2 too little left to ask about, 1 another reason"))
+        self.assertEqual(run.not_made_told([{"status": "done"}]), "")
+
+    def test_the_page_says_it_ran_dry_and_why_picks_were_not_made(self):
+        from constructive_media.shorts import editor, run
+
+        with tempfile.TemporaryDirectory() as folder:
+            runner = self.runner(folder)
+            runner.state.add({**cut("c00000", [(0.0, 20.0)], status="skipped"), "reason": editor.TOO_LITTLE})
+            runner.state.add({**cut("c00001", [(0.0, 20.0)], status="duplicate"), "reason": run.CUT_ALREADY})
+            run.write_page(runner.plan, runner.state, 60.0, "it ran dry: round 0 picked nothing new")
+            for name in ("index.md", "index.html"):
+                page = (runner.plan.folder / name).read_text(encoding="utf-8")
+                self.assertIn("stopped: it ran dry: round 0 picked nothing new", page)
+                self.assertIn("2 not made: 1 its stretch is cut already, 1 too little left to ask about", page)
+            # While the cuts that waited are still being made, the page says picking has stopped and why.
+            runner.dried("round 0 picked nothing new")
+            run.write_page(runner.plan, runner.state, 60.0)
+            self.assertIn("running, picking stopped (it ran dry: round 0 picked nothing new), the cuts that wait "
+                          "being made;", (runner.plan.folder / "index.md").read_text(encoding="utf-8"))
 
 
 class Locked(unittest.TestCase):
@@ -553,8 +927,10 @@ class Runs(unittest.TestCase):
         self.url = f"http://127.0.0.1:{self.server.server_port}/v1"
 
     def setUp_faces(self):
-        """No face finder: none is fetched or run here (a short at the recording's own shape needs none)."""
-        patch = mock.patch.dict(os.environ, {"CONSTRUCTIVE_MEDIA_ADAPTER_FACES": "none-here"})
+        """No face finder: none is fetched or run here (a short at the recording's own shape needs none). No
+        transcriber either: a finished cut's checks say what they could not check, and hear nothing."""
+        patch = mock.patch.dict(os.environ, {"CONSTRUCTIVE_MEDIA_ADAPTER_FACES": "none-here",
+                                             "CONSTRUCTIVE_MEDIA_ADAPTER_TRANSCRIPTION": "none-here"})
         patch.start()
         self.addCleanup(patch.stop)
 
@@ -601,6 +977,9 @@ class Runs(unittest.TestCase):
                 made = job["made"]
                 self.assertTrue(Path(made["small"]).is_file() and Path(made["sheet"]).is_file())
                 self.assertFalse(Path(made["small"].replace(".small.mp4", ".mp4")).exists())   # the small copy only
+                # Each cut was looked over when it was made: what was found, and what no model was set for.
+                self.assertIsInstance(made["findings"], list)
+                self.assertTrue(any(line.startswith("faces: no face finder") for line in made["not_checked"]), made)
                 if job["kind"] == "file":
                     self.assertTrue(job["pick"]["numbers"])
                     self.assertIn("# cut", Path(made["conv"]).read_text(encoding="utf-8"))
@@ -617,6 +996,9 @@ class Runs(unittest.TestCase):
             self.assertIn("rated 7", page)
             self.assertIn("broken.conv", page)
             self.assertTrue((out / "index.md").is_file())
+            self.assertIn("<h2>Numbers</h2>", page)                      # the run's numbers, on its page and in its log
+            self.assertRegex(log, r"numbers: \d+ cuts made \(")
+            self.assertIn("numbers: checks: ", log)
 
             # Run again: it goes on from where it was, and a STOP file stops it before it starts anything new.
             (out / "STOP").touch()
@@ -626,6 +1008,33 @@ class Runs(unittest.TestCase):
             after = json.loads((out / "jobs.json").read_text(encoding="utf-8"))
             self.assertEqual(after["run"]["runs"], 2)
             self.assertEqual(len([j for j in after["jobs"] if j["status"] == "done"]), told["made"])
+
+    def test_a_run_with_no_more_to_cut_stops_by_itself_and_says_it_ran_dry(self):
+        from constructive_media.shorts import run
+
+        with tempfile.TemporaryDirectory() as folder:
+            root = self.footage(folder)
+            path = self.plan(folder, self.url, outputs=50)             # far more than a minute of talk holds
+            path.write_text(path.read_text(encoding="utf-8") + "\n[dry]\nrounds = 0\n", encoding="utf-8")
+            began = time.monotonic()
+            told = run.run(path)
+            self.assertLess(time.monotonic() - began, 300)             # not its hour
+            out = root / "out"
+            log = (out / "run.log").read_text(encoding="utf-8")
+            self.assertEqual(told["why"], "it ran dry: every source is picked over or left out, and the plan allows "
+                                          "no new round", log)
+            jobs = json.loads((out / "jobs.json").read_text(encoding="utf-8"))["jobs"]
+            sampled = [j for j in jobs if j["kind"] == "file"]
+            made = [j for j in sampled if j["status"] == "done"]
+            self.assertTrue(1 <= len(made) < 10, log)
+            self.assertFalse([j for j in jobs if j["status"] in ("picked", "rendering")])    # what waited was made
+            self.assertTrue(any(j["kind"] == "conv" and j["status"] == "done" for j in jobs))
+            # No stretch was read twice for the same cut: nothing sampled was a repeat found afterwards.
+            self.assertFalse([j for j in sampled if j["status"] == "duplicate"], log)
+            self.assertIn("talk: picked over for round 0: no stretch of it has 8 s left to cut", log)
+            self.assertIn("ran dry: every source is picked over or left out", log)
+            self.assertIn("stopped: it ran dry", (out / "index.md").read_text(encoding="utf-8"))
+            self.assertEqual(told["not_made"], run.not_made(jobs))
 
     def test_a_cut_being_made_when_a_run_stopped_is_made_again(self):
         from constructive_media.shorts import run

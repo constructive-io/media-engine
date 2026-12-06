@@ -129,10 +129,24 @@ asking gpt-oss:20b to edit 35 sentences, 3:08.1-5:34.2
    sentence that starts by pointing back, "So that's where…") are marked so. A long recording is
    shown in pieces of about 4000 tokens, each overlapping the last by `--longest`, where counting rates
    the recording best, and their shorts are taken strongest first. A piece a model thinks through all
-   its tokens over, answering nothing, is asked again in halves, once. A run asks six times at most.
+   its tokens over, answering nothing, is asked again in halves, once; so is one whose answer cannot be
+   read (not JSON, or cut off before its end). A model that answers there is no short, where a run of
+   the sentences is the right length, is asked once more and shown that run ("sentences [4] to [9] run 31
+   seconds in all"), to use or better: a model that thinks little gives up on adding the lengths. A run
+   asks six times at most. A piece a model could cut no
+   short from is not shown to it at all, and is left to counting: one whose three longest runs of
+   sentences (each from its first word to its last, pauses and all; a run ends at what is not shown: what
+   was cut already, what is off the record, or a sentence too long for any short) add up to less than four fifths of
+   `--shortest`, one with no sentence to open on, or
+   one where each sentence to open on is far longer than `--longest`.
 2. **What it answers.** Shorts, best first, each one to three spans of sentences by their first and
    last number, in the order they are to be seen: a strong line said later may open, then cut back to
-   how the thought began. With a title, what it opens on, why, and how strong it is.
+   how the thought began. With a title, what it opens on, why, and how strong it is. The answer is read
+   forgivingly: the shorts under another name (`clips`), one short on its own, a list on its own, a span
+   written alone (`"spans": [3, 7]`, `"3-7"`), a short's sentences one by one (`"sentences": [3, 4, 5]`),
+   and, from an answer cut off, each short written whole. An
+   answer with no short in it is told of with why (an empty answer, it chose none, JSON that cannot be
+   read), never with what it said.
 3. **What is checked.** Only sentences it was shown in that ask are used, so it cannot make up a moment or move an
    edge: each span starts and ends on whole sentences, cut on the words heard. A span with something it
    was not shown inside it is cut there. Two spans side by side are one; a span that would play a moment
@@ -846,6 +860,13 @@ loop. The plan is a TOML file you write and edit:
 seed = 7
 folder = "out"                       # where everything goes (default: beside the plan)
 
+[dry]                                # when the run is running dry, and what it does then (these are the defaults)
+recent = 40                          # the last picks looked at
+share = 0.8                          # dry when this share of them were repeats or had nothing to cut
+widen = 2.0                          # then the editor reads stretches this many times as long
+rounds = 1                           # new rounds a run starts at most (0: none)
+stop = true                          # stop when that is used up; false: rest two minutes and pick on
+
 [budget]
 hours = 12
 outputs = 0                          # 0: no limit on the count
@@ -898,18 +919,47 @@ vary = { seconds = [20, 35] }
 What it does:
 
 - **Picks, one cut at a time.** Each cut draws its source (by `weight`), its variations and a stretch of
-  the source for the editor to read (six times its longest length, two to eight minutes; stretches already
-  used are drawn less often), all from the plan's `seed` and the cut's number, and keeps them in `jobs.json`:
+  the source for the editor to read (six times its longest length, two to eight minutes), all from the
+  plan's `seed` and the cut's number, and keeps them in `jobs.json`:
   the same plan draws the same, and any cut can be made again from what was kept. The editor (`The editor`
   above) chooses the cut's sentences, the opening pass reorders them, and then the editor rates the cut from 1
   to 10 for a hook, one idea, standing alone and a finished ending. With `lock` set, these questions are asked
   holding that folder (made with `mkdir`, the way a shell loop `until mkdir LOCK; do sleep 20; done` takes
   it), and it is let go of after each cut, never held for the run. With no model set, cuts are counted and
   nothing is locked.
-- **Never the same cut twice.** A pick whose stretches share more than `overlap` (0.6) of the shorter one's
-  time with an earlier pick of the same source is kept as a duplicate and not made. When every source has
-  been picked over, a new round starts with a new seed and the run goes on until its budget is spent; a
-  round that found nothing new is followed by a rest, so it never spins.
+- **Never the same cut twice, and no asking where there is nothing left.** What a round has cut from a source
+  is not shown to the editor again, and the stretch to read is drawn where enough of the source is left for
+  the cut: a stretch whose three longest runs of what is left add up to less than four fifths of the cut's
+  shortest length (what is said off the record not counted), or with no sentence left to open on, is never
+  drawn, and what was read before of which nothing came, for a cut no longer, counts a tenth. A draw for a
+  longer cut than any stretch has left is given the plan's shortest length; a source with no stretch left even
+  for that, in the longest stretch the plan reads, is picked over for the round, as is one whose last twelve picks all came to nothing. The model is
+  not asked, and the lock not waited for, about a stretch it could make no cut of: that pick is counted
+  instead, which costs nothing and may open on more than a model may. A pick whose stretches still share more
+  than `overlap` (0.6) of the shorter one's time with an earlier pick of the same source is kept as a
+  duplicate and not made. A reel is cut to music it has not been cut to yet, at that shape and length, while
+  there is some. A cut picked by counting needs one run of sentences of the right length, which what is left
+  in pieces may not hold: such a draw is skipped (`counting found nothing to cut`), at no cost to the model.
+- **It notices when it runs dry.** When `share` of the last `recent` picks came to nothing (repeats, or
+  nothing to cut), the run widens: the editor reads stretches `widen` times as long, and the sources are
+  drawn by how much of each is left as well as by weight, so the ones used least come up most. If the next
+  `recent` picks are dry too, the round ends. A round also ends when every source is picked over. A new
+  round has a new seed and may cut the same stretches again, in other variations; a run starts `rounds` of
+  them at most. When they are used, or a round picked nothing new at all, picking stops, the cuts that wait
+  are made (scripts in a `convs` folder are looked for once more), and the run stops, hours unspent:
+  `it ran dry: …` in `run.log`, at the top of the page and in what the command prints. With `stop = false`
+  it rests two minutes and picks on, as before. A plan of `convs` folders only has nothing to run dry of
+  and waits for scripts until its budget.
+- **Why picks were not made is counted.** Each pick not made keeps a `reason` in `jobs.json`, and the
+  page's first line, a line at the end of `run.log` and the command's answer (`not_made`) count them: `its
+  stretch is cut already`, `the same as another cut`, `the same reel again`, `too little left to ask about`,
+  `no sentence left to open on`, `every sentence left is too long`, `the model answered nothing`, `the model
+  chose nothing`, `the model's answer could not be read`, `the model spent its tokens thinking`, `the
+  model's picks could not be used`, `the model could not be asked`, `counting found nothing to cut`, `its
+  source is left out`, `its footage is not here`, `the pick failed`. A model's answer that cannot be used
+  falls back to counting, and the pick is skipped only when counting finds nothing either.
+- **Before zero.** A take's time starts before zero when a microphone was recording before the first
+  camera: cuts are counted and made there as anywhere.
 - **Made side by side.** `workers` cuts are made at once, the best rated first (a little less for each cut
   already made from the same source), each in a process of its own under `cuts/ID/`: its script written
   from the pick (`[frame]`, captions and a `#` note of the job, the seed, the editor's reasons and rating),
@@ -946,6 +996,12 @@ What it does:
   take with microphones, 25 for money, 8 each for a framing problem, a zoom
   carried into a new shot, or a sliver, 5 for a cut picked by counting; plus 3 for a length a phone suits
   (25 to 50 s). The page also says how many cuts an hour, how many by the end, and how much is written.
+- **Checked as it is made.** Each finished cut is looked over by machine before anyone sees it (`media shorts
+  check`, below): what is found is kept with the cut (`findings` in `jobs.json`), shown with it on the page,
+  and taken from its score. `[run] checks = "quick"` leaves out the one check that hears the cut (its
+  captions; the cut is heard holding the run's `lock`), and `checks = "off"` makes none.
+- **The numbers.** The page has them under Numbers, and `run.log` when the run stops: `media shorts report`,
+  below.
 - **Changed while it runs.** The plan is read again when its file changes: new weights, variations, sources,
   budget and lock are used from the next cut on (`workers` waits for the next run).
 - **Seeing what it would do.** `media shorts run plan.toml --dry-run --count 20` prints the first cuts it
@@ -997,6 +1053,60 @@ media shorts review out/ --report           # the numbers, and nothing served (-
 - **Who can reach it.** Only this machine by default. With `--host 0.0.0.0` anyone on the network can watch the
   cuts; an answer is kept only from the page the server gave (it carries a token), and only when the page was
   reached by an address, never by a name another page could point here.
+
+### Checked by machine: `media shorts check`
+
+Faults that need no taste are found by a machine, so a person's minutes go to taste. `media shorts run` checks
+each cut as it makes it; the command checks one cut, or the cuts of a run made before:
+
+```sh
+media shorts check short-01.conv                 # the short beside it (short-01.mp4, or its small copy)
+media shorts check short-01.conv short-01.mp4    # or the video named
+media shorts check out/                          # every cut of a run not checked yet
+media shorts check out/ --no-model               # only what needs no model
+media shorts check out/ --again --workers 4      # all of them again, four at a time
+```
+
+A finding is a check, a time in the cut and a reason, one a line. A check that needs a model none is set for is
+not made, and a line says so; the rest still are.
+
+| Check | A finding when | It costs |
+|---|---|---|
+| mid-word | the cut starts, ends or jumps at least 0.08 s inside a word (one heard as no longer than a second) of the recording the line is heard through (the words kept beside it as `RECORDING.words.json`, or a take's), **and** the cut's own sound is at speech level right there (within 12 dB of the level its louder quarter reaches, over 0.06 s). Word times alone are a tenth of a second out as often as not, and a cut that starts on a word starts loud, so both must say it. Not checked without the words. | 5 |
+| face cut off | a frame is looked at in the middle of each line (eight at most) by the face finder (the `faces` slot): a face at least a tenth of the frame's height whose box reaches the frame's edge. | 8 |
+| no face | one of those frames shows no face, in a cut that shows one in at least half of them: the frame has lost who it followed. A slide or a cutaway shown on purpose is flagged too. | 8 |
+| captions | the cut is heard (the `transcription` slot; kept, so a cut is heard once) and under six in ten of the words its captions show were heard: the captions are wrong, or the sound is too poor to hear the words in. Under four in ten, the cut is held back. Fewer than eight words shown are not compared. | 15 |
+| silent | the cut has no sound, or none is heard in it (held back); or there is none for three seconds. | 40 |
+| loudness | it is more than 3 LU from the loudness its script asks for (`[output loud:]`). | 5 |
+| dark | its frames are nearly all black for 0.15 s or more (ffmpeg's `blackdetect`): a body filling the frame, a camera covered. A slide designed dark is flagged too. | 5 |
+
+- **What it is not.** What the engine already warns of when it makes a cut (money, words off the record, a
+  camera's own sound, a carried zoom) is not looked for again; those stay the render's notes, and the score
+  counts them as before. A cut with no lines (a reel) is checked for its sound and picture only.
+- **Where the findings go.** A run keeps them with each cut in `jobs.json`. Checked afterwards, they are added
+  to `checks.jsonl` in the run's folder (`--findings FILE` for another place), a line a cut, the last line for
+  a cut being the one that counts; the run's own files are only read. `media shorts review` shows a cut's
+  findings with it, ranks by the score less what they cost, and never draws a cut held back into the top of a
+  review (it is still drawn at random, so a check that is wrong is seen to be).
+- **How good each check is** is a number, not a claim: `media shorts report` sets the findings against the
+  answers given in a review.
+
+### The numbers: `media shorts report`
+
+```sh
+media shorts report out/           # a few lines
+media shorts report out/ --json    # all of it
+```
+
+What a run made (by kind, and how many an hour); what it did not make, by reason (the reasons in `jobs.json`
+with the times, titles and names taken out, so alike reasons count together); how many cuts have each kind of
+finding, how many are held back, and which checks were not made and why; how the scores spread (lowest,
+quartiles, highest, how many at 70 and 80 or more). Once a review has answers: the keep and kill rates, of all
+and of the top 30 by score; for each kind of finding, how many of the cuts judged that had it were not kept,
+beside those without it (a check a person keeps what it flagged is wrong); and for the reasons a person gave
+that a check looks for (cut mid-word, face cut off, captions wrong, audio bad), how many of those cuts the
+check had flagged and how many it missed. The same lines are on a run's page and in its `run.log` when it
+stops. Nothing is written.
 
 ## Better, and slower
 

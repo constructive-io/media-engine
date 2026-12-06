@@ -320,7 +320,7 @@ def _runs(found: Sequence[dict[str, Any]], shortest: float, longest: float) -> l
     for first in range(len(found)):
         if not opens(found, first):
             continue
-        latest = 0.0
+        latest = -math.inf           # a take's time starts before zero when a recording began before its first
         for last in range(first, len(found)):
             # The end is the latest any of its sentences ends: lines spoken over each other can end out of order.
             latest = max(latest, found[last]["end"])
@@ -444,7 +444,9 @@ def _room(found: Sequence[dict[str, Any]], first: int, last: int, start: float, 
     """A stretch timed by the words heard, with a moment of room either side (LEAD, TAIL), never into a word."""
     before = [s["words"][-1][2] for s in found[max(0, first - 3):first] if s["words"][-1][2] <= start]
     after = [s["words"][0][1] for s in found[last + 1:last + 4] if s["words"][0][1] >= end]
-    return max(start - LEAD, max(before, default=0.0), 0.0), min(end + TAIL, min(after, default=end + TAIL))
+    # A recording starts at zero; a take's time may start before it, and room is never taken from before a file's.
+    floor = 0.0 if start >= 0 else -math.inf
+    return max(start - LEAD, max(before, default=floor), floor), min(end + TAIL, min(after, default=end + TAIL))
 
 
 def _clock(seconds: float) -> str:

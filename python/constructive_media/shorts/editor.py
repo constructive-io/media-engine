@@ -73,6 +73,16 @@ OPEN_BY, OPEN_AT_LEAST = 1.5, 1.5
 SCREEN_MOST = 40
 #: The most letters of what is on screen an editor is shown beside a sentence.
 SCREEN_LETTERS = 120
+#: Why an ask came to nothing, in a few words, as `how["reasons"]` holds them and a run counts them (`run.not_made`).
+TOO_LITTLE = "too little left to ask about"
+NO_OPENING = "no sentence left to open on"
+TOO_LONG = "every sentence left is too long"
+SPENT = "the model spent its tokens thinking"
+BLANK = "the model answered nothing"
+CHOSE_NONE = "the model chose nothing"
+UNREAD = "the model's answer could not be read"
+REFUSED = "the model's picks could not be used"
+UNREACHED = "the model could not be asked"
 
 PROMPT = """You are a video editor cutting short vertical videos (TikTok, Reels, Shorts) from a recorded \
 conversation. Below are the sentences you may use, numbered, each with when it was said, how long it runs and \
@@ -97,6 +107,13 @@ words", "why": "why it works, fifteen words at most", "strength": 1 to 10}}]}}
 
 SENTENCES:
 {listing}"""
+
+
+#: Added to PROMPT when the model answered that there was no short where one fits: it is shown one that does.
+ONE = """
+
+There is at least one short here: sentences [{first}] to [{last}] run {seconds:g} seconds in all. Do not answer \
+with none: give the best short you can, that one or a better one."""
 
 
 OPENING = """You are a video editor. A short vertical video is cut from the numbered sentences below, played in \
@@ -160,11 +177,46 @@ def listed(shown: Sequence[dict[str, Any]], name: Callable[[str], str] = lambda 
 
 
 def asked(shown: Sequence[dict[str, Any]], count: int, shortest: float, longest: float,
-          name: Callable[[str], str] = lambda who: who) -> str:
-    """What the model is asked: the numbered sentences, and the shorts wanted of them."""
+          name: Callable[[str], str] = lambda who: who, one: tuple[int, int, float] | None = None) -> str:
+    """What the model is asked: the numbered sentences, and the shorts wanted of them. With `one`, a run of them
+    that is the right length (`fits`), it is told of it: for a model that answered there was none."""
     wanted = f"{count + EXTRA} or fewer" if count + EXTRA > 1 else "one"
-    return PROMPT.format(asked=wanted, shortest=shortest, longest=longest, aim=round((shortest + longest) / 2),
-                         listing=listed(shown, name))
+    prompt = PROMPT.format(asked=wanted, shortest=shortest, longest=longest, aim=round((shortest + longest) / 2),
+                           listing=listed(shown, name))
+    return prompt + (ONE.format(first=one[0], last=one[1], seconds=one[2]) if one else "")
+
+
+def _joined(before: dict[str, Any], end: float, after: dict[str, Any],
+            holes: Sequence[tuple[float, float]]) -> bool:
+    """Whether a sentence runs on from the one before it (whose run ends at `end`) in one span: nothing lies
+    between them that is not shown, by their places (`at`) where they have them, and by `holes`, the stretches
+    taken out of what is shown. A pause is no break: a span plays through it."""
+    if "at" in before and "at" in after and after["at"] != before["at"] + 1:
+        return False
+    return not any(a < after["start"] and b > end for a, b in holes)
+
+
+def fits(shown: Sequence[dict[str, Any]], shortest: float, longest: float,
+         holes: Sequence[tuple[float, float]] = ()) -> tuple[int, int, float] | None:
+    """A run of these numbered sentences that is a short's length, as its first and last number and its seconds:
+    the first that opens on a sentence that may open one and runs on, with nothing between that is not shown
+    (`holes`, and places left out), to about halfway between `shortest` and `longest`. Its end is the latest any
+    of its sentences ends: lines spoken over each other end out of order. None when no run fits. An example for
+    the model, not a pick."""
+    for at, first in enumerate(shown):
+        if not first["opens"]:
+            continue
+        last, ends = at, [first["end"]]
+        while last + 1 < len(shown) and ends[-1] - first["start"] < (shortest + longest) / 2 \
+                and _joined(shown[last], ends[-1], shown[last + 1], holes):
+            last += 1
+            ends.append(max(ends[-1], shown[last]["end"]))
+        if last > at and ends[-1] - first["start"] > longest:
+            last -= 1                                   # the sentence that took it past the longest is left off
+            ends.pop()
+        if shortest <= ends[-1] - first["start"] <= longest:
+            return first["n"], shown[last]["n"], round(ends[-1] - first["start"])
+    return None
 
 
 def parts(shown: Sequence[dict[str, Any]], budget: int = BUDGET, overlap: float = 60.0) -> list[list[dict[str, Any]]]:
@@ -187,6 +239,47 @@ def parts(shown: Sequence[dict[str, Any]], budget: int = BUDGET, overlap: float 
     return out
 
 
+def cuttable(shown: Sequence[dict[str, Any]], most: int = SPANS, holes: Sequence[tuple[float, float]] = ()) -> float:
+    """The most seconds a short of these sentences could run: its `most` longest runs of them (a short is SPANS
+    spans at most; one picked by counting is one), each from its first word to its last, the pauses inside it
+    counted as a short counts them (`made`). A run ends where something not shown lies before the next sentence:
+    one of `holes`, the stretches taken out (what was cut already), or a sentence left out, by their places."""
+    runs: list[float] = []
+    start = end = before = None
+    for s in sorted(shown, key=lambda s: s["start"]):
+        if before is not None and _joined(before, end, s, holes):
+            end, before = max(end, s["end"]), s
+            continue
+        if before is not None:
+            runs.append(end - start)
+        start, end, before = s["start"], s["end"], s
+    if before is not None:
+        runs.append(end - start)
+    return sum(sorted(runs, reverse=True)[:most])
+
+
+def unaskable(shown: Sequence[dict[str, Any]], shortest: float, longest: float,
+              holes: Sequence[tuple[float, float]] = ()) -> tuple[str, str]:
+    """Why a model would find no short in these numbered sentences, so it is not asked about them, as a reason
+    (TOO_LITTLE, NO_OPENING, TOO_LONG) and a line saying it; two empty strings when it may. A short it chooses is
+    not used when it runs under SHORT_BY of `shortest`, opens on a sentence that may not open one, or runs past
+    `longest` by a quarter (`made`): sentences whose longest runs add up to less (`cuttable`), that hold no opening,
+    or open only on one longer than that, make none. `holes` are the stretches taken out of what is shown, which
+    no span plays across. Counting opens on more than a model may (`shorts.opens`), so it may still find one."""
+    least = shortest * SHORT_BY
+    # A sentence that alone runs past what a short may is in none: what lies either side of it is not one run.
+    seconds = cuttable([s for s in shown if s["end"] - s["start"] <= longest * 1.25], holes=holes)
+    openers = [s for s in shown if s["opens"]]
+    if cuttable(shown, holes=holes) >= least and openers and all(s["end"] - s["start"] > longest * 1.25 for s in openers):
+        return TOO_LONG, f"each sentence to open on runs over {longest * 1.25:.0f} s"
+    if seconds < least:
+        return TOO_LITTLE, (f"{seconds:.1f} s to cut from in {len(shown)} sentence{'s' if len(shown) != 1 else ''}, "
+                            f"under the {least:.1f} s the shortest short runs")
+    if not openers:
+        return NO_OPENING, f"none of its {len(shown)} sentences is one to open on"
+    return "", ""
+
+
 # ---------------------------------------------------------------------------------- what an editor answers
 
 
@@ -204,7 +297,8 @@ def _number(value: Any) -> int | None:
 def _span(value: Any) -> tuple[int, int] | None:
     """A span as an editor writes it: `[3, 7]`, `{"from": 3, "to": 7}`, `"3-7"` or a single number."""
     if isinstance(value, dict):
-        value = [value.get("from", value.get("first")), value.get("to", value.get("last", value.get("from")))]
+        first = next((value[k] for k in ("from", "first") if k in value), None)
+        value = [first, next((value[k] for k in ("to", "last") if k in value), first)]
     if isinstance(value, str) and re.fullmatch(r"\s*\d+\s*[-–]\s*\d+\s*", value):
         value = re.split(r"[-–]", value)
     if isinstance(value, (list, tuple)) and len(value) in (1, 2):
@@ -221,15 +315,9 @@ def proposals(reply: str | None) -> list[dict[str, Any]]:
     (first, last) numbers. What cannot be read is left out, not guessed at."""
     from .. import text
 
-    found = _answer(reply)
-    listed_ = found.get("shorts")
-    if not isinstance(listed_, list):
-        return []
     out = []
-    for proposed in listed_:
-        if not isinstance(proposed, dict) or not isinstance(proposed.get("spans"), list):
-            continue
-        spans = [s for s in map(_span, proposed["spans"][:SPANS]) if s is not None]
+    for proposed in _shorts(reply):
+        spans = [s for s in map(_span, _spans_written(proposed)[:SPANS]) if s is not None]
         if not spans:
             continue
         strength = text.share((_number(proposed.get("strength")) or 0) / 10)
@@ -237,6 +325,88 @@ def proposals(reply: str | None) -> list[dict[str, Any]]:
                     "hook": _line(proposed.get("hook"), WHY), "why": _line(proposed.get("why"), WHY),
                     "strength": round(10 * (strength or 0.0), 1)})
     return out
+
+
+#: What a model calls its list of shorts when it does not call it `shorts`, and a short's spans when not `spans`.
+_LISTS = ("shorts", "short", "clips", "videos", "results", "picks")
+_SPANS = ("spans", "span", "ranges", "segments", "sentences")
+
+
+def _spans_written(proposed: dict[str, Any]) -> list[Any]:
+    """A proposed short's spans as a list of them, however it wrote them: a list of spans; one span alone, as a
+    pair of numbers (`[3, 7]`), as `"3-7"` or as `{"from": 3, "to": 7}`; `first` and `last` on the short; or its
+    sentences one by one (`[3, 4, 5, 9, 10]` is 3 to 5, then 9 to 10)."""
+    named = next((k for k in _SPANS if k in proposed), None)
+    said = proposed[named] if named else None
+    if said is None and ("first" in proposed or "from" in proposed):
+        said = proposed
+    if isinstance(said, (dict, str, int)) and not isinstance(said, bool):
+        return [said]
+    if not isinstance(said, list):
+        return []
+    if said and all(isinstance(n, int) and not isinstance(n, bool) for n in said):
+        # Two bare numbers are one span's first and last, not two spans of a sentence each; under `sentences`
+        # they are two sentences.
+        if len(said) == 2 and said[0] < said[1] and named != "sentences":
+            return [said]
+        # More of them are the sentences themselves: each run of numbers that follow one another is a span.
+        runs: list[list[int]] = []
+        for n in said:
+            if runs and n == runs[-1][1] + 1:
+                runs[-1][1] = n
+            else:
+                runs.append([n, n])
+        return runs
+    return said
+
+
+def _shorts(reply: str | None) -> list[dict[str, Any]]:
+    """The shorts a reply proposes, as it wrote each, wherever it put them: under `shorts` (`_answer`) or another
+    such name, as a list on its own, as one short on its own, or, in an answer cut off before its end, each short
+    that was written whole."""
+    found = _answer(reply)
+    listed_ = next((found[k] for k in _LISTS if isinstance(found.get(k), (list, dict))), None)
+    if isinstance(listed_, dict):
+        listed_ = [listed_]
+    if listed_ is None:
+        # No object that holds them: every object in the reply that reads as a short, one inside another not
+        # counted twice (one short or a list written bare, or an answer that ends before its closing brackets).
+        reply = reply or ""
+        decoder = json.JSONDecoder()
+        listed_, at = [], reply.find("{")
+        while at >= 0:
+            try:
+                one, used = decoder.raw_decode(reply[at:])
+            except ValueError:
+                one, used = None, 1
+            if isinstance(one, dict) and (any(k in one for k in _SPANS) or "first" in one or "from" in one):
+                listed_.append(one)
+                at = reply.find("{", at + used)
+            else:
+                at = reply.find("{", at + 1)
+    return [proposed for proposed in listed_ if isinstance(proposed, dict)]
+
+
+def unusable(reply: str | None) -> tuple[str, str]:
+    """Why a reply proposes no short that can be read (`proposals` found none), as a reason (BLANK, CHOSE_NONE,
+    UNREAD) and a few words saying it. Nothing of what the model wrote is repeated but the names it used."""
+    from .. import text
+
+    if not (reply or "").strip():
+        return BLANK, "an empty answer"
+    if text.read(reply) is None:
+        return UNREAD, ("no JSON object in its answer" if "{" not in (reply or "")
+                        else "its JSON could not be read, or was cut off")
+    found = _answer(reply)
+    if not found:
+        return CHOSE_NONE, "an empty JSON object"
+    listed_ = next((found[k] for k in _LISTS if k in found), None)
+    if isinstance(listed_, list) and not listed_:
+        return CHOSE_NONE, "it chose no short"
+    if listed_ is None and not any(k in found for k in _SPANS):
+        return UNREAD, ("a JSON object with no shorts in it (it holds "
+                        f"{', '.join(_short(str(k), 24) for k in list(found)[:4]) or 'nothing'})")
+    return UNREAD, "its shorts name no spans that can be read"
 
 
 def _answer(reply: str | None) -> dict[str, Any]:
@@ -638,9 +808,10 @@ def choose(lines: Sequence[dict[str, Any]], count: int, *, shortest: float, long
            left_out: list[dict[str, Any]] | None = None, by: Any = None, spans: str | None = None,
            name: Callable[[str], str] = lambda who: who, budget: int = BUDGET,
            progress: Callable[[str], None] | None = None, secret: Sequence[dict[str, Any]] | None = None,
-           opening: bool = True, screen: Callable[[list[dict[str, Any]]], str] | None = None
-           ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
-    """The `count` shorts of a script's lines, and how they were picked: `{picked_by, editor, notes}`.
+           opening: bool = True, screen: Callable[[list[dict[str, Any]]], str] | None = None,
+           holes: Sequence[tuple[float, float]] = ()) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """The `count` shorts of a script's lines, and how they were picked: `{picked_by, editor, notes}`. `holes` are
+    stretches taken out of `lines` before (cut already): what is left either side of one is not one run.
 
     `by` is the editor, a text model (`text.Writer`); with none, or when it cannot be asked or answers nothing
     that can be used, the picks are counted (`shorts.pick`) and that is said in `notes`. `spans` are shorts
@@ -663,7 +834,8 @@ def choose(lines: Sequence[dict[str, Any]], count: int, *, shortest: float, long
         if said and progress:
             progress(said)
     chosen, how = _choose(lines, count, found, shown, secret, shortest=shortest, longest=longest, heard=heard,
-                          left_out=left_out, by=by, spans=spans, name=name, budget=budget, progress=progress)
+                          left_out=left_out, by=by, spans=spans, name=name, budget=budget, progress=progress,
+                          holes=holes)
     if screen is not None and by is not None and spans is None:
         how["screen"] = sum(1 for s in shown if s.get("screen"))
     if not opening or spans is not None or not chosen:
@@ -688,8 +860,8 @@ def choose(lines: Sequence[dict[str, Any]], count: int, *, shortest: float, long
 
 def _choose(lines: Sequence[dict[str, Any]], count: int, found: list[dict[str, Any]], shown: list[dict[str, Any]],
             secret: list[dict[str, Any]], *, shortest: float, longest: float, heard: Any, left_out: Any, by: Any,
-            spans: str | None, name: Callable[[str], str], budget: int, progress: Callable[[str], None] | None
-            ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+            spans: str | None, name: Callable[[str], str], budget: int, progress: Callable[[str], None] | None,
+            holes: Sequence[tuple[float, float]] = ()) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     """`choose`, before the opening pass."""
     from . import pick
 
@@ -700,6 +872,7 @@ def _choose(lines: Sequence[dict[str, Any]], count: int, found: list[dict[str, A
     model = "by hand" if spans is not None else str(getattr(by, "model", "") or getattr(by, "name", "a model"))
     asks = 0
     seconds = 0.0
+    reasons: list[str] = []           # why each ask that came to nothing did
     if spans is not None:
         proposed = spans_said(spans)
     else:
@@ -714,42 +887,64 @@ def _choose(lines: Sequence[dict[str, Any]], count: int, found: list[dict[str, A
             pieces = [pieces[k] for k in keep]
         proposed = []
         began = time.monotonic()
-        waiting = [(piece, False) for piece in pieces]
+        waiting: list[tuple[list[dict[str, Any]], bool, tuple[int, int, float] | None]] = \
+            [(piece, False, None) for piece in pieces]
         tried = 0
         while waiting:
             if tried >= MOST_ASKS:
                 notes.append(f"{model} was asked {tried} times, as many as a run asks; {len(waiting)} "
                              f"piece{'s' if len(waiting) != 1 else ''} of the recording not read")
                 break
-            piece, halved = waiting.pop(0)
+            piece, halved, one = waiting.pop(0)
+            # Nobody is asked about sentences no short can be cut from: too few seconds of them, or none to open on.
+            kind, why_not = unaskable(piece, shortest, longest, holes)
+            if kind:
+                notes.append(f"{model} not asked about {_clock(piece[0]['start'])}-{_clock(piece[-1]['end'])}: "
+                             f"{why_not}")
+                reasons.append(kind)
+                continue
             tried += 1
             if progress:
                 progress(f"asking {model} to edit {len(piece)} sentences, {_clock(piece[0]['start'])}-"
                          f"{_clock(piece[-1]['end'])}")
             try:
-                reply = by.write(asked(piece, count, shortest, longest, name), limit=4000, as_json=True)
+                reply = by.write(asked(piece, count, shortest, longest, name, one), limit=4000, as_json=True)
             except Spent as error:
                 # It thought through all it was allowed: half as much at once, each half asked on its own, once.
                 if not halved and len(piece) >= 2 * FEWEST:
                     halves = parts(piece, len(listed(piece)) // 2 + max(len(listed([x])) + 1 for x in piece), overlap=0)
                     notes.append(f"{model} thought through all it was allowed on {len(piece)} sentences; asked "
                                  f"again in {len(halves)} pieces")
-                    waiting[:0] = [(half, True) for half in halves]
+                    waiting[:0] = [(half, True, None) for half in halves]
                     continue
                 notes.append(f"{model} answered nothing for {_clock(piece[0]['start'])}-{_clock(piece[-1]['end'])}"
                              f" ({_first(error)})")
+                reasons.append(SPENT)
                 continue
             except Exception as error:   # noqa: BLE001 - a model that cannot be asked leaves the picks to counting
                 notes.append(f"{model} could not be asked ({_first(error)}); picked by counting")
                 return counted, {"picked_by": "counting (no model)", "editor": model, "notes": notes,
-                                 "asks": asks, "seconds": round(time.monotonic() - began, 1)}
+                                 "asks": asks, "seconds": round(time.monotonic() - began, 1),
+                                 "reasons": [*reasons, UNREACHED]}
             asks += 1
             here = proposals(reply)
             for proposal in here:           # a number it was not shown in this ask is not used
                 proposal["scope"] = {sentence["n"] for sentence in piece}
             if not here:
+                kind, said = unusable(reply)
                 notes.append(f"{model} answered nothing usable for {_clock(piece[0]['start'])}-"
-                             f"{_clock(piece[-1]['end'])}")
+                             f"{_clock(piece[-1]['end'])}: {said}")
+                reasons.append(kind)
+                if kind != CHOSE_NONE and not halved and len(piece) >= 2 * FEWEST:
+                    # An answer that cannot be read is often one too long to finish: half as much at once, once.
+                    halves = parts(piece, len(listed(piece)) // 2 + max(len(listed([x])) + 1 for x in piece), overlap=0)
+                    notes.append(f"asked again in {len(halves)} pieces")
+                    waiting[:0] = [(half, True, None) for half in halves]
+                elif kind == CHOSE_NONE and one is None and (fit := fits(piece, shortest, longest, holes)):
+                    # A model that thinks little gives up on adding the lengths: asked once more, shown a run of
+                    # sentences that is the right length, which it may use or better.
+                    notes.append(f"asked again, shown that [{fit[0]}]-[{fit[1]}] run {fit[2]:g} s")
+                    waiting.insert(0, (piece, halved, fit))
             proposed += here
         seconds = time.monotonic() - began
         # From several asks, the strongest first; from one, in the order the editor put them.
@@ -765,13 +960,15 @@ def _choose(lines: Sequence[dict[str, Any]], count: int, found: list[dict[str, A
         named = proposal.get("title") or "+".join(f"{a}-{b}" for a, b in proposal["spans"])
         if short is None:
             notes.append(f"{model}'s \"{named}\" not used: {told}")
+            reasons.append(REFUSED)
             continue
         if told:
             notes.append(f"{model}'s \"{named}\": {told}")
         chosen.append(short)
-    how = {"editor": model, "asks": asks, "seconds": round(seconds, 1), "shown": len(shown)}
+    how = {"editor": model, "asks": asks, "seconds": round(seconds, 1), "shown": len(shown), "reasons": reasons}
     if not chosen:
-        notes.append(f"nothing {model} chose could be used; picked by counting")
+        notes.append(f"nothing {model} chose could be used; picked by counting" if asks or spans is not None
+                     else f"{model} was not asked; picked by counting")
         return counted, {"picked_by": "counting (no model)", "notes": notes, **how}
     filled = 0
     for pick_ in counted:
