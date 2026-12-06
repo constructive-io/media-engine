@@ -117,7 +117,9 @@ def _spare_the_room(clip, tokens, edits, chosen, say) -> tuple[list[int], list[d
 def run(clip: str | Path, out: str | Path, *, level: str = "standard", gap: float | None = None,
         crossfade: float = 0.020, picture: str = "auto", punch_zoom: float = 1.15, model: str = "large-v3-turbo", dry_run: bool = False,
         script_file: str | Path | None = None, apply: str | Path | None = None, remove: Sequence[str] = (),
-        shortest_shot: float = plan.SHORTEST_SHOT, say=print) -> dict:
+        shortest_shot: float = plan.SHORTEST_SHOT, pictured: bool = False, say=print) -> dict:
+    """Fillers taken out of `clip`, into `out`: the cut, edl.json, the transcripts and report.md. `pictured`: the
+    sound is a picture's (cut elsewhere, as `holes` is used), so no shot is left shorter than `shortest_shot`."""
     clip, out = Path(clip).expanduser().resolve(), Path(out).expanduser().resolve()
     out.mkdir(parents=True, exist_ok=True)
     info = probe(clip)
@@ -159,7 +161,7 @@ def run(clip: str | Path, out: str | Path, *, level: str = "standard", gap: floa
     def steady(join: bool) -> bool:
         """No shot shorter than `shortest_shot` (a picture only: a sound file has no shots)."""
         nonlocal chosen, removed
-        if not info.has_video or shortest_shot <= 0 or not cuts:
+        if not (info.has_video or pictured) or shortest_shot <= 0 or not cuts:
             return False
         done = plan.steady(cuts, tokens, info.duration, shortest_shot, keep=asked, join=join, room=room, loud=loud,
                            stuck=stuck)
@@ -300,6 +302,32 @@ def run(clip: str | Path, out: str | Path, *, level: str = "standard", gap: floa
             for p in put_back)
     (out / "report.md").write_text(report)
     return edl
+
+
+#: Room heard either side of a stretch `holes` listens to, in seconds: a filler at its very start or end is heard
+#: whole, and the pauses round it are the speaker's own.
+AROUND_S = 0.4
+
+
+def holes(recording: str | Path, start: float, end: float, work: str | Path, *, level: str = "standard",
+          remove: Sequence[str] = (), model: str = "large-v3-turbo", shortest_shot: float = plan.SHORTEST_SHOT,
+          say=print) -> list[dict]:
+    """What `run` would take out of a stretch of a recording, `start` to `end` in its own seconds, when the stretch
+    is cut elsewhere (a short made from its lines): each cut as `{start, end, crossfade, what}`, in the recording's
+    seconds, its ends found in the sound and listened back to as `run` does. The stretch is heard with a little room
+    either side (AROUND_S), and what `run` writes goes in `work`."""
+    work = Path(work)
+    work.mkdir(parents=True, exist_ok=True)
+    first = max(0.0, start - AROUND_S)
+    stretch = work / "stretch.wav"
+    call("ffmpeg", "-v", "error", "-y", "-ss", f"{first:.3f}", "-t", f"{end + AROUND_S - first:.3f}", "-i", recording,
+         "-vn", "-ac", "1", "-c:a", "pcm_f32le", stretch)
+    edl = run(stretch, work / "fillers", level=level, remove=remove, model=model, shortest_shot=shortest_shot,
+              pictured=True, say=say)
+    edits = edl["edits"]
+    return [{"start": round(first + c["start"], 4), "end": round(first + c["end"], 4), "crossfade": c["crossfade"],
+             "what": [f"{edits[n]['kind']} {edits[n]['text']!r}" for n in c["edits"]]}
+            for c in edl["cuts"] if first + c["end"] > start and first + c["start"] < end]
 
 
 #: Something is heard in a gap when this much of it, and at least LOUD_LEAST seconds, is as loud as a voice.

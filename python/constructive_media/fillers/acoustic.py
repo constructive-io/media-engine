@@ -74,8 +74,13 @@ def _model(name: str):
         from transformers.utils import logging
 
         logging.set_verbosity_error()
-        processor = Wav2Vec2Processor.from_pretrained(name)
-        model = Wav2Vec2ForCTC.from_pretrained(name).eval()
+        try:
+            # Kept from before: read from the cache, nothing asked of the network.
+            processor = Wav2Vec2Processor.from_pretrained(name, local_files_only=True)
+            model = Wav2Vec2ForCTC.from_pretrained(name, local_files_only=True).eval()
+        except OSError:
+            processor = Wav2Vec2Processor.from_pretrained(name)
+            model = Wav2Vec2ForCTC.from_pretrained(name).eval()
         device = "mps" if torch.backends.mps.is_available() else ("cuda" if torch.cuda.is_available() else "cpu")
         _loaded[name] = (processor, model.to(device), device)
     return _loaded[name]

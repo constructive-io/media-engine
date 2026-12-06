@@ -105,6 +105,13 @@ def register(commands: argparse._SubParsersAction) -> None:
                          "h264_videotoolbox, or auto (the machine's hardware encoder when its ffmpeg has one)")
     command.add_argument("--hardware", action="store_true", help="with `render`: read the recordings through the "
                          "machine's video decoder too (ffmpeg's -hwaccel auto); either falls back to software")
+    command.add_argument("--fillers", metavar="LEVEL", choices=("off", "gentle", "standard", "tight"),
+                         help="with `render`: take the ums, uhs and stutters out of each line as it is made, as "
+                              "`media fillers --level` would (gentle, standard, tight; default: off); the script is "
+                              "left as it is. A run's plan says it under [run] (`fillers`, standard there)")
+    command.add_argument("--remove", metavar="WORDS[@FROM-TO]", action="append", default=[],
+                         help="with `render` and --fillers: also take out these words, as `media fillers --remove` "
+                              "does (repeatable)")
     command.add_argument("--workers", type=int, metavar="N", help="with `run`: how many cuts are made at once, in "
                          "place of the plan's")
     command.add_argument("--dry-run", dest="dry", action="store_true", help="with `run`: print the first cuts the "
@@ -535,7 +542,8 @@ def _render(script: Path, target: Path, arguments: argparse.Namespace, edit: Any
         told = edit.render(script, target, video=arguments.recording, font=arguments.font,
                            captions=arguments.captions, words=arguments.words, transcribe=arguments.transcribe,
                            again=arguments.again, progress=lambda line: print(line, file=sys.stderr),
-                           encoder=arguments.encoder, hardware=arguments.hardware)
+                           encoder=arguments.encoder, hardware=arguments.hardware,
+                           fillers=getattr(arguments, "fillers", None), remove=getattr(arguments, "remove", None) or ())
         if arguments.preview:
             told["preview"] = str(edit.preview(told["output"], encoder=arguments.encoder))
     except edit.EditError as error:

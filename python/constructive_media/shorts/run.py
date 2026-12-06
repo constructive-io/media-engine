@@ -183,6 +183,10 @@ class Plan:
     fetch_cloud: bool = False
     #: What a take's line no microphone can be had for is heard through (`shoot.CAMERA_SOUND`).
     camera_sound: str = "refuse"
+    #: The ums and uhs taken out of each cut as it is made (`shorts.fillers`): a level of `media fillers`, or "off".
+    fillers: str = "standard"
+    #: Words taken out with them, wherever they are said (`media fillers --remove`): none unless the plan says.
+    remove: list[str] = field(default_factory=list)
 
 
 def _seconds(said: Any) -> float:
@@ -303,6 +307,18 @@ def load(path: str | Path, folder: str | Path | None = None) -> Plan:
     checked = str(run.get("checks", "all"))
     if checked not in CHECKED:
         raise RunError(f"{where.name}: checks is {' or '.join(CHECKED)}, not {checked!r}")
+    from ..fillers import LEVELS
+
+    fillers = str(run.get("fillers", "standard"))
+    if fillers not in ("off", *LEVELS):
+        raise RunError(f"{where.name}: fillers is off, {', '.join(LEVELS)}; not {fillers!r}")
+    remove = run.get("remove") or []
+    if isinstance(remove, str):
+        remove = [remove]
+    if not isinstance(remove, list) or not all(isinstance(r, str) and r.strip() for r in remove):
+        raise RunError(f"{where.name}: remove is a list of words to take out, as `media fillers --remove` takes them")
+    if remove and fillers == "off":
+        raise RunError(f"{where.name}: remove takes words out with the fillers; it needs fillers on")
     out = Path(folder).expanduser() if folder else _path(said.get("folder", "."), base)
     return Plan(
         path=where, folder=out.resolve(), seed=int(said.get("seed", 1)), sources=sources, reels=reels,
@@ -317,7 +333,8 @@ def load(path: str | Path, folder: str | Path | None = None) -> Plan:
         judge=bool(run.get("judge", True)), local_only=bool(run.get("local_only", True)),
         text={k: text[k] for k in ("model", "url", "extra") if text.get(k)},
         dry=_dry(said.get("dry"), where.name), checks=checked,
-        fetch_cloud=bool(run.get("fetch_cloud", False)), camera_sound=camera_sound)
+        fetch_cloud=bool(run.get("fetch_cloud", False)), camera_sound=camera_sound, fillers=fillers,
+        remove=[str(r) for r in remove])
 
 
 # ------------------------------------------------------------------------------------------------ sampling
@@ -1753,7 +1770,8 @@ def _render(script: Path, plan: Plan, say: Callable[[str], None], *, shoot: Any 
     from .edit import preview, render
 
     target = target or script.with_suffix(".mp4")
-    told = render(script, target, shoot=shoot, encoder=plan.encoder, hardware=plan.hardware, progress=say)
+    told = render(script, target, shoot=shoot, encoder=plan.encoder, hardware=plan.hardware, progress=say,
+                  fillers=plan.fillers, remove=plan.remove)
     small = preview(target, encoder=plan.encoder)
     if not plan.keep_full:
         target.unlink(missing_ok=True)
@@ -1762,7 +1780,8 @@ def _render(script: Path, plan: Plan, say: Callable[[str], None], *, shoot: Any 
     return {"conv": str(script), "small": str(small), "full": str(target) if plan.keep_full else None,
             "sheet": str(sheet) if sheet else None, "seconds": round(told["seconds"], 1), "size": told["size"],
             "notes": warned + told["notes"], "encoder": told.get("encoder"),
-            "grade": ", ".join(sorted({k for g in told.get("graded", []) for k in g if k != "line"})) or "none"}
+            "grade": ", ".join(sorted({k for g in told.get("graded", []) for k in g if k != "line"})) or "none",
+            **({"fillers": told["fillers"]} if told.get("fillers") else {})}
 
 
 def _one_conv(plan: Plan, job: dict[str, Any], folder: Path, say: Callable[[str], None]) -> dict[str, Any]:

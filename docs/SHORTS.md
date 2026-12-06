@@ -556,6 +556,35 @@ There a file named with `under:` or `at:` ends with a sound file's ending (`.wav
 a path, so it is not taken for a recording's label; one named with neither is a file when it is named so and is
 beside the script, and otherwise a recording of the take.
 
+### The ums taken out
+
+`--fillers LEVEL` takes the ums, uhs and stutters out of each line as the short is made, as `media fillers --level`
+would (`gentle`: sure fillers only; `standard`: also stutters, and pauses over 1.5 s brought down to 0.8 s;
+`tight`: also phrases said twice, and pauses over 0.8 s brought down to 0.5 s). The script is not changed:
+
+```
+media shorts render short-01.conv short-01.mp4 --fillers standard
+media shorts render short-01.conv short-01.mp4 --fillers standard --remove "you know"   # and these words
+```
+
+Each run of lines that follow each other in one recording, heard through one microphone, is listened to once
+(with a little room either side) as `media fillers` listens: two passes of Whisper, one shown a sentence full of
+fillers so it writes them down, and the acoustic model to time them. What comes out has its ends found in the
+sound, and is listened back to: a cut that would take a word is put back. Each line is then cut into the pieces
+left, each joined to the last by a cut crossfaded as `media fillers` crossfades it. A piece shorter than a second
+between two cuts is not left as a flash: the cuts either side are joined, or the shorter is put back. The keys,
+marks, name cards and overlays at a word stay with that word, and the captions are timed as before, piece by
+piece, so they keep with the speech. A word of the script heard inside what was taken out (an "um," that a
+word-for-word transcript wrote down) is not captioned. In a 9:16 short, a jump where something was taken out is
+hidden as a change of framing: the piece after it is shown 1.15 times closer, and back at a later jump, each
+framing held at least 3 s.
+
+A line heard through a file of sound (`[sound FILE]`) or through a take's microphones mixed is left as it is. The
+render says what was taken out (`fillers`: each stretch, its line and what it was) and adds a note. Without
+`whisper-cli`, or `torch` with `transformers`, the short is made with the fillers in, and a note says why.
+
+Off by default for `media shorts render`; on, at `standard`, for a run (`fillers` under `[run]`, below).
+
 ### Several recordings in one short
 
 A night's recap tells its story from more than one recording: the opening, a talk, an interview after. Write
@@ -886,6 +915,8 @@ judge = true                         # the editor rates each cut, 1 to 10
 local_only = true                    # never read a file kept only in the cloud
 fetch_cloud = false                  # true: bring down a take's microphone kept only in the cloud, give it back after
 camera_sound = "refuse"              # "allow": cut a take whose microphone cannot be heard with the cameras' sound
+fillers = "standard"                 # the ums taken out of each cut as it is made: off, gentle, standard, tight
+remove = []                          # words taken out with them, as `media fillers --remove` takes them: none
 
 [text]                               # the editor: the text slot as set, unless named here
 extra = { keep_alive = "30m" }       # sent with every question (here: keep a local model loaded)

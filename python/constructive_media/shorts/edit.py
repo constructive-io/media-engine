@@ -132,7 +132,9 @@ class EditError(RuntimeError):
 
 def plan(script: str | Path, *, video: str | Path | None = None,
          words: Sequence[dict[str, Any]] | Callable[[Path], Sequence[dict[str, Any]] | None] | None = None,
-         font: str | Path | None = None, shoot: Any = None) -> dict[str, Any]:
+         font: str | Path | None = None, shoot: Any = None,
+         fillers: Callable[[Path, float, float], Sequence[dict[str, Any]]] | Sequence[dict[str, Any]] | None = None,
+         progress: Callable[[str], None] | None = None) -> dict[str, Any]:
     """What a script asks for: the recording, the lines (clips) in order, how each joins the last, the keys
     on the short's timeline, the captions, the name cards and what is made. Times are worked out; nothing is
     made. `words` are the recording's words, with when each was said (`captions.words_of`): a line's words are
@@ -142,7 +144,12 @@ def plan(script: str | Path, *, video: str | Path | None = None,
     A script cut from a take (`[source take:NAME]`, see `shoot`) has each line's camera and the recording it is
     heard through chosen here, and is timed by the words of that recording, unless `words` are given (in take
     time). `shoot` is the take (`shoot.Shoot`), or a function of its name that gives it; by default it is read from
-    the engine's database."""
+    the engine's database.
+
+    `fillers(file, start, end)` gives what to take out of the lines heard through `file`, `start` to `end` in its own
+    seconds (`fillers.pipeline.holes`): each line is then cut into the pieces left (`shorts.fillers`), and what was
+    taken out is told in `fillers`. Given what a render took out (its `fillers`), the short is laid out as it was
+    made. The script is not changed."""
     from ..conv import ConvError, parse
 
     path = Path(script).expanduser()
@@ -305,6 +312,19 @@ def plan(script: str | Path, *, video: str | Path | None = None,
     _bridge(clips)
     if shot is not None:
         _seen_through(shot, clips, notes)
+    taken: list[dict[str, Any]] = []
+    if fillers is not None and (callable(fillers) or len(fillers)):
+        from . import fillers as unfilled
+
+        clips, moved, taken = unfilled.take_out(clips, fillers, aspect=aspect, say=progress)
+        if not clips:
+            raise EditError(f"{path.name}: nothing is left once the fillers are taken out")
+        frames = [(moved(index), data) for index, data in frames]
+        names = [(moved(index), data) for index, data in names]
+        overlays = [(moved(index), order, data) for index, order, data in overlays]
+        if taken:
+            notes.append(f"fillers: {len(taken)} taken out, {sum(h['end'] - h['start'] for h in taken):.1f} s, "
+                         f"in {len({h['line'] for h in taken})} lines")
     _place(clips)
     keys = _keys(clips, frames)
     end = clips[-1]["at"] + clips[-1]["seconds"]
@@ -324,7 +344,7 @@ def plan(script: str | Path, *, video: str | Path | None = None,
             "aspect": aspect, "size": (output["width"], output["height"]) if "width" in output else None,
             "loud": float(output.get("loud", -14.0)), "captions": captions, "clips": clips, "keys": keys,
             "names": sorted(shown, key=lambda n: n["from"]), "overlays": laid, "looks": looked,
-            "timed_by": timed_by, "seconds": round(clips[-1]["at"] + clips[-1]["seconds"], 3)}
+            "timed_by": timed_by, "seconds": round(clips[-1]["at"] + clips[-1]["seconds"], 3), "fillers": taken}
 
 
 def _dub(data: dict[str, Any], script: Path, line: int) -> dict[str, Any]:
@@ -534,7 +554,7 @@ def _place(clips: list[dict[str, Any]]) -> None:
         moved = float(join.get("trail", 0.0)) - float(join.get("lead", 0.0))
         room = min(clips[k - 1]["seconds"], clip["seconds"]) * 0.9
         edits.append(min(max(middle + moved, clips[k - 1]["at"] + 0.05, middle - room), middle + room))
-        fades.append(clip["overlap"] or (OVERLAP_FADE if moved else CUT_FADE))
+        fades.append(clip["overlap"] or (OVERLAP_FADE if moved else float(join.get("crossfade") or CUT_FADE)))
     end = clips[-1]["at"] + clips[-1]["seconds"]
     edits.append(end)
     fades.append(0.0)
@@ -1187,7 +1207,7 @@ def render(script: str | Path, target: str | Path, *, video: str | Path | None =
            font: str | Path | None = None, captions: bool = True, settings: Settings | None = None,
            progress: Callable[[str], None] | None = None, words: Any = None, transcribe: bool = False,
            transcriber: Any = None, shoot: Any = None, again: bool = False, encoder: str | None = None,
-           hardware: bool = False) -> dict[str, Any]:
+           hardware: bool = False, fillers: str | None = None, remove: Sequence[str] = ()) -> dict[str, Any]:
     """Make the short a script describes into `target`, and say what was made. `font` and `captions=False`
     win over the script's `[captions]`.
 
@@ -1204,7 +1224,12 @@ def render(script: str | Path, target: str | Path, *, video: str | Path | None =
     words file, or False for none. By default they are read from the words file beside the recording
     (`words_file`), when there is one; with `transcribe`, the recording is heard once to make it (with
     `transcriber`, or the configured one); a recording heard before is not heard again
-    (`transcription.hearings`) unless `again`. Without them, a line's time is spread over its letters."""
+    (`transcription.hearings`) unless `again`. Without them, a line's time is spread over its letters.
+
+    `fillers` is a level of `media fillers` (gentle, standard, tight; None or `off` for none): the ums, uhs and
+    stutters it would cut are taken out of each line as the short is made (`shorts.fillers`), and so are the words
+    in `remove` (`media fillers --remove`). The script is left as it is; what was taken out is told in `fillers`.
+    When they cannot be listened for (no acoustic model, say), the short is made with them in, and a note says so."""
     from . import _finder
 
     if hardware:
@@ -1234,9 +1259,10 @@ def render(script: str | Path, target: str | Path, *, video: str | Path | None =
         except said.CaptionError as error:
             raise EditError(str(error)) from None
 
+    holes = _filler_holes(fillers, remove, settings, notes, progress)
     # One reading of the script: the words are those of the recording it names, or for a take, of each line's.
     made = plan(script, video=video, words=hear if not _from_take(script) else (False if words is False else given()),
-                font=font, shoot=shoot)
+                font=font, shoot=shoot, fillers=holes, progress=progress)
     if not captions:
         made["captions"] = {"style": "off"}
         for clip in made["clips"]:
@@ -1530,9 +1556,53 @@ def render(script: str | Path, target: str | Path, *, video: str | Path | None =
             "unsaid": [{"line": c["line"], "words": unsaid(c)} for c in clips if unsaid(c)]}
     if dubbed_told:
         told["dubbed"] = dubbed_told
+    if holes is not None:
+        told["fillers"] = {"level": fillers, "remove": list(remove), "taken": made["fillers"],
+                           "seconds": round(sum(h["end"] - h["start"] for h in made["fillers"]), 3),
+                           "punched": sum(1 for c in clips if c.get("punch"))}
     if shot is not None:
         told.update(take=made["take"], heard=heard_told)
     return told
+
+
+def _filler_holes(level: str | None, remove: Sequence[str], settings: Settings | None, notes: list[str],
+                  progress: Callable[[str], None] | None) -> Callable[[Path, float, float], list[dict[str, Any]]] | None:
+    """What `plan` asks for what to take out of a stretch of a recording, at `level` (`fillers.pipeline.holes`); None
+    for none. One that cannot be listened for takes nothing out, and says why once."""
+    if level is None or level == "off":
+        if remove:
+            raise EditError("words to remove are taken out with the fillers: give a level (gentle, standard, tight)")
+        return None
+    from ..fillers import LEVELS
+
+    if level not in LEVELS:
+        raise EditError(f"fillers: {level!r} is not a level; they are off, {', '.join(LEVELS)}")
+    try:
+        from ..fillers.decide import Request
+
+        for asked in remove:
+            Request.parse(asked)
+    except ValueError as error:
+        raise EditError(f"fillers: {error}") from None
+    failed: list[str] = []
+
+    def holes(file: Path, start: float, end: float) -> list[dict[str, Any]]:
+        if failed:
+            return []
+        from ..fillers.pipeline import holes as heard
+
+        try:
+            with scratch.folder("shorts-fillers", settings=settings) as work:
+                return heard(file, start, end, Path(work), level=level, remove=remove,
+                             say=lambda line: progress(f"  fillers: {line}") if progress else None)
+        # A model or program missing (`asr.model_path` exits when there is no model), or one that fails: the short
+        # is made with them in.
+        except (Exception, SystemExit) as error:  # noqa: BLE001
+            failed.append(str(error))
+            notes.append(f"fillers not taken out: they could not be listened for ({str(error).strip()[:160]})")
+            return []
+
+    return holes
 
 
 def _worn_by(clip: dict[str, Any], who: str, made: dict[str, Any]) -> bool:
@@ -1774,6 +1844,9 @@ def _picture(k: int, clip: dict[str, Any], keys: Sequence[dict[str, Any]], spans
     if closer != "1":
         # A shot zoomed in on a small face: the script's own zoom is on top of it.
         zoom = f"({zoom})*({closer})"
+    if clip.get("punch"):
+        # A piece shown closer where a filler was taken out (`shorts.fillers`), so the jump reads as a new framing.
+        zoom = f"({zoom})*{float(clip['punch']):g}"
     cw, ch = window
     wr, hr = f"({cw}/({zoom}))", f"({ch}/({zoom}))"
     cx = (f"clip(({mx})*{width}+({x})*(({f})*{wr}/2+(1-({f}))*({width}-{wr})/2)\\,{wr}/2\\,{width}-{wr}/2)")

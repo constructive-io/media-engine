@@ -83,11 +83,24 @@ def script(recording: str | Path, said: Sequence[Turn], offers: dict[str, Sequen
     return "\n".join(lines) + "\n"
 
 
+#: A sentence of this many words or more, every one of them from the sentence of fillers shown word for word, is
+#: that sentence read back over a quiet stretch, not something said.
+ECHO_WORDS = 6
+
+
+def _echoes_fillers(text: str) -> bool:
+    from ..transcription.whispercpp import VERBATIM
+
+    shown = set(re.findall(r"[a-z']+", VERBATIM.lower()))
+    said = re.findall(r"[a-z']+", text.lower())
+    return len(said) >= ECHO_WORDS and all(word in shown for word in said)
+
+
 def write(
     recording: str | Path, target: str | Path, *, voices: int | None = None, transcriber: Any = None,
     embedder: Any = None, library: Any = None, settings: Any = None, language: str = "en",
     by_word: bool = True, word_settings: dict[str, float] | None = None, glossary: Any = None,
-    words: str | Path | None = None, again: bool = False,
+    words: str | Path | None = None, again: bool = False, verbatim: bool = False,
 ) -> dict[str, Any]:
     """Transcribe `recording`, find its voices, and write the script to `target`.
 
@@ -103,6 +116,9 @@ def write(
     `glossary` (`transcription.glossary`) gives the recogniser names to listen for and mends
     the names it mishears. `words` is a file to keep every word heard in, with when it was
     said, as `media captions --save-words` keeps them.
+
+    `verbatim` writes it down word for word, the ums and uhs and words started over in it, where the transcriber
+    can (whisper.cpp's `verbatim`); a transcriber that cannot raises ValueError.
     """
     from ..speakers import embedder as default_embedder
     from ..speakers import library as voice_library
@@ -113,6 +129,11 @@ def write(
 
     recording, target = Path(recording), Path(target)
     listens = transcriber if transcriber is not None else default_transcriber(settings=settings)
+    if verbatim:
+        if not hasattr(listens, "verbatim"):
+            raise ValueError(f"the {getattr(listens, 'name', 'chosen')} transcriber cannot write a recording down "
+                             "word for word")
+        listens.verbatim = True
     prompt = glossary.prompt if glossary is not None and glossary.prompt else None
     heard = hearings.hear(recording, transcriber=listens, language=language, prompt=prompt, again=again,
                           settings=settings)
@@ -120,6 +141,8 @@ def write(
         from ..transcription import echoes
 
         heard = [segment for segment in heard if not echoes(segment.text, prompt)]
+    if verbatim:
+        heard = [segment for segment in heard if not _echoes_fillers(segment.text)]
     # The voices are found in the sound copy when the hearing left one: the same sound, never the original again.
     sound = hearings.copy_of(recording, settings) if hearings.remembers(listens) else None
     listened = sound or recording
