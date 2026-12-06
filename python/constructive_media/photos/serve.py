@@ -35,6 +35,9 @@ _KINDS = {".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css":
 class Photos:
     """The server: the page, what it asks for and the token it must show."""
 
+    #: Whether faces named here are said in notes beside their photographs (None: as the settings say).
+    beside: bool | None = None
+
     def __init__(self, port: int = 8790, *, settings: Settings | None = None) -> None:
         from . import PhotoError
 
@@ -124,19 +127,20 @@ class Photos:
         from . import organize, sorting
 
         if path == "/api/name":
-            named = store.name_faces(body["faces"], body.get("who") or None, new=bool(body.get("new")))
+            named = store.name_faces(body["faces"], body.get("who") or None, new=bool(body.get("new")),
+                                     beside=self.beside)
             return {"named": named, "suggested": store.suggest()}
         if path == "/api/name-group":
             named = store.name_group(int(body["group"]), body["who"], new=bool(body.get("new")),
-                                     leave_out=body.get("leaveOut", []))
+                                     leave_out=body.get("leaveOut", []), beside=self.beside)
             return {"named": named, "suggested": store.suggest()}
         if path == "/api/refuse":
-            return {"refused": store.refuse(body["faces"]), "suggested": store.suggest()}
+            return {"refused": store.refuse(body["faces"], beside=self.beside), "suggested": store.suggest()}
         if path == "/api/ignore":
             return {"ignored": store.ignore(body["faces"], bool(body.get("ignored", True)))}
         if path == "/api/draw":
             face_id = store.draw(body["photo"], *(float(body[k]) for k in "xywh"), body["who"],
-                                 new=bool(body.get("new")))
+                                 new=bool(body.get("new")), beside=self.beside)
             return {"face": str(face_id)}
         if path == "/api/regroup":
             sizes = store.group() if store.models() else []
@@ -377,9 +381,12 @@ class _Handler(BaseHTTPRequestHandler):
         pass
 
 
-def run(port: int = 8790, *, open_page: bool = True, say: Callable[[str], None] = print) -> None:
-    """Serve the page until stopped."""
+def run(port: int = 8790, *, open_page: bool = True, say: Callable[[str], None] = print,
+        beside: bool | None = None) -> None:
+    """Serve the page until stopped. Faces named on it are said in their photographs' notes: in the engine's store,
+    or with `beside` beside each photograph (`faces.noted`)."""
     server = Photos(port)
+    server.beside = beside
     with server.lock:
         state = summary()
     say(f"{state['photos']} photographs, {state['faces']} faces, {state['named']} named, "

@@ -42,10 +42,25 @@ def hash_of(file: str | Path) -> str | None:
     key = (str(path), held.st_size, held.st_mtime)
     if key not in _HASHES:
         try:
-            _HASHES[key] = store.identify(path)
+            _HASHES[key] = store.identify(path) or _known(path)
         except OSError:
             _HASHES[key] = None
     return _HASHES[key]
+
+
+def _known(path: Path) -> str | None:
+    """The hash the engine's database keeps for a file it has seen (one kept only in the cloud is not read to
+    hash it); None with no database."""
+    try:
+        from .. import db
+
+        cur = db.cursor()
+        cur.execute("SELECT content_hash FROM media.assets WHERE path = %s OR proxy_path = %s "
+                    "ORDER BY ingested_at DESC LIMIT 1", (str(path), str(path)))
+        row = cur.fetchone()
+    except Exception:  # noqa: BLE001 - no database, or not this one's schema
+        return None
+    return None if not row else (row[0] if ":" in row[0] else f"qh1:{row[0]}")
 
 
 class Trace:
@@ -406,7 +421,8 @@ def _shoot(take: str) -> Any:
     from .shoot import Shoot
 
     try:
-        return Shoot.load(take, fetch=False)
+        # Laid out only: a line whose microphone is kept only in the cloud is placed on the camera's sound.
+        return Shoot.load(take, fetch=False, camera_sound="allow")
     except Exception:  # noqa: BLE001 - a take the database no longer knows: its cuts' scripts are read alone
         return None
 

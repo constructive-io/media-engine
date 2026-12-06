@@ -25,11 +25,12 @@ def register(commands: argparse._SubParsersAction) -> None:
                          "numbered sentences an editor chooses from; `run`, to make many cuts unattended from a "
                          "plan (PLAN.toml); `review`, to go through a run's cuts on a page and keep what you say "
                          "of each; `check`, to have a machine look a finished cut (or a run's cuts) over for faults; "
-                         "or `report`, a run's numbers")
+                         "`report`, a run's numbers; or `notes`, to write the notes files of a run's cuts made "
+                         "before shorts wrote their own (docs/MEDIA-NOTES.md)")
     command.add_argument("folder", help="where the shorts, shorts.json and index.md go; with `render`, a short's "
                          ".conv, or a folder of them; with `frame`, a short's .conv; with `sentences`, the "
                          "recording or `take:NAME`; with `run`, the plan (.toml), then where its cuts go (default: "
-                         "the plan's `folder`, else beside it); with `review` and `report`, the folder a run made; with "
+                         "the plan's `folder`, else beside it); with `review`, `report` and `notes`, the folder a run made; with "
                          "`check`, a cut's .conv (then its video, when it is not beside it by the same name) or the "
                          "folder a run made")
     command.add_argument("more", nargs="*", metavar="target", help="with `render`: the video to write, as in "
@@ -140,6 +141,8 @@ def run_shorts(arguments: argparse.Namespace) -> int | None:
         return run_check(arguments)
     if arguments.video == "report":
         return run_report(arguments)
+    if arguments.video == "notes":
+        return run_noted(arguments)
     if arguments.count is None:
         arguments.count = 3
     if arguments.more:
@@ -302,6 +305,24 @@ def run_report(arguments: argparse.Namespace) -> int:
         raise review.ReviewError("media shorts report takes the folder a run made: `media shorts report out/`")
     told = report.numbers(arguments.folder, file=arguments.findings)
     print(json.dumps(told, indent=2, ensure_ascii=False) if arguments.json else "\n".join(report.lines(told)))
+    return 0
+
+
+def run_noted(arguments: argparse.Namespace) -> int:
+    """`media shorts notes RUN`: a notes file beside each of a run's cuts that has none, saying what it was made
+    from: the spans its render kept, else read from its script and marked approximate."""
+    from ..shorts import ShortsError, noted
+
+    if arguments.more:
+        raise ShortsError("media shorts notes takes the folder a run made: `media shorts notes out/`")
+    if not (Path(arguments.folder).expanduser() / "jobs.json").is_file():
+        raise ShortsError(f"{arguments.folder}: no jobs.json here; give the folder `media shorts run` made")
+    told = noted.for_run(arguments.folder, say=lambda line: print(line, file=sys.stderr))
+    if arguments.json:
+        print(json.dumps(told, indent=2))
+        return 0
+    print(f"{told['written']} cuts given notes ({told['approximate']} read from their scripts, approximate); "
+          f"{told['had']} had them; {told['none']} could not be")
     return 0
 
 
