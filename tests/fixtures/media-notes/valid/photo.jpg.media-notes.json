@@ -1,0 +1,103 @@
+{
+  "spec": "media-notes/1",
+  "subject": {
+    "kind": "photo",
+    "name": "1990-07 lake 04.jpg",
+    "bytes": 2412044,
+    "hash": "qh1:55c64d0fcd6f9d5f7c828093857e3fdfda68478bb4e9bd24d481ef391c7804e8",
+    "size": [
+      3000,
+      2000
+    ],
+    "taken": {
+      "at": "1990-07",
+      "from": "folder"
+    },
+    "first_seen": "2026-01-02T08:00:00Z"
+  },
+  "people": {
+    "persona:ben-example": "Ben Example",
+    "persona:ada-example": "Ada Example"
+  },
+  "notes": [
+    {
+      "id": "01JG0000000000000000000001",
+      "at": "2026-01-02T09:00:01Z",
+      "by": "model:faces@2",
+      "kind": "person",
+      "who": [
+        "cluster:faces-3f2a9c1b0d4e"
+      ],
+      "where": {
+        "box": [
+          0.1,
+          0.2,
+          0.15,
+          0.3
+        ],
+        "face": "face:3f2a9c1b-0d4e-4c1a-9b7e-2a1d5c8e9f01"
+      },
+      "value": {
+        "seen": true
+      },
+      "sure": 0.71
+    },
+    {
+      "id": "01JG0000000000000000000002",
+      "at": "2026-01-02T09:00:02Z",
+      "by": "person:ada-example",
+      "kind": "person",
+      "who": [
+        "persona:ben-example"
+      ],
+      "where": {
+        "box": [
+          0.1,
+          0.2,
+          0.15,
+          0.3
+        ],
+        "face": "face:3f2a9c1b-0d4e-4c1a-9b7e-2a1d5c8e9f01"
+      },
+      "value": {
+        "seen": true
+      },
+      "replaces": [
+        "01JG0000000000000000000001"
+      ]
+    },
+    {
+      "id": "01JG0000000000000000000003",
+      "at": "2026-01-02T09:00:03Z",
+      "by": "person:ada-example",
+      "kind": "date",
+      "value": {
+        "at": "1990-07-14",
+        "from": "a letter"
+      }
+    },
+    {
+      "id": "01JG0000000000000000000004",
+      "at": "2026-01-02T09:00:04Z",
+      "by": "app:photo-sorter",
+      "kind": "description",
+      "value": {
+        "text": "Two people on a jetty at a lake."
+      },
+      "for": "person:ada-example"
+    },
+    {
+      "id": "01JG0000000000000000000005",
+      "at": "2026-01-02T09:00:05Z",
+      "by": "person:ada-example",
+      "kind": "permission",
+      "who": [
+        "persona:ben-example"
+      ],
+      "value": {
+        "ok": "ask",
+        "for": "public"
+      }
+    }
+  ]
+}

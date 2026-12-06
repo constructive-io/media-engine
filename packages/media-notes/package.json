@@ -1,0 +1,41 @@
+{
+  "name": "media-notes",
+  "version": "0.0.1",
+  "author": "Dan Lynch <pyramation@gmail.com>",
+  "description": "Read, check and reason over media-notes/1 files: the notes beside a picture, a recording or a video",
+  "private": true,
+  "main": "index.js",
+  "module": "esm/index.js",
+  "types": "index.d.ts",
+  "homepage": "https://github.com/constructive-io/media-engine",
+  "license": "MIT",
+  "publishConfig": {
+    "access": "restricted",
+    "directory": "dist"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/constructive-io/media-engine"
+  },
+  "bugs": {
+    "url": "https://github.com/constructive-io/media-engine/issues"
+  },
+  "scripts": {
+    "clean": "makage clean",
+    "build": "makage build",
+    "build:dev": "makage build --dev",
+    "lint": "tsc --noEmit -p tsconfig.json",
+    "test": "jest",
+    "test:watch": "jest --watch"
+  },
+  "keywords": [
+    "media",
+    "notes",
+    "sidecar",
+    "video",
+    "metadata"
+  ],
+  "devDependencies": {
+    "makage": "^0.8.2"
+  }
+}

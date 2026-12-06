@@ -1,0 +1,16 @@
+{
+  "why": "a version this reader does not know",
+  "paths": [
+    "$.spec"
+  ],
+  "schema": true,
+  "file": {
+    "spec": "media-notes/2",
+    "subject": {
+      "kind": "video",
+      "name": "clip.mov",
+      "hash": "qh1:d6afda1a9f80d516e68698a57c4e9454fa973a7efc47bc04c8e956787c9c6949"
+    },
+    "notes": []
+  }
+}

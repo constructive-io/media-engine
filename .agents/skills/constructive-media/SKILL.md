@@ -727,6 +727,29 @@ media photos undo                         # put the last batch back
 
 See `docs/PHOTOS.md`.
 
+## Notes beside a file: who is in it, where to look, what people made of it
+
+```sh
+media notes talk.mp4                      # what is true of it now; --log for every note, --json for a program
+media notes add talk.mp4 speaker --when 1:00-2:10 --who "Ada Marsh"
+media notes add talk.mp4 look --when 5:00-6:00 --box 0,0,0.2,1 --sign - --why "a private screen"
+media notes add short.mp4 verdict --value '{"value": "keep", "stars": 4}'   # carried back to the footage too
+media notes find footage/ --who ada --kind speaker
+media notes trace short.mp4               # what it was made from, and what was made from it
+media notes merge footage/                # fold conflicted copies back in
+media notes check footage/
+```
+
+- A notes file (`talk.mp4.media-notes.json`) is a log: add a note that
+  replaces or withdraws another, never edit one. `media notes add` writes it
+  safely; do not write the file by hand while something else may.
+- A person's note beats a model's. Say who is speaking with
+  `CONSTRUCTIVE_MEDIA_PERSON` set to their id, or `--by person:ID`.
+- Notes hold names and opinions of real people: they stay in the person's own
+  folders, never in a repository.
+
+See `docs/MEDIA-NOTES.md`.
+
 ## Reading a page
 
 ```sh

@@ -1,0 +1,12 @@
+{
+  "why": "a notes file is an object",
+  "paths": [
+    "$"
+  ],
+  "schema": true,
+  "file": [
+    1,
+    2,
+    3
+  ]
+}

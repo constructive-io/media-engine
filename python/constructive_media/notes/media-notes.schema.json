@@ -1,0 +1,394 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/constructive-io/media-engine/blob/main/python/constructive_media/notes/media-notes.schema.json",
+  "title": "media-notes/1",
+  "description": "A notes file beside a picture, a recording or a video: what it is, what it was made from, and what people and models have said about it. See docs/MEDIA-NOTES.md. A few rules no schema can say (a span's start before its end, a box inside the picture, each note's id once) are checked by the parsers and listed in the doc.",
+  "type": "object",
+  "required": ["spec", "subject", "notes"],
+  "properties": {
+    "spec": { "const": "media-notes/1" },
+    "subject": { "$ref": "#/$defs/subject" },
+    "origin": { "$ref": "#/$defs/origin" },
+    "people": {
+      "type": "object",
+      "propertyNames": { "$ref": "#/$defs/personId" },
+      "additionalProperties": { "type": "string" }
+    },
+    "notes": { "type": "array", "items": { "$ref": "#/$defs/note" } }
+  },
+  "$defs": {
+    "ulid": { "type": "string", "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$" },
+    "datetime": {
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?(Z|[+-]\\d{2}:\\d{2})$"
+    },
+    "hash": { "type": "string", "pattern": "^[a-z][a-z0-9]*:[0-9a-f]{8,128}$" },
+    "personId": { "type": "string", "pattern": "^(persona|cluster):[^\\s]+$" },
+    "fraction": { "type": "number", "minimum": 0, "maximum": 1 },
+    "span": {
+      "type": "array",
+      "prefixItems": [{ "type": "number" }, { "type": "number" }],
+      "minItems": 2,
+      "maxItems": 2
+    },
+    "box": {
+      "type": "array",
+      "prefixItems": [
+        { "$ref": "#/$defs/fraction" },
+        { "$ref": "#/$defs/fraction" },
+        { "$ref": "#/$defs/fraction" },
+        { "$ref": "#/$defs/fraction" }
+      ],
+      "minItems": 4,
+      "maxItems": 4
+    },
+    "point": {
+      "type": "array",
+      "prefixItems": [{ "$ref": "#/$defs/fraction" }, { "$ref": "#/$defs/fraction" }],
+      "minItems": 2,
+      "maxItems": 2
+    },
+    "aspect": { "type": "string", "pattern": "^[1-9][0-9]*:[1-9][0-9]*$" },
+    "where": {
+      "type": "object",
+      "properties": {
+        "box": { "$ref": "#/$defs/box" },
+        "point": { "$ref": "#/$defs/point" },
+        "track": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": ["t", "box"],
+            "properties": { "t": { "type": "number" }, "box": { "$ref": "#/$defs/box" } }
+          }
+        },
+        "face": { "type": "string", "minLength": 1 },
+        "crop": {
+          "type": "object",
+          "required": ["aspect", "box"],
+          "properties": { "aspect": { "$ref": "#/$defs/aspect" }, "box": { "$ref": "#/$defs/box" } }
+        },
+        "camera": { "$ref": "#/$defs/hash" }
+      },
+      "description": "One place: a box, a point, a track or a crop; or a face the engine found, alone or with the box it had.",
+      "anyOf": [
+        { "oneOf": [{ "required": ["box"] }, { "required": ["point"] }, { "required": ["track"] }, { "required": ["crop"] }] },
+        { "required": ["face"], "not": { "anyOf": [{ "required": ["box"] }, { "required": ["point"] }, { "required": ["track"] }, { "required": ["crop"] }] } }
+      ]
+    },
+    "by": { "type": "string", "pattern": "^(person|model|rule|engine|app):[^\\s]+$" },
+    "subject": {
+      "type": "object",
+      "required": ["kind"],
+      "properties": {
+        "kind": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$" },
+        "name": { "type": "string" },
+        "bytes": { "type": "integer", "minimum": 0 },
+        "hash": { "$ref": "#/$defs/hash" },
+        "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "dropbox_hash": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "seconds": { "type": "number", "minimum": 0 },
+        "size": {
+          "type": "array",
+          "prefixItems": [{ "type": "integer", "minimum": 1 }, { "type": "integer", "minimum": 1 }],
+          "minItems": 2,
+          "maxItems": 2
+        },
+        "rate": { "type": "number", "exclusiveMinimum": 0 },
+        "taken": {
+          "type": "object",
+          "required": ["at"],
+          "properties": { "at": { "type": "string" }, "from": { "type": "string" } }
+        },
+        "first_seen": { "$ref": "#/$defs/datetime" },
+        "members": { "type": "array", "items": { "$ref": "#/$defs/member" } }
+      },
+      "anyOf": [
+        { "required": ["hash"] },
+        { "required": ["dropbox_hash"] },
+        { "required": ["name"] }
+      ]
+    },
+    "member": {
+      "type": "object",
+      "properties": {
+        "hash": { "$ref": "#/$defs/hash" },
+        "name": { "type": "string" },
+        "role": { "type": "string" },
+        "offset": { "type": "number" },
+        "person": { "$ref": "#/$defs/personId" }
+      },
+      "anyOf": [{ "required": ["hash"] }, { "required": ["name"] }]
+    },
+    "origin": {
+      "type": "object",
+      "required": ["made_by", "from"],
+      "properties": {
+        "made_by": { "type": "string", "minLength": 1 },
+        "engine": { "type": "string" },
+        "at": { "$ref": "#/$defs/datetime" },
+        "recipe": { "type": "object" },
+        "from": { "type": "array", "items": { "$ref": "#/$defs/source" } }
+      }
+    },
+    "source": {
+      "type": "object",
+      "properties": {
+        "hash": { "$ref": "#/$defs/hash" },
+        "name": { "type": "string" },
+        "path": { "type": "string" },
+        "role": { "type": "string" },
+        "spans": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["src", "out"],
+            "properties": { "src": { "$ref": "#/$defs/span" }, "out": { "$ref": "#/$defs/span" } }
+          }
+        },
+        "frame": {
+          "oneOf": [
+            { "$ref": "#/$defs/box" },
+            {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "object",
+                "required": ["out", "box"],
+                "properties": { "out": { "type": "number" }, "box": { "$ref": "#/$defs/box" } }
+              }
+            }
+          ]
+        }
+      },
+      "anyOf": [{ "required": ["hash"] }, { "required": ["name"] }]
+    },
+    "note": {
+      "type": "object",
+      "required": ["id", "at", "by", "kind"],
+      "properties": {
+        "id": { "$ref": "#/$defs/ulid" },
+        "at": { "$ref": "#/$defs/datetime" },
+        "by": { "$ref": "#/$defs/by" },
+        "for": { "type": "string", "pattern": "^person:[^\\s]+$" },
+        "kind": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$" },
+        "when": { "$ref": "#/$defs/span" },
+        "where": { "$ref": "#/$defs/where" },
+        "who": { "type": "array", "items": { "$ref": "#/$defs/personId" } },
+        "value": { "type": "object" },
+        "sign": { "enum": [-1, 1] },
+        "sure": { "$ref": "#/$defs/fraction" },
+        "why": { "type": "string" },
+        "context": { "type": "object" },
+        "via": {
+          "type": "object",
+          "required": ["from", "note"],
+          "properties": {
+            "from": { "$ref": "#/$defs/hash" },
+            "note": { "$ref": "#/$defs/ulid" },
+            "mapped": { "type": "string" }
+          }
+        },
+        "replaces": { "type": "array", "items": { "$ref": "#/$defs/ulid" } },
+        "withdraws": { "type": "array", "items": { "$ref": "#/$defs/ulid" } }
+      },
+      "allOf": [
+        { "$ref": "#/$defs/kinds" }
+      ]
+    },
+    "kinds": {
+      "allOf": [
+        {
+          "if": { "properties": { "kind": { "const": "person" } } },
+          "then": {
+            "required": ["who"],
+            "properties": {
+              "who": { "minItems": 1 },
+              "value": { "properties": { "seen": { "type": "boolean" }, "heard": { "type": "boolean" } } }
+            }
+          }
+        },
+        {
+          "if": { "properties": { "kind": { "const": "speaker" } } },
+          "then": { "required": ["who", "when"], "properties": { "who": { "minItems": 1 } } }
+        },
+        {
+          "if": { "properties": { "kind": { "enum": ["object", "topic", "tag", "moment"] } } },
+          "then": {
+            "required": ["value"],
+            "properties": {
+              "value": {
+                "required": ["label"],
+                "properties": {
+                  "label": { "type": "string", "minLength": 1 },
+                  "count": { "type": "integer", "minimum": 0 }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": { "properties": { "kind": { "const": "scene" } } },
+          "then": {
+            "required": ["value"],
+            "properties": {
+              "value": {
+                "properties": { "label": { "type": "string" }, "place": { "type": "string" } },
+                "anyOf": [{ "required": ["label"] }, { "required": ["place"] }]
+              }
+            }
+          }
+        },
+        {
+          "if": { "properties": { "kind": { "const": "words" } } },
+          "then": {
+            "required": ["value"],
+            "properties": { "value": { "required": ["file"], "properties": { "file": { "type": "string" } } } }
+          }
+        },
+        {
+          "if": { "properties": { "kind": { "const": "description" } } },
+          "then": {
+            "required": ["value"],
+            "properties": { "value": { "required": ["text"], "properties": { "text": { "type": "string" } } } }
+          }
+        },
+        {
+          "if": { "properties": { "kind": { "const": "date" } } },
+          "then": {
+            "required": ["value"],
+            "properties": {
+              "value": {
+                "required": ["at"],
+                "properties": { "at": { "type": "string", "pattern": "^\\d{4}(-\\d{2}(-\\d{2}(T.+)?)?)?$" } }
+              }
+            }
+          }
+        },
+        {
+          "if": { "properties": { "kind": { "const": "interest" } } },
+          "then": { "properties": { "value": { "properties": { "rank": { "type": "integer", "minimum": 1 } } } } }
+        },
+        {
+          "if": { "properties": { "kind": { "const": "look" } } },
+          "then": { "anyOf": [{ "required": ["where"] }, { "required": ["who"] }] }
+        },
+        {
+          "if": { "properties": { "kind": { "const": "crop" } } },
+          "then": {
+            "required": ["value", "where"],
+            "properties": {
+              "value": { "required": ["aspect"], "properties": { "aspect": { "$ref": "#/$defs/aspect" } } },
+              "where": { "required": ["box"] }
+            }
+          }
+        },
+        {
+          "if": { "properties": { "kind": { "const": "still" } } },
+          "then": { "required": ["when"], "properties": { "value": { "properties": { "use": { "type": "string" } } } } }
+        },
+        {
+          "if": { "properties": { "kind": { "const": "camera" } } },
+          "then": {
+            "required": ["value"],
+            "properties": { "value": { "required": ["camera"], "properties": { "camera": { "$ref": "#/$defs/hash" } } } }
+          }
+        },
+        {
+          "if": { "properties": { "kind": { "const": "cut" } } },
+          "then": {
+            "required": ["value", "when"],
+            "properties": { "value": { "required": ["at"], "properties": { "at": { "enum": ["in", "out", "any"] } } } }
+          }
+        },
+        {
+          "if": { "properties": { "kind": { "const": "avoid" } } },
+          "then": { "properties": { "value": { "properties": { "reason": { "type": "string" } } } } }
+        },
+        {
+          "if": { "properties": { "kind": { "const": "quality" } } },
+          "then": {
+            "required": ["value"],
+            "properties": {
+              "value": {
+                "required": ["aspect", "level"],
+                "properties": { "aspect": { "type": "string" }, "level": { "type": "string" } }
+              }
+            }
+          }
+        },
+        {
+          "if": { "properties": { "kind": { "const": "filler" } } },
+          "then": { "properties": { "value": { "properties": { "word": { "type": "string" } } } } }
+        },
+        {
+          "if": { "properties": { "kind": { "const": "verdict" } } },
+          "then": {
+            "required": ["value"],
+            "properties": {
+              "value": {
+                "required": ["value"],
+                "properties": {
+                  "value": { "enum": ["keep", "maybe", "kill"] },
+                  "stars": { "type": "integer", "minimum": 1, "maximum": 5 },
+                  "reasons": { "type": "array", "items": { "type": "string" } }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": { "properties": { "kind": { "const": "pair" } } },
+          "then": {
+            "required": ["value"],
+            "properties": {
+              "value": {
+                "required": ["better", "worse"],
+                "properties": { "better": { "$ref": "#/$defs/hash" }, "worse": { "$ref": "#/$defs/hash" } }
+              }
+            }
+          }
+        },
+        {
+          "if": { "properties": { "kind": { "const": "correction" } } },
+          "then": {
+            "required": ["value"],
+            "properties": { "value": { "required": ["what"], "properties": { "what": { "type": "string", "minLength": 1 } } } }
+          }
+        },
+        {
+          "if": { "properties": { "kind": { "const": "posted" } } },
+          "then": {
+            "required": ["value"],
+            "properties": { "value": { "required": ["where"], "properties": { "where": { "type": "string" }, "url": { "type": "string" } } } }
+          }
+        },
+        {
+          "if": { "properties": { "kind": { "const": "permission" } } },
+          "then": {
+            "required": ["value", "who"],
+            "properties": {
+              "who": { "minItems": 1 },
+              "value": {
+                "required": ["ok"],
+                "properties": { "ok": { "enum": [true, false, "ask"] }, "for": { "enum": ["public", "private"] } }
+              }
+            }
+          }
+        },
+        {
+          "if": { "properties": { "kind": { "const": "private" } } },
+          "then": {
+            "required": ["value"],
+            "properties": { "value": { "required": ["level"], "properties": { "level": { "type": "string", "minLength": 1 } } } }
+          }
+        },
+        {
+          "if": { "properties": { "kind": { "const": "withdraw" } } },
+          "then": { "required": ["withdraws"], "properties": { "withdraws": { "minItems": 1 } } }
+        }
+      ]
+    }
+  }
+}

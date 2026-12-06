@@ -26,6 +26,7 @@ lives, or which adapter to use, asks for a `Settings`.
 | `CONSTRUCTIVE_MEDIA_WORK_CAP_<KIND>_GB` | The same for one cache, such as `WORK_CAP_PROXIES_GB` or `WORK_CAP_SPACES_GB` | `WORK_CAP_GB` |
 | `CONSTRUCTIVE_MEDIA_SPACE`            | The space (`media space NAME`) that `render`, `export`, `pull`, `audition`, `ab` and `eval` with no `--out` write into: a name or a folder (`spaces`) | none: where each command always wrote |
 | `CONSTRUCTIVE_MEDIA_AGENT`            | Who is running the engine, written into the spaces it makes; `AI_AGENT` is read too | none |
+| `CONSTRUCTIVE_MEDIA_PERSON`           | Who a note added by hand is from (`media notes add`): a person's id, as `ada` or `person:ada` | `person:me` |
 
 Without a database URL the standard `PGHOST`, `PGPORT`, `PGUSER`, `PGPASSWORD`
 and `PGDATABASE` are used, and the database is called `media`.
@@ -179,6 +180,8 @@ class Settings:
     #: Who is running the engine, when it is an agent, and its session: written into the spaces it makes.
     agent: str | None = None
     session: str | None = None
+    #: Who a note added by hand is from (`media notes add`), as `ada` or `person:ada`.
+    person: str | None = None
 
     @classmethod
     def from_env(cls, env: Mapping[str, str] | None = None) -> Settings:
@@ -222,6 +225,7 @@ class Settings:
             **cls._scratch(env),
             space=value("SPACE"),
             agent=value("AGENT") or env.get("AI_AGENT") or ("claude-code" if env.get("CLAUDECODE") else None),
+            person=value("PERSON"),
             session=next((env[name] for name in SESSIONS if env.get(name)), None),
             work_cap_gb=_gb(_CAP + "GB", value("WORK_CAP_GB"), DEFAULT_WORK_CAP_GB),
             work_caps=MappingProxyType({

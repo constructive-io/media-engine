@@ -1,0 +1,143 @@
+{
+  "why": "halfway between two keys the frame is halfway between them",
+  "output": {
+    "spec": "media-notes/1",
+    "subject": {
+      "kind": "video",
+      "name": "short-01.mp4",
+      "bytes": 4120334,
+      "hash": "qh1:905c025f425e65eb65f5b43401b311fdffc7ea913f0eb75a9553e783103f5881",
+      "seconds": 10.06,
+      "size": [
+        1080,
+        1920
+      ],
+      "rate": 30
+    },
+    "origin": {
+      "made_by": "media shorts render",
+      "engine": "constructive-media 0.31.0",
+      "at": "2026-01-02T08:41:00Z",
+      "recipe": {
+        "conv": "short-01.conv",
+        "conv_hash": "sha256:cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+        "seed": 1205,
+        "variation": {
+          "aspect": "9:16",
+          "look": "card"
+        }
+      },
+      "from": [
+        {
+          "hash": "qh1:d6afda1a9f80d516e68698a57c4e9454fa973a7efc47bc04c8e956787c9c6949",
+          "name": "harbour-talk.mov",
+          "role": "picture",
+          "spans": [
+            {
+              "src": [
+                1130.12,
+                1138.18
+              ],
+              "out": [
+                0.0,
+                8.06
+              ]
+            },
+            {
+              "src": [
+                1148.2,
+                1150.2
+              ],
+              "out": [
+                8.06,
+                10.06
+              ]
+            }
+          ],
+          "frame": [
+            {
+              "out": 0,
+              "box": [
+                0.0,
+                0.0,
+                0.5,
+                1.0
+              ]
+            },
+            {
+              "out": 8.06,
+              "box": [
+                0.5,
+                0.0,
+                0.5,
+                1.0
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "notes": []
+  },
+  "note": {
+    "id": "01JG0000000000000000000036",
+    "at": "2026-01-02T09:00:36Z",
+    "by": "person:ada-example",
+    "kind": "interest",
+    "when": [
+      4.03,
+      4.03
+    ],
+    "who": [
+      "persona:ben-example"
+    ],
+    "value": {
+      "rank": 1
+    },
+    "where": {
+      "point": [
+        0.5,
+        0.5
+      ]
+    }
+  },
+  "held": {},
+  "expect": [
+    {
+      "source": {
+        "hash": "qh1:d6afda1a9f80d516e68698a57c4e9454fa973a7efc47bc04c8e956787c9c6949",
+        "name": "harbour-talk.mov",
+        "role": "picture"
+      },
+      "notes": [
+        {
+          "id": "01JF0000000000000000000001",
+          "at": "2026-01-02T09:00:36Z",
+          "by": "person:ada-example",
+          "kind": "interest",
+          "when": [
+            1134.15,
+            1134.15
+          ],
+          "where": {
+            "point": [
+              0.5,
+              0.5
+            ]
+          },
+          "who": [
+            "persona:ben-example"
+          ],
+          "value": {
+            "rank": 1
+          },
+          "via": {
+            "from": "qh1:905c025f425e65eb65f5b43401b311fdffc7ea913f0eb75a9553e783103f5881",
+            "note": "01JG0000000000000000000036",
+            "mapped": "origin.spans"
+          }
+        }
+      ]
+    }
+  ]
+}

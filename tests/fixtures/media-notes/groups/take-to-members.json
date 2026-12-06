@@ -1,0 +1,149 @@
+{
+  "why": "a take's notes as each member sees them: its time is the take's minus its offset; a place on one camera is that camera's alone",
+  "group": {
+    "spec": "media-notes/1",
+    "subject": {
+      "kind": "take",
+      "name": "panel",
+      "hash": "set:7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f",
+      "members": [
+        {
+          "hash": "qh1:34c2ff45cec2a176c86c4128844c6ee026fcd21c8f93e434f1082f522e223432",
+          "name": "wide.mov",
+          "role": "camera",
+          "offset": 0.0
+        },
+        {
+          "hash": "qh1:2a8b5e952027daada01b669b6d894aa88ba4991f2e415f6257ee2c70caf60552",
+          "name": "tight.mov",
+          "role": "camera",
+          "offset": 4.5
+        },
+        {
+          "hash": "qh1:5d42fe932f6647f00b7b8c40b6727c32851af0bf1439ff12cceaa241b5d97659",
+          "name": "lav-ada.wav",
+          "role": "lav",
+          "offset": -12.84,
+          "person": "persona:ada-example"
+        }
+      ]
+    },
+    "notes": [
+      {
+        "id": "01JG0000000000000000000040",
+        "at": "2026-01-02T09:00:40Z",
+        "by": "person:ada-example",
+        "kind": "camera",
+        "when": [
+          60,
+          75
+        ],
+        "value": {
+          "camera": "qh1:2a8b5e952027daada01b669b6d894aa88ba4991f2e415f6257ee2c70caf60552"
+        },
+        "sign": 1
+      },
+      {
+        "id": "01JG0000000000000000000041",
+        "at": "2026-01-02T09:00:41Z",
+        "by": "person:ada-example",
+        "kind": "look",
+        "when": [
+          60,
+          75
+        ],
+        "where": {
+          "camera": "qh1:34c2ff45cec2a176c86c4128844c6ee026fcd21c8f93e434f1082f522e223432",
+          "box": [
+            0.5,
+            0.1,
+            0.3,
+            0.6
+          ]
+        },
+        "sign": 1,
+        "value": {}
+      },
+      {
+        "id": "01JG0000000000000000000042",
+        "at": "2026-01-02T09:00:42Z",
+        "by": "model:diarize@1",
+        "kind": "speaker",
+        "when": [
+          10,
+          20
+        ],
+        "who": [
+          "persona:ada-example"
+        ],
+        "sure": 0.9,
+        "value": {}
+      }
+    ]
+  },
+  "expect": {
+    "qh1:34c2ff45cec2a176c86c4128844c6ee026fcd21c8f93e434f1082f522e223432": [
+      {
+        "id": "01JG0000000000000000000040",
+        "when": [
+          60,
+          75
+        ]
+      },
+      {
+        "id": "01JG0000000000000000000041",
+        "when": [
+          60,
+          75
+        ],
+        "where": {
+          "box": [
+            0.5,
+            0.1,
+            0.3,
+            0.6
+          ]
+        }
+      },
+      {
+        "id": "01JG0000000000000000000042",
+        "when": [
+          10,
+          20
+        ]
+      }
+    ],
+    "qh1:2a8b5e952027daada01b669b6d894aa88ba4991f2e415f6257ee2c70caf60552": [
+      {
+        "id": "01JG0000000000000000000040",
+        "when": [
+          55.5,
+          70.5
+        ]
+      },
+      {
+        "id": "01JG0000000000000000000042",
+        "when": [
+          5.5,
+          15.5
+        ]
+      }
+    ],
+    "qh1:5d42fe932f6647f00b7b8c40b6727c32851af0bf1439ff12cceaa241b5d97659": [
+      {
+        "id": "01JG0000000000000000000040",
+        "when": [
+          72.84,
+          87.84
+        ]
+      },
+      {
+        "id": "01JG0000000000000000000042",
+        "when": [
+          22.84,
+          32.84
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,89 @@
+{
+  "why": "equally sure models: the newer wins",
+  "notes": [
+    {
+      "id": "01JG0000000000000000000001",
+      "at": "2026-01-02T09:00:01Z",
+      "by": "model:faces@2",
+      "kind": "person",
+      "who": [
+        "persona:ada-example"
+      ],
+      "value": {
+        "seen": true
+      },
+      "where": {
+        "box": [
+          0,
+          0,
+          0.5,
+          0.5
+        ]
+      },
+      "sure": 0.7,
+      "when": [
+        0,
+        5
+      ]
+    },
+    {
+      "id": "01JG0000000000000000000002",
+      "at": "2026-01-02T09:00:02Z",
+      "by": "model:faces@2",
+      "kind": "person",
+      "who": [
+        "persona:ada-example"
+      ],
+      "value": {
+        "seen": true
+      },
+      "where": {
+        "box": [
+          0.5,
+          0,
+          0.5,
+          0.5
+        ]
+      },
+      "sure": 0.7,
+      "when": [
+        0,
+        5
+      ]
+    }
+  ],
+  "expect": {
+    "standing": [
+      {
+        "id": "01JG0000000000000000000002",
+        "when": [
+          [
+            0,
+            5
+          ]
+        ]
+      }
+    ],
+    "overruled": [
+      {
+        "id": "01JG0000000000000000000001",
+        "by": [
+          "01JG0000000000000000000002"
+        ]
+      }
+    ],
+    "withdrawn": [],
+    "replaced": [],
+    "disagreements": [
+      {
+        "kind": "person",
+        "winner": "01JG0000000000000000000002",
+        "loser": "01JG0000000000000000000001",
+        "when": [
+          0,
+          5
+        ]
+      }
+    ]
+  }
+}

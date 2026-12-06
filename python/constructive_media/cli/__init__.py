@@ -48,13 +48,13 @@ from ..talk import TalkError
 from ..text import TextError
 from ..transcription import TranscriptionError
 from . import analyze, cut, edit, init, libraries, library, listen, measure, scripts, speech, stage, system, takes
-from . import captions, evals, fillers, generate, highlights, microphones, photos, read, record, reframe, reel, scout, shorts, talk
+from . import captions, evals, fillers, generate, highlights, microphones, notes, photos, read, record, reframe, reel, scout, shorts, talk
 from . import spaces as space_commands
 from ..shorts import ShortsError
 from ..reel import ReelError, ScoutError, ScriptError
 from ..scout import ScoutingError
 
-GROUPS = (library, photos, read, analyze, listen, measure, takes, microphones, edit, cut, scripts, speech, talk, stage, generate,
+GROUPS = (library, photos, notes, read, analyze, listen, measure, takes, microphones, edit, cut, scripts, speech, talk, stage, generate,
           libraries, record, evals, fillers, captions, reframe, highlights, shorts, reel, scout, init, system, space_commands)
 
 

@@ -1,0 +1,67 @@
+{
+  "why": "a note about the whole file loses only where it is disputed; open ends are null",
+  "notes": [
+    {
+      "id": "01JG0000000000000000000001",
+      "at": "2026-01-02T09:00:01Z",
+      "by": "model:scenes@1",
+      "kind": "scene",
+      "value": {
+        "label": "stage"
+      }
+    },
+    {
+      "id": "01JG0000000000000000000002",
+      "at": "2026-01-02T09:00:02Z",
+      "by": "person:ada-example",
+      "kind": "scene",
+      "when": [
+        100,
+        200
+      ],
+      "value": {
+        "label": "backstage"
+      }
+    }
+  ],
+  "expect": {
+    "standing": [
+      {
+        "id": "01JG0000000000000000000001",
+        "when": [
+          [
+            null,
+            100
+          ],
+          [
+            200,
+            null
+          ]
+        ]
+      },
+      {
+        "id": "01JG0000000000000000000002",
+        "when": [
+          [
+            100,
+            200
+          ]
+        ]
+      }
+    ],
+    "overruled": [],
+    "withdrawn": [],
+    "replaced": [],
+    "disagreements": [
+      {
+        "kind": "scene",
+        "winner": "01JG0000000000000000000002",
+        "loser": "01JG0000000000000000000001",
+        "when": [
+          100,
+          200
+        ]
+      }
+    ]
+  }
+}

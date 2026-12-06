@@ -1,0 +1,11 @@
+{
+  "why": "subject is required",
+  "paths": [
+    "$"
+  ],
+  "schema": true,
+  "file": {
+    "spec": "media-notes/1",
+    "notes": []
+  }
+}

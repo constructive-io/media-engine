@@ -1,0 +1,282 @@
+{
+  "spec": "media-notes/1",
+  "subject": {
+    "kind": "video",
+    "name": "harbour-talk.mov",
+    "bytes": 48213337088,
+    "hash": "qh1:d6afda1a9f80d516e68698a57c4e9454fa973a7efc47bc04c8e956787c9c6949",
+    "seconds": 1812.43,
+    "size": [
+      3840,
+      2160
+    ],
+    "rate": 23.976,
+    "taken": {
+      "at": "2026-01-01T18:40:00-08:00",
+      "from": "camera"
+    },
+    "first_seen": "2026-01-02T08:00:00Z"
+  },
+  "people": {
+    "persona:ada-example": "Ada Example",
+    "persona:ben-example": "Ben Example"
+  },
+  "studio": {
+    "anything": "a key this version does not know"
+  },
+  "notes": [
+    {
+      "id": "01JG0000000000000000000010",
+      "at": "2026-01-02T09:00:10Z",
+      "by": "model:diarize@1",
+      "kind": "speaker",
+      "who": [
+        "persona:ada-example"
+      ],
+      "when": [
+        19.4,
+        26.0
+      ],
+      "sure": 0.82,
+      "value": {}
+    },
+    {
+      "id": "01JG0000000000000000000011",
+      "at": "2026-01-02T09:00:11Z",
+      "by": "model:objects@3",
+      "kind": "object",
+      "when": [
+        0,
+        120
+      ],
+      "value": {
+        "label": "robot arm",
+        "count": 2
+      },
+      "where": {
+        "box": [
+          0.6,
+          0.4,
+          0.3,
+          0.5
+        ]
+      },
+      "sure": 0.64
+    },
+    {
+      "id": "01JG0000000000000000000012",
+      "at": "2026-01-02T09:00:12Z",
+      "by": "model:local-editor@1",
+      "kind": "moment",
+      "when": [
+        1130.12,
+        1138.18
+      ],
+      "value": {
+        "label": "opening"
+      },
+      "sign": 1,
+      "sure": 0.6,
+      "why": "starts a thought and lands it"
+    },
+    {
+      "id": "01JG0000000000000000000013",
+      "at": "2026-01-02T09:00:13Z",
+      "by": "person:ada-example",
+      "kind": "cut",
+      "when": [
+        1148.2,
+        1148.2
+      ],
+      "value": {
+        "at": "out"
+      },
+      "sign": -1,
+      "why": "mid-word"
+    },
+    {
+      "id": "01JG0000000000000000000014",
+      "at": "2026-01-02T09:00:14Z",
+      "by": "person:ada-example",
+      "kind": "look",
+      "when": [
+        300,
+        360
+      ],
+      "where": {
+        "box": [
+          0.0,
+          0.0,
+          0.2,
+          1.0
+        ]
+      },
+      "sign": -1,
+      "why": "the screen at the left shows a private message",
+      "value": {}
+    },
+    {
+      "id": "01JG0000000000000000000015",
+      "at": "2026-01-02T09:00:15Z",
+      "by": "rule:loudness@1",
+      "kind": "quality",
+      "when": [
+        600,
+        615
+      ],
+      "value": {
+        "aspect": "sound",
+        "level": "bad"
+      }
+    },
+    {
+      "id": "01JG0000000000000000000016",
+      "at": "2026-01-02T09:00:16Z",
+      "by": "person:ada-example",
+      "kind": "crop",
+      "value": {
+        "aspect": "9:16"
+      },
+      "where": {
+        "box": [
+          0.3,
+          0.0,
+          0.316,
+          1.0
+        ]
+      }
+    },
+    {
+      "id": "01JG0000000000000000000017",
+      "at": "2026-01-02T09:00:17Z",
+      "by": "person:ada-example",
+      "kind": "still",
+      "when": [
+        19.9,
+        19.9
+      ],
+      "value": {
+        "use": "thumbnail"
+      }
+    },
+    {
+      "id": "01JG0000000000000000000018",
+      "at": "2026-01-02T09:00:18Z",
+      "by": "person:ada-example",
+      "kind": "avoid",
+      "when": [
+        900,
+        960
+      ],
+      "value": {
+        "reason": "off-record"
+      }
+    },
+    {
+      "id": "01JG0000000000000000000019",
+      "at": "2026-01-02T09:00:19Z",
+      "by": "person:ada-example",
+      "kind": "private",
+      "value": {
+        "level": "never-post"
+      }
+    },
+    {
+      "id": "01JG0000000000000000000020",
+      "at": "2026-01-02T09:00:20Z",
+      "by": "model:local-editor@1",
+      "kind": "topic",
+      "when": [
+        0,
+        300
+      ],
+      "value": {
+        "label": "boats"
+      }
+    },
+    {
+      "id": "01JG0000000000000000000021",
+      "at": "2026-01-02T09:00:21Z",
+      "by": "person:ada-example",
+      "kind": "interest",
+      "when": [
+        19.4,
+        26.0
+      ],
+      "who": [
+        "persona:ben-example"
+      ],
+      "value": {
+        "rank": 1
+      },
+      "where": {
+        "point": [
+          0.7,
+          0.35
+        ]
+      }
+    },
+    {
+      "id": "01JG0000000000000000000022",
+      "at": "2026-01-02T09:00:22Z",
+      "by": "model:faces@2",
+      "kind": "person",
+      "who": [
+        "persona:ada-example"
+      ],
+      "when": [
+        0,
+        72
+      ],
+      "value": {
+        "seen": true
+      },
+      "where": {
+        "track": [
+          {
+            "t": 0,
+            "box": [
+              0.4,
+              0.2,
+              0.2,
+              0.4
+            ]
+          },
+          {
+            "t": 72,
+            "box": [
+              0.45,
+              0.2,
+              0.2,
+              0.4
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "01JG0000000000000000000023",
+      "at": "2026-01-02T09:00:23Z",
+      "by": "engine:transcript",
+      "kind": "words",
+      "value": {
+        "file": "harbour-talk.words.json",
+        "hearing": "sha256:abababababababababababababababababababababababababababababababab"
+      }
+    },
+    {
+      "id": "01JG0000000000000000000024",
+      "at": "2026-01-02T09:00:24Z",
+      "by": "person:ada-example",
+      "kind": "x-example-merch",
+      "when": [
+        30,
+        40
+      ],
+      "value": {
+        "shirt": "blue"
+      },
+      "colour": "kept as written"
+    }
+  ]
+}

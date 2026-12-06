@@ -1,0 +1,79 @@
+{
+  "why": "a view over 12-18 of speakers only",
+  "notes": [
+    {
+      "id": "01JG0000000000000000000001",
+      "at": "2026-01-02T09:00:01Z",
+      "by": "model:diarize@1",
+      "kind": "speaker",
+      "who": [
+        "persona:ada-example"
+      ],
+      "when": [
+        0,
+        10
+      ],
+      "value": {}
+    },
+    {
+      "id": "01JG0000000000000000000002",
+      "at": "2026-01-02T09:00:02Z",
+      "by": "model:diarize@1",
+      "kind": "speaker",
+      "who": [
+        "persona:ben-example"
+      ],
+      "when": [
+        10,
+        20
+      ],
+      "value": {}
+    },
+    {
+      "id": "01JG0000000000000000000003",
+      "at": "2026-01-02T09:00:03Z",
+      "by": "person:ada-example",
+      "kind": "moment",
+      "when": [
+        5,
+        15
+      ],
+      "value": {
+        "label": "opening"
+      }
+    },
+    {
+      "id": "01JG0000000000000000000004",
+      "at": "2026-01-02T09:00:04Z",
+      "by": "person:ada-example",
+      "kind": "verdict",
+      "value": {
+        "value": "keep"
+      }
+    }
+  ],
+  "expect": {
+    "standing": [
+      {
+        "id": "01JG0000000000000000000002",
+        "when": [
+          [
+            10,
+            20
+          ]
+        ]
+      }
+    ],
+    "overruled": [],
+    "withdrawn": [],
+    "replaced": [],
+    "disagreements": []
+  },
+  "when": [
+    12,
+    18
+  ],
+  "kinds": [
+    "speaker"
+  ]
+}

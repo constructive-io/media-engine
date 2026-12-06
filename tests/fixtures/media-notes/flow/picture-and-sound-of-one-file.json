@@ -1,0 +1,118 @@
+{
+  "why": "a file used for its picture and its sound gets one copy",
+  "output": {
+    "spec": "media-notes/1",
+    "subject": {
+      "kind": "video",
+      "name": "short-01.mp4",
+      "bytes": 4120334,
+      "hash": "qh1:905c025f425e65eb65f5b43401b311fdffc7ea913f0eb75a9553e783103f5881",
+      "seconds": 10.06,
+      "size": [
+        1080,
+        1920
+      ],
+      "rate": 30
+    },
+    "origin": {
+      "made_by": "media shorts render",
+      "engine": "constructive-media 0.31.0",
+      "at": "2026-01-02T08:41:00Z",
+      "recipe": {
+        "conv": "short-01.conv",
+        "conv_hash": "sha256:cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+        "seed": 1205,
+        "variation": {
+          "aspect": "9:16",
+          "look": "card"
+        }
+      },
+      "from": [
+        {
+          "hash": "qh1:d6afda1a9f80d516e68698a57c4e9454fa973a7efc47bc04c8e956787c9c6949",
+          "name": "harbour-talk.mov",
+          "role": "picture",
+          "spans": [
+            {
+              "src": [
+                100,
+                110
+              ],
+              "out": [
+                0,
+                10
+              ]
+            }
+          ]
+        },
+        {
+          "hash": "qh1:d6afda1a9f80d516e68698a57c4e9454fa973a7efc47bc04c8e956787c9c6949",
+          "name": "harbour-talk.mov",
+          "role": "sound",
+          "spans": [
+            {
+              "src": [
+                100,
+                110
+              ],
+              "out": [
+                0,
+                10
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "notes": []
+  },
+  "note": {
+    "id": "01JG0000000000000000000072",
+    "at": "2026-01-02T09:01:12Z",
+    "by": "person:ada-example",
+    "kind": "avoid",
+    "when": [
+      2,
+      3
+    ],
+    "who": [
+      "persona:cy-example"
+    ],
+    "value": {
+      "reason": "asked not to be shown"
+    }
+  },
+  "held": {},
+  "expect": [
+    {
+      "source": {
+        "hash": "qh1:d6afda1a9f80d516e68698a57c4e9454fa973a7efc47bc04c8e956787c9c6949",
+        "name": "harbour-talk.mov",
+        "role": "picture"
+      },
+      "notes": [
+        {
+          "id": "01JF0000000000000000000001",
+          "at": "2026-01-02T09:01:12Z",
+          "by": "person:ada-example",
+          "kind": "avoid",
+          "when": [
+            102,
+            103
+          ],
+          "who": [
+            "persona:cy-example"
+          ],
+          "value": {
+            "reason": "asked not to be shown"
+          },
+          "via": {
+            "from": "qh1:905c025f425e65eb65f5b43401b311fdffc7ea913f0eb75a9553e783103f5881",
+            "note": "01JG0000000000000000000072",
+            "mapped": "origin.spans"
+          }
+        }
+      ]
+    }
+  ]
+}

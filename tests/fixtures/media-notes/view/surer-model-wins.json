@@ -1,0 +1,98 @@
+{
+  "why": "between models the surer wins; a model that does not say is 0.5 sure",
+  "notes": [
+    {
+      "id": "01JG0000000000000000000001",
+      "at": "2026-01-02T09:00:01Z",
+      "by": "model:objects@3",
+      "kind": "object",
+      "when": [
+        0,
+        10
+      ],
+      "value": {
+        "label": "robot arm",
+        "count": 2
+      },
+      "sure": 0.6
+    },
+    {
+      "id": "01JG0000000000000000000002",
+      "at": "2026-01-02T09:00:02Z",
+      "by": "model:objects@4",
+      "kind": "object",
+      "when": [
+        0,
+        10
+      ],
+      "value": {
+        "label": "robot arm",
+        "count": 3
+      },
+      "sure": 0.8
+    },
+    {
+      "id": "01JG0000000000000000000003",
+      "at": "2026-01-02T09:00:03Z",
+      "by": "model:objects@5",
+      "kind": "object",
+      "when": [
+        0,
+        10
+      ],
+      "value": {
+        "label": "robot arm",
+        "count": 1
+      }
+    }
+  ],
+  "expect": {
+    "standing": [
+      {
+        "id": "01JG0000000000000000000002",
+        "when": [
+          [
+            0,
+            10
+          ]
+        ]
+      }
+    ],
+    "overruled": [
+      {
+        "id": "01JG0000000000000000000001",
+        "by": [
+          "01JG0000000000000000000002"
+        ]
+      },
+      {
+        "id": "01JG0000000000000000000003",
+        "by": [
+          "01JG0000000000000000000002"
+        ]
+      }
+    ],
+    "withdrawn": [],
+    "replaced": [],
+    "disagreements": [
+      {
+        "kind": "object",
+        "winner": "01JG0000000000000000000002",
+        "loser": "01JG0000000000000000000001",
+        "when": [
+          0,
+          10
+        ]
+      },
+      {
+        "kind": "object",
+        "winner": "01JG0000000000000000000002",
+        "loser": "01JG0000000000000000000003",
+        "when": [
+          0,
+          10
+        ]
+      }
+    ]
+  }
+}
