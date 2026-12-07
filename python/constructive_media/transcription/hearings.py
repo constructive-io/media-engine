@@ -381,6 +381,46 @@ def copy_of(recording: str | Path, settings: Settings | None = None) -> Path | N
     return kept if kept.is_file() else None
 
 
+#: How far a sound copy's length may be from its recording's and still be all of it, in seconds: lengths are stored
+#: rounded, and the copy is cut to whole samples.
+WHOLE = 0.05
+
+
+def standing_in(recording: str | Path, content: str | None, seconds: float | None, *,
+                settings: Settings | None = None, store_: Any = None) -> Path | None:
+    """The sound copy that is heard in place of a recording kept only in the cloud, or None; not a byte of the
+    recording is read, so nothing is brought down. It is the copy kept by the recording's content (`content`, its
+    fingerprint as `media.assets.content_hash` holds it), and only when the file where it lies was last seen as that
+    content (the same path, size and time of change: `sightings`) and the copy is all of it (as long as `seconds`,
+    within `WHOLE`). With no store to ask, a file changed since, or a recording whose length is not known, there is
+    none: the recording is not here."""
+    if not content or seconds is None:
+        return None
+    settings = settings or Settings.from_env()
+    kept = sound_path(content, settings)
+    if not kept.is_file():
+        return None
+    try:
+        keeping = store_ if store_ is not None else store(settings, say=lambda _: None)
+        path = Path(recording).expanduser().resolve()
+        held = path.stat()
+        if keeping is None or keeping.seen(str(path), held.st_size, held.st_mtime) != content:
+            return None
+    except Exception:  # noqa: BLE001 - a file or a store that cannot be read: no copy to stand in
+        return None
+    from .. import ffmpeg
+
+    try:
+        probed = ffmpeg.probe(kept)
+    except ffmpeg.FfmpegError:
+        return None
+    if probed is None or probed.duration_s is None:
+        return None
+    if abs(probed.duration_s - float(seconds)) > WHOLE:
+        return None
+    return kept
+
+
 # Hearing
 
 
