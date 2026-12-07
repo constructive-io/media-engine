@@ -82,6 +82,16 @@ model and states no license of its own.
 | --- | --- | --- | --- |
 | `owlv2_base` (default) | OWLv2 base: finds things by the names it is given, at about a picture a second on a CPU | Apache-2.0 | [onnx-community/owlv2-base-patch16-ensemble-ONNX](https://huggingface.co/onnx-community/owlv2-base-patch16-ensemble-ONNX) |
 
+`segmentation/words.py` colours in the ground a picture shows by the names it is
+given. [CLIPSeg](https://huggingface.co/CIDAS/clipseg-rd64-refined) is published
+by its authors under Apache-2.0 (their code is MIT). The files are that model
+exported to ONNX, with the vocabulary it was published with; the page they are
+published at names the model and states no license of its own.
+
+| Name | What it is | License | Published at |
+| --- | --- | --- | --- |
+| `clipseg_rd64` (default) | CLIPSeg: colours in what it is given the name of, a square of a picture in about a second on a CPU | Apache-2.0 | [Xenova/clipseg-rd64-refined](https://huggingface.co/Xenova/clipseg-rd64-refined) |
+
 The other detection adapter, `torchvision`, takes any detection model
 [torchvision](https://github.com/pytorch/vision) knows by name, such as
 `fasterrcnn_resnet50_fpn_v2` (its default here) or
