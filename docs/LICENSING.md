@@ -33,7 +33,7 @@ repository, under its own license.
 | `numpy` | BSD-3-Clause | Arithmetic on pixels and on sound | `[video]`, `[detection]`, `[speakers]`, `[audio]`, `[reading]` |
 | `scipy` | BSD-3-Clause | Resampling and reading sound for `media fillers`; finding the lines on a page | `[audio]`, `[reading]` |
 | `pillow` | MIT-CMU | Reading image files; drawing captions; cutting out the lines of a page | `[detection]`, `[captions]`, `[reading]` |
-| `onnxruntime` | MIT | Running the default detector, the speaker models and the built-in reader | `[detection]`, `[speakers]`, `[reading]` |
+| `onnxruntime` | MIT | Running the default detector, the segmenter, the speaker models and the built-in reader | `[detection]`, `[speakers]`, `[reading]` |
 | `pypdfium2` | BSD-3-Clause or Apache-2.0, with PDFium (BSD-3-Clause) inside | A PDF's own text, and its pages drawn to be read (`media read`) | `[reading]` |
 | `torch`, `torchvision` | BSD-3-Clause | The second detector | `[torchvision]` |
 | `onnx` | Apache-2.0 | Building a small model in the tests | `[test]` |
@@ -144,6 +144,7 @@ licensed ones are named. Each of them, with where it is published, is in
 | D-FINE nano and small, trained on COCO | Apache-2.0 | `detection/onnx.py` |
 | RF-DETR nano, small and medium, trained on COCO | Apache-2.0 | `detection/onnx.py` |
 | OWLv2 base, which finds things by the names it is given | Apache-2.0 | `detection/words.py` |
+| CLIPSeg, which colours in what it is given the name of | Apache-2.0 | `segmentation/words.py` |
 | torchvision's detection models, trained on COCO | BSD-3-Clause | chosen by name from torchvision |
 | WeSpeaker's CAM++, ResNet34 and ResNet221, trained on VoxCeleb | Apache-2.0 | `speakers/onnx.py` |
 | PaddlePaddle's PP-OCRv6, which finds lines of text and reads them | Apache-2.0 | `reading/onnx.py` |

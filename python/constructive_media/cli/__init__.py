@@ -38,6 +38,7 @@ from ..photos import PhotoError
 from ..photos.organize import OrganizeError
 from ..reframe import ReframeError
 from ..scaffold import ScaffoldError
+from ..segmentation import SegmentationError
 from ..separation import SeparationError
 from ..settings import SettingsError
 from ..speakers import SpeakerError
@@ -48,14 +49,14 @@ from ..talk import TalkError
 from ..text import TextError
 from ..transcription import TranscriptionError
 from . import analyze, cut, edit, init, libraries, library, listen, measure, scripts, speech, stage, system, takes
-from . import captions, evals, fillers, generate, highlights, microphones, notes, photos, read, record, reframe, reel, scout, shorts, talk
+from . import captions, evals, fillers, generate, highlights, microphones, notes, photos, read, record, reframe, reel, scout, segment, shorts, talk
 from . import spaces as space_commands
 from ..shorts import ShortsError
 from ..reel import ReelError, ScoutError, ScriptError
 from ..scout import ScoutingError
 
 GROUPS = (library, photos, notes, read, analyze, listen, measure, takes, microphones, edit, cut, scripts, speech, talk, stage, generate,
-          libraries, record, evals, fillers, captions, reframe, highlights, shorts, reel, scout, init, system, space_commands)
+          libraries, record, evals, fillers, captions, reframe, segment, highlights, shorts, reel, scout, init, system, space_commands)
 
 
 def parser() -> argparse.ArgumentParser:
@@ -100,7 +101,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         return arguments.run(arguments) or 0
     except (AdapterError, BrowserError, CaptionError, CleanError, ConvError, DatabaseError, DenoiseError, EditError, FaceError, FfmpegError,
-            GenerateError, LaughterError, LibraryError, LipSyncError, ModelError, OrganizeError, PhotoError, ReadingError, ReframeError, ScaffoldError, SeparationError,
+            GenerateError, LaughterError, LibraryError, LipSyncError, ModelError, OrganizeError, PhotoError, ReadingError, ReframeError, ScaffoldError, SegmentationError, SeparationError,
             SettingsError, SpeakerError, SpeechError, StageError, TakeError, TalkError, TextError,
             HighlightError, TranscriptionError, UpkeepError, VisualsError, RenderError, SceneWriteError,
             ShortsError, ReelError, ScoutError, ScoutingError, ScriptError) as error:

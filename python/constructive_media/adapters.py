@@ -42,6 +42,7 @@ SLOTS: dict[str, str] = {
     "database": "the PostgreSQL driver",
     "transcription": "speech to text, with word timings",
     "detection": "objects and people in a frame",
+    "segmentation": "what each part of a picture shows, told apart by the names it is given",
     "speaker": "a voice as numbers, alike for one person and apart for two",
     "faces": "the faces in a photograph, each as numbers alike for one person and apart for two",
     "speech": "text to speech",
@@ -227,6 +228,13 @@ def builtins() -> Iterator[Adapter]:
         factory=lazy("constructive_media.detection.words:WordsDetector"),
         license="MIT",
         summary="Things found by the names it is given, with OWLv2 through ONNX Runtime",
+    )
+    yield Adapter(
+        slot="segmentation",
+        name="words",
+        factory=lazy("constructive_media.segmentation.words:WordsSegmenter"),
+        license="MIT",
+        summary="The ground a picture shows, coloured in by the names it is given, with CLIPSeg through ONNX Runtime",
     )
     yield Adapter(
         slot="speaker",

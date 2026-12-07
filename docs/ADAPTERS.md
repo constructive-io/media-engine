@@ -17,6 +17,7 @@ that does the job.
 | `database` | the PostgreSQL driver | `pg8000` |
 | `transcription` | speech to text, with word timings | `whispercpp` |
 | `detection` | objects and people in a frame | `onnx`, `torchvision`, `words` |
+| `segmentation` | what each part of a picture shows, told apart by the names it is given | `words` |
 | `speaker` | a voice as numbers, alike for one person and apart for two | `onnx` |
 | `faces` | the faces in a photograph, each as numbers alike for one person and apart for two | `onnx` |
 | `speech` | text to speech | `http`, `mlx`, `kokoro` |
@@ -375,6 +376,61 @@ is the published one:
 | --- | --- | --- |
 | `fasterrcnn_resnet50_fpn_v2` (default) | 9 on the GPU, 1 on the CPU | 46.7 |
 | `fasterrcnn_mobilenet_v3_large_320_fpn` | 65 on the GPU, 9 on the CPU | 22.8 |
+
+## Segmentation
+
+A detector draws a box round a thing. `segmentation` colours the ground in: it
+is for what has no edges of its own to box, as a lawn, a pavement or bare
+earth in a picture taken from above. `media segment` is given a picture and
+names, and writes the patches of each name as GeoJSON polygons:
+
+```sh
+media segment block.png --find "grass lawn, trees, paved sidewalk, sand, road with cars, building roof" \
+  --keep "grass lawn, trees, paved sidewalk, sand" \
+  --bbox -122.4190,37.7783,-122.4162,37.7805 --tile 400 \
+  --out block.geojson --picture block-told-apart.png
+```
+
+Every name competes for every pixel, and a pixel goes to the name that fits it
+best if it fits at least `--confidence` well (0.3). So name what is to be told
+*from* what you want as well (the road, the roofs), and keep only what you want
+with `--keep`. A name is a word or a few, as you would say it; two words often
+tell more than one ("grass lawn", "road with cars").
+
+`--bbox` is the picture's corners in degrees (west, south, east, north), for a
+picture taken from above with north up: the shapes are then longitude and
+latitude and each carries its `area_m2`, so they lie on a map beside public
+data. Without it they are shares of the picture, across and down from its top
+left. `--tile` looks at a large picture in overlapping squares that many
+pixels a side and lays the answers together; choose it so that what you are
+looking for fills a fair part of a square (a lawn in a square 100 m across,
+not in a whole district). `--picture` writes the picture with each name's
+ground coloured in, to look at before trusting the shapes.
+
+The shapes are drawn coarse on purpose: one label for each square of `--cell`
+pixels (8), lone squares given to what is round them, stair steps
+straightened, and patches and holes of fewer than `--smallest` cells (6) left
+out. What is written is small enough to keep and to build on: a scene can
+raise grass on one name's polygons and scatter trees on another's.
+
+The built-in adapter, `words`, runs
+[CLIPSeg](https://huggingface.co/CIDAS/clipseg-rd64-refined) (Apache-2.0)
+through ONNX Runtime, downloaded on first use (545 MB) and checked against a
+pinned hash. It needs what the detectors need (`pip install ".[detection]"`). It takes about a second and a half a name a square on a CPU: a
+picture 1600 pixels a side, seven names, in squares of 400, took under three
+minutes on eight cores. It was not trained on pictures from above and is
+wrong at the edges by a few metres, so read what it gives as "there is a lawn
+here, about this shape" and look at `--picture`. In one orthophoto of a city
+square, 30 cm to a pixel, it told the lawns, the playgrounds, a sand court,
+the paving and the street trees apart; rows of small clipped trees over paving
+it gave to the paving.
+
+Another model is a setting (`CONSTRUCTIVE_MEDIA_MODEL_SEGMENTATION`, a folder
+holding `model.onnx`, `vocab.json` and `merges.txt`), and another way of
+telling a picture apart is an adapter: anything with `name`, `model` and
+`segment(image, names, tile)` that returns a `Segments`
+(`constructive_media.segmentation`), chosen with
+`CONSTRUCTIVE_MEDIA_ADAPTER_SEGMENTATION` or `--adapter`.
 
 ## Reading
 
