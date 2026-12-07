@@ -781,7 +781,7 @@ media read scan.pdf scan.md --settle      # then a page (127.0.0.1:8792) to sett
 media eval reading --adapter onnx         # a reader scored on pages whose words are known (--pages FOLDER: your own)
 media eval detection --pictures marked/   # a detector scored on pictures whose things are known (a .txt beside each)
 media detect --find "tripod, microphone"   # look for things by name in the frames already searched (OWLv2)
-media segment block.png --find "grass lawn, trees, paved sidewalk, sand, road" --keep "grass lawn, sand" --bbox W,S,E,N --tile 400 --out block.geojson  # the ground a picture shows, by name, as GeoJSON polygons (CLIPSeg)
+media segment block.png --find "grass lawn, trees, paved sidewalk, sand, road" --keep "grass lawn, sand" --bbox=W,S,E,N --tile 400 --out block.geojson  # the ground a picture shows, by name, as GeoJSON polygons (CLIPSeg)
 ```
 
 - `media read FILE OUT.md` takes a PDF's own text where it has some and reads

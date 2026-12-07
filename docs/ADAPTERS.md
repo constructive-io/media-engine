@@ -387,7 +387,7 @@ names, and writes the patches of each name as GeoJSON polygons:
 ```sh
 media segment block.png --find "grass lawn, trees, paved sidewalk, sand, road with cars, building roof" \
   --keep "grass lawn, trees, paved sidewalk, sand" \
-  --bbox -122.4190,37.7783,-122.4162,37.7805 --tile 400 \
+  --bbox=-122.4190,37.7783,-122.4162,37.7805 --tile 400 \
   --out block.geojson --picture block-told-apart.png
 ```
 

@@ -150,6 +150,8 @@ class SegmentTest(unittest.TestCase):
             (("--find", " , "), "--find takes the names"),
             (("--find", "snow", "--keep", "coal"), "--keep names what --find does not: coal"),
             (("--find", "snow", "--bbox=1,2,3"), "--bbox is west,south,east,north"),
+            (("--find", "snow", "--picture", str(self.picture)), "files of their own"),
+            (("--find", "snow", "--out", "same", "--picture", "same"), "files of their own"),
         ):
             with self.subTest(arguments=arguments):
                 status, _, error = run("segment", str(self.picture), *arguments)
@@ -179,6 +181,20 @@ class ShapesTest(unittest.TestCase):
         outer, hole = patch
         self.assertEqual((shapes.area(outer), shapes.area(hole)), (9.0, -1.0))
         self.assertEqual(sorted(outer), [(1.0, 1.0), (1.0, 4.0), (4.0, 1.0), (4.0, 4.0)])
+
+    def test_a_hole_that_touches_the_outside_at_a_corner_is_a_ring_of_its_own(self):
+        grid = self.grid("000", "0.0", "00.")
+        (patch,) = shapes.patches(grid, 0, smallest=1, slack=0)
+        outer, hole = patch
+        self.assertEqual((shapes.area(outer), shapes.area(hole)), (8.0, -1.0))
+        for ring in patch:
+            self.assertEqual(len(set(ring)), len(ring))
+
+    def test_a_cell_partly_in_the_picture_counts_for_the_part_that_is(self):
+        import numpy as np
+
+        drawn = shapes.geojson(np.zeros((10, 10), dtype=int), ("lawn",), cell=4, settle=0)
+        self.assertEqual([one["properties"]["share"] for one in drawn["features"]], [1.0])
 
     def test_cells_that_touch_at_a_corner_are_two_patches(self):
         grid = self.grid("00..", "00..", "..00", "..00")

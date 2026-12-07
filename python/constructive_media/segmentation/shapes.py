@@ -103,8 +103,27 @@ def rings(mask: Any) -> list[Ring]:
             if at == first:
                 break
             ring.append(at)
-        walked.append([(float(x), float(y)) for x, y in ring])
+        walked.extend([(float(x), float(y)) for x, y in loop] for loop in _loops(ring))
     return walked
+
+
+def _loops(ring: list[tuple[int, int]]) -> list[list[tuple[int, int]]]:
+    """A ring that comes back to a corner it has been at, as the rings it is made of, none touching itself.
+
+    A hole that touches the outside of its patch at one corner is walked in one go with the outside.
+    """
+    loops, way, seen = [], [], {}
+    for point in ring:
+        if point in seen:
+            start = seen[point]
+            loops.append(way[start:])
+            for gone in way[start + 1:]:
+                del seen[gone]
+            del way[start + 1:]
+        else:
+            seen[point] = len(way)
+            way.append(point)
+    return [way, *loops]
 
 
 def area(ring: Sequence[tuple[float, float]]) -> float:
@@ -194,8 +213,11 @@ def geojson(labels: Any, names: Sequence[str], *, cell: int = 8, smallest: float
         west, south, east, north = bbox
         metres = (east - west) * DEGREE_M * math.cos(math.radians((south + north) / 2)) * (north - south) * DEGREE_M
 
+    def shared(point: tuple[float, float]) -> tuple[float, float]:
+        return min(point[0] * cell / wide, 1.0), min(point[1] * cell / tall, 1.0)
+
     def placed(point: tuple[float, float]) -> list[float]:
-        across, down = min(point[0] * cell / wide, 1.0), min(point[1] * cell / tall, 1.0)
+        across, down = shared(point)
         if bbox is None:
             return [round(across, 5), round(down, 5)]
         return [round(west + across * (east - west), 7), round(north - down * (north - south), 7)]
@@ -204,7 +226,8 @@ def geojson(labels: Any, names: Sequence[str], *, cell: int = 8, smallest: float
     features = []
     for label, name in enumerate(names):
         for number, patch in enumerate(patches(grid, label, smallest, slack), start=1):
-            share = (area(patch[0]) + sum(area(hole) for hole in patch[1:])) * cell * cell / (wide * tall)
+            # Measured as drawn: a cell at the far edges may be only partly in the picture.
+            share = sum(area([shared(point) for point in ring]) for ring in patch)
             drawn = []
             for ring in patch:
                 points = [placed(point) for point in ring]

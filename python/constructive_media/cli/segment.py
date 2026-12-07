@@ -21,7 +21,7 @@ def register(commands: Any) -> None:
                     "is to be told from what is wanted as well, and keep only what is wanted with --keep. With "
                     "--bbox, the corners of a picture taken from above, the shapes are placed on the map. As in "
                     "`media segment block.png --find \"grass lawn, trees, paved sidewalk, sand, road\" "
-                    "--keep \"grass lawn, trees, sand\" --bbox -122.419,37.7783,-122.4162,37.7805 --tile 400 "
+                    "--keep \"grass lawn, trees, sand\" --bbox=-122.419,37.7783,-122.4162,37.7805 --tile 400 "
                     "--out block.geojson`.",
     )
     command.add_argument("image", help="a picture")
@@ -30,7 +30,8 @@ def register(commands: Any) -> None:
     command.add_argument("--keep", metavar="NAMES", help="the names whose shapes are written (default: all of them)")
     command.add_argument("--bbox", metavar="W,S,E,N",
                          help="the picture's corners in degrees: west, south, east, north; shapes are then placed "
-                              "in longitude and latitude, not as shares of the picture")
+                              "in longitude and latitude, not as shares of the picture. Written with an equals sign "
+                              "where west is below zero: --bbox=-122.419,37.7783,-122.4162,37.7805")
     command.add_argument("--tile", type=int, metavar="PIXELS",
                          help="look at the picture in overlapping squares this many pixels a side, for a large "
                               "picture with small things in it (default: the whole picture at once)")
@@ -67,6 +68,9 @@ def run(arguments: argparse.Namespace) -> int:
             raise SegmentationError(f"--bbox is west,south,east,north in degrees, not {arguments.bbox!r}")
     if not Path(arguments.image).is_file():
         raise SegmentationError(f"no picture at {arguments.image}")
+    made = [Path(target).resolve() for target in (arguments.out, arguments.picture) if target]
+    if Path(arguments.image).resolve() in made or len(set(made)) < len(made):
+        raise SegmentationError("--out and --picture are files of their own: not the picture, and not each other")
     chosen = segmenter(arguments.adapter)
     told = chosen.segment(Path(arguments.image), find, arguments.tile)
     labels = told.labels(arguments.confidence)
