@@ -6,6 +6,8 @@ import argparse
 import json
 from pathlib import Path
 
+from ..store import path_arg
+
 
 def register(commands: argparse._SubParsersAction) -> None:
     command = commands.add_parser(
@@ -44,7 +46,7 @@ def register(commands: argparse._SubParsersAction) -> None:
     action.add_argument("--camera", action="append", required=True, help="a camera's slug (more than once for more)")
     action.add_argument("--since", required=True)
     action.add_argument("--until", default="now")
-    action.add_argument("--into", type=Path, required=True, help="where clips and stills are kept")
+    action.add_argument("--into", type=path_arg, required=True, help="where clips and stills are kept")
     action.add_argument("--fps", type=float, default=1.0, help="stills a second (default 1)")
     action.add_argument("--busiest", type=int, help="only this many segments, those with the most movement")
     action.add_argument("--project", help="a label for the stills' assets")
@@ -59,7 +61,7 @@ def register(commands: argparse._SubParsersAction) -> None:
     action.add_argument("--camera", action="append", required=True)
     action.add_argument("--since", required=True)
     action.add_argument("--until", default="now")
-    action.add_argument("--into", type=Path, required=True)
+    action.add_argument("--into", type=path_arg, required=True)
     action.add_argument("--every", type=float, default=2.0, help="seconds between stills in an event (default 2)")
     action.add_argument("--most", type=int, default=30, help="the most stills from one event (default 30)")
     action.add_argument("--project")
@@ -72,7 +74,7 @@ def register(commands: argparse._SubParsersAction) -> None:
                     "with --pad seconds either side. --dry-run only lists them.")
     action.add_argument("--since", required=True)
     action.add_argument("--until", default="now")
-    action.add_argument("--into", type=Path, required=True)
+    action.add_argument("--into", type=path_arg, required=True)
     action.add_argument("--linger", type=float, default=120.0, help="seconds on one camera that is worth a clip (0: never)")
     action.add_argument("--no-unknown-faces", action="store_true")
     action.add_argument("--trace", help="also every step of this trace (track:N)")
@@ -84,10 +86,10 @@ def register(commands: argparse._SubParsersAction) -> None:
     action = actions.add_parser(
         "add", help="take stills from a clip on this machine, recorded by a camera from a known moment",
         description="Take stills from a clip already on this machine. --start is when the clip began.")
-    action.add_argument("clip", type=Path)
+    action.add_argument("clip", type=path_arg)
     action.add_argument("--camera", required=True)
     action.add_argument("--start", required=True)
-    action.add_argument("--into", type=Path, required=True, help="where the stills are kept")
+    action.add_argument("--into", type=path_arg, required=True, help="where the stills are kept")
     action.add_argument("--fps", type=float, default=1.0)
     action.add_argument("--project")
     action.set_defaults(run=run_add)
@@ -167,7 +169,7 @@ def register(commands: argparse._SubParsersAction) -> None:
     action.add_argument("--camera", action="append", required=True)
     action.add_argument("--since", required=True)
     action.add_argument("--until", required=True)
-    action.add_argument("--into", type=Path, required=True)
+    action.add_argument("--into", type=path_arg, required=True)
     action.add_argument("--no-clips", action="store_true")
     action.set_defaults(run=run_export)
 

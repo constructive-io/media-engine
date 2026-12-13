@@ -23,6 +23,12 @@ media watch export --camera lobby --since 2026-01-31T18:00 --until 2026-01-31T18
 Stills, clips and exports go where `--into` says, never into a repository.
 Faces, their numbers and every sighting are rows in the database.
 
+`--into` and a clip or still path also take `store://bucket` or `store://bucket/key`: a place in the application storage
+that the Node package `media-store` manages (buckets with a policy each, in an appstash folder). Both languages read one
+config file, `<config>/media-store.json` (found by `MEDIA_STORE_CONFIG`, or `MEDIA_STORE_APP` under the appstash base
+folder; see `constructive_media/store.py`), so a bucket and key are the same file to the periodic runner and to this
+engine. `media watch probe` takes `store://` paths in its stills the same way.
+
 ## How it works
 
 1. **Stills.** A camera's recording is fetched for a stretch of time from its

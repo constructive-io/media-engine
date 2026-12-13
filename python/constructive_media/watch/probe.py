@@ -13,10 +13,9 @@ caller's own rule.
 from __future__ import annotations
 
 from datetime import UTC, datetime
-from pathlib import Path
 from typing import Any
 
-from .. import db
+from .. import db, store
 from . import camera, frames, look, when
 
 
@@ -32,7 +31,7 @@ def probe(stills: list[dict[str, Any]], *, faces: bool = True, plates: bool = Fa
     """Put each still ({path, camera, at, key?}) on record, look at those not yet looked at, and report them."""
     ids, keys = [], []
     for still in stills:
-        asset = frames.register(Path(still["path"]).expanduser(), camera(still["camera"]),
+        asset = frames.register(store.resolve(still["path"]), camera(still["camera"]),
                                 moment_of(still["at"]), project=still.get("project"))
         ids.append(asset)
         keys.append(still.get("key"))
