@@ -8,3 +8,4 @@ schemas/media_watch/tables/frames [schemas/media_watch/tables/cameras] 2026-12-1
 schemas/media_watch/tables/sightings [schemas/media_watch/tables/frames] 2026-12-12T12:00:00Z constructive <constructive@5b0c196eeb62> # a person, vehicle or plate seen in a still, followed and grouped
 schemas/media_watch/tables/inbox [schemas/media_watch/tables/frames] 2026-12-13T01:40:00Z constructive <constructive@5b0c196eeb62> # the inbox a periodic runner reads, the objects it keeps, its escalation runs and its cursors
 schemas/media_watch/indexes/queried [schemas/media_watch/tables/sightings schemas/media_watch/tables/inbox] 2026-12-13T04:00:00Z constructive <constructive@5b0c196eeb62> # the persona foreign key, and the times retention filters on
+schemas/media_watch/tables/inbox_kind [schemas/media_watch/indexes/queried] 2026-12-13T05:00:00Z constructive <constructive@5b0c196eeb62> # the inbox is the ticket table: every row has a kind that routes it to a pipeline
