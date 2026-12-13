@@ -51,6 +51,37 @@ def register(commands: argparse._SubParsersAction) -> None:
     action.set_defaults(run=run_pull)
 
     action = actions.add_parser(
+        "index", help="fetch single full-size stills across what each camera's recorder saw, never whole clips",
+        description="Ask each camera's recorder what its own detector saw (Frigate's person events) between "
+                    "two moments, and fetch single full-size pictures across each event (every --every seconds, "
+                    "at most --most an event). A recorder that detects nothing is asked which stretches moved "
+                    "instead. Stills are kept under --into and put on record; clips stay on the recorder.")
+    action.add_argument("--camera", action="append", required=True)
+    action.add_argument("--since", required=True)
+    action.add_argument("--until", default="now")
+    action.add_argument("--into", type=Path, required=True)
+    action.add_argument("--every", type=float, default=2.0, help="seconds between stills in an event (default 2)")
+    action.add_argument("--most", type=int, default=30, help="the most stills from one event (default 30)")
+    action.add_argument("--project")
+    action.set_defaults(run=run_index)
+
+    action = actions.add_parser(
+        "clips", help="fetch clips only of what is worth it: unnamed faces, lingering, a trace, a stretch asked for",
+        description="Name the stretches worth footage between two moments (a clear face nobody has named, "
+                    "someone who stayed --linger seconds or more, every step of --trace) and fetch a clip of each "
+                    "with --pad seconds either side. --dry-run only lists them.")
+    action.add_argument("--since", required=True)
+    action.add_argument("--until", default="now")
+    action.add_argument("--into", type=Path, required=True)
+    action.add_argument("--linger", type=float, default=120.0, help="seconds on one camera that is worth a clip (0: never)")
+    action.add_argument("--no-unknown-faces", action="store_true")
+    action.add_argument("--trace", help="also every step of this trace (track:N)")
+    action.add_argument("--topology", type=Path)
+    action.add_argument("--pad", type=float, default=5.0)
+    action.add_argument("--dry-run", action="store_true")
+    action.set_defaults(run=run_clips)
+
+    action = actions.add_parser(
         "add", help="take stills from a clip on this machine, recorded by a camera from a known moment",
         description="Take stills from a clip already on this machine. --start is when the clip began.")
     action.add_argument("clip", type=Path)
@@ -100,7 +131,7 @@ def register(commands: argparse._SubParsersAction) -> None:
     action.add_argument("which")
     action.add_argument("--topology", type=Path, help="which cameras connect, and the time between them")
     action.add_argument("--within", type=float, default=120.0, help="minutes either side to look in (default 120)")
-    action.add_argument("--like", type=float, help="how alike, 0 to 1, by the learned numbers (default 0.82)")
+    action.add_argument("--like", type=float, help="how alike, by the learned numbers with each camera's own look taken out (default 0.25)")
     action.add_argument("--json", action="store_true")
     action.set_defaults(run=run_trace)
 
@@ -222,6 +253,35 @@ def _joined(segments):
         else:
             joined.append(segment)
     return joined
+
+
+def run_index(arguments: argparse.Namespace) -> int:
+    from ..watch import cameras, index, when
+
+    done = index.index(cameras(arguments.camera), when(arguments.since), when(arguments.until),
+                       arguments.into.expanduser(), every_s=arguments.every, most=arguments.most,
+                       project=arguments.project, say=lambda line: print(line, flush=True))
+    print(f"{sum(d.stills for d in done)} stills from {sum(d.events for d in done)} events "
+          f"and {sum(d.stretches for d in done)} stretches")
+    return 0
+
+
+def run_clips(arguments: argparse.Namespace) -> int:
+    from ..watch import index, said, trace, when
+
+    traced = None
+    if arguments.trace:
+        traced = trace.trace(arguments.trace, topology=trace.Topology.read(arguments.topology))
+    stretches = index.interesting(when(arguments.since), when(arguments.until), linger_s=arguments.linger or None,
+                                  unknown_faces=not arguments.no_unknown_faces, traced=traced)
+    for s in stretches:
+        print(f"{s.camera:<14} {said(s.start)} to {s.end.astimezone():%H:%M:%S}  {s.why}")
+    if arguments.dry_run:
+        print(f"{len(stretches)} stretches worth a clip (none fetched)")
+        return 0
+    made = index.pull(stretches, arguments.into.expanduser(), pad_s=arguments.pad)
+    print(f"{len(made)} clips under {arguments.into}")
+    return 0
 
 
 def run_add(arguments: argparse.Namespace) -> int:

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib.util
+import json
 import stat
 import tempfile
 import unittest
@@ -10,7 +11,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from constructive_media import watch
-from constructive_media.watch import look, seen, sources, trace, tracks
+from constructive_media.watch import index, look, seen, sources, trace, tracks
 
 from .support import DatabaseTest
 
@@ -164,6 +165,44 @@ class FrigateTest(unittest.TestCase):
     def test_a_camera_handed_over_as_files_has_nothing_to_fetch(self):
         with self.assertRaises(watch.WatchError):
             sources.source(watch.Camera(None, "door"))
+
+
+class IndexTest(unittest.TestCase):
+    def test_stills_are_spread_across_an_event(self):
+        start = datetime(2026, 1, 2, 3, 4, 0, tzinfo=UTC)
+        spread = index.moments(start, start + timedelta(seconds=10), 2.0, 30)
+        self.assertEqual(len(spread), 6)
+        self.assertEqual(spread[-1], start + timedelta(seconds=10))
+        self.assertEqual(len(index.moments(start, start + timedelta(minutes=30), 2.0, 30)), 30)
+        self.assertEqual(index.moments(start, start, 2.0, 30), [start])
+
+    def test_stretches_close_together_on_one_camera_are_one_clip(self):
+        start = datetime(2026, 1, 2, 3, 4, 0, tzinfo=UTC)
+        def later(**amount):
+            return start + timedelta(**amount)
+
+        stretches = index.merged([
+            index.Stretch("a", start, later(seconds=20), "stayed"),
+            index.Stretch("a", later(seconds=25), later(seconds=30), "a face"),
+            index.Stretch("b", later(seconds=25), later(seconds=30), "a face"),
+            index.Stretch("a", later(minutes=5), later(minutes=6), "stayed"),
+        ])
+        self.assertEqual([(s.camera, s.why) for s in stretches],
+                         [("a", "stayed; a face"), ("b", "a face"), ("a", "stayed")])
+        self.assertEqual(stretches[0].end, later(seconds=30))
+
+    def test_a_recorders_person_events_are_read_in_order(self):
+        rows = [{"id": "2", "label": "person", "start_time": 200.5, "end_time": 210.0, "top_score": 0.8},
+                {"id": "1", "label": "person", "start_time": 100.0, "end_time": None, "has_snapshot": True}]
+        frigate = sources.Frigate({"url": "http://recorder"})
+        asked = []
+        frigate.get = lambda path: asked.append(path) or json.dumps(rows).encode()
+        camera = watch.Camera(1, "door", "Door", "frigate", "front")
+        events = frigate.events(camera, datetime.fromtimestamp(0, UTC), datetime.fromtimestamp(1000, UTC))
+        self.assertEqual([e.id for e in events], ["1", "2"])
+        self.assertEqual(events[0].end, events[0].start)
+        self.assertTrue(events[0].snapshot)
+        self.assertIn("cameras=front&labels=person&after=0&before=1000", asked[0])
 
 
 class Detected:

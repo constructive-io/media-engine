@@ -52,12 +52,38 @@ Faces, their numbers and every sighting are rows in the database.
    Tracks of people that look alike are grouped across cameras; two tracks seen
    at once on one camera are never one person.
 
+## Fetching only what is needed
+
+Moving every second of every camera is what costs; a recorder already keeps it.
+So a recorder that runs its own light detector (Frigate on its small streams,
+person only) is used as the index:
+
+- `media watch index` asks the recorder which people it saw on each camera
+  between two moments and fetches single full-size pictures across each event
+  (every `--every` seconds, at most `--most` an event), never a clip. A recorder
+  that detects nothing is asked which recorded stretches moved instead, and
+  pictures are taken across those. The engine then looks at the stills with its
+  own, stronger models as usual.
+- `media watch clips` names the stretches worth footage (a clear face nobody
+  has named, someone who stayed `--linger` seconds or more on one camera, every
+  step of `--trace`) and fetches only those, with `--pad` seconds either side.
+  What was fetched and why is written to `clips/pulled.jsonl`. `--dry-run` lists
+  them. Which of these signals matter, and how long is too long, is the place's
+  own choice.
+
 ## Tracing someone across cameras
 
 `media watch trace` rebuilds one person's path over minutes or hours. It starts
-from one of their tracks and grows the path forwards and backwards in time: the
-next step is the track that looks most like both the one picked and the last
-one on the path, among those a person could have reached in the time between.
+from one of their tracks and grows the path forwards and backwards in time: a
+track joins when a person could have gone between it and a track already on
+the path in the time between (by the topology below), and it looks like both
+the track picked and that neighbour. Each camera's own look (light, walls,
+angle) is taken out first by subtracting the mean of everyone it saw that day;
+without it, two strangers on one camera look more alike than one person on two.
+Two tracks on one camera more than `same_camera_most_s` apart (120 s by default)
+are joined only through other cameras, and a track seen in a single still must
+look a little more alike. Tuned on one real walk through five cameras; check
+every step on its still before relying on it.
 
 Which cameras connect, and how long it takes between them, is the place's own,
 given as a JSON file:
@@ -68,7 +94,8 @@ given as a JSON file:
     {"cameras": ["door", "lobby"], "least_s": -5, "most_s": 120},
     {"cameras": ["lobby", "garage"], "least_s": 5, "most_s": 300}
   ],
-  "unlinked_most_s": 900
+  "unlinked_most_s": 900,
+  "same_camera_most_s": 120
 }
 ```
 

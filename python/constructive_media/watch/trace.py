@@ -38,12 +38,20 @@ from typing import Any
 from .. import db
 from . import WatchError, vector
 
-#: How alike the next track must look, by the learned numbers and by the colours.
-LIKE_REID = 0.82
-LIKE_COLORS = 0.9
+#: How alike a track must look to join a trace, by the learned numbers and by the colours,
+#: once each camera's own look is taken out (see `tracks_between`). Measured on a walk
+#: through five cameras: the same person 0.29 to 0.52, everyone else below 0.1.
+LIKE_REID = 0.25
+LIKE_COLORS = 0.4
 #: How far either side of the track picked a trace looks.
 WITHIN = timedelta(hours=2)
 UNLINKED_MOST_S = 600.0
+#: Seconds between two tracks on one camera that can still be one passing; a later return is reached through other cameras.
+SAME_CAMERA_MOST_S = 120.0
+#: A camera's own look is taken out only once it has seen this many tracks of people.
+LEAST_TO_CENTER = 10
+#: A track seen in one still must look this much more alike to join a trace.
+ONE_STILL_MARGIN = 0.03
 
 
 @dataclass
@@ -70,6 +78,7 @@ class Step:
 class Topology:
     links: dict[tuple[str, str], tuple[float, float]] = field(default_factory=dict)
     unlinked_most_s: float = UNLINKED_MOST_S
+    same_camera_most_s: float = SAME_CAMERA_MOST_S
 
     @classmethod
     def read(cls, path: str | Path | None) -> Topology:
@@ -88,12 +97,13 @@ class Topology:
             a, b = link["cameras"]
             bounds = (float(link.get("least_s", 0)), float(link.get("most_s", UNLINKED_MOST_S)))
             links[(a, b)] = links[(b, a)] = bounds
-        return cls(links, float(told.get("unlinked_most_s", UNLINKED_MOST_S)))
+        return cls(links, float(told.get("unlinked_most_s", UNLINKED_MOST_S)),
+                   float(told.get("same_camera_most_s", SAME_CAMERA_MOST_S)))
 
     def reachable(self, a: str, b: str, gap_s: float) -> bool:
         """Whether someone last seen on `a` could be seen on `b` `gap_s` later."""
         if a == b:
-            return gap_s >= 0
+            return 0 <= gap_s <= self.same_camera_most_s
         if (a, b) in self.links:
             least, most = self.links[(a, b)]
             return least <= gap_s <= most
@@ -116,10 +126,25 @@ def _alike_enough(score: float, by: str, like_reid: float, like_colors: float) -
 
 
 def tracks_between(since: datetime, until: datetime) -> list[Track]:
-    """Every track of a person seen between two moments, with its mean look."""
+    """Every track of a person seen between two moments, with its mean look.
+
+    Each camera's own look (its light, its walls, its angle) is taken out first:
+    the mean of every person it saw in the day around is subtracted from each
+    sighting before tracks are compared. Without that, two strangers on one
+    camera look more alike than one person on two. A camera that saw fewer than
+    `LEAST_TO_CENTER` tracks is compared as it is: its mean would be its people.
+    """
     import numpy as np
 
     cur = db.cursor()
+    cur.execute(
+        """SELECT c.slug, avg(s.reid)::text, avg(s.appearance)::text, count(DISTINCT s.track_no)
+             FROM media_watch.sightings s JOIN media_watch.frames f ON f.asset_id = s.asset_id
+             JOIN media_watch.cameras c ON c.id = f.camera_id
+            WHERE s.kind = 'person' AND f.seen_at >= %s AND f.seen_at <= %s GROUP BY c.slug""",
+        (since - timedelta(hours=12), until + timedelta(hours=12)))
+    means = {slug: (vector(reid), vector(colours)) for slug, reid, colours, seen in cur.fetchall()
+             if seen >= LEAST_TO_CENTER}
     cur.execute(
         """SELECT s.track_no, c.slug, min(f.seen_at), max(f.seen_at), count(DISTINCT f.asset_id),
                   array_agg(s.reid::text) FILTER (WHERE s.reid IS NOT NULL),
@@ -131,13 +156,18 @@ def tracks_between(since: datetime, until: datetime) -> list[Track]:
             WHERE s.kind = 'person' AND s.track_no IS NOT NULL AND f.seen_at >= %s AND f.seen_at <= %s
             GROUP BY s.track_no, c.slug ORDER BY min(f.seen_at)""", (since, until))
 
-    def mean(texts: Any) -> Any:
+    def mean(texts: Any, camera_mean: Any) -> Any:
         if not texts:
             return None
-        m = np.mean([vector(t) for t in texts], axis=0)
+        rows = np.stack([vector(t) for t in texts])
+        if camera_mean is not None:
+            rows = rows - camera_mean
+        rows = rows / np.maximum(np.linalg.norm(rows, axis=1, keepdims=True), 1e-6)
+        m = rows.mean(axis=0)
         return m / (np.linalg.norm(m) or 1.0)
 
-    return [Track(r[0], r[1], r[2], r[3], r[4], mean(r[5]), mean(r[6]), r[7] or "", r[8] or 0)
+    return [Track(r[0], r[1], r[2], r[3], r[4], mean(r[5], means.get(r[1], (None, None))[0]),
+                  mean(r[6], means.get(r[1], (None, None))[1]), r[7] or "", r[8] or 0)
             for r in cur.fetchall()]
 
 
@@ -162,41 +192,51 @@ def start_of(which: str) -> tuple[int, datetime]:
 
 def path(start: Track, candidates: list[Track], topology: Topology, *,
          like_reid: float = LIKE_REID, like_colors: float = LIKE_COLORS) -> list[Step]:
-    """The path through `candidates` that `start` most likely took, in time order."""
-    chosen = [Step(start, 1.0, None)]
-    used = {start.number}
+    """The tracks `start`'s person most likely left, in time order.
+
+    The trace grows from the track picked. A track joins when it could have been
+    reached from, or could have led to, a track already in it (by the topology
+    and the time between), and it looks like them: half by its likeness to the
+    track picked, half by its likeness to the best such neighbour. So a person
+    is followed through a camera that saw them badly, as long as the cameras
+    either side saw them well. One person is never on one camera twice at once.
+    """
+    chosen: list[Step] = [Step(start, 1.0, None)]
 
     def clash(track: Track) -> bool:
-        # One person is never on one camera twice at once.
         return any(s.track.camera == track.camera and s.track.first <= track.last and track.first <= s.track.last
                    for s in chosen)
 
-    for forwards in (True, False):
-        here = start
-        while True:
-            best = None
-            for track in candidates:
-                if track.number in used or clash(track):
-                    continue
-                gap = ((track.first - here.last) if forwards else (here.first - track.last)).total_seconds()
-                a, b = (here.camera, track.camera) if forwards else (track.camera, here.camera)
-                if not topology.reachable(a, b, gap):
-                    continue
-                to_start, by = likeness(start, track)
-                to_here, _ = likeness(here, track)
-                score = (to_start + to_here) / 2
-                if not _alike_enough(score, by, like_reid, like_colors):
-                    continue
-                # The likeliest, and of two nearly as likely the nearer in time.
-                rank = score - min(abs(gap), 3600) / 3600 * 0.02
-                if best is None or rank > best[0]:
-                    best = (rank, track, score, gap)
-            if best is None:
-                break
-            _, track, score, gap = best
-            chosen.append(Step(track, score, gap))
-            used.add(track.number)
-            here = track
+    def link(a: Track, b: Track) -> float | None:
+        """The seconds from one track to the other if a person could go between them, else None."""
+        if a.first <= b.first:
+            gap = (b.first - a.last).total_seconds()
+            return gap if topology.reachable(a.camera, b.camera, gap) else None
+        gap = (a.first - b.last).total_seconds()
+        return gap if topology.reachable(b.camera, a.camera, gap) else None
+
+    waiting = list(candidates)
+    while True:
+        best = None
+        for track in waiting:
+            if clash(track):
+                continue
+            to_start, by = likeness(start, track)
+            neighbours = [(likeness(s.track, track)[0], gap) for s in chosen
+                          if (gap := link(s.track, track)) is not None]
+            if not neighbours:
+                continue
+            to_near, gap = max(neighbours)
+            score = (to_start + to_near) / 2
+            if not _alike_enough(score - (ONE_STILL_MARGIN if track.stills == 1 else 0.0), by, like_reid, like_colors):
+                continue
+            if best is None or score > best[0]:
+                best = (score, track, gap)
+        if best is None:
+            break
+        score, track, gap = best
+        chosen.append(Step(track, score, gap))
+        waiting.remove(track)
     return sorted(chosen, key=lambda s: s.track.first)
 
 

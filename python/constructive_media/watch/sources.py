@@ -31,6 +31,19 @@ from . import Camera, WatchError
 
 
 @dataclass(frozen=True)
+class Event:
+    """Something a recorder's own detector saw: what, on which camera, from when to when."""
+
+    id: str
+    camera: str
+    label: str
+    start: datetime
+    end: datetime
+    score: float = 0.0
+    snapshot: bool = False
+
+
+@dataclass(frozen=True)
 class Segment:
     """A stretch a recorder kept, and how much moved in it (0 when it does not say)."""
 
@@ -46,6 +59,14 @@ class Source(Protocol):
 
     def clip(self, camera: Camera, start: datetime, end: datetime, target: Path) -> Path:
         """A clip of the camera from one moment to another, written to `target`."""
+        ...
+
+    def frame(self, camera: Camera, moment: datetime, target: Path) -> Path:
+        """One full-size picture from the camera's recording at a moment, written to `target`."""
+        ...
+
+    def events(self, camera: Camera, after: datetime, before: datetime, label: str = "person") -> list[Event]:
+        """What the recorder's own detector saw of `label` on this camera, in order; empty if it detects nothing."""
         ...
 
 
@@ -97,6 +118,31 @@ class Frigate:
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(data)
         return target
+
+    def frame(self, camera: Camera, moment: datetime, target: Path) -> Path:
+        data = self.get(f"/api/{camera.called}/recordings/{moment.timestamp():.3f}/snapshot.jpg")
+        if data[:2] != b"\xff\xd8":
+            raise WatchError(f"the recorder had no picture of {camera.slug} at {moment:%H:%M:%S}")
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(data)
+        return target
+
+    def events(self, camera: Camera, after: datetime, before: datetime, label: str = "person") -> list[Event]:
+        raw = self.get(f"/api/events?cameras={camera.called}&labels={label}&after={after.timestamp():.0f}"
+                       f"&before={before.timestamp():.0f}&limit=10000")
+        try:
+            rows = json.loads(raw or b"[]")
+        except ValueError as error:
+            raise WatchError(f"the recorder's events for {camera.slug} could not be read") from error
+        if isinstance(rows, dict):
+            raise WatchError(f"the recorder said: {rows.get('message') or rows}")
+        found = []
+        for row in rows:
+            start = datetime.fromtimestamp(float(row["start_time"]), UTC)
+            end = datetime.fromtimestamp(float(row.get("end_time") or row["start_time"]), UTC)
+            found.append(Event(str(row["id"]), camera.slug, str(row.get("label") or label), start, max(end, start),
+                               float(row.get("top_score") or row.get("score") or 0.0), bool(row.get("has_snapshot"))))
+        return sorted(found, key=lambda event: event.start)
 
 
 def source(camera: Camera) -> Source:
