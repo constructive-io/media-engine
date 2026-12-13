@@ -204,7 +204,9 @@ def summary(note: Any, people: dict[str, str] | None = None) -> str:
             said += ": " + "; ".join(value["reasons"])
         parts.append(said)
     elif kind == "rating":
-        parts.append(f"{value.get('stars')} star{'s' if value.get('stars') != 1 else ''}")
+        stars = value.get("stars")
+        stars = int(stars) if isinstance(stars, float) and stars.is_integer() else stars
+        parts.append(f"{stars} star{'s' if stars != 1 else ''}")
     elif kind == "metadata":
         fields = value.get("fields") or {}
         shown = [str(fields[name]) for name in ("make", "model", "lens", "taken") if fields.get(name)]
@@ -493,7 +495,7 @@ def _matches(note: Any, arguments: argparse.Namespace, people: dict[str, str]) -
             return False
     if arguments.stars is not None:
         stars = note.value.get("stars")
-        if not (isinstance(stars, int) and stars >= arguments.stars):
+        if not (isinstance(stars, (int, float)) and not isinstance(stars, bool) and stars >= arguments.stars):
             return False
     if arguments.label:
         said = json.dumps(note.value, ensure_ascii=False).lower()

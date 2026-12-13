@@ -80,6 +80,33 @@
       "value": {
         "label": "boat"
       }
+    },
+    {
+      "id": "01JG0000000000000000000006",
+      "at": "2026-01-02T09:00:06Z",
+      "by": "person:ada-example",
+      "kind": "comment",
+      "why": "any other character is something said, the same to every reader",
+      "value": {
+        "text": "\ufeff\u0005"
+      }
+    },
+    {
+      "id": "01JG0000000000000000000007",
+      "at": "2026-01-02T09:00:07Z",
+      "by": "person:ada-example",
+      "kind": "rating",
+      "where": {
+        "box": [
+          0.2,
+          0.4,
+          0.3,
+          0.3
+        ]
+      },
+      "value": {
+        "stars": 5.0
+      }
     }
   ]
 }

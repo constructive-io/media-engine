@@ -407,7 +407,7 @@ def _value_rules(check: _Check, raw: dict[str, Any], path: str) -> None:
         if need("stars"):
             check.integer(value["stars"], f"{v}.stars", 1, 5)
     elif kind == "comment":
-        if need("text") and not (isinstance(value["text"], str) and value["text"].strip()):
+        if need("text") and not (isinstance(value["text"], str) and value["text"].strip(" \t\r\n")):
             check.add(f"{v}.text", "should be a few words")
     elif kind == "metadata":
         if need("source") and not (isinstance(value["source"], str) and value["source"]):

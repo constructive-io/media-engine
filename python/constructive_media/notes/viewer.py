@@ -100,13 +100,23 @@ class Viewer:
         for number, media in enumerate(self.files):
             one: dict[str, Any] = {"i": number, "name": self.name(media), "kind": paths.kind_of(media)}
             here = paths.beside(media)
-            if here.exists():
-                try:
+            try:
+                if here.exists():
                     one.update(_whole(view(store.read(here).notes).standing))
-                except NotesError as error:
-                    one["broken"] = error.problems[0]
+                elif not self._writable(media.parent):
+                    # its notes are in the engine's store, by its hash: where `detail` finds them
+                    found = store.gather(media, settings=self.settings, groups=False)
+                    one.update(_whole(view(found.notes).standing))
+            except NotesError as error:
+                one["broken"] = error.problems[0]
             out.append(one)
         return {"folder": str(self.folder), "by": store.person(self.settings), "files": out}
+
+    def _writable(self, folder: Path) -> bool:
+        known = self.__dict__.setdefault("_folders", {})
+        if folder not in known:
+            known[folder] = paths.writable(folder)
+        return known[folder]
 
     def detail(self, number: Any) -> dict[str, Any]:
         """Everything that stands about one file: beside it, in the store, and in each take it is part of."""
@@ -271,8 +281,8 @@ def _whole(standing: list[Standing]) -> dict[str, Any]:
     for one in standing:
         note, whole = one.note, one.note.when is None
         if note.kind == "rating":
-            if whole:
-                out["stars"] = note.value.get("stars") or 0
+            if whole and not note.where:
+                out["stars"] = int(note.value.get("stars") or 0)
             else:
                 out["stretches"] += 1
         elif note.kind == "moment" and note.value.get("label") == PICK and whole:

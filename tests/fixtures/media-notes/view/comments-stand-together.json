@@ -1,5 +1,5 @@
 {
-  "why": "each comment is its own question: a later one does not overrule an earlier",
+  "why": "a comment is never another's answer: a later one does not overrule an earlier, not when it says something else, nor when it says the same of another place",
   "notes": [
     {
       "id": "01JG0000000000000000000001",
@@ -27,6 +27,40 @@
       "value": {
         "text": "too dark"
       }
+    },
+    {
+      "id": "01JG0000000000000000000004",
+      "at": "2026-01-02T09:00:04Z",
+      "by": "person:ada-example",
+      "kind": "comment",
+      "where": {
+        "box": [
+          0.0,
+          0.0,
+          0.2,
+          0.2
+        ]
+      },
+      "value": {
+        "text": "fix this"
+      }
+    },
+    {
+      "id": "01JG0000000000000000000005",
+      "at": "2026-01-02T09:00:05Z",
+      "by": "person:ada-example",
+      "kind": "comment",
+      "where": {
+        "box": [
+          0.6,
+          0.6,
+          0.2,
+          0.2
+        ]
+      },
+      "value": {
+        "text": "fix this"
+      }
     }
   ],
   "expect": {
@@ -41,6 +75,14 @@
       },
       {
         "id": "01JG0000000000000000000003",
+        "when": null
+      },
+      {
+        "id": "01JG0000000000000000000004",
+        "when": null
+      },
+      {
+        "id": "01JG0000000000000000000005",
         "when": null
       }
     ],

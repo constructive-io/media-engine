@@ -292,10 +292,13 @@ be added.
 - A file has **one rating at a time, and each stretch of it one of its own**: a later rating of the whole file
   takes the place of an earlier, and a later rating of a stretch takes the place of an earlier where they overlap.
   The two are different questions, so a three-star video keeps its five-star minute, and both are weighed when a
-  cut is picked. A `moment` is the same: one said of the whole file leaves those said of its stretches. There is no rating of no stars: `withdraw` it. A `rating` is a person looking through
+  cut is picked. A `moment` is the same: one said of the whole file leaves those said of its stretches. The stars
+  of a place in the picture (`where`) are a question of their own too, apart from the file's and from another
+  place's. There is no rating of no stars: `withdraw` it. A `rating` is a person looking through
   their own files; a `verdict` is the judgment of a cut the engine made, and says keep or kill.
-- **Comments stand together.** Each is its own question, so a later one does not overrule an earlier; take one
-  back with `withdraw`, or change it with `replaces`.
+- **Comments stand together.** Each is its own question, so a later one never overrules an earlier, whatever each
+  says and wherever it is put; take one back with `withdraw`, or change it with `replaces`. A comment must say
+  something: text of nothing but spaces, tabs and line ends is refused.
 - **`metadata`** is written by `media notes metadata FOLDER|FILE` as `engine:metadata`, one note for each `source`.
   `exif` is a photograph's (read with Pillow when it is installed): `width`, `height`, `make`, `model`, `lens`,
   `taken` and `changed` (the camera's clock, `2026-01-01T16:20:05`, with `zone` when the camera wrote one),

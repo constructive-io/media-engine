@@ -284,7 +284,7 @@ function valueRules(check: Check, raw: Obj, path: string): void {
       if (need('stars')) check.integer(value.stars, `${v}.stars`, 1, 5);
       break;
     case 'comment':
-      if (need('text') && !(typeof value.text === 'string' && value.text.trim())) {
+      if (need('text') && !(typeof value.text === 'string' && /[^ \t\r\n]/.test(value.text))) {
         check.add(`${v}.text`, 'should be a few words');
       }
       break;

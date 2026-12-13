@@ -86,7 +86,8 @@ class Hint:
         (five 1, three 0, one -1)."""
         if self.note.kind == "rating":
             stars = self.note.value.get("stars")
-            return (stars - 3) / 2 if isinstance(stars, int) else 0.0
+            whole = isinstance(stars, (int, float)) and not isinstance(stars, bool)
+            return (float(stars) - 3) / 2 if whole else 0.0
         return float(self.sign)
 
     def overlap(self, a: float, b: float) -> float:
@@ -101,6 +102,7 @@ class Hint:
             what += f" {label}" + (f" {note.value['verdict']}" if note.value.get("verdict") else "")
         elif note.kind == "rating":
             stars = note.value.get("stars")
+            stars = int(stars) if isinstance(stars, float) and stars.is_integer() else stars
             what += f" {stars} star{'s' if stars != 1 else ''}"
         elif note.kind == "cut":
             what += f" {note.value.get('at')}"

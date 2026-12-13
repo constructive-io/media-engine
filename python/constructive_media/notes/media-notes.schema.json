@@ -355,7 +355,7 @@
           "then": {
             "required": ["value"],
             "properties": {
-              "value": { "required": ["text"], "properties": { "text": { "type": "string", "pattern": "\\S" } } }
+              "value": { "required": ["text"], "properties": { "text": { "type": "string", "pattern": "[^ \\t\\r\\n]" } } }
             }
           }
         },

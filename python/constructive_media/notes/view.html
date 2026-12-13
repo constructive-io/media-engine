@@ -155,6 +155,7 @@ kbd{font:11px ui-monospace,monospace;background:var(--chip);border:1px solid var
 const TOKEN = "{{token}}";
 const $ = (id) => document.getElementById(id);
 let files = [], shown = [], cur = -1, detail = null, span = null, box = null, asked = 0;
+const left = new Set();   // files changed so that the filters no longer show them: taken off the strip on moving away
 
 function el(tag, attrs, ...kids) {
   const made = document.createElement(tag);
@@ -182,11 +183,14 @@ async function ask(path) {
   return body;
 }
 
-async function say(path, body) {
-  if (cur < 0) return null;
+// What is said is said of the file on screen: nothing while the next one is still on its way, and `of` when a
+// run of things was started on a file that may have been left since.
+async function say(path, body, of) {
+  const i = of === undefined ? (detail ? detail.i : -1) : of;
+  if (i < 0) return null;
   try {
     const answer = await fetch(path, {method: "POST", headers: {"Content-Type": "application/json", "X-Token": TOKEN},
-                                      body: JSON.stringify({i: cur, ...body})});
+                                      body: JSON.stringify({i, ...body})});
     const got = await answer.json();
     if (got.error) throw new Error(got.error);
     took(got);
@@ -227,6 +231,7 @@ function badge(cell, file) {
 }
 
 function strip() {
+  left.clear();
   shown = files.filter(passes).map((file) => file.i);
   const cells = shown.map((i) => {
     const file = files[i];
@@ -249,6 +254,7 @@ function strip() {
 }
 
 function none(words) {
+  asked += 1;
   cur = -1; detail = null;
   $("frame").replaceChildren(el("div", {id: "empty"}, words), el("div", {id: "boxes"}));
   $("line").style.display = "none";
@@ -268,6 +274,11 @@ function step(by) {
 async function show(i) {
   const mine = ++asked;
   cur = i; span = null; box = null; detail = null;
+  for (const gone of [...left]) {
+    if (gone === i) continue;
+    left.delete(gone);
+    if (!passes(files[gone])) drop(gone);
+  }
   for (const cell of document.querySelectorAll(".cell")) {
     const here = Number(cell.dataset.i) === i;
     cell.classList.toggle("cur", here);
@@ -300,13 +311,26 @@ async function show(i) {
   panel();
 }
 
+function drop(i) {
+  shown = shown.filter((one) => one !== i);
+  const cell = document.querySelector(`.cell[data-i="${i}"]`);
+  if (cell) cell.remove();
+  $("count").textContent = shown.length === files.length ? `${files.length} files` : `${shown.length} of ${files.length} files`;
+}
+
 function took(got) {
-  if (!got || got.i !== cur) return;
-  detail = got;
+  if (!got || !files[got.i]) return;
   const file = files[got.i];
   Object.assign(file, {stars: got.stars, flag: got.flag, tags: got.tags, comments: got.comments});
   const cell = document.querySelector(`.cell[data-i="${got.i}"]`);
   if (cell) badge(cell, file);
+  if (!passes(file)) {
+    if (got.i === cur) left.add(got.i); else drop(got.i);   // the one on screen stays until it is left
+  } else {
+    left.delete(got.i);
+  }
+  if (got.i !== cur || !detail || detail.i !== got.i) return;
+  detail = got;
   panel();
 }
 
@@ -327,9 +351,7 @@ function panel() {
   $("where").textContent = file ? (file.name.includes("/") ? file.name.slice(0, file.name.lastIndexOf("/")) : "") : "";
   let stars = file ? file.stars : 0, flag = file ? file.flag : null;
   if (file && span) {
-    const same = (note) => note.spans.some((one) => one && Math.abs(one[0] - span[0]) < 0.05 && Math.abs(one[1] - span[1]) < 0.05);
-    const rated = file.notes.find((note) => note.kind === "rating" && same(note));
-    const flagged = file.notes.find((note) => note.kind === "moment" && note.value.label === "pick" && same(note));
+    const rated = onspan("rating"), flagged = onspan("moment");
     stars = rated ? rated.value.stars : 0;
     flag = flagged ? (flagged.sign === -1 ? "reject" : "pick") : null;
   }
@@ -357,6 +379,14 @@ function panel() {
     : [el("dd", {class: "muted", style: "grid-column:1/3"}, file ? "Not read yet. Read copies the camera, lens, exposure, date and length into the notes." : "")]));
   line();
   boxes();
+}
+
+// The rating, or the pick, that stands on just the marked stretch: also where it is what is left of a longer one.
+function onspan(kind) {
+  if (!detail || !span) return null;
+  const same = (note) => note.spans.some((one) => one && Math.abs((one[0] ?? 0) - span[0]) < 0.05 && Math.abs((one[1] ?? Infinity) - span[1]) < 0.05);
+  return detail.notes.find((note) => note.kind === kind && !note.box && !note.point && same(note)
+    && (kind !== "moment" || note.value.label === "pick")) || null;
 }
 
 function told(note) {
@@ -467,19 +497,23 @@ window.addEventListener("keyup", (event) => { if (event.key === "Shift") $("fram
 // Saying things --------------------------------------------------------------------------------
 
 async function rate(stars) {
-  const whole = !span;
-  const body = scope();
-  delete body.where;
-  if (!span) delete body.when;
-  const got = await say("/api/rate", {stars, ...body});
-  if (got && whole && stars && $("advance").checked) step(1);
+  if (!detail) return;
+  const whole = !span, mine = asked;
+  const standing = span ? onspan("rating") : null;
+  const got = !stars && standing ? await say("/api/withdraw", {id: standing.id})
+    : await say("/api/rate", {stars, ...(span ? {when: [span[0], span[1]]} : {})});
+  if (got && whole && stars && mine === asked && $("advance").checked) step(1);
 }
 
 async function flag(what) {
-  const whole = !span;
-  const now = whole ? (detail && detail.flag) : null;
-  const got = await say("/api/flag", {flag: what === now ? null : what, ...(span ? {when: span} : {})});
-  if (got && whole && what && what !== now && $("advance").checked) step(1);
+  if (!detail) return;
+  const whole = !span, mine = asked;
+  const standing = span ? onspan("moment") : null;
+  const now = whole ? detail.flag : standing ? (standing.sign === -1 ? "reject" : "pick") : null;
+  const wanted = what === now ? null : what;
+  const got = !wanted && standing ? await say("/api/withdraw", {id: standing.id})
+    : await say("/api/flag", {flag: wanted, ...(span ? {when: [span[0], span[1]]} : {})});
+  if (got && whole && wanted && mine === asked && $("advance").checked) step(1);
 }
 
 for (const button of document.querySelectorAll("#flags button")) button.addEventListener("click", () => flag(button.dataset.flag));
@@ -489,18 +523,21 @@ $("readmeta").addEventListener("click", () => say("/api/metadata", {}));
 $("tag").addEventListener("keydown", async (event) => {
   if (event.key !== "Enter") return;
   event.preventDefault();
+  if (!detail) return;
   const labels = $("tag").value.split(",").map((one) => one.trim()).filter(Boolean);
-  for (const label of labels) await say("/api/tag", {label, ...scope()});
+  const of = detail.i, where = scope(), mine = asked;   // all of them on this file and this place, wherever the page goes
   $("tag").value = "";
-  if (box) { box = null; panel(); }
+  for (const label of labels) await say("/api/tag", {label, ...where}, of);
+  if (mine === asked && box) { box = null; panel(); }
 });
 
 $("comment").addEventListener("keydown", async (event) => {
   if (event.key !== "Enter" || !(event.metaKey || event.ctrlKey)) return;
   event.preventDefault();
   const text = $("comment").value.trim();
-  if (!text) return;
-  if (await say("/api/comment", {text, ...scope()})) {
+  if (!text || !detail) return;
+  const mine = asked;
+  if (await say("/api/comment", {text, ...scope()}) && mine === asked) {
     $("comment").value = "";
     if (box) { box = null; panel(); }
   }
@@ -528,7 +565,9 @@ window.addEventListener("keydown", (event) => {
   } else if (key === "x") {
     flag("reject");
   } else if (key === "u") {
-    say("/api/flag", {flag: null, ...(span ? {when: span} : {})});
+    const standing = span ? onspan("moment") : null;
+    if (standing) say("/api/withdraw", {id: standing.id});
+    else say("/api/flag", {flag: null, ...(span ? {when: [span[0], span[1]]} : {})});
   } else if (key === "t") {
     $("tag").focus();
   } else if (key === "c") {

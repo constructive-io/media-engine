@@ -1,0 +1,99 @@
+{
+  "why": "the stars of a place in the picture are apart from the file's and from another place's; the same place rated again takes the earlier's place",
+  "notes": [
+    {
+      "id": "01JG0000000000000000000001",
+      "at": "2026-01-02T09:00:01Z",
+      "by": "person:ada-example",
+      "kind": "rating",
+      "value": {
+        "stars": 3
+      }
+    },
+    {
+      "id": "01JG0000000000000000000002",
+      "at": "2026-01-02T09:00:02Z",
+      "by": "person:ada-example",
+      "kind": "rating",
+      "where": {
+        "box": [
+          0.0,
+          0.0,
+          0.2,
+          0.2
+        ]
+      },
+      "value": {
+        "stars": 5
+      }
+    },
+    {
+      "id": "01JG0000000000000000000003",
+      "at": "2026-01-02T09:00:03Z",
+      "by": "person:ada-example",
+      "kind": "rating",
+      "where": {
+        "box": [
+          0.6,
+          0.6,
+          0.2,
+          0.2
+        ]
+      },
+      "value": {
+        "stars": 1
+      }
+    },
+    {
+      "id": "01JG0000000000000000000004",
+      "at": "2026-01-02T09:00:04Z",
+      "by": "person:ada-example",
+      "kind": "rating",
+      "where": {
+        "box": [
+          0.0,
+          0.0,
+          0.2,
+          0.2
+        ]
+      },
+      "value": {
+        "stars": 4
+      }
+    }
+  ],
+  "expect": {
+    "standing": [
+      {
+        "id": "01JG0000000000000000000001",
+        "when": null
+      },
+      {
+        "id": "01JG0000000000000000000003",
+        "when": null
+      },
+      {
+        "id": "01JG0000000000000000000004",
+        "when": null
+      }
+    ],
+    "overruled": [
+      {
+        "id": "01JG0000000000000000000002",
+        "by": [
+          "01JG0000000000000000000004"
+        ]
+      }
+    ],
+    "withdrawn": [],
+    "replaced": [],
+    "disagreements": [
+      {
+        "kind": "rating",
+        "winner": "01JG0000000000000000000004",
+        "loser": "01JG0000000000000000000002",
+        "when": null
+      }
+    ]
+  }
+}
