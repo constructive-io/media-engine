@@ -27,12 +27,12 @@
     "test": "jest"
   },
   "dependencies": {
-    "@aws-sdk/client-s3": "^3.1052.0",
-    "@constructive-io/s3-utils": "^2.35.3",
     "@fbp/evaluator": "2.2.1",
     "@fbp/spec": "2.2.1",
     "appstash": "^0.11.0",
     "inquirerer": "^4.10.1",
+    "media-client": "workspace:*",
+    "media-store": "workspace:*",
     "pg": "^8.16.0"
   },
   "devDependencies": {

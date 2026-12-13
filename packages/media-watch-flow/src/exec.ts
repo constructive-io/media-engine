@@ -1,10 +1,13 @@
 import { spawn } from 'child_process';
 
+import { MediaClient } from 'media-client';
+import { configPath } from 'media-store';
+
 import type { Executor, PlaceConfig } from './config';
 
 export interface Ran { code: number; stdout: string; stderr: string; seconds: number; bytes?: Buffer }
 
-/** Run argv, optionally feeding stdin; never throws for a non-zero exit. */
+/** Run argv, optionally feeding stdin; never throws for a non-zero exit. (Used to fetch binary pictures and clips from the recorder.) */
 export function run(argv: string[], options: { input?: string | Buffer; timeoutMs?: number; binary?: boolean } = {}): Promise<Ran> {
   const started = Date.now();
   return new Promise((done, fail) => {
@@ -33,16 +36,14 @@ export function executorFor(place: PlaceConfig, ...names: (string | undefined)[]
   return { name, executor };
 }
 
-/** Run media-engine's `media` with these arguments on an executor. Throws when it fails. */
-export async function media(place: PlaceConfig, args: string[], options: { input?: string; executor?: string; graphExecutor?: string; env?: Record<string, string>; timeoutMs?: number } = {}): Promise<Ran> {
-  const { name, executor } = executorFor(place, options.executor, options.graphExecutor);
-  const env = Object.entries(options.env ?? {}).map(([k, v]) => `${k}=${v}`);
-  const prefix = env.length ? ['env', ...env] : [];
-  let argv: string[];
-  if (executor.local) argv = [...prefix, ...place.media, ...args];
-  else if (executor.via?.length) argv = [...executor.via, ...prefix, ...(executor.media ?? place.media), ...args];
-  else throw new Error(`executor "${name}" is neither local nor reached through a command`);
-  const ran = await run(argv, { input: options.input, timeoutMs: options.timeoutMs ?? 15 * 60_000 });
-  if (ran.code !== 0) throw new Error(`media ${args.slice(0, 2).join(' ')} failed on ${name} (${ran.code}): ${ran.stderr.trim().split('\n').slice(-3).join(' | ')}`);
-  return ran;
+/**
+ * The typed engine client for an executor. Every call carries the store's config file, so the engine resolves
+ * `store://bucket/key` the way this tool does. (A remote executor must see the same config at the same place.)
+ */
+export function mediaClient(place: PlaceConfig, ...names: (string | undefined)[]): MediaClient {
+  const { name, executor } = executorFor(place, ...names);
+  const env = { MEDIA_STORE_CONFIG: configPath(place.store.config), MEDIA_STORE_APP: place.store.config.app };
+  if (executor.local) return new MediaClient({ command: place.media, env, name });
+  if (executor.via?.length) return new MediaClient({ command: executor.media ?? place.media, via: executor.via, env, name });
+  throw new Error(`executor "${name}" is neither local nor reached through a command`);
 }

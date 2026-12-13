@@ -3,15 +3,16 @@ import { join } from 'path';
 
 import type { PlaceConfig } from './config';
 import { escalate } from './engine';
-import { ingestDrops, item as readItem, produce } from './inbox';
-import { waiting } from './inbox';
+import { ingestDrops, item as readItem, waiting } from './inbox';
 import { pool } from './db';
 import { retain } from './retention';
+import { routeTickets, runTriggers } from './triggers';
 import { triage } from './triage';
 
 export interface RunReport {
   seconds: number;
-  produced?: Awaited<ReturnType<typeof produce>>;
+  produced?: Awaited<ReturnType<typeof runTriggers>>;
+  routed?: Awaited<ReturnType<typeof routeTickets>>;
   dropped: number;
   triaged: number;
   discarded: number;
@@ -34,10 +35,10 @@ export async function runOnce(place: PlaceConfig, options: { produce?: boolean; 
   const started = Date.now();
   const timings: Record<string, number> = {};
   const time = async <T>(name: string, f: () => Promise<T>): Promise<T> => { const t = Date.now(); try { return await f(); } finally { timings[name] = (Date.now() - t) / 1000; } };
-  mkdirSync(join(place.data, 'inbox'), { recursive: true });
+  mkdirSync(place.drop, { recursive: true });
   const lock = join(place.dirs.tmp, `${place.name}.lock`);
   mkdirSync(place.dirs.tmp, { recursive: true });
-  const report: RunReport = { seconds: 0, dropped: 0, triaged: 0, discarded: 0, escalatedNow: [], queued: 0, freeGb: freeGb(place.data), timings };
+  const report: RunReport = { seconds: 0, dropped: 0, triaged: 0, discarded: 0, escalatedNow: [], queued: 0, freeGb: place.store.freeGb(), timings };
   if (existsSync(lock)) {
     const pid = Number(readFileSync(lock, 'utf8'));
     let alive = false;
@@ -53,11 +54,12 @@ export async function runOnce(place: PlaceConfig, options: { produce?: boolean; 
       return report;
     }
     if (options.produce !== false) {
-      report.produced = await time('produce', () => produce(place));
-      log(`produce: ${report.produced.made} new items from ${report.produced.events} events${report.produced.later ? `, ${report.produced.later} for next run` : ''}${report.produced.failed.length ? `; ${report.produced.failed.length} not fetched yet` : ''}`);
+      report.produced = await time('produce', () => runTriggers(place, Date.now() / 1000, log));
+      log(`triggers: ${report.produced.tickets} new tickets (${report.produced.ran.join(', ') || 'none due'})${report.produced.later ? `, ${report.produced.later} for next run` : ''}${report.produced.failed.length ? `; ${report.produced.failed.length} not fetched yet` : ''}`);
     }
     report.dropped = (await time('drops', () => ingestDrops(place))).length;
-    const items = await waiting(place);
+    report.routed = await routeTickets(place);
+    const items = await waiting(place, undefined, Object.keys(place.routes).filter(k => place.routes[k].triage));
     const triaged = await time('triage', () => triage(place, items));
     report.triaged = triaged.length;
     for (const t of triaged) {

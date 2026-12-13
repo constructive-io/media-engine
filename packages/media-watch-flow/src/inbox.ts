@@ -5,6 +5,8 @@ import type { PlaceConfig } from './config';
 import { recorderName, slugOf } from './config';
 import { pool } from './db';
 import * as frigate from './frigate';
+import type { Ticket, TicketSink } from 'media-store';
+
 import { openStore, record } from './store';
 import { local, unixOf } from './time';
 
@@ -46,11 +48,11 @@ function distinct<T extends { at: number }>(stills: T[]): T[] {
   });
 }
 
-async function insert(place: PlaceConfig, s: Sidecar): Promise<boolean> {
+async function insert(place: PlaceConfig, s: Sidecar, kind = 'security'): Promise<boolean> {
   const { rowCount } = await pool(place.database).query(
-    `INSERT INTO media_watch.inbox (key, camera, seen_at, source, event_id, sidecar)
-     VALUES ($1, $2, to_timestamp($3), $4, $5, $6) ON CONFLICT DO NOTHING`,
-    [s.key, s.camera, s.at, s.source, s.event_id ?? null, s]);
+    `INSERT INTO media_watch.inbox (key, camera, seen_at, source, kind, event_id, sidecar)
+     VALUES ($1, $2, to_timestamp($3), $4, $5, $6, $7) ON CONFLICT DO NOTHING`,
+    [s.key, s.camera, s.at, s.source, kind, s.event_id ?? null, s]);
   return rowCount > 0;
 }
 
@@ -60,7 +62,7 @@ async function insert(place: PlaceConfig, s: Sidecar): Promise<boolean> {
  * and the dropped files are moved out of the folder.
  */
 export async function ingestDrops(place: PlaceConfig): Promise<string[]> {
-  const drop = join(place.data, 'inbox');
+  const drop = place.drop;
   if (!existsSync(drop)) return [];
   const store = openStore(place);
   const made: string[] = [];
@@ -106,10 +108,10 @@ export async function ingestDrops(place: PlaceConfig): Promise<string[]> {
 }
 
 /** Items not yet decided, oldest first, from the database. */
-export async function waiting(place: PlaceConfig, keys?: string[]): Promise<Item[]> {
+export async function waiting(place: PlaceConfig, keys?: string[], kinds?: string[]): Promise<Item[]> {
   const { rows } = await pool(place.database).query(
-    `SELECT key, sidecar, status FROM media_watch.inbox WHERE status = 'new' AND ($1::text[] IS NULL OR key = ANY($1)) ORDER BY seen_at`,
-    [keys ?? null]);
+    `SELECT key, sidecar, status FROM media_watch.inbox WHERE status = 'new' AND ($1::text[] IS NULL OR key = ANY($1)) AND ($2::text[] IS NULL OR kind = ANY($2)) ORDER BY seen_at`,
+    [keys ?? null, kinds ?? null]);
   return rows.map(r => ({ ...r.sidecar, key: r.key, status: r.status }));
 }
 
@@ -119,12 +121,14 @@ export async function item(place: PlaceConfig, key: string): Promise<Item | unde
 }
 
 /**
- * The producer: the recorder's new, finished person events since the cursor, each kept as a few single
- * full-size frames from the recording (objects) and a row. Never a clip.
+ * The Frigate source: the recorder's new, finished person events since the cursor, each kept as a few single
+ * full-size frames from the recording (objects in the inbox bucket) and a ticket. Never a clip.
  */
-export async function produce(place: PlaceConfig, now = Date.now() / 1000): Promise<{ events: number; made: number; later: number; failed: string[] }> {
+export async function produce(place: PlaceConfig, now = Date.now() / 1000, options: { sink?: TicketSink; kind?: string; source?: string } = {}): Promise<{ events: number; made: number; later: number; failed: string[] }> {
   const db = pool(place.database);
   const store = openStore(place);
+  const kind = options.kind ?? 'security';
+  const sink: TicketSink = options.sink ?? { create: async (t: Ticket) => insert(place, t.payload as Sidecar, t.kind) };
   const cursorRow = await db.query("SELECT extract(epoch FROM at)::float8 AS at FROM media_watch.cursors WHERE name = 'frigate'");
   const cursor: number = cursorRow.rows[0]?.at ?? now - place.frigate.first_lookback_s;
   const found = await frigate.events(place, Math.max(cursor - 60, now - place.frigate.lookback_s - 3600));
@@ -155,19 +159,21 @@ export async function produce(place: PlaceConfig, now = Date.now() / 1000): Prom
       recorder_camera: e.camera, label: e.label, score: e.data?.top_score ?? e.data?.score, box: e.data?.box,
       start: e.start_time, end: e.end_time, stills: []
     };
+    const objects: { obj: Awaited<ReturnType<typeof store.put>>; at: number }[] = [];
     try {
       for (const t of distinct(moments.sort((a, b) => a - b).map(at => ({ at })))) {
         const data = await frigate.frame(place, recorderName(place, slug), t.at);
         const obj = await store.put(`items/${key}/${slug}-${t.at.toFixed(3)}.jpg`, data);
         sidecar.stills.push({ key: obj.key, at: t.at });
-        if (sidecar.stills.length === 1) await insert(place, sidecar);
-        await record(place, obj, key, 'still', t.at);
+        objects.push({ obj, at: t.at });
       }
     } catch (error) {
       failed.push(`${e.id}: ${(error as Error).message}`);
-      if (!sidecar.stills.length) { holdBack = Math.min(holdBack, e.start_time); continue; }
+      if (!objects.length) { holdBack = Math.min(holdBack, e.start_time); continue; }
     }
-    await db.query('UPDATE media_watch.inbox SET sidecar = $2 WHERE key = $1', [key, sidecar]);
+    // The ticket first (the objects refer to it), then the files on record.
+    const ticket: Ticket = { key, source: options.source ?? 'frigate', kind, at: sidecar.at, camera: slug, eventId: e.id, payload: sidecar };
+    if (await sink.create(ticket)) for (const o of objects) await record(place, o.obj, key, 'still', o.at);
     made++;
   }
   await db.query(

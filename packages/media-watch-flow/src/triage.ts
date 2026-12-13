@@ -1,6 +1,6 @@
 import type { PlaceConfig, RuleConfig } from './config';
 import { pool } from './db';
-import { media } from './exec';
+import { mediaClient } from './exec';
 import type { Item } from './inbox';
 import { decide, Decision, Facts, factsOf, RuleHelpers } from './rules';
 import { openStore } from './store';
@@ -9,12 +9,13 @@ import { openStore } from './store';
 export async function probe(place: PlaceConfig, items: Item[], executor?: string): Promise<Map<string, any>> {
   const store = openStore(place);
   const stills = [];
-  for (const item of items) for (const s of item.stills) stills.push({ key: item.key, path: await store.localPath(s.key), camera: item.camera, at: s.at });
+  // The engine is given store:// references and resolves them through the shared storage config.
+  for (const item of items) for (const s of item.stills) stills.push({ key: item.key, path: await store.ref(s.key), camera: item.camera, at: s.at });
   const byKey = new Map<string, any>();
   if (!stills.length) return byKey;
-  const ran = await media(place, ['watch', 'probe', '--stills', '-'], { input: JSON.stringify(stills), executor });
-  const out = JSON.parse(ran.stdout.trim().split('\n').pop() || '{}');
-  for (const item of items) byKey.set(item.key, { stills: (out.stills ?? []).filter((s: any) => s.key === item.key), notes: out.notes, failed: out.failed, seconds: ran.seconds });
+  const ran = await mediaClient(place, executor).probe(stills);
+  const out = ran.value;
+  for (const item of items) byKey.set(item.key, { stills: out.stills.filter(s => s.key === item.key), notes: out.notes, failed: out.failed, seconds: ran.seconds });
   return byKey;
 }
 

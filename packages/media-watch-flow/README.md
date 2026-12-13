@@ -18,7 +18,7 @@ media-watch-flow status | retain [--dry-run] | produce | triage
 1. **Produce.** The recorder's new, finished person events since the cursor (Frigate's
    `/api/events`) become items: a couple of single full-size frames from the recording
    (`/recordings/<t>/snapshot.jpg`) and a row. Never a clip.
-2. **Drops.** Pictures dropped in `<data>/inbox/` with a sidecar (`door.jpg` + `door.json` with
+2. **Drops.** Pictures dropped in the store's `drop/` folder (`~/.media-watch-flow/data/drop`) with a sidecar (`door.jpg` + `door.json` with
    `camera` and `at`, or a folder with `item.json`) become items the same way.
 3. **Triage.** One `media watch probe` for every waiting item: each still is put on record as a frame
    of its camera, people are found, described (CLIP) and their faces found and fingerprinted
@@ -66,3 +66,34 @@ the cheap check inside the graph asks for them.
 
 `executors` names machines (`local`, or a command prefix such as `["ssh", "host"]`); a graph's
 `meta.executor` or a node's `executor` prop picks one, else `executors.default`.
+
+## Storage
+
+Nothing lives in a folder you chose by hand. Files are objects in [media-store](../media-store) buckets inside appstash's own
+folders for the app (`~/.media-watch-flow/{config,cache,data}`):
+
+| Bucket | Kind | Holds |
+| --- | --- | --- |
+| `inbox` | data, 14 days | the stills of each ticket (`items/...`); thrown-out ones go after 3 days (retention), escalated after 14 |
+| `incidents` | data, kept | incident packages |
+| `frames` | data, 7 days | the engine's stills from `index`/`add` (what `--into store://frames` writes) |
+| `clips` | cache, 1 GB | pulled clips, least lately used first |
+
+```sh
+watch-flow setup [--yes]       # data-folder override (optional), cache cap, free-disk floor, retention, the recorder
+watch-flow storage info        # paths, free disk, objects and bytes per bucket
+watch-flow storage prune [--dry-run]   # retention + the cache cap, now
+watch-flow storage clear-cache
+watch-flow storage migrate [--dry-run] # move the old data folder in, checking every SHA-256
+```
+
+The engine is called through [media-client](../media-client) and given `store://bucket/key` paths; it resolves them from the same
+`config/media-store.json`.
+
+## Tickets, triggers and routes
+
+The inbox is the ticket table: each row has a **source**, a **kind**, a time and a payload. A **trigger** makes tickets: `poll` asks a
+source for what is new (Frigate is the one real source), `schedule` makes a ticket every `every_s` seconds (a stub, off by default).
+A **route** says what a kind does: `{ "triage": true }` runs the place's rules (discard or escalate to a graph); `{ "graph": "name" }`
+sends the ticket straight to that graph. A kind with no route fails with that reason. `watch-flow triggers [--run]` shows and runs them.
+This is a prototype of what a job queue does; it is meant to be replaced by Constructive's.

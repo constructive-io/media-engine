@@ -7,7 +7,7 @@ import type { NodeDefinitionWithImpl } from '@fbp/evaluator';
 import type { PlaceConfig } from './config';
 import { recorderName } from './config';
 import { pool } from './db';
-import { media } from './exec';
+import { mediaClient } from './exec';
 import * as frigate from './frigate';
 import type { Item } from './inbox';
 import { openStore, record } from './store';
@@ -54,8 +54,7 @@ const span = (item: Item) => ({ start: item.start ?? item.at, end: item.end ?? i
 /** The node library escalation graphs are drawn with (category `watch`). Each wraps an engine command or a query. */
 export function watchDefinitions(ctx: NodeContext): NodeDefinitionWithImpl[] {
   const { place } = ctx;
-  const run = (args: string[], props: Record<string, any>, env?: Record<string, string>) =>
-    media(place, args, { executor: props.executor || undefined, graphExecutor: ctx.graphExecutor, env });
+  const client = (props: Record<string, any>) => mediaClient(place, props.executor || undefined, ctx.graphExecutor);
   return [
     {
       context: 'js', category: 'watch', name: 'neighbors', icon: 'share-2',
@@ -86,9 +85,8 @@ export function watchDefinitions(ctx: NodeContext): NodeDefinitionWithImpl[] {
         const enough = (until - since) / props.every / 2;
         const fetch = cameras.filter((c: string) => (rows.find(r => r.slug === c)?.n ?? 0) < enough);
         if (!fetch.length) { ctx.log(`    index: stills already on record for ${cameras.join(',')}`); return { ready: true, stills: 0 }; }
-        const ran = await run(['watch', 'index', ...fetch.flatMap((c: string) => ['--camera', c]), '--since', isoOf(since), '--until', isoOf(until),
-          '--into', `${place.data}/stills`, '--every', String(props.every), '--most', String(props.most)], props);
-        const stills = Number(/(\d+) stills from/.exec(ran.stdout)?.[1] ?? 0);
+        const ran = await client(props).index({ cameras: fetch, since: isoOf(since), until: isoOf(until), into: 'store://frames', every: props.every, most: props.most });
+        const stills = ran.value.stills;
         ctx.log(`    index ${fetch.join(',')}: ${stills} new stills (${ran.seconds.toFixed(1)} s)`);
         return { ready: true, stills };
       }
@@ -100,9 +98,8 @@ export function watchDefinitions(ctx: NodeContext): NodeDefinitionWithImpl[] {
       outputs: [{ name: 'ready', type: 'boolean' }, { name: 'summary', type: 'string' }],
       props: [{ name: 'confidence', type: 'number', default: 0.4 }, { name: 'device', type: 'string', default: '' }, EXECUTOR],
       impl: async ({ cameras, since, until }, props) => {
-        const ran = await run(['watch', 'look', ...(cameras ?? []).flatMap((c: string) => ['--camera', c]), '--since', isoOf(since), '--until', isoOf(until),
-          '--no-plates', '--confidence', String(props.confidence)], props, props.device ? { CONSTRUCTIVE_MEDIA_DEVICE: props.device } : undefined);
-        const summary = ran.stdout.trim().split('\n').pop() ?? '';
+        const ran = await client(props).look({ cameras: cameras ?? [], since: isoOf(since), until: isoOf(until), plates: false, confidence: props.confidence, device: props.device || undefined });
+        const summary = ran.value.summary;
         ctx.log(`    look: ${summary} (${ran.seconds.toFixed(1)} s)`);
         return { ready: true, summary };
       }
@@ -116,8 +113,7 @@ export function watchDefinitions(ctx: NodeContext): NodeDefinitionWithImpl[] {
       impl: async ({ item }, props) => {
         const track = await startTrack(place, item);
         if (track == null) { ctx.log('    trace: no track to start from'); return { steps: [], track: null }; }
-        const ran = await run(['watch', 'trace', `track:${track}`, '--topology', place.topologyPath, '--within', String(props.within), '--json'], props);
-        const steps = JSON.parse(ran.stdout || '[]');
+        const steps = (await client(props).trace({ track, topology: place.topologyPath, within: props.within })).value;
         ctx.log(`    trace track:${track}: ${steps.length} steps on ${new Set(steps.map((s: any) => s.camera)).size} cameras`);
         return { steps, track };
       }
@@ -159,9 +155,8 @@ export function watchDefinitions(ctx: NodeContext): NodeDefinitionWithImpl[] {
       outputs: [{ name: 'ready', type: 'boolean' }, { name: 'stills', type: 'number' }, { name: 'since', type: 'number' }, { name: 'until', type: 'number' }, { name: 'cameras', type: 'json' }],
       props: [{ name: 'fps', type: 'number', default: 2 }, EXECUTOR],
       impl: async ({ clip }, props) => {
-        const path = await openStore(place).localPath(clip.key);
-        const ran = await run(['watch', 'add', path, '--camera', clip.camera, '--start', isoOf(clip.start), '--into', `${place.data}/stills`, '--fps', String(props.fps)], props);
-        const stills = Number(/(\d+) stills/.exec(ran.stdout)?.[1] ?? 0);
+        const ref = await openStore(place).ref(clip.key);
+        const stills = (await client(props).add({ clip: ref, camera: clip.camera, start: isoOf(clip.start), into: 'store://frames', fps: props.fps })).value.stills;
         return { ready: true, stills, since: clip.start, until: clip.end + 1, cameras: [clip.camera] };
       }
     },
@@ -242,14 +237,14 @@ export function watchDefinitions(ctx: NodeContext): NodeDefinitionWithImpl[] {
           '## Path across cameras', ...(lines.length ? lines : ['- not traced']), '',
           '## Files', ...files.map(f => `- ${f.key.slice(prefix.length)}: ${f.what}`), '',
           'Leads to check on the stills, not conclusions. Nothing was sent to anyone.'].join('\n');
-        const notification = `${props.title}: person on the ${place.cameras.find(c => c.slug === item.camera)?.name ?? item.camera} camera at ${item.at_local ?? local(item.at, tz)}. ${item.reason ?? ''}${trace.length ? ` Seen on ${new Set(trace.map((s: any) => s.camera)).size} camera(s).` : ''} Package: ${place.storage.bucket}/${prefix}`;
+        const notification = `${props.title}: person on the ${place.cameras.find(c => c.slug === item.camera)?.name ?? item.camera} camera at ${item.at_local ?? local(item.at, tz)}. ${item.reason ?? ''}${trace.length ? ` Seen on ${new Set(trace.map((s: any) => s.camera)).size} camera(s).` : ''} Package: incidents/${prefix}`;
         await keep('summary.md', Buffer.from(summary), 'summary');
         await keep('notification.txt', Buffer.from(notification + '\n'), 'notification text (not sent)');
         await keep('timeline.json', Buffer.from(JSON.stringify({ item: { key: item.key, camera: item.camera, at: item.at, at_local: item.at_local, reason: item.reason }, trace, runs }, null, 2)), 'timeline');
         const manifest = Buffer.from(JSON.stringify({ made: new Date().toISOString(), files }, null, 2));
         await keep('manifest.json', manifest, 'manifest');
-        ctx.log(`    package: ${files.length} files at ${place.storage.bucket}/${prefix} (manifest sha256 ${createHash('sha256').update(manifest).digest('hex').slice(0, 12)})`);
-        return { result: { verdict: 'reported', reason: 'incident package written', package: `${place.storage.bucket}/${prefix}`, notification, files: files.length } };
+        ctx.log(`    package: ${files.length} files at incidents/${prefix} (manifest sha256 ${createHash('sha256').update(manifest).digest('hex').slice(0, 12)})`);
+        return { result: { verdict: 'reported', reason: 'incident package written', package: `incidents/${prefix}`, notification, files: files.length } };
       }
     }
   ];
