@@ -273,6 +273,78 @@
     },
     {
       "code": "X8",
+      "schema": "media_watch",
+      "table": "cameras",
+      "subject": "created_at"
+    },
+    {
+      "code": "X8",
+      "schema": "media_watch",
+      "table": "cursors",
+      "subject": "at"
+    },
+    {
+      "code": "X8",
+      "schema": "media_watch",
+      "table": "cursors",
+      "subject": "updated_at"
+    },
+    {
+      "code": "X8",
+      "schema": "media_watch",
+      "table": "escalations",
+      "subject": "started_at"
+    },
+    {
+      "code": "X8",
+      "schema": "media_watch",
+      "table": "frames",
+      "subject": "created_at"
+    },
+    {
+      "code": "X8",
+      "schema": "media_watch",
+      "table": "frames",
+      "subject": "looked_at"
+    },
+    {
+      "code": "X8",
+      "schema": "media_watch",
+      "table": "inbox",
+      "subject": "created_at"
+    },
+    {
+      "code": "X8",
+      "schema": "media_watch",
+      "table": "inbox",
+      "subject": "images_removed_at"
+    },
+    {
+      "code": "X8",
+      "schema": "media_watch",
+      "table": "objects",
+      "subject": "created_at"
+    },
+    {
+      "code": "X8",
+      "schema": "media_watch",
+      "table": "objects",
+      "subject": "seen_at"
+    },
+    {
+      "code": "X8",
+      "schema": "media_watch",
+      "table": "sightings",
+      "subject": "created_at"
+    },
+    {
+      "code": "X8",
+      "schema": "media_watch",
+      "table": "sightings",
+      "subject": "named_at"
+    },
+    {
+      "code": "X8",
       "schema": "media",
       "table": "assets",
       "subject": "ingested_at"

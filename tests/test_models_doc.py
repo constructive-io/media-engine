@@ -16,6 +16,7 @@ from constructive_media.reading import onnx as reading
 from constructive_media.segmentation import words as segmentation
 from constructive_media.speakers import onnx as speakers
 from constructive_media.transcription import whispercpp as transcription
+from constructive_media.watch import appearance
 
 PAGE = (Path(__file__).resolve().parent.parent / "docs" / "MODELS.md").read_text(encoding="utf-8")
 ROW = re.compile(r"^\| `([^`]+)`(?: \(default\))? \| (.+?) \| (\S+) \| \[[^\]]+\]\((\S+)\) \|$", re.MULTILINE)
@@ -35,6 +36,8 @@ def known():
     for name, model in speakers.KNOWN.items():
         yield name, model.summary, model.license, model.weights.url
     for name, (summary, license, remote) in faces.PARTS.items():
+        yield name, summary, license, remote.url
+    for name, (summary, license, remote) in appearance.PARTS.items():
         yield name, summary, license, remote.url
     for name, model in reading.KNOWN.items():
         yield name, model.summary, model.license, model.files[reading.DET].url

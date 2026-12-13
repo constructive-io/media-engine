@@ -146,6 +146,28 @@ importers:
         version: 5.20.20
     publishDirectory: dist
 
+  packages/media-client:
+    devDependencies:
+      '@types/jest':
+        specifier: ^30.0.0
+        version: 30.0.0
+      '@types/node':
+        specifier: ^25.0.3
+        version: 25.9.9
+      jest:
+        specifier: ^30.2.0
+        version: 30.5.2(@types/node@25.9.9)(ts-node@10.9.2(@types/node@25.9.9)(typescript@6.0.3))
+      makage:
+        specifier: ^0.8.2
+        version: 0.8.2
+      ts-jest:
+        specifier: ^29.4.0
+        version: 29.4.15(@babel/core@7.29.13)(@jest/transform@30.5.2)(@jest/types@30.5.1)(babel-jest@30.5.2(@babel/core@7.29.13))(jest-util@30.5.1)(jest@30.5.2(@types/node@25.9.9)(ts-node@10.9.2(@types/node@25.9.9)(typescript@6.0.3)))(typescript@5.9.3)
+      typescript:
+        specifier: ^5.7.0
+        version: 5.9.3
+    publishDirectory: dist
+
   packages/media-core:
     devDependencies:
       makage:
@@ -173,6 +195,41 @@ importers:
         version: 0.8.2
     publishDirectory: dist
 
+  packages/media-store:
+    dependencies:
+      '@aws-sdk/client-s3':
+        specifier: ^3.1052.0
+        version: 3.1177.0
+      '@constructive-io/s3-utils':
+        specifier: ^2.35.3
+        version: 2.35.3
+      appstash:
+        specifier: ^0.11.0
+        version: 0.11.0
+      inquirerer:
+        specifier: ^4.10.1
+        version: 4.10.1
+    devDependencies:
+      '@types/jest':
+        specifier: ^30.0.0
+        version: 30.0.0
+      '@types/node':
+        specifier: ^25.0.3
+        version: 25.9.9
+      jest:
+        specifier: ^30.2.0
+        version: 30.5.2(@types/node@25.9.9)(ts-node@10.9.2(@types/node@25.9.9)(typescript@6.0.3))
+      makage:
+        specifier: ^0.8.2
+        version: 0.8.2
+      ts-jest:
+        specifier: ^29.4.0
+        version: 29.4.15(@babel/core@7.29.13)(@jest/transform@30.5.2)(@jest/types@30.5.1)(babel-jest@30.5.2(@babel/core@7.29.13))(jest-util@30.5.1)(jest@30.5.2(@types/node@25.9.9)(ts-node@10.9.2(@types/node@25.9.9)(typescript@6.0.3)))(typescript@5.9.3)
+      typescript:
+        specifier: ^5.7.0
+        version: 5.9.3
+    publishDirectory: dist
+
   packages/media-video:
     devDependencies:
       makage:
@@ -181,6 +238,63 @@ importers:
       pgsql-test:
         specifier: ^5.20.20
         version: 5.20.20
+    publishDirectory: dist
+
+  packages/media-watch:
+    devDependencies:
+      makage:
+        specifier: ^0.8.2
+        version: 0.8.2
+      pgsql-test:
+        specifier: ^5.20.20
+        version: 5.20.20
+    publishDirectory: dist
+
+  packages/media-watch-flow:
+    dependencies:
+      '@fbp/evaluator':
+        specifier: 2.2.1
+        version: 2.2.1
+      '@fbp/spec':
+        specifier: 2.2.1
+        version: 2.2.1
+      appstash:
+        specifier: ^0.11.0
+        version: 0.11.0
+      inquirerer:
+        specifier: ^4.10.1
+        version: 4.10.1
+      media-client:
+        specifier: workspace:*
+        version: link:../media-client/dist
+      media-store:
+        specifier: workspace:*
+        version: link:../media-store/dist
+      pg:
+        specifier: ^8.16.0
+        version: 8.23.1
+    devDependencies:
+      '@types/jest':
+        specifier: ^30.0.0
+        version: 30.0.0
+      '@types/node':
+        specifier: ^25.0.3
+        version: 25.9.9
+      '@types/pg':
+        specifier: ^8.15.0
+        version: 8.23.1
+      jest:
+        specifier: ^30.2.0
+        version: 30.5.2(@types/node@25.9.9)(ts-node@10.9.2(@types/node@25.9.9)(typescript@6.0.3))
+      makage:
+        specifier: ^0.8.2
+        version: 0.8.2
+      ts-jest:
+        specifier: ^29.4.0
+        version: 29.4.15(@babel/core@7.29.13)(@jest/transform@30.5.2)(@jest/types@30.5.1)(babel-jest@30.5.2(@babel/core@7.29.13))(jest-util@30.5.1)(jest@30.5.2(@types/node@25.9.9)(ts-node@10.9.2(@types/node@25.9.9)(typescript@6.0.3)))(typescript@5.9.3)
+      typescript:
+        specifier: ^5.7.0
+        version: 5.9.3
     publishDirectory: dist
 
 packages:
@@ -530,8 +644,8 @@ packages:
   '@constructive-io/query-builder@3.18.20':
     resolution: {integrity: sha512-d7hROvcJdBqQrR45ZxfNtpeXwm1niFRpmN/KT7P6EfvsEnhiF6THZnQTa/U9IRqVP53/qutouVSC6pK1+EaX4A==}
 
-  '@constructive-io/s3-utils@2.35.1':
-    resolution: {integrity: sha512-J5Cesq+INaai5myo61056h4wQn9BvKiTpg7G8gHV2biVs6DRz54Flicr4l/ZgGoyD6fe/VynM+Y46PmOuwDuiQ==}
+  '@constructive-io/s3-utils@2.35.3':
+    resolution: {integrity: sha512-1pnsh3Si2GNqmE39KeDvV8VCLEIpi+a0npFE4Khe76BIjQPSo6OqzeGFQGBISwotm5KDQwOG69LhHO3XbGwHaQ==}
 
   '@constructive-io/ui@0.15.2':
     resolution: {integrity: sha512-xj5Dh4u0CFyaJOHIyZnIJxT8Mg+XNr9cKthzGg6c+CKnIy1fcRaZa6yUZInpQGWBXK6VhIG7T9bfsNVAnOeBUg==}
@@ -800,6 +914,15 @@ packages:
   '@eslint/plugin-kit@0.4.1':
     resolution: {integrity: sha512-43/qtrDUokr7LJqoF2c3+RInu/t4zfrpYdoSDfYyhg52rwLV6TnOvdG4fXm7IkSB3wErkcmJS9iEhjVtOSEjjA==}
     engines: {node: ^18.18.0 || ^20.9.0 || >=21.1.0}
+
+  '@fbp/evaluator@2.2.1':
+    resolution: {integrity: sha512-CYW6Lgsd8wkgBT+Rf5FvpSanNbd970hVs8CAaOWDiETBNZBREUidemMCzEYUhQ579sgH8RYfJrrzmgCi2+muew==}
+
+  '@fbp/spec@2.2.1':
+    resolution: {integrity: sha512-DVxDXYPl785IYcnJGYat5l6f7oLQwKGRKqLqy9RWNplLuWjj1JlAIPWm9s7HXBx/7cZTk+kKqLlrHXghAmi8jw==}
+
+  '@fbp/tree@0.3.0':
+    resolution: {integrity: sha512-rSaoTJro3TqgUS3oKJotW/iZ+N1FxOX+0pwVLZAK4IB8sVoWDAlkYFyMeoqWz2c+l3Q051naSi4hEkpt589JIA==}
 
   '@floating-ui/core@1.8.0':
     resolution: {integrity: sha512-0CIZ5itps/8x7BG8dEIhs53BvCUH2PCoogtakwRTut+Arm58sJooJ0AuZhLw2HJYIR5cMLNPBSS728sPho2khQ==}
@@ -1188,6 +1311,10 @@ packages:
 
   '@napi-rs/wasm-runtime@0.2.4':
     resolution: {integrity: sha512-9zESzOO5aDByvhIAsOy9TbpZ0Ur2AJbUI7UT73kcUTS2mxAMHOBaa1st/jAymNoCtvrit99kkzT1FZuXVcgfIQ==}
+
+  '@noble/hashes@1.8.2':
+    resolution: {integrity: sha512-VikVyIydzTgljeRv24Tm3dC6OlUzV9maz6WNtXgNsXXqSWsLggZ5SiVRjnIOuPIscCxpV/8PszvRW2mpsVgKBA==}
+    engines: {node: ^14.21.3 || >=16}
 
   '@nodelib/fs.scandir@2.1.5':
     resolution: {integrity: sha512-vq24Bq3ym5HEQm2NKCr3yXDwjc7vTsEThRDnkp2DK9p1uqLR+DHurm/NOTo0KG7HYHU7eppKZj3MyqYuMBf62g==}
@@ -2609,6 +2736,9 @@ packages:
   anymatch@3.1.3:
     resolution: {integrity: sha512-KMReFUr0B4t+D+OBkjR3KYqvocp2XaSzO55UcB6mgQMd3KbcE+mWTyvVV7D/zsdEbNnV6acZUutkiHQXvTr1Rw==}
     engines: {node: '>= 8'}
+
+  appstash@0.11.0:
+    resolution: {integrity: sha512-q5gPP/TL8LPJvZ3zanErFHZL8Miv1ibROpyWvSnQBqoA/2NFaM7XAnGaEyOauQqa4GEQlZCSlRCFaRf4LOureQ==}
 
   appstash@0.8.1:
     resolution: {integrity: sha512-QTHzAp0ETUj3PWcDkH309SF5ObN50VZk2nGjKo/hRS7BlVsgWh2qi43OPga+jASjkYRtO1NOJG1rlIsaIzK89g==}
@@ -4102,6 +4232,9 @@ packages:
     peerDependenciesMeta:
       '@types/node':
         optional: true
+
+  inquirerer@4.10.1:
+    resolution: {integrity: sha512-kNI77JKGylrpeqtkzB0hgany2OVIXfJ2SycC5cb2QI4xtTgoZtRF4vJTwck4zTLl0gNHu/qRzZ8kg+jPZF2fXg==}
 
   inquirerer@4.9.5:
     resolution: {integrity: sha512-brfqvi2/xvHX3pW0gwqLD8hEdrLCp0Y+/+oasyO2l5/Azytr1NxbeLA9IgDP43RSLr1bBFXV+46RKDPNtHmWcg==}
@@ -6826,7 +6959,7 @@ snapshots:
   '@constructive-io/bucket-provisioner@0.33.1':
     dependencies:
       '@aws-sdk/client-s3': 3.1177.0
-      '@constructive-io/s3-utils': 2.35.1
+      '@constructive-io/s3-utils': 2.35.3
 
   '@constructive-io/coerce@0.6.1': {}
 
@@ -6924,7 +7057,7 @@ snapshots:
       pgsql-deparser: 18.5.8
       query-spec: 0.14.1
 
-  '@constructive-io/s3-utils@2.35.1':
+  '@constructive-io/s3-utils@2.35.3':
     dependencies:
       '@aws-sdk/client-s3': 3.1177.0
       '@aws-sdk/lib-storage': 3.1177.0(@aws-sdk/client-s3@3.1177.0)
@@ -7128,6 +7261,18 @@ snapshots:
     dependencies:
       '@eslint/core': 0.17.0
       levn: 0.4.1
+
+  '@fbp/evaluator@2.2.1':
+    dependencies:
+      '@fbp/spec': 2.2.1
+
+  '@fbp/spec@2.2.1':
+    dependencies:
+      '@fbp/tree': 0.3.0
+
+  '@fbp/tree@0.3.0':
+    dependencies:
+      '@noble/hashes': 1.8.2
 
   '@floating-ui/core@1.8.0':
     dependencies:
@@ -7655,6 +7800,8 @@ snapshots:
       '@emnapi/runtime': 1.4.5
       '@tybys/wasm-util': 0.9.0
 
+  '@noble/hashes@1.8.2': {}
+
   '@nodelib/fs.scandir@2.1.5':
     dependencies:
       '@nodelib/fs.stat': 2.0.5
@@ -7708,7 +7855,7 @@ snapshots:
       proggy: 3.0.0
       promise-all-reject-late: 1.0.1
       promise-call-limit: 3.0.2
-      semver: 7.7.2
+      semver: 7.8.6
       ssri: 12.0.0
       treeverse: 3.0.0
       walk-up-path: 4.0.0
@@ -7717,7 +7864,7 @@ snapshots:
 
   '@npmcli/fs@4.0.0':
     dependencies:
-      semver: 7.7.2
+      semver: 7.8.6
 
   '@npmcli/fs@5.0.0':
     dependencies:
@@ -7731,7 +7878,7 @@ snapshots:
       npm-pick-manifest: 10.0.0
       proc-log: 5.0.0
       promise-retry: 2.0.1
-      semver: 7.7.2
+      semver: 7.8.6
       which: 5.0.0
 
   '@npmcli/git@7.0.2':
@@ -7742,7 +7889,7 @@ snapshots:
       lru-cache: 11.5.3
       npm-pick-manifest: 11.0.3
       proc-log: 6.1.0
-      semver: 7.7.2
+      semver: 7.8.6
       which: 6.0.1
 
   '@npmcli/installed-package-contents@3.0.0':
@@ -7768,7 +7915,7 @@ snapshots:
       json-parse-even-better-errors: 5.0.0
       pacote: 21.5.3
       proc-log: 6.1.0
-      semver: 7.7.2
+      semver: 7.8.6
     transitivePeerDependencies:
       - supports-color
 
@@ -7787,7 +7934,7 @@ snapshots:
       hosted-git-info: 9.0.3
       json-parse-even-better-errors: 5.0.0
       proc-log: 6.1.0
-      semver: 7.7.2
+      semver: 7.8.6
       validate-npm-package-license: 3.0.4
 
   '@npmcli/promise-spawn@8.0.4':
@@ -7822,7 +7969,7 @@ snapshots:
       enquirer: 2.3.6
       minimatch: 10.2.5
       nx: 22.7.12
-      semver: 7.7.2
+      semver: 7.8.6
       tslib: 2.9.1
       yargs-parser: 21.1.1
 
@@ -8039,7 +8186,7 @@ snapshots:
       csv-to-pg: 4.16.11
       glob: 13.0.7
       inflekt: 0.8.2
-      inquirerer: 4.9.6
+      inquirerer: 4.10.1
       pg: 8.23.1
       pg-cache: 3.30.7
       pg-env: 1.33.1
@@ -9155,6 +9302,8 @@ snapshots:
       normalize-path: 3.0.0
       picomatch: 2.3.2
 
+  appstash@0.11.0: {}
+
   appstash@0.8.1: {}
 
   appstash@0.8.2: {}
@@ -9528,7 +9677,7 @@ snapshots:
       handlebars: 4.7.10
       json-stringify-safe: 5.0.1
       meow: 8.1.2
-      semver: 7.7.2
+      semver: 7.8.6
       split: 1.0.1
 
   conventional-commits-filter@3.0.0:
@@ -9594,7 +9743,7 @@ snapshots:
       '@pgsql/types': 18.0.0
       '@pgsql/utils': 18.3.15
       csv-parser: 3.2.1
-      inquirerer: 4.9.6
+      inquirerer: 4.10.1
       js-yaml: 4.3.2
       pgsql-deparser: 18.5.8
 
@@ -10172,7 +10321,7 @@ snapshots:
   git-semver-tags@5.0.1:
     dependencies:
       meow: 8.1.2
-      semver: 7.7.2
+      semver: 7.8.6
 
   git-up@7.0.0:
     dependencies:
@@ -10457,7 +10606,7 @@ snapshots:
       '@aws-sdk/client-s3': 3.1177.0
       '@aws-sdk/s3-request-presigner': 3.1177.0
       '@constructive-io/errors': 0.26.3
-      '@constructive-io/s3-utils': 2.35.1
+      '@constructive-io/s3-utils': 2.35.3
       '@pgpmjs/logger': 2.27.1
       '@pgsql/quotes': 18.2.6
       grafast: 1.1.2(graphql@16.13.0)
@@ -10764,7 +10913,7 @@ snapshots:
       npm-package-arg: 13.0.1
       promzard: 2.0.0
       read: 4.1.0
-      semver: 7.7.2
+      semver: 7.8.6
       validate-npm-package-license: 3.0.4
       validate-npm-package-name: 6.0.2
 
@@ -10779,6 +10928,14 @@ snapshots:
       rxjs: 7.8.2
     optionalDependencies:
       '@types/node': 25.9.9
+
+  inquirerer@4.10.1:
+    dependencies:
+      deepmerge: 4.3.1
+      find-and-require-package-json: 0.9.3
+      minimist: 1.2.8
+      string-width: 4.2.3
+      yanse: 0.2.4
 
   inquirerer@4.9.5:
     dependencies:
@@ -11401,7 +11558,7 @@ snapshots:
       npm-package-arg: 13.0.1
       npm-registry-fetch: 19.1.0
       proc-log: 5.0.0
-      semver: 7.7.2
+      semver: 7.8.6
       sigstore: 4.1.1
       ssri: 12.0.0
     transitivePeerDependencies:
@@ -11800,7 +11957,7 @@ snapshots:
       graceful-fs: 4.2.12
       nopt: 9.0.0
       proc-log: 6.1.0
-      semver: 7.7.2
+      semver: 7.8.6
       tar: 7.5.11
       tinyglobby: 0.2.17
       undici: 6.29.1
@@ -11829,7 +11986,7 @@ snapshots:
     dependencies:
       hosted-git-info: 4.1.0
       is-core-module: 2.18.0
-      semver: 7.7.2
+      semver: 7.8.6
       validate-npm-package-license: 3.0.4
 
   normalize-path@3.0.0: {}
@@ -11844,7 +12001,7 @@ snapshots:
 
   npm-install-checks@7.1.2:
     dependencies:
-      semver: 7.7.2
+      semver: 7.8.6
 
   npm-install-checks@8.0.0:
     dependencies:
@@ -11865,7 +12022,7 @@ snapshots:
     dependencies:
       hosted-git-info: 9.0.3
       proc-log: 5.0.0
-      semver: 7.7.2
+      semver: 7.8.6
       validate-npm-package-name: 6.0.2
 
   npm-packlist@10.0.3:
@@ -11878,14 +12035,14 @@ snapshots:
       npm-install-checks: 7.1.2
       npm-normalize-package-bin: 4.0.0
       npm-package-arg: 12.0.2
-      semver: 7.7.2
+      semver: 7.8.6
 
   npm-pick-manifest@11.0.3:
     dependencies:
       npm-install-checks: 8.0.0
       npm-normalize-package-bin: 5.0.0
       npm-package-arg: 13.0.1
-      semver: 7.7.2
+      semver: 7.8.6
 
   npm-registry-fetch@19.1.0:
     dependencies:
@@ -12332,7 +12489,7 @@ snapshots:
       cross-spawn: 7.0.6
       find-and-require-package-json: 0.9.3
       genomic: 5.6.8
-      inquirerer: 4.9.6
+      inquirerer: 4.10.1
       js-yaml: 4.3.2
       pg-cache: 3.30.7
       pg-env: 1.33.1
@@ -12857,7 +13014,7 @@ snapshots:
       '@pgsql/traverse': 18.8.15
       '@pgsql/types': 18.0.0
       confstash: 0.1.3
-      inquirerer: 4.9.6
+      inquirerer: 4.10.1
       libpg-query: 18.3.0
       pg: 8.23.1
       pg-env: 1.33.1
@@ -13178,6 +13335,26 @@ snapshots:
   ts-api-utils@2.5.0(typescript@6.0.3):
     dependencies:
       typescript: 6.0.3
+
+  ts-jest@29.4.15(@babel/core@7.29.13)(@jest/transform@30.5.2)(@jest/types@30.5.1)(babel-jest@30.5.2(@babel/core@7.29.13))(jest-util@30.5.1)(jest@30.5.2(@types/node@25.9.9)(ts-node@10.9.2(@types/node@25.9.9)(typescript@6.0.3)))(typescript@5.9.3):
+    dependencies:
+      bs-logger: 0.2.6
+      fast-json-stable-stringify: 2.1.0
+      handlebars: 4.7.10
+      jest: 30.5.2(@types/node@25.9.9)(ts-node@10.9.2(@types/node@25.9.9)(typescript@6.0.3))
+      json5: 2.2.3
+      lodash.memoize: 4.1.2
+      make-error: 1.3.6
+      semver: 7.8.6
+      type-fest: 4.41.0
+      typescript: 5.9.3
+      yargs-parser: 21.1.1
+    optionalDependencies:
+      '@babel/core': 7.29.13
+      '@jest/transform': 30.5.2
+      '@jest/types': 30.5.1
+      babel-jest: 30.5.2(@babel/core@7.29.13)
+      jest-util: 30.5.1
 
   ts-jest@29.4.15(@babel/core@7.29.13)(@jest/transform@30.5.2)(@jest/types@30.5.1)(babel-jest@30.5.2(@babel/core@7.29.13))(jest-util@30.5.1)(jest@30.5.2(@types/node@25.9.9)(ts-node@10.9.2(@types/node@25.9.9)(typescript@6.0.3)))(typescript@6.0.3):
     dependencies:

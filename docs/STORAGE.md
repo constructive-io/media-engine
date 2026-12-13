@@ -13,6 +13,7 @@ there; this is where everything else goes.
 | Libraries, boilerplates, skills, indexes the engine fetched | `~/.constructive-media/libraries/`, `boilerplates/`, `skills/`, `indexes/` | data | never |
 | Notes of files whose own folder cannot be written to ([media notes](./MEDIA-NOTES.md)) | `~/.constructive-media/notes/` | data | never |
 | What the engine keeps a record of | the database (`CONSTRUCTIVE_MEDIA_DATABASE_URL`) | data | never |
+| Application storage of a tool built on the engine (the periodic watch runner): buckets with a policy each | `~/.<app>/{config,cache,data}` by the Node package `media-store`; one config, `config/media-store.json`, read by both languages (`store://bucket/key`, `constructive_media/store.py`) | cache or data, per bucket | a cache bucket is trimmed to its cap, least lately used first; a data bucket by its days, or never |
 | Settings | environment variables (`settings.py`); a file you source is yours to keep where you like | config | never |
 | Logs | none: a command says what it did on the screen, and `--json` for a program | logs | |
 

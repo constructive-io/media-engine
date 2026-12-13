@@ -138,6 +138,22 @@ into numbers. They are run through ONNX Runtime without OpenCV itself.
 | `yunet-2023mar` | YuNet: finds faces and five points on each, down to about ten pixels across | MIT | [opencv/face_detection_yunet](https://huggingface.co/opencv/face_detection_yunet) |
 | `sface-2021dec` | SFace: a face as 128 numbers, close for one person and apart for two | Apache-2.0 | [opencv/face_recognition_sface](https://huggingface.co/opencv/face_recognition_sface) |
 
+## Appearance: how someone in a still looks
+
+`watch/appearance.py`. `colors` needs no model: two histograms of colour, of
+the upper and the lower half of a person. `clip` is OpenAI's CLIP ViT-B/32,
+its picture half only, exported to ONNX: the code and the weights are both
+published under MIT. It describes what someone is wearing and carrying far
+better than colours, and is used to follow a person across cameras over
+minutes or hours (`media watch trace`), never to say who they are. Models
+trained only for re-identification (OSNet and the like) are better still, but
+the people-tracking datasets they are trained on are not published under a
+license the rule allows, so they go in a plugin.
+
+| Name | What it is | License | Published at |
+| --- | --- | --- | --- |
+| `clip-vit-b32-openai` | CLIP ViT-B/32's picture half: how someone looks, as 512 numbers | MIT | [Xenova/clip-vit-base-patch32](https://huggingface.co/Xenova/clip-vit-base-patch32) |
+
 ## Speech: text to a voice
 
 The `http` adapter names no model: the server it reaches has its own. The

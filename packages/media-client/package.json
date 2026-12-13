@@ -1,0 +1,41 @@
+{
+  "name": "media-client",
+  "version": "0.0.1",
+  "author": "Dan Lynch <pyramation@gmail.com>",
+  "description": "A thin typed TypeScript wrapper around the media engine's command line: it spawns `media`, parses its JSON or text output, and handles timeouts and failures in one place",
+  "homepage": "https://github.com/constructive-io/media-engine",
+  "license": "MIT",
+  "main": "index.js",
+  "module": "esm/index.js",
+  "types": "index.d.ts",
+  "publishConfig": {
+    "access": "restricted",
+    "directory": "dist",
+    "linkDirectory": true
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/constructive-io/media-engine"
+  },
+  "scripts": {
+    "build": "makage build",
+    "build:dev": "makage build --dev",
+    "clean": "makage clean",
+    "lint": "tsc --noEmit -p tsconfig.json",
+    "test": "jest"
+  },
+  "dependencies": {},
+  "devDependencies": {
+    "@types/jest": "^30.0.0",
+    "@types/node": "^25.0.3",
+    "jest": "^30.2.0",
+    "makage": "^0.8.2",
+    "ts-jest": "^29.4.0",
+    "typescript": "^5.7.0"
+  },
+  "keywords": [
+    "media",
+    "cli",
+    "wrapper"
+  ]
+}

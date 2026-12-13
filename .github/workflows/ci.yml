@@ -203,7 +203,7 @@ jobs:
 
   # The Python engine. The suite runs twice: first with nothing installed, to
   # prove the package and its command line need no optional library, then with
-  # everything, against a database that has the three schema modules deployed.
+  # everything, against a database that has the schema modules deployed.
   python:
     name: Python ${{ matrix.python }}
     runs-on: ubuntu-latest
@@ -307,6 +307,7 @@ jobs:
           pgpm deploy --database constructive_media_test --createdb --yes --no-tty --package media-video
           pgpm deploy --database constructive_media_test --yes --no-tty --package media-audio
           pgpm deploy --database constructive_media_test --yes --no-tty --package media-image
+          pgpm deploy --database constructive_media_test --yes --no-tty --package media-watch
 
       # PyTorch comes from its CPU index: the default Linux build brings
       # NVIDIA's proprietary GPU packages, which the license test would refuse.
