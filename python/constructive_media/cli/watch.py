@@ -108,6 +108,18 @@ def register(commands: argparse._SubParsersAction) -> None:
     action.add_argument("--adapter", help="the detection adapter (default: the configured one)")
     action.set_defaults(run=run_look)
 
+    action = actions.add_parser(
+        "probe", help="put stills handed over one by one on record, look at them, and print what is in each (JSON)",
+        description="Read a JSON list of stills ({path, camera, at, key}) from --stills (or - for stdin), put "
+                    "each on record as a frame of its camera, look at the ones not looked at yet (people, how "
+                    "each looks, faces), and print every still's people and faces as JSON. For a periodic "
+                    "runner that decides what deserves a closer look.")
+    action.add_argument("--stills", default="-", help="a JSON file of stills, or - to read them from stdin")
+    action.add_argument("--no-faces", action="store_true")
+    action.add_argument("--plates", action="store_true")
+    action.add_argument("--confidence", type=float, default=0.4)
+    action.set_defaults(run=run_probe)
+
     action = actions.add_parser("follow", help="follow every sighting still to still, and group alike tracks again")
     action.add_argument("--link", type=float, help="how alike two tracks must look to be grouped (0 to 1)")
     action.set_defaults(run=run_follow)
@@ -395,4 +407,17 @@ def run_export(arguments: argparse.Namespace) -> int:
     for note in manifest["notes"]:
         print(f"  {note}")
     print(f"{len(manifest['files'])} files in {folder}")
+    return 0
+
+
+def run_probe(arguments: argparse.Namespace) -> int:
+    import sys
+
+    from ..watch import probe
+
+    text = sys.stdin.read() if arguments.stills == "-" else Path(arguments.stills).expanduser().read_text()
+    stills = json.loads(text or "[]")
+    done = probe.probe(stills, faces=not arguments.no_faces, plates=arguments.plates,
+                       confidence=arguments.confidence)
+    print(json.dumps(done, default=str))
     return 0

@@ -17,7 +17,7 @@ allowBuilds:
   nx: false
   unrs-resolver: false
 
-# Exempt from the wait: 7 scope glob(s), 68 first-party package(s).
+# Exempt from the wait: 7 scope glob(s), 70 first-party package(s).
 # First-party membership comes from the inventory and the names claimed in pnpm-policy.yaml.
 minimumReleaseAgeExclude:
   - "@constructive-db/*"
@@ -31,6 +31,8 @@ minimumReleaseAgeExclude:
   - "@agentic-kit/metering"
   - "@dataplan/json"
   - "@dataplan/pg"
+  - "@fbp/evaluator"
+  - "@fbp/spec"
   - "@graphile-contrib/pg-many-to-many"
   - "@graphile/lru"
   - "@inquirerer/utils"

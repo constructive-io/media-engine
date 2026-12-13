@@ -1,0 +1,54 @@
+{
+  "name": "media-watch-flow",
+  "version": "0.0.1",
+  "author": "Dan Lynch <pyramation@gmail.com>",
+  "description": "A periodic runner for camera stills: an inbox, a cheap look at each item, discard or escalate, and escalations as FBP graphs",
+  "homepage": "https://github.com/constructive-io/media-engine",
+  "license": "MIT",
+  "main": "index.js",
+  "module": "esm/index.js",
+  "types": "index.d.ts",
+  "bin": {
+    "media-watch-flow": "cli.js"
+  },
+  "publishConfig": {
+    "access": "restricted",
+    "directory": "dist"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/constructive-io/media-engine"
+  },
+  "scripts": {
+    "build": "makage build",
+    "build:dev": "makage build --dev",
+    "clean": "makage clean",
+    "lint": "tsc --noEmit -p tsconfig.json",
+    "test": "jest"
+  },
+  "dependencies": {
+    "@aws-sdk/client-s3": "^3.1052.0",
+    "@constructive-io/s3-utils": "^2.35.3",
+    "@fbp/evaluator": "2.2.1",
+    "@fbp/spec": "2.2.1",
+    "appstash": "^0.11.0",
+    "inquirerer": "^4.10.1",
+    "pg": "^8.16.0"
+  },
+  "devDependencies": {
+    "@types/jest": "^30.0.0",
+    "@types/node": "^25.0.3",
+    "@types/pg": "^8.15.0",
+    "jest": "^30.2.0",
+    "makage": "^0.8.2",
+    "ts-jest": "^29.4.0",
+    "typescript": "^5.7.0"
+  },
+  "keywords": [
+    "media",
+    "watch",
+    "cameras",
+    "fbp",
+    "security"
+  ]
+}

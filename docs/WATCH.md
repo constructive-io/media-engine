@@ -130,3 +130,12 @@ engine. The engine answers questions; a place's own rules read its
 | `media_watch.sightings` | Each person, vehicle or plate in a still: its box, how sure, how it looks (`appearance`, `reid`), its track and group, and whose it is if a person said |
 
 Faces are `media_image.faces`, joined by the still.
+
+
+## Every minute: an inbox, a cheap look, and escalations as graphs
+
+`media watch probe` takes a JSON list of stills (`{path, camera, at, key}`), puts each on record,
+looks at the ones not looked at yet, and prints every still's people and faces as JSON. It is what the
+periodic runner in `packages/media-watch-flow` calls for its cheap look; that package keeps the inbox,
+the decisions and every escalation run in `media_watch.inbox`, `objects`, `escalations` and
+`cursors`, and runs escalations as FBP graphs whose nodes wrap the commands above. See its README.

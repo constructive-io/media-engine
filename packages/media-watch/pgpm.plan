@@ -6,3 +6,4 @@ schemas/media_watch [media-core:schemas/media/tables/notes] 2026-12-12T12:00:00Z
 schemas/media_watch/tables/cameras [schemas/media_watch] 2026-12-12T12:00:00Z constructive <constructive@5b0c196eeb62> # every camera footage comes from, and where its recordings are fetched
 schemas/media_watch/tables/frames [schemas/media_watch/tables/cameras] 2026-12-12T12:00:00Z constructive <constructive@5b0c196eeb62> # a still from a camera, and the moment it shows
 schemas/media_watch/tables/sightings [schemas/media_watch/tables/frames] 2026-12-12T12:00:00Z constructive <constructive@5b0c196eeb62> # a person, vehicle or plate seen in a still, followed and grouped
+schemas/media_watch/tables/inbox [schemas/media_watch/tables/frames] 2026-12-13T01:40:00Z constructive <constructive@5b0c196eeb62> # the inbox a periodic runner reads, the objects it keeps, its escalation runs and its cursors

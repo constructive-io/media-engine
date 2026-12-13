@@ -47,7 +47,7 @@ class Looked:
 
 
 def unlooked(cameras: Sequence[Any] = (), since: datetime | None = None, until: datetime | None = None,
-             *, model: str, again: bool = False) -> list[tuple[Any, str]]:
+             *, model: str, again: bool = False, assets: Sequence[Any] | None = None) -> list[tuple[Any, str]]:
     """The stills (asset id, path) not yet looked at by `model`, in time order."""
     cur = db.cursor()
     cur.execute(
@@ -56,8 +56,10 @@ def unlooked(cameras: Sequence[Any] = (), since: datetime | None = None, until: 
               AND (%s::timestamptz IS NULL OR f.seen_at >= %s::timestamptz)
               AND (%s::timestamptz IS NULL OR f.seen_at < %s::timestamptz)
               AND (%s OR f.looked_at IS NULL OR f.model IS DISTINCT FROM %s)
+              AND (%s::uuid[] IS NULL OR f.asset_id = ANY(%s::uuid[]))
             ORDER BY f.seen_at""",
-        (list(map(str, cameras)), list(map(str, cameras)), since, since, until, until, again, model),
+        (list(map(str, cameras)), list(map(str, cameras)), since, since, until, until, again, model,
+         None if assets is None else list(map(str, assets)), None if assets is None else list(map(str, assets))),
     )
     return cur.fetchall()
 
@@ -71,7 +73,7 @@ def plate_text(text: str) -> str | None:
 def look(cameras: Sequence[Any] = (), since: datetime | None = None, until: datetime | None = None, *,
          again: bool = False, detector: Any = None, describer: Any = None, reid: Any = None, reader: Any = None,
          plates: bool = True, faces: bool = True, confidence: float = CONFIDENCE,
-         settings: Settings | None = None,
+         settings: Settings | None = None, assets: Sequence[Any] | None = None,
          progress: Callable[[int, int], None] | None = None) -> Looked:
     """Look at every still not yet looked at, of the cameras given (by id) or all, and keep what is seen."""
     from PIL import Image
@@ -98,7 +100,7 @@ def look(cameras: Sequence[Any] = (), since: datetime | None = None, until: date
         except Exception as error:  # noqa: BLE001 - a missing reader costs plates, not the run
             result.notes.append(f"plates are not read: {error}")
             reader = None
-    todo = unlooked(cameras, since, until, model=detector.model, again=again)
+    todo = unlooked(cameras, since, until, model=detector.model, again=again, assets=assets)
     for begin in range(0, len(todo), BATCH):
         batch = todo[begin:begin + BATCH]
         try:
