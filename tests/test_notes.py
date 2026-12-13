@@ -663,6 +663,127 @@ class CommandLineTest(unittest.TestCase):
         self.assertIn("nothing indexed", out)
 
 
+class ViewerTest(unittest.TestCase):
+    """`media view`: the page's server, asked as the page asks it."""
+
+    def setUp(self):
+        from urllib import request
+
+        from constructive_media.notes import viewer
+
+        self.request = request
+        self.folder = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.folder, ignore_errors=True)
+        settings = Settings.from_env({"CONSTRUCTIVE_MEDIA_HOME": str(self.folder / "home"),
+                                      "CONSTRUCTIVE_MEDIA_PERSON": "ada"})
+        patcher = mock.patch.object(Settings, "from_env", return_value=settings)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.shown = self.folder / "shown"
+        (self.shown / "trip").mkdir(parents=True)
+        self.clip = write_bytes(self.shown / "talk.mov", 5000)
+        self.photo = write_bytes(self.shown / "trip" / "harbour.jpg", 3000, seed=b"y")
+        (self.shown / "list.txt").write_text("not media")
+        self.outside = write_bytes(self.folder / "outside.mov", 100, seed=b"z")
+        self.server = viewer.Viewer(self.shown, 0, settings=settings).start()
+        self.addCleanup(self.server.stop)
+
+    def ask(self, path, body=None, *, token=True, host=None, headers=None):
+        from urllib.error import HTTPError
+
+        sent = dict(headers or {})
+        if host:
+            sent["Host"] = host
+        data = None
+        if body is not None:
+            data = json.dumps(body).encode()
+            sent["Content-Type"] = "application/json"
+            if token:
+                sent["X-Token"] = self.server.token
+        try:
+            with self.request.urlopen(self.request.Request(self.server.address + path, data=data, headers=sent)) as got:
+                return got.status, got.read(), dict(got.headers)
+        except HTTPError as error:
+            return error.code, error.read(), dict(error.headers)
+
+    def said(self, path, body):
+        status, answer, _ = self.ask(path, body)
+        self.assertEqual(status, 200, answer)
+        return json.loads(answer)
+
+    def test_the_folder_is_listed_and_nothing_else_is_sent(self):
+        status, page, _ = self.ask("/")
+        self.assertEqual(status, 200)
+        self.assertIn(self.server.token.encode(), page)
+        listed = json.loads(self.ask("/api/files")[1])
+        self.assertEqual([(one["name"], one["kind"]) for one in listed["files"]],
+                         [("talk.mov", "video"), ("trip/harbour.jpg", "photo")])
+        self.assertEqual(listed["by"], "person:ada")
+        status, sent, headers = self.ask("/media?i=0", headers={"Range": "bytes=10-19"})
+        self.assertEqual((status, sent, headers["Content-Range"]), (206, self.clip.read_bytes()[10:20], "bytes 10-19/5000"))
+        self.assertEqual(self.ask("/media?i=1")[1], self.photo.read_bytes())
+        for asked in ("/media?i=2", "/media?i=-9", "/media?i=../outside.mov", "/media?i=" + str(self.outside)):
+            self.assertEqual(self.ask(asked)[0], 400, asked)
+        self.assertEqual(self.ask("/outside.mov")[0], 404)
+
+    def test_only_this_page_on_this_machine_may_ask(self):
+        self.assertEqual(self.ask("/api/files", host="elsewhere.example")[0], 403)
+        self.assertEqual(self.ask("/api/rate", {"i": 0, "stars": 4}, token=False)[0], 403)
+        self.assertFalse(notes.beside(self.clip).exists())
+
+    def test_stars_picks_tags_and_comments_are_notes_beside_the_file(self):
+        got = self.said("/api/rate", {"i": 1, "stars": 4})
+        self.assertEqual((got["stars"], got["flag"]), (4, None))
+        self.said("/api/flag", {"i": 1, "flag": "pick"})
+        self.said("/api/tag", {"i": 1, "label": "  the   mast ", "where": {"box": [0.5, 0.2, 0.9, 0.3]}})
+        got = self.said("/api/comment", {"i": 1, "text": "use on the cover"})
+        self.assertEqual((got["stars"], got["flag"], got["tags"], got["comments"]), (4, "pick", ["the mast"], 1))
+        written = notes.read(notes.beside(self.photo)).notes
+        self.assertEqual([(one.kind, one.by, one.value) for one in written],
+                         [("rating", "person:ada", {"stars": 4}), ("moment", "person:ada", {"label": "pick"}),
+                          ("tag", "person:ada", {"label": "the mast"}), ("comment", "person:ada", {"text": "use on the cover"})])
+        self.assertEqual(written[2].where, {"box": [0.5, 0.2, 0.5, 0.3]})     # kept inside the picture
+        listed = json.loads(self.ask("/api/files")[1])["files"][1]
+        self.assertEqual((listed["stars"], listed["flag"], listed["tags"]), (4, "pick", ["the mast"]))
+        tag = next(one for one in got["notes"] if one["kind"] == "tag")
+        got = self.said("/api/withdraw", {"i": 1, "id": tag["id"]})
+        self.assertEqual(got["tags"], [])
+        for path, body, wrong in (("/api/rate", {"i": 1, "stars": 9}, "value.stars"), ("/api/tag", {"i": 1, "label": " "}, "a tag is"),
+                                  ("/api/withdraw", {"i": 1, "id": "01JG0000000000000000000001"}, "no such note"),
+                                  ("/api/rate", {"i": 7, "stars": 1}, "no file")):
+            status, answer, _ = self.ask(path, body)
+            self.assertEqual(status, 400)
+            self.assertIn(wrong, json.loads(answer)["error"])
+
+    def test_a_file_and_its_stretches_are_rated_apart_and_no_stars_brings_nothing_back(self):
+        self.said("/api/rate", {"i": 0, "stars": 3})
+        self.said("/api/rate", {"i": 0, "stars": 5, "when": [2, 5]})
+        self.said("/api/flag", {"i": 0, "flag": "reject", "when": [8, 10]})
+        got = self.said("/api/rate", {"i": 0, "stars": 2})
+        self.assertEqual((got["stars"], got["stretches"]), (2, 1))
+        got = self.said("/api/flag", {"i": 0, "flag": "pick"})
+        told = sorted((one["kind"], one["value"].get("stars"), one["sign"], one["spans"]) for one in got["notes"])
+        self.assertEqual(told, [("moment", None, -1, [[8.0, 10.0]]), ("moment", None, 1, [None]),
+                                ("rating", 2, None, [None]), ("rating", 5, None, [[2.0, 5.0]])])
+        got = self.said("/api/rate", {"i": 0, "stars": 0})
+        self.assertEqual((got["stars"], got["stretches"]), (0, 1))            # not back to three
+        got = self.said("/api/flag", {"i": 0, "flag": None})
+        self.assertIsNone(got["flag"])
+        from constructive_media.shorts import steer
+
+        liked = steer.for_file(self.clip)
+        self.assertEqual(liked.favour([(2.0, 5.0)])[0], steer.FAVOUR)        # the next cut is weighed by it
+        self.assertEqual(liked.favour([(8.0, 10.0)])[0], -steer.FAVOUR)
+
+    def test_the_command(self):
+        status, out, _ = run_cli("view", "--help")
+        self.assertEqual(status, 0)
+        self.assertIn("FOLDER", out)
+        status, _, err = run_cli("view", str(self.folder / "missing"))
+        self.assertEqual(status, 1)
+        self.assertIn("not a folder", err)
+
+
 class RecognitionTest(unittest.TestCase):
     """What the engine already finds, said as notes: one name for each person, persona:SLUG, everywhere."""
 

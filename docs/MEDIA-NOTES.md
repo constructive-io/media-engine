@@ -289,9 +289,10 @@ be added.
 | `comment` | `{"text": "…"}` | something a person has to say about it, on the whole file or a stretch or a place |
 | `metadata` | `{"source": "exif" \| "container" \| …, "fields": {…}}` | what the file says of itself, copied out so a reader needs no library |
 
-- A file has **one rating at a time**: a later rating of the whole file takes the place of an earlier, and a later
-  rating of a stretch stands on that stretch while the earlier keeps the rest. Rate the whole file first and its
-  best stretches after. There is no rating of no stars: `withdraw` it. A `rating` is a person looking through
+- A file has **one rating at a time, and each stretch of it one of its own**: a later rating of the whole file
+  takes the place of an earlier, and a later rating of a stretch takes the place of an earlier where they overlap.
+  The two are different questions, so a three-star video keeps its five-star minute, and both are weighed when a
+  cut is picked. A `moment` is the same: one said of the whole file leaves those said of its stretches. There is no rating of no stars: `withdraw` it. A `rating` is a person looking through
   their own files; a `verdict` is the judgment of a cut the engine made, and says keep or kill.
 - **Comments stand together.** Each is its own question, so a later one does not overrule an earlier; take one
   back with `withdraw`, or change it with `replaces`.
@@ -495,6 +496,12 @@ can read; the tables are where the bulk and the numbers stay.
 
 ## How the engine uses them
 
+- **`media view FOLDER`** serves a page to go through a folder on, to this machine only: one picture, recording
+  or video at a time, the rest in a strip under it. `1` to `5` give stars and `0` takes them back, `P` picks and
+  `X` turns down (a `moment` `pick`, `sign` 1 or -1), `T` and `C` add a `tag` and a `comment`. In a video `I` and
+  `O` mark a stretch, and Shift and a drag mark a place in the picture: what is said next is said of that. The
+  strip is narrowed by stars, picks, kind and tag. Everything is a note beside the file, written as
+  `CONSTRUCTIVE_MEDIA_PERSON`; the page keeps nothing else and needs no database.
 - **Stars, comments and what a file says of itself:** `media notes add FILE rating --stars 4`, `media notes add
   FILE comment --text "…"` (either with `--when`, `--box` or `--point` for a part of it), and `media notes metadata
   FOLDER`. `media notes find FOLDER --stars 4` finds what has four stars or more. A cut run and a single pick

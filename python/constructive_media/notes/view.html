@@ -1,0 +1,564 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Media view</title>
+<link rel="icon" href="data:,">
+<style>
+:root{--bg:#1a1a19;--panel:#232322;--stage:#0c0c0c;--fg:#ececea;--muted:#9a9a94;--line:#363634;--accent:#7ea2ff;
+  --star:#f2c14e;--pick:#5fcf80;--reject:#ff7a70;--chip:#30302e}
+@media (prefers-color-scheme:light){:root{--bg:#f4f4f1;--panel:#fff;--stage:#1b1b1a;--fg:#1b1b1a;--muted:#6b6b66;
+  --line:#dadad5;--accent:#2457c5;--star:#c98a00;--pick:#1f7a3a;--reject:#b3261e;--chip:#ecece7}}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);font:14px/1.4 system-ui,-apple-system,sans-serif}
+body{display:grid;grid-template-rows:auto minmax(0,1fr) auto;grid-template-columns:minmax(0,1fr) 320px;height:100vh}
+header{grid-column:1/3;display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:8px 12px;
+  border-bottom:1px solid var(--line)}
+header h1{font-size:14px;margin:0;font-weight:600;max-width:40vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.muted{color:var(--muted)}
+.grow{flex:1}
+select,input[type=text],textarea{font:inherit;color:inherit;background:var(--chip);border:1px solid var(--line);
+  border-radius:6px;padding:5px 8px}
+input[type=text],textarea{width:100%}
+textarea{resize:vertical;min-height:54px}
+button{font:inherit;color:inherit;background:var(--chip);border:1px solid var(--line);border-radius:6px;padding:5px 10px;
+  cursor:pointer}
+button:focus-visible,select:focus-visible,input:focus-visible,textarea:focus-visible{outline:2px solid var(--accent);
+  outline-offset:1px}
+#stage{background:var(--stage);display:flex;flex-direction:column;align-items:center;justify-content:center;
+  min-height:0;min-width:0;padding:10px;position:relative;overflow:hidden}
+#frame{position:relative;display:inline-block;max-width:100%;line-height:0}
+#frame img,#frame video{display:block;max-width:100%;max-height:calc(100vh - 250px);background:#000}
+#frame audio{width:min(560px,80vw)}
+#frame.draw{cursor:crosshair}
+#boxes{position:absolute;inset:0;pointer-events:none}
+.box{position:absolute;border:2px solid var(--accent);border-radius:2px}
+.box span{position:absolute;left:-2px;top:100%;background:var(--accent);color:#fff;font-size:11px;line-height:1.3;
+  padding:0 4px;white-space:nowrap;border-radius:0 0 3px 3px}
+.box.pending{border-style:dashed;border-color:var(--star)}
+.box.point{width:10px;height:10px;border-radius:50%;margin:-5px 0 0 -5px}
+#empty{color:#9a9a94;line-height:1.4;text-align:center;padding:40px}
+#line{width:100%;max-width:900px;height:10px;margin-top:8px;background:#2c2c2a;border-radius:5px;position:relative;
+  display:none;cursor:pointer}
+#line i{position:absolute;top:0;bottom:0;border-radius:5px;min-width:3px}
+#line i.rating{background:var(--star)}#line i.pick{background:var(--pick)}#line i.reject{background:var(--reject)}
+#line i.other{background:var(--accent);opacity:.6}
+#line i.span{background:none;border:2px dashed #fff;top:-3px;bottom:-3px}
+#line b{position:absolute;top:-3px;bottom:-3px;width:2px;background:#fff}
+aside{border-left:1px solid var(--line);background:var(--panel);padding:12px;overflow:auto;min-height:0}
+aside h2{font-size:15px;margin:0 0 2px;overflow-wrap:anywhere}
+aside h3{font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);margin:14px 0 5px;font-weight:600}
+#stars{display:flex;gap:2px;align-items:center}
+#stars button{background:none;border:none;font-size:26px;line-height:1;padding:0 2px;color:var(--line)}
+#stars button.on{color:var(--star)}
+#flags{display:flex;gap:6px;margin-top:8px}
+#flags button{flex:1}
+#flags button.on[data-flag=pick]{background:var(--pick);border-color:var(--pick);color:#0b0b0b}
+#flags button.on[data-flag=reject]{background:var(--reject);border-color:var(--reject);color:#0b0b0b}
+#scope{font-size:12px;margin-top:8px;padding:5px 8px;border-radius:6px;background:var(--chip);display:flex;gap:6px;
+  align-items:center}
+#scope.set{outline:1px dashed var(--star)}
+.chips{display:flex;flex-wrap:wrap;gap:5px;margin-bottom:6px}
+.chip{display:inline-flex;gap:5px;align-items:center;background:var(--chip);border-radius:11px;padding:1px 4px 1px 9px;
+  font-size:13px}
+.x{background:none;border:none;padding:0 4px;color:var(--muted);font-size:15px;line-height:1}
+.x:hover{color:var(--reject)}
+.note{border-top:1px solid var(--line);padding:6px 0;display:flex;gap:6px;align-items:flex-start;font-size:13px}
+.note .what{flex:1;overflow-wrap:anywhere}
+.note .kind{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.04em;margin-right:4px}
+.note .when{color:var(--accent);cursor:pointer;font-variant-numeric:tabular-nums}
+.note .by{display:block;color:var(--muted);font-size:11px}
+dl{display:grid;grid-template-columns:auto 1fr;gap:1px 10px;margin:0;font-size:12px}
+dt{color:var(--muted)}dd{margin:0;overflow-wrap:anywhere}
+#strip{grid-column:1/3;display:flex;gap:4px;overflow-x:auto;padding:6px 8px;border-top:1px solid var(--line);
+  background:var(--panel);height:112px}
+.cell{flex:0 0 auto;width:120px;height:92px;border:2px solid transparent;border-radius:5px;position:relative;
+  background:#000 center/contain no-repeat;cursor:pointer;overflow:hidden}
+.cell.cur{border-color:var(--accent)}
+.cell.reject{opacity:.4}
+.cell .n{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:11px;color:#9a9a94;
+  padding:4px;text-align:center;overflow-wrap:anywhere;line-height:1.2}
+.cell img{width:100%;height:100%;object-fit:contain;display:block;position:relative}
+.cell .s{position:absolute;left:0;right:0;bottom:0;font-size:11px;line-height:1.5;padding:0 4px;color:var(--star);
+  background:linear-gradient(transparent,rgba(0,0,0,.8));display:flex;justify-content:space-between}
+.cell .f{color:var(--pick)}.cell.reject .f{color:var(--reject)}
+.cell .k{position:absolute;top:2px;right:3px;font-size:10px;color:#fff;background:rgba(0,0,0,.55);border-radius:3px;
+  padding:0 4px}
+#said{position:fixed;left:50%;bottom:126px;transform:translateX(-50%);background:var(--reject);color:#0b0b0b;
+  padding:6px 12px;border-radius:6px;display:none;max-width:80vw}
+kbd{font:11px ui-monospace,monospace;background:var(--chip);border:1px solid var(--line);border-radius:3px;padding:0 4px}
+#keys{font-size:12px;color:var(--muted);line-height:1.9}
+@media (max-width:760px){body{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr) auto auto}
+  header,#strip{grid-column:1}aside{border-left:none;border-top:1px solid var(--line);max-height:38vh}}
+</style>
+</head>
+<body>
+<header>
+  <h1 id="folder">Media view</h1>
+  <span class="muted" id="count"></span>
+  <span class="grow"></span>
+  <select id="fkind" aria-label="Kind of file">
+    <option value="">All kinds</option><option value="photo">Photos</option><option value="video">Videos</option>
+    <option value="audio">Recordings</option>
+  </select>
+  <select id="fstars" aria-label="Stars">
+    <option value="">Any stars</option><option value="1">1 star or more</option><option value="2">2 or more</option>
+    <option value="3">3 or more</option><option value="4">4 or more</option><option value="5">5 stars</option>
+    <option value="0">Not rated</option>
+  </select>
+  <select id="fflag" aria-label="Picked or turned down">
+    <option value="">Picked or not</option><option value="pick">Picked</option><option value="keep">Not turned down</option>
+    <option value="reject">Turned down</option><option value="none">Neither</option>
+  </select>
+  <input type="text" id="ftag" placeholder="Tag or name" style="width:130px" aria-label="Filter by tag or name">
+  <label class="muted"><input type="checkbox" id="advance"> Next after rating</label>
+</header>
+
+<section id="stage">
+  <div id="frame"><div id="empty">Loading</div><div id="boxes"></div></div>
+  <div id="line"></div>
+</section>
+
+<aside>
+  <h2 id="name">&nbsp;</h2>
+  <div class="muted" id="where"></div>
+  <h3>Rating</h3>
+  <div id="stars"></div>
+  <div id="flags">
+    <button data-flag="pick">Pick <kbd>P</kbd></button>
+    <button data-flag="reject">Reject <kbd>X</kbd></button>
+  </div>
+  <div id="scope"><span id="scopetext" class="grow"></span><button class="x" id="scopeclear" title="Back to the whole file" hidden>×</button></div>
+  <h3>Tags</h3>
+  <div class="chips" id="tags"></div>
+  <input type="text" id="tag" placeholder="Add a tag, then Enter" autocomplete="off">
+  <h3>Comment</h3>
+  <textarea id="comment" placeholder="Say something about it. Cmd/Ctrl + Enter to save"></textarea>
+  <h3>Notes on this file</h3>
+  <div id="notes"></div>
+  <h3>From the file <button id="readmeta" style="float:right;padding:0 8px;font-size:12px">Read</button></h3>
+  <dl id="meta"></dl>
+  <h3>Keys</h3>
+  <div id="keys">
+    <kbd>←</kbd> <kbd>→</kbd> previous, next · <kbd>1</kbd>–<kbd>5</kbd> stars · <kbd>0</kbd> no stars<br>
+    <kbd>P</kbd> pick · <kbd>X</kbd> reject · <kbd>U</kbd> neither · <kbd>T</kbd> tag · <kbd>C</kbd> comment<br>
+    <kbd>Space</kbd> play · <kbd>I</kbd> <kbd>O</kbd> mark a stretch · <kbd>Esc</kbd> whole file<br>
+    <kbd>Shift</kbd> + drag on the picture marks a place
+  </div>
+</aside>
+
+<nav id="strip" aria-label="Files"></nav>
+<div id="said" role="alert"></div>
+
+<script>
+const TOKEN = "{{token}}";
+const $ = (id) => document.getElementById(id);
+let files = [], shown = [], cur = -1, detail = null, span = null, box = null, asked = 0;
+
+function el(tag, attrs, ...kids) {
+  const made = document.createElement(tag);
+  for (const [name, value] of Object.entries(attrs || {})) {
+    if (name === "class") made.className = value;
+    else if (name.startsWith("on")) made.addEventListener(name.slice(2), value);
+    else if (value !== null && value !== undefined && value !== false) made.setAttribute(name, value === true ? "" : value);
+  }
+  for (const kid of kids) if (kid !== null && kid !== undefined) made.append(kid);
+  return made;
+}
+
+function complain(words) {
+  const said = $("said");
+  said.textContent = words;
+  said.style.display = "block";
+  clearTimeout(complain.timer);
+  complain.timer = setTimeout(() => { said.style.display = "none"; }, 5000);
+}
+
+async function ask(path) {
+  const answer = await fetch(path);
+  const body = await answer.json();
+  if (body && body.error) throw new Error(body.error);
+  return body;
+}
+
+async function say(path, body) {
+  if (cur < 0) return null;
+  try {
+    const answer = await fetch(path, {method: "POST", headers: {"Content-Type": "application/json", "X-Token": TOKEN},
+                                      body: JSON.stringify({i: cur, ...body})});
+    const got = await answer.json();
+    if (got.error) throw new Error(got.error);
+    took(got);
+    return got;
+  } catch (error) {
+    complain(error.message);
+    return null;
+  }
+}
+
+function clock(seconds) {
+  const whole = Math.floor(seconds / 60);
+  return `${whole}:${(seconds - whole * 60).toFixed(1).padStart(4, "0")}`;
+}
+
+function player() { return document.querySelector("#frame video, #frame audio"); }
+
+// The list, and what of it is shown -----------------------------------------------------------
+
+function passes(file) {
+  const kind = $("fkind").value, stars = $("fstars").value, flag = $("fflag").value;
+  const word = $("ftag").value.trim().toLowerCase();
+  if (kind && file.kind !== kind) return false;
+  if (stars === "0" ? file.stars : stars && (file.stars || 0) < Number(stars)) return false;
+  if (flag === "pick" && file.flag !== "pick") return false;
+  if (flag === "reject" && file.flag !== "reject") return false;
+  if (flag === "keep" && file.flag === "reject") return false;
+  if (flag === "none" && file.flag) return false;
+  if (word && !(file.name.toLowerCase().includes(word) || (file.tags || []).some((tag) => tag.toLowerCase().includes(word)))) return false;
+  return true;
+}
+
+function badge(cell, file) {
+  cell.classList.toggle("reject", file.flag === "reject");
+  cell.querySelector(".s").replaceChildren(
+    el("span", {}, "★".repeat(file.stars || 0)),
+    el("span", {class: "f"}, file.flag === "pick" ? "✓" : file.flag === "reject" ? "✕" : ""));
+}
+
+function strip() {
+  shown = files.filter(passes).map((file) => file.i);
+  const cells = shown.map((i) => {
+    const file = files[i];
+    const cell = el("div", {class: "cell" + (i === cur ? " cur" : ""), "data-i": i, title: file.name,
+                            onclick: () => show(i)},
+      el("div", {class: "n"}, file.name.split("/").pop()),
+      file.kind === "audio" ? null : el("img", {loading: "lazy", alt: "", src: `/thumb?i=${i}`,
+                                                onerror: (event) => event.target.remove()}),
+      file.kind === "photo" ? null : el("span", {class: "k"}, file.kind === "video" ? "video" : "sound"),
+      el("div", {class: "s"}));
+    badge(cell, file);
+    return cell;
+  });
+  $("strip").replaceChildren(...cells);
+  $("count").textContent = shown.length === files.length ? `${files.length} files` : `${shown.length} of ${files.length} files`;
+  if (!shown.includes(cur)) {
+    if (shown.length) show(shown[0]);
+    else none(files.length ? "Nothing matches these filters." : "No pictures, recordings or videos in this folder.");
+  }
+}
+
+function none(words) {
+  cur = -1; detail = null;
+  $("frame").replaceChildren(el("div", {id: "empty"}, words), el("div", {id: "boxes"}));
+  $("line").style.display = "none";
+  $("name").textContent = " ";
+  panel();
+}
+
+function step(by) {
+  if (!shown.length) return;
+  const at = shown.indexOf(cur);
+  const next = shown[Math.max(0, Math.min(shown.length - 1, (at < 0 ? 0 : at + by)))];
+  if (next !== cur) show(next);
+}
+
+// One file ----------------------------------------------------------------------------------
+
+async function show(i) {
+  const mine = ++asked;
+  cur = i; span = null; box = null; detail = null;
+  for (const cell of document.querySelectorAll(".cell")) {
+    const here = Number(cell.dataset.i) === i;
+    cell.classList.toggle("cur", here);
+    if (here) cell.scrollIntoView({block: "nearest", inline: "center"});
+  }
+  let got;
+  try { got = await ask(`/api/file?i=${i}`); } catch (error) { complain(error.message); return; }
+  if (mine !== asked) return;
+  detail = got;
+  let media;
+  if (got.shown === "video") {
+    media = el("video", {src: `/media?i=${i}`, controls: true, preload: "metadata", playsinline: true});
+  } else if (got.shown === "audio") {
+    media = el("audio", {src: `/media?i=${i}`, controls: true, preload: "metadata"});
+  } else {
+    media = el("img", {alt: got.name, src: got.shown === "image" ? `/media?i=${i}` : `/preview?i=${i}`});
+    media.addEventListener("error", () => {
+      if (!media.src.includes("/media?")) media.src = `/media?i=${i}`;
+      else media.replaceWith(el("div", {id: "empty"}, "This browser cannot show this file. It can still be rated and tagged."));
+    }, {once: false});
+  }
+  if (media.tagName !== "IMG") {
+    for (const name of ["timeupdate", "loadedmetadata", "seeked"]) media.addEventListener(name, () => { line(); boxes(); });
+  } else {
+    media.addEventListener("load", boxes);
+  }
+  $("frame").replaceChildren(media, el("div", {id: "boxes"}));
+  $("comment").value = "";
+  $("tag").value = "";
+  panel();
+}
+
+function took(got) {
+  if (!got || got.i !== cur) return;
+  detail = got;
+  const file = files[got.i];
+  Object.assign(file, {stars: got.stars, flag: got.flag, tags: got.tags, comments: got.comments});
+  const cell = document.querySelector(`.cell[data-i="${got.i}"]`);
+  if (cell) badge(cell, file);
+  panel();
+}
+
+function scope() {
+  const out = {};
+  if (span) out.when = [span[0], span[1]];
+  if (box) {
+    out.where = {box};
+    const media = player();
+    if (!span && media && media.tagName === "VIDEO") out.when = [media.currentTime, media.currentTime];
+  }
+  return out;
+}
+
+function panel() {
+  const file = detail;
+  $("name").textContent = file ? file.name.split("/").pop() : " ";
+  $("where").textContent = file ? (file.name.includes("/") ? file.name.slice(0, file.name.lastIndexOf("/")) : "") : "";
+  let stars = file ? file.stars : 0, flag = file ? file.flag : null;
+  if (file && span) {
+    const same = (note) => note.spans.some((one) => one && Math.abs(one[0] - span[0]) < 0.05 && Math.abs(one[1] - span[1]) < 0.05);
+    const rated = file.notes.find((note) => note.kind === "rating" && same(note));
+    const flagged = file.notes.find((note) => note.kind === "moment" && note.value.label === "pick" && same(note));
+    stars = rated ? rated.value.stars : 0;
+    flag = flagged ? (flagged.sign === -1 ? "reject" : "pick") : null;
+  }
+  $("stars").replaceChildren(...[1, 2, 3, 4, 5].map((n) =>
+    el("button", {class: n <= stars ? "on" : "", title: `${n} star${n > 1 ? "s" : ""}`, "aria-label": `${n} star${n > 1 ? "s" : ""}`,
+                  onclick: () => rate(n === stars ? 0 : n)}, "★")));
+  for (const button of document.querySelectorAll("#flags button")) button.classList.toggle("on", button.dataset.flag === flag);
+  const parts = [];
+  if (span) parts.push(`${clock(span[0])} to ${clock(span[1])}`);
+  if (box) parts.push("the marked place");
+  $("scopetext").textContent = parts.length ? `Applies to ${parts.join(", ")}` : "Applies to the whole file";
+  $("scope").classList.toggle("set", parts.length > 0);
+  $("scopeclear").hidden = !parts.length;
+  const notes = file ? file.notes : [];
+  $("tags").replaceChildren(...notes.filter((note) => note.kind === "tag" && note.sign !== -1).map((note) =>
+    el("span", {class: "chip"}, note.value.label + (note.box ? " ▢" : "") + (note.spans[0] ? " ⏱" : ""),
+       el("button", {class: "x", title: "Remove this tag", "aria-label": `Remove tag ${note.value.label}`, onclick: () => say("/api/withdraw", {id: note.id})}, "×"))));
+  const listed = notes.filter((note) => note.kind !== "metadata" && note.kind !== "tag"
+    && !((note.kind === "rating" || (note.kind === "moment" && note.value.label === "pick")) && !note.spans[0]));
+  $("notes").replaceChildren(...(listed.length ? listed.map(row) : [el("div", {class: "muted"}, file ? "Nothing yet." : "")]));
+  const facts = file ? Object.values(file.metadata || {}).reduce((all, one) => Object.assign(all, one), {}) : {};
+  const names = Object.keys(facts);
+  $("meta").replaceChildren(...(names.length ? names.flatMap((name) => [el("dt", {}, name.replaceAll("_", " ")),
+    el("dd", {}, typeof facts[name] === "object" ? JSON.stringify(facts[name]) : String(facts[name]))])
+    : [el("dd", {class: "muted", style: "grid-column:1/3"}, file ? "Not read yet. Read copies the camera, lens, exposure, date and length into the notes." : "")]));
+  line();
+  boxes();
+}
+
+function told(note) {
+  const value = note.value || {};
+  if (note.kind === "rating") return "★".repeat(value.stars || 0);
+  if (note.kind === "moment" && value.label === "pick") return note.sign === -1 ? "rejected" : "picked";
+  if (note.kind === "comment" || note.kind === "description") return value.text;
+  if (note.kind === "person") return note.who.join(", ") || "someone";
+  const words = value.label || value.text || value.reason || value.level || value.value || "";
+  return [note.sign === -1 ? "not" : "", words, note.who.join(", ")].filter(Boolean).join(" ");
+}
+
+function row(note) {
+  const first = note.spans[0];
+  return el("div", {class: "note"},
+    el("div", {class: "what"},
+      el("span", {class: "kind"}, note.kind === "moment" && note.value.label === "pick" ? "stretch" : note.kind),
+      told(note), note.box ? " ▢" : "", " ",
+      first ? el("span", {class: "when", title: "Go there", onclick: () => seek(first)},
+                 first[1] > first[0] ? `${clock(first[0] ?? 0)}–${clock(first[1] ?? 0)}` : clock(first[0] ?? 0)) : null,
+      note.why ? el("span", {class: "muted"}, ` (${note.why})`) : null,
+      el("span", {class: "by"}, note.by)),
+    el("button", {class: "x", title: "Take this back", "aria-label": "Take this note back", onclick: () => say("/api/withdraw", {id: note.id})}, "×"));
+}
+
+function seek(first) {
+  const media = player();
+  if (!media || first[0] === null) return;
+  media.currentTime = first[0];
+  if (first[1] !== null && first[1] > first[0]) { span = [first[0], first[1]]; panel(); }
+}
+
+// The line under a video, and the places marked in its picture -------------------------------
+
+function line() {
+  const media = player(), bar = $("line");
+  const long = media && isFinite(media.duration) ? media.duration : 0;
+  bar.style.display = long ? "block" : "none";
+  if (!long) return;
+  const wide = media.getBoundingClientRect().width;
+  if (wide) bar.style.width = `${wide}px`;
+  const marks = [];
+  const piece = (from, to, kind) => el("i", {class: kind, style: `left:${100 * from / long}%;width:${100 * Math.max(0, to - from) / long}%`});
+  for (const note of detail ? detail.notes : []) {
+    for (const one of note.spans) {
+      if (!one) continue;
+      const kind = note.kind === "rating" ? "rating" : note.kind === "moment" && note.value.label === "pick"
+        ? (note.sign === -1 ? "reject" : "pick") : "other";
+      marks.push(piece(one[0] ?? 0, one[1] ?? long, kind));
+    }
+  }
+  if (span) marks.push(piece(span[0], span[1], "span"));
+  marks.push(el("b", {style: `left:${100 * media.currentTime / long}%`}));
+  bar.replaceChildren(...marks);
+}
+
+function boxes() {
+  const layer = $("boxes");
+  if (!layer) return;
+  const media = player(), now = media ? media.currentTime : null;
+  const made = [];
+  for (const note of detail ? detail.notes : []) {
+    if (!note.box && !note.point) continue;
+    if (now !== null && !note.spans.some((one) => !one || ((one[0] ?? -Infinity) - 0.25 <= now && now <= (one[1] ?? Infinity) + 0.25))) continue;
+    const label = told(note);
+    if (note.box) {
+      const [x, y, w, h] = note.box;
+      made.push(el("div", {class: "box", style: `left:${x * 100}%;top:${y * 100}%;width:${w * 100}%;height:${h * 100}%`},
+                   label ? el("span", {}, label) : null));
+    } else {
+      made.push(el("div", {class: "box point", style: `left:${note.point[0] * 100}%;top:${note.point[1] * 100}%`}));
+    }
+  }
+  if (box) made.push(el("div", {class: "box pending", style: `left:${box[0] * 100}%;top:${box[1] * 100}%;width:${box[2] * 100}%;height:${box[3] * 100}%`}));
+  layer.replaceChildren(...made);
+}
+
+$("line").addEventListener("click", (event) => {
+  const media = player(), shape = $("line").getBoundingClientRect();
+  if (media && isFinite(media.duration)) media.currentTime = media.duration * (event.clientX - shape.left) / shape.width;
+});
+
+let drawing = null;
+$("frame").addEventListener("mousedown", (event) => {
+  const picture = document.querySelector("#frame img, #frame video");
+  if (!event.shiftKey || !picture) return;
+  event.preventDefault();
+  const shape = picture.getBoundingClientRect();
+  const at = (e) => [Math.min(1, Math.max(0, (e.clientX - shape.left) / shape.width)), Math.min(1, Math.max(0, (e.clientY - shape.top) / shape.height))];
+  drawing = {from: at(event), at};
+}, true);
+window.addEventListener("mousemove", (event) => {
+  if (!drawing) return;
+  const [x0, y0] = drawing.from, [x1, y1] = drawing.at(event);
+  box = [Math.min(x0, x1), Math.min(y0, y1), Math.abs(x1 - x0), Math.abs(y1 - y0)].map((one) => Math.round(one * 10000) / 10000);
+  boxes();
+});
+window.addEventListener("mouseup", () => {
+  if (!drawing) return;
+  drawing = null;
+  if (box && (box[2] < 0.01 || box[3] < 0.01)) box = null;
+  panel();
+  if (box) $("tag").focus();
+});
+window.addEventListener("keydown", (event) => { if (event.key === "Shift") $("frame").classList.add("draw"); });
+window.addEventListener("keyup", (event) => { if (event.key === "Shift") $("frame").classList.remove("draw"); });
+
+// Saying things --------------------------------------------------------------------------------
+
+async function rate(stars) {
+  const whole = !span;
+  const body = scope();
+  delete body.where;
+  if (!span) delete body.when;
+  const got = await say("/api/rate", {stars, ...body});
+  if (got && whole && stars && $("advance").checked) step(1);
+}
+
+async function flag(what) {
+  const whole = !span;
+  const now = whole ? (detail && detail.flag) : null;
+  const got = await say("/api/flag", {flag: what === now ? null : what, ...(span ? {when: span} : {})});
+  if (got && whole && what && what !== now && $("advance").checked) step(1);
+}
+
+for (const button of document.querySelectorAll("#flags button")) button.addEventListener("click", () => flag(button.dataset.flag));
+$("scopeclear").addEventListener("click", () => { span = null; box = null; panel(); });
+$("readmeta").addEventListener("click", () => say("/api/metadata", {}));
+
+$("tag").addEventListener("keydown", async (event) => {
+  if (event.key !== "Enter") return;
+  event.preventDefault();
+  const labels = $("tag").value.split(",").map((one) => one.trim()).filter(Boolean);
+  for (const label of labels) await say("/api/tag", {label, ...scope()});
+  $("tag").value = "";
+  if (box) { box = null; panel(); }
+});
+
+$("comment").addEventListener("keydown", async (event) => {
+  if (event.key !== "Enter" || !(event.metaKey || event.ctrlKey)) return;
+  event.preventDefault();
+  const text = $("comment").value.trim();
+  if (!text) return;
+  if (await say("/api/comment", {text, ...scope()})) {
+    $("comment").value = "";
+    if (box) { box = null; panel(); }
+  }
+});
+
+for (const id of ["fkind", "fstars", "fflag"]) $(id).addEventListener("change", strip);
+$("ftag").addEventListener("input", strip);
+
+window.addEventListener("keydown", (event) => {
+  const typing = ["INPUT", "TEXTAREA", "SELECT"].includes(event.target.tagName) && event.target.type !== "checkbox";
+  if (event.key === "Escape") {
+    if (typing) event.target.blur();
+    else { span = null; box = null; panel(); }
+    return;
+  }
+  if (typing || event.metaKey || event.ctrlKey || event.altKey) return;
+  const media = player();
+  const key = event.key.length === 1 ? event.key.toLowerCase() : event.key;
+  if (key === "ArrowRight" || key === "ArrowLeft") {
+    step(key === "ArrowRight" ? 1 : -1);
+  } else if (key >= "0" && key <= "5") {
+    rate(Number(key));
+  } else if (key === "p") {
+    flag("pick");
+  } else if (key === "x") {
+    flag("reject");
+  } else if (key === "u") {
+    say("/api/flag", {flag: null, ...(span ? {when: span} : {})});
+  } else if (key === "t") {
+    $("tag").focus();
+  } else if (key === "c") {
+    $("comment").focus();
+  } else if (key === " " && media) {
+    if (media.paused) media.play(); else media.pause();
+  } else if ((key === "i" || key === "o") && media && isFinite(media.duration)) {
+    const now = Math.round(media.currentTime * 1000) / 1000;
+    if (key === "i") span = [now, span && span[1] > now ? span[1] : media.duration];
+    else span = [span && span[0] < now ? span[0] : 0, now];
+    span = span.map((one) => Math.round(one * 1000) / 1000);
+    panel();
+  } else {
+    return;
+  }
+  event.preventDefault();
+});
+
+(async () => {
+  try {
+    const got = await ask("/api/files");
+    files = got.files;
+    $("folder").textContent = got.folder.split("/").filter(Boolean).pop() || got.folder;
+    $("folder").title = `${got.folder} (notes are written as ${got.by})`;
+    document.title = `${$("folder").textContent} · Media view`;
+    strip();
+  } catch (error) {
+    none(error.message);
+  }
+})();
+</script>
+</body>
+</html>

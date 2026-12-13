@@ -96,6 +96,19 @@ def register(commands: Any) -> None:
                             "the file goes)")
     command.set_defaults(run=run_notes)
 
+    viewer = commands.add_parser(
+        "view", help="a page to go through a folder on: stars, picks, tags and comments, kept in each file's notes",
+        description="Serve a page on this machine, and open it: each picture, recording and video of FOLDER shown "
+                    "one at a time, with the rest in a strip under it. Keys 1 to 5 give stars, P picks and X "
+                    "turns down, and a tag or a comment goes on the file, on a stretch of a video (I and O mark "
+                    "it) or on a place in the picture (Shift and drag). Everything said is a note in the file's "
+                    "notes file beside it (docs/MEDIA-NOTES.md); nothing else is kept and no database is needed. "
+                    "It is served to this machine only. Stop it with Ctrl-C.")
+    viewer.add_argument("folder", metavar="FOLDER", nargs="?", default=".")
+    viewer.add_argument("--port", type=int, default=8791, help="the port to serve on (default: 8791)")
+    viewer.add_argument("--no-open", action="store_true", help="do not open the page in a browser")
+    viewer.set_defaults(run=run_view)
+
     notice = commands.add_parser(
         "notice", help="say in each file's notes what the engine's database already knows of it",
         description="For every picture, recording and video at FOLDER (or one FILE), what the engine's tables hold "
@@ -108,6 +121,19 @@ def register(commands: Any) -> None:
                         help="photographs' notes beside them, not in the engine's store")
     notice.add_argument("--dry-run", dest="dry", action="store_true", help="say what would be noted, write nothing")
     notice.set_defaults(run=run_notice)
+
+
+def run_view(arguments: argparse.Namespace) -> int:
+    from ..notes import viewer
+
+    folder = Path(arguments.folder).expanduser()
+    if not folder.is_dir():
+        return _fail(f"{folder}: not a folder")
+    try:
+        viewer.run(folder, port=arguments.port, open_page=not arguments.no_open)
+    except viewer.ViewError as error:
+        return _fail(str(error))
+    return 0
 
 
 def run_notice(arguments: argparse.Namespace) -> int:

@@ -91,6 +91,7 @@ export function key(note: Note): string {
       parts.push(got ?? null);
     }
   }
+  if (note.kind === 'rating' || note.kind === 'moment') parts.push(note.when !== undefined && note.when !== null);
   if (note.kind === 'pair') parts = [...parts.slice(0, 2), ...parts.slice(2).map(String).sort()];
   return canonical(parts);
 }

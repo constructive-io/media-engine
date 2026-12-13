@@ -1,18 +1,9 @@
 {
-  "why": "a file has one rating at a time: a later rating of a stretch stands there, and the earlier keeps the rest",
+  "why": "a file's stars and the stars of a stretch of it are two questions: rating the file again leaves its stretches, and a later rating of a stretch takes an earlier's place where they overlap",
   "notes": [
     {
       "id": "01JG0000000000000000000001",
       "at": "2026-01-02T09:00:01Z",
-      "by": "person:ada-example",
-      "kind": "rating",
-      "value": {
-        "stars": 2
-      }
-    },
-    {
-      "id": "01JG0000000000000000000002",
-      "at": "2026-01-02T09:00:02Z",
       "by": "person:ada-example",
       "kind": "rating",
       "when": [
@@ -22,6 +13,37 @@
       "value": {
         "stars": 5
       }
+    },
+    {
+      "id": "01JG0000000000000000000002",
+      "at": "2026-01-02T09:00:02Z",
+      "by": "person:ada-example",
+      "kind": "rating",
+      "value": {
+        "stars": 2
+      }
+    },
+    {
+      "id": "01JG0000000000000000000003",
+      "at": "2026-01-02T09:00:03Z",
+      "by": "person:ada-example",
+      "kind": "rating",
+      "value": {
+        "stars": 3
+      }
+    },
+    {
+      "id": "01JG0000000000000000000004",
+      "at": "2026-01-02T09:00:04Z",
+      "by": "person:ada-example",
+      "kind": "rating",
+      "when": [
+        15,
+        30
+      ],
+      "value": {
+        "stars": 1
+      }
     }
   ],
   "expect": {
@@ -30,37 +52,50 @@
         "id": "01JG0000000000000000000001",
         "when": [
           [
-            null,
-            10
-          ],
-          [
-            20,
-            null
+            10,
+            15
           ]
         ]
       },
       {
-        "id": "01JG0000000000000000000002",
+        "id": "01JG0000000000000000000003",
+        "when": null
+      },
+      {
+        "id": "01JG0000000000000000000004",
         "when": [
           [
-            10,
-            20
+            15,
+            30
           ]
         ]
       }
     ],
-    "overruled": [],
+    "overruled": [
+      {
+        "id": "01JG0000000000000000000002",
+        "by": [
+          "01JG0000000000000000000003"
+        ]
+      }
+    ],
     "withdrawn": [],
     "replaced": [],
     "disagreements": [
       {
         "kind": "rating",
-        "winner": "01JG0000000000000000000002",
+        "winner": "01JG0000000000000000000004",
         "loser": "01JG0000000000000000000001",
         "when": [
-          10,
+          15,
           20
         ]
+      },
+      {
+        "kind": "rating",
+        "winner": "01JG0000000000000000000003",
+        "loser": "01JG0000000000000000000002",
+        "when": null
       }
     ]
   }
