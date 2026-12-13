@@ -1,0 +1,51 @@
+{
+  "name": "media-store",
+  "version": "0.0.1",
+  "author": "Dan Lynch <pyramation@gmail.com>",
+  "description": "Application storage for the media engine: named buckets with cache (size-capped LRU) or data (time retention) policies, an fs or S3 driver, named sources, all in an appstash-managed folder and one JSON config that Node and Python both read",
+  "homepage": "https://github.com/constructive-io/media-engine",
+  "license": "MIT",
+  "main": "index.js",
+  "module": "esm/index.js",
+  "types": "index.d.ts",
+  "bin": {
+    "media-store": "cli.js"
+  },
+  "publishConfig": {
+    "access": "restricted",
+    "directory": "dist",
+    "linkDirectory": true
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/constructive-io/media-engine"
+  },
+  "scripts": {
+    "build": "makage build",
+    "build:dev": "makage build --dev",
+    "clean": "makage clean",
+    "lint": "tsc --noEmit -p tsconfig.json",
+    "test": "jest"
+  },
+  "dependencies": {
+    "@aws-sdk/client-s3": "^3.1052.0",
+    "@constructive-io/s3-utils": "^2.35.3",
+    "appstash": "^0.11.0",
+    "inquirerer": "^4.10.1"
+  },
+  "devDependencies": {
+    "@types/jest": "^30.0.0",
+    "@types/node": "^25.0.3",
+    "jest": "^30.2.0",
+    "makage": "^0.8.2",
+    "ts-jest": "^29.4.0",
+    "typescript": "^5.7.0"
+  },
+  "keywords": [
+    "media",
+    "storage",
+    "appstash",
+    "cache",
+    "lru"
+  ]
+}
