@@ -281,6 +281,31 @@ be added.
 | `posted` | `{"where": "…", "url": "…", "at": "…"}` | the file went out |
 | `result` | `{"views": 1200, "watch": 0.62, "at": "…"}` | how it did after |
 
+**What a person thinks of it, and what the file says of itself**
+
+| kind | value | for |
+| --- | --- | --- |
+| `rating` | `{"stars": 1-5}` | how good a file is, or a stretch or a place in it; `why` says why |
+| `comment` | `{"text": "…"}` | something a person has to say about it, on the whole file or a stretch or a place |
+| `metadata` | `{"source": "exif" \| "container" \| …, "fields": {…}}` | what the file says of itself, copied out so a reader needs no library |
+
+- A file has **one rating at a time**: a later rating of the whole file takes the place of an earlier, and a later
+  rating of a stretch stands on that stretch while the earlier keeps the rest. Rate the whole file first and its
+  best stretches after. There is no rating of no stars: `withdraw` it. A `rating` is a person looking through
+  their own files; a `verdict` is the judgment of a cut the engine made, and says keep or kill.
+- **Comments stand together.** Each is its own question, so a later one does not overrule an earlier; take one
+  back with `withdraw`, or change it with `replaces`.
+- **`metadata`** is written by `media notes metadata FOLDER|FILE` as `engine:metadata`, one note for each `source`.
+  `exif` is a photograph's (read with Pillow when it is installed): `width`, `height`, `make`, `model`, `lens`,
+  `taken` and `changed` (the camera's clock, `2026-01-01T16:20:05`, with `zone` when the camera wrote one),
+  `exposure` (seconds), `aperture`, `iso`, `focal_length`, `focal_length_35mm`, `exposure_bias`, `flash`,
+  `white_balance`, `orientation`, `software`, `artist`, `copyright`, `description`. `container` is a recording's or
+  a video's (read with `ffprobe`): `seconds`, `format`, `video_codec`, `width`, `height`, `audio_codec`,
+  `sample_rate`, `channels`, and the tags it carries (`taken`, `make`, `model`, `software`, `title`, `artist`,
+  `album`, `description`, `copyright`). More fields may be added, and a field the file does not say is left out.
+  **Where it was taken is left out** unless asked for (`--gps`, written as `gps`): a notes file goes where its
+  file goes, and to whoever it is sent to. Facts of your own go in a kind of your own (`x-…`).
+
 **Permission and privacy**
 
 | kind | value | for |
@@ -332,8 +357,8 @@ A note added to a file with an `origin` is copied to each source the note touche
 | `correction` frame | `look`: 1 for what it should have been, -1 for what it was; `follow:<person>` becomes `who`, a place becomes `where` |
 | `correction` camera | `camera`: 1 for `should`, -1 for `was` |
 | `correction` span (`was` and `should` as [start, end] in the output's clock) | `cut` hints at each end that moved: 1 where it should be, -1 where it was; a time outside the cut is carried past the nearest stretch |
-| `avoid`, `camera`, `crop`, `cut`, `filler`, `interest`, `look`, `moment`, `object`, `permission`, `person`, `quality`, `scene`, `speaker`, `still`, `topic` | the same kind, mapped |
-| anything else (`description`, `words`, `date`, `tag`, `posted`, `result`, `private`, other corrections, kinds of your own) | stays on the output |
+| `avoid`, `camera`, `crop`, `cut`, `filler`, `interest`, `look`, `moment`, `object`, `permission`, `person`, `quality`, `rating`, `scene`, `speaker`, `still`, `topic` | the same kind, mapped |
+| anything else (`description`, `words`, `date`, `tag`, `comment`, `metadata`, `posted`, `result`, `private`, other corrections, kinds of your own) | stays on the output |
 
 - Only `picture` and `sound` sources are written to. A note about the picture (`camera`, `crop`, `interest`,
   `look`, `object`, `scene`, `still`, `person` seen, `quality` of focus, shake or light) goes only to picture
@@ -470,6 +495,11 @@ can read; the tables are where the bulk and the numbers stay.
 
 ## How the engine uses them
 
+- **Stars, comments and what a file says of itself:** `media notes add FILE rating --stars 4`, `media notes add
+  FILE comment --text "…"` (either with `--when`, `--box` or `--point` for a part of it), and `media notes metadata
+  FOLDER`. `media notes find FOLDER --stars 4` finds what has four stars or more. A cut run and a single pick
+  weigh a stretch by its stars as they do by a kept or a killed cut: five as far up as a keep, one as far down as
+  a kill, three not at all.
 - `media notes` reads, adds, finds, traces, merges, checks and indexes notes files, and `media notes add` carries a
   note on a cut back to its footage.
 - `media.notes` (in `media-core`) mirrors them for questions across many files: `media notes index FOLDER`.

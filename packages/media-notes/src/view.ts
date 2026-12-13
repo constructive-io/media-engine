@@ -40,6 +40,9 @@ export const KEYS: Record<string, string[]> = {
   correction: ['value.what'],
   posted: ['value.where'],
   result: [],
+  rating: [],
+  comment: ['value.text'],
+  metadata: ['value.source'],
   permission: ['who', 'value.for'],
   private: ['value.level']
 };

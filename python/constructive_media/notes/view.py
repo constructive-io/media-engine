@@ -51,6 +51,9 @@ KEYS: dict[str, tuple[str, ...]] = {
     "correction": ("value.what",),
     "posted": ("value.where",),
     "result": (),
+    "rating": (),
+    "comment": ("value.text",),
+    "metadata": ("value.source",),
     "permission": ("who", "value.for"),
     "private": ("value.level",),
 }

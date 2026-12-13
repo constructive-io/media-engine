@@ -537,6 +537,84 @@ class CommandLineTest(unittest.TestCase):
         self.assertEqual(status, 0)
         self.assertIn("ok", out)
 
+    def test_stars_and_comments(self):
+        status, _, err = run_cli("notes", "add", str(self.clip), "rating", "--stars", "4", "--why", "the light")
+        self.assertEqual(status, 0, err)
+        status, _, err = run_cli("notes", "add", str(self.clip), "rating", "--stars", "6")
+        self.assertEqual(status, 1)
+        self.assertIn("value.stars", err)
+        for text in ("use this for the opening", "too long"):
+            status, _, err = run_cli("notes", "add", str(self.clip), "comment", "--when", "0:10-0:20", "--text", text)
+            self.assertEqual(status, 0, err)
+        other = write_bytes(self.folder / "other.mov", 2000, seed=b"y")
+        run_cli("notes", "add", str(other), "rating", "--stars", "2")
+        rating, first, second = notes.read(notes.beside(self.clip)).notes
+        self.assertEqual((rating.kind, rating.value, rating.why), ("rating", {"stars": 4}, "the light"))
+        self.assertEqual((first.value, first.when), ({"text": "use this for the opening"}, (10.0, 20.0)))
+        status, out, _ = run_cli("notes", str(self.clip))
+        self.assertIn("4 stars (the light)", out)
+        self.assertIn("use this for the opening", out)
+        self.assertIn("too long", out)                    # a later comment does not overrule an earlier
+        status, out, err = run_cli("notes", "find", str(self.folder), "--stars", "3")
+        self.assertIn("talk.mov", out)
+        self.assertNotIn("other.mov", out)
+        self.assertIn("1 note found", err)
+        status, out, _ = run_cli("notes", "find", str(self.folder), "--kind", "rating", "--json")
+        self.assertEqual(sorted(one["note"]["value"]["stars"] for one in json.loads(out)), [2, 4])
+
+    def test_what_a_file_says_of_itself(self):
+        from constructive_media.notes import metadata
+
+        read = {"exif": {"width": 64, "height": 48, "make": "Example", "model": "Example One", "iso": 400}}
+        asked = []
+
+        def reader(path, *, gps=False):
+            asked.append(gps)
+            return "exif", {**read["exif"], **({"gps": {"lat": 1.5, "lon": 2.5}} if gps else {})}
+
+        with mock.patch.object(metadata, "read", reader):
+            status, out, err = run_cli("notes", "metadata", str(self.folder))
+            self.assertEqual(status, 0, err)
+            self.assertIn("1 file, 1 note added", out)
+            status, out, _ = run_cli("notes", "metadata", str(self.clip))
+            self.assertIn("0 notes added", out)           # run again, it says nothing twice
+            said, = notes.read(notes.beside(self.clip)).notes
+            self.assertEqual((said.by, said.kind, said.value), ("engine:metadata", "metadata",
+                                                                {"source": "exif", "fields": read["exif"]}))
+            status, out, _ = run_cli("notes", "metadata", str(self.clip), "--gps", "--dry-run")
+            self.assertIn("nothing written", out)
+            self.assertEqual(len(notes.read(notes.beside(self.clip)).notes), 1)
+            status, out, _ = run_cli("notes", "metadata", str(self.clip), "--gps")
+            self.assertEqual(asked, [False, False, True, True])
+        now = notes.view(notes.read(notes.beside(self.clip)))
+        self.assertEqual([one.note.value["fields"].get("gps") for one in now.standing], [{"lat": 1.5, "lon": 2.5}])
+        status, out, _ = run_cli("notes", str(self.clip))
+        self.assertIn("exif: Example, Example One", out)
+
+    def test_exif_is_read_as_plain_fields_and_where_only_when_asked(self):
+        from constructive_media.notes import metadata
+
+        try:
+            from PIL import Image
+        except ImportError:
+            self.skipTest("Pillow is not installed")
+        picture = self.folder / "harbour.jpg"
+        image = Image.new("RGB", (64, 48), "red")
+        exif = image.getexif()
+        exif[0x010F], exif[0x0110] = "Example", "Example One"
+        inner = exif.get_ifd(0x8769)
+        inner[0x8827], inner[0x9003], inner[0x829D] = 400, "2026:01:02 09:00:00", 2.8
+        place = exif.get_ifd(0x8825)
+        place[1], place[2], place[3], place[4] = "S", (37.0, 30.0, 0.0), "W", (122.0, 0.0, 0.0)
+        image.save(picture, exif=exif)
+        source, fields = metadata.read(picture)
+        self.assertEqual(source, "exif")
+        self.assertEqual(fields, {"width": 64, "height": 48, "make": "Example", "model": "Example One",
+                                  "taken": "2026-01-02T09:00:00", "aperture": 2.8, "iso": 400})
+        self.assertEqual(metadata.read(picture, gps=True)[1]["gps"], {"lat": -37.5, "lon": -122.0})
+        made = store.note(metadata.BY, "metadata", value={"source": source, "fields": fields})
+        notes.check_note(made)
+
     def test_mistakes_are_said_in_a_line(self):
         for words, said in (
             (["notes", "add", str(self.clip), "look", "--box", "0,0,2,1"], "where.box"),

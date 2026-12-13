@@ -1,0 +1,52 @@
+{
+  "why": "each comment is its own question: a later one does not overrule an earlier",
+  "notes": [
+    {
+      "id": "01JG0000000000000000000001",
+      "at": "2026-01-02T09:00:01Z",
+      "by": "person:ada-example",
+      "kind": "comment",
+      "value": {
+        "text": "use this one"
+      }
+    },
+    {
+      "id": "01JG0000000000000000000002",
+      "at": "2026-01-02T09:00:02Z",
+      "by": "person:ada-example",
+      "kind": "comment",
+      "value": {
+        "text": "crop the mast out"
+      }
+    },
+    {
+      "id": "01JG0000000000000000000003",
+      "at": "2026-01-02T09:00:03Z",
+      "by": "person:ben-example",
+      "kind": "comment",
+      "value": {
+        "text": "too dark"
+      }
+    }
+  ],
+  "expect": {
+    "standing": [
+      {
+        "id": "01JG0000000000000000000001",
+        "when": null
+      },
+      {
+        "id": "01JG0000000000000000000002",
+        "when": null
+      },
+      {
+        "id": "01JG0000000000000000000003",
+        "when": null
+      }
+    ],
+    "overruled": [],
+    "withdrawn": [],
+    "replaced": [],
+    "disagreements": []
+  }
+}

@@ -339,6 +339,39 @@
           }
         },
         {
+          "if": { "properties": { "kind": { "const": "rating" } } },
+          "then": {
+            "required": ["value"],
+            "properties": {
+              "value": {
+                "required": ["stars"],
+                "properties": { "stars": { "type": "integer", "minimum": 1, "maximum": 5 } }
+              }
+            }
+          }
+        },
+        {
+          "if": { "properties": { "kind": { "const": "comment" } } },
+          "then": {
+            "required": ["value"],
+            "properties": {
+              "value": { "required": ["text"], "properties": { "text": { "type": "string", "pattern": "\\S" } } }
+            }
+          }
+        },
+        {
+          "if": { "properties": { "kind": { "const": "metadata" } } },
+          "then": {
+            "required": ["value"],
+            "properties": {
+              "value": {
+                "required": ["source", "fields"],
+                "properties": { "source": { "type": "string", "minLength": 1 }, "fields": { "type": "object" } }
+              }
+            }
+          }
+        },
+        {
           "if": { "properties": { "kind": { "const": "pair" } } },
           "then": {
             "required": ["value"],

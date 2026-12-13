@@ -1,0 +1,67 @@
+{
+  "why": "a file has one rating at a time: a later rating of a stretch stands there, and the earlier keeps the rest",
+  "notes": [
+    {
+      "id": "01JG0000000000000000000001",
+      "at": "2026-01-02T09:00:01Z",
+      "by": "person:ada-example",
+      "kind": "rating",
+      "value": {
+        "stars": 2
+      }
+    },
+    {
+      "id": "01JG0000000000000000000002",
+      "at": "2026-01-02T09:00:02Z",
+      "by": "person:ada-example",
+      "kind": "rating",
+      "when": [
+        10,
+        20
+      ],
+      "value": {
+        "stars": 5
+      }
+    }
+  ],
+  "expect": {
+    "standing": [
+      {
+        "id": "01JG0000000000000000000001",
+        "when": [
+          [
+            null,
+            10
+          ],
+          [
+            20,
+            null
+          ]
+        ]
+      },
+      {
+        "id": "01JG0000000000000000000002",
+        "when": [
+          [
+            10,
+            20
+          ]
+        ]
+      }
+    ],
+    "overruled": [],
+    "withdrawn": [],
+    "replaced": [],
+    "disagreements": [
+      {
+        "kind": "rating",
+        "winner": "01JG0000000000000000000002",
+        "loser": "01JG0000000000000000000001",
+        "when": [
+          10,
+          20
+        ]
+      }
+    ]
+  }
+}
