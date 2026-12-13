@@ -62,6 +62,8 @@ export function loadConfig(app: string, options: OpenOptions = {}): StoreConfig 
   // The saved folders are where it was set up; this run's appstash folders win so a moved home still works.
   const { dirs: _ignored, app: _app, ...rest } = saved;
   const merged = structuredClone(merge(withDefaults, rest, ['buckets']));
+  // A bucket added to the defaults later still shows up; a saved bucket's policy replaces the default one of that name.
+  merged.buckets = structuredClone({ ...withDefaults.buckets, ...(rest.buckets ?? {}) });
   merged.dirs = base.dirs;
   merged.app = app;
   return validate(merged);

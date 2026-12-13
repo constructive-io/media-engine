@@ -41,6 +41,13 @@ describe('config', () => {
     expect(again.minFreeGb).toBe(9);
     expect(again.buckets.thumbs).toEqual({ kind: 'cache', capBytes: 5 });
   });
+  it('shows a bucket added to the defaults after the config was saved', () => {
+    const s = open();
+    s.save();
+    const again = loadConfig(s.config.app, { baseDir: base, defaults: { buckets: { ...s.config.buckets, review: { kind: 'data', retainDays: 30 } } } });
+    expect(again.buckets.review).toEqual({ kind: 'data', retainDays: 30 });
+    expect(again.buckets.inbox).toEqual({ kind: 'data', retainDays: 14 });
+  });
   it('rejects a bad bucket', () => {
     const s = open();
     expect(() => s.setBucket('Bad Name', { kind: 'data' })).toThrow(/bucket name/);
