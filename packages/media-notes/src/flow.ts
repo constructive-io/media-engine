@@ -11,7 +11,7 @@ import { newId } from './ulid';
 import { canonical } from './view';
 
 export const SAME = ['avoid', 'camera', 'crop', 'cut', 'filler', 'interest', 'look', 'moment', 'object', 'permission',
-  'person', 'quality', 'scene', 'speaker', 'still', 'topic'];
+  'person', 'quality', 'rating', 'scene', 'speaker', 'still', 'topic'];
 export const CONVERTED = ['verdict', 'pair', 'correction'];
 export const ROLES = ['picture', 'sound'];
 const PICTURE = ['camera', 'crop', 'interest', 'look', 'object', 'scene', 'still'];

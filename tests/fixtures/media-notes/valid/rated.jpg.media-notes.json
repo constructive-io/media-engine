@@ -1,0 +1,112 @@
+{
+  "spec": "media-notes/1",
+  "subject": {
+    "kind": "photo",
+    "name": "harbour.jpg",
+    "bytes": 48213,
+    "hash": "qh1:d6afda1a9f80d516e68698a57c4e9454fa973a7efc47bc04c8e956787c9c6949"
+  },
+  "notes": [
+    {
+      "id": "01JG0000000000000000000001",
+      "at": "2026-01-02T09:00:01Z",
+      "by": "engine:metadata",
+      "kind": "metadata",
+      "value": {
+        "source": "exif",
+        "fields": {
+          "width": 4000,
+          "height": 3000,
+          "make": "Example",
+          "model": "Example One",
+          "lens": "35mm f/2",
+          "taken": "2026-01-01T16:20:05",
+          "exposure": 0.004,
+          "aperture": 2.8,
+          "iso": 400,
+          "focal_length": 35
+        }
+      }
+    },
+    {
+      "id": "01JG0000000000000000000002",
+      "at": "2026-01-02T09:00:02Z",
+      "by": "person:ada-example",
+      "kind": "rating",
+      "why": "the light on the water",
+      "value": {
+        "stars": 4
+      }
+    },
+    {
+      "id": "01JG0000000000000000000003",
+      "at": "2026-01-02T09:00:03Z",
+      "by": "person:ada-example",
+      "kind": "comment",
+      "value": {
+        "text": "use this one for the cover"
+      }
+    },
+    {
+      "id": "01JG0000000000000000000004",
+      "at": "2026-01-02T09:00:04Z",
+      "by": "person:ada-example",
+      "kind": "comment",
+      "where": {
+        "box": [
+          0.7,
+          0.0,
+          0.3,
+          0.6
+        ]
+      },
+      "value": {
+        "text": "crop the mast out"
+      }
+    },
+    {
+      "id": "01JG0000000000000000000005",
+      "at": "2026-01-02T09:00:05Z",
+      "by": "person:ada-example",
+      "kind": "tag",
+      "where": {
+        "box": [
+          0.2,
+          0.4,
+          0.3,
+          0.3
+        ]
+      },
+      "value": {
+        "label": "boat"
+      }
+    },
+    {
+      "id": "01JG0000000000000000000006",
+      "at": "2026-01-02T09:00:06Z",
+      "by": "person:ada-example",
+      "kind": "comment",
+      "why": "any other character is something said, the same to every reader",
+      "value": {
+        "text": "\ufeff\u0005"
+      }
+    },
+    {
+      "id": "01JG0000000000000000000007",
+      "at": "2026-01-02T09:00:07Z",
+      "by": "person:ada-example",
+      "kind": "rating",
+      "where": {
+        "box": [
+          0.2,
+          0.4,
+          0.3,
+          0.3
+        ]
+      },
+      "value": {
+        "stars": 5.0
+      }
+    }
+  ]
+}

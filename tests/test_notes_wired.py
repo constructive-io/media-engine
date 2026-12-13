@@ -277,6 +277,19 @@ class Steered(unittest.TestCase):
         noted_.picked([(195.0, 215.0)])
         self.assertEqual(len(noted_.used), 1)
 
+    def test_a_stretch_is_weighed_by_its_stars(self):
+        self.say(self.talk, "rating", when=[100.0, 110.0], value={"stars": 5})
+        self.say(self.talk, "rating", when=[200.0, 210.0], value={"stars": 1})
+        self.say(self.talk, "rating", when=[300.0, 310.0], value={"stars": 4})
+        self.say(self.talk, "rating", when=[400.0, 410.0], value={"stars": 3})
+        noted_ = steer.for_file(self.talk)
+        self.assertEqual(noted_.favour([(100.0, 110.0)])[0], steer.FAVOUR)
+        self.assertEqual(noted_.favour([(200.0, 210.0)])[0], -steer.FAVOUR)
+        self.assertEqual(noted_.favour([(300.0, 310.0)])[0], steer.FAVOUR * 0.5)
+        self.assertEqual(noted_.favour([(400.0, 410.0)]), (0.0, []))                # three stars says nothing
+        self.assertEqual(noted_.factor(200.0, 210.0), steer.DRAWN_LEAST)
+        self.assertIn("rating 5 stars", noted_.picked([(100.0, 110.0)])[0])
+
     def test_counting_picks_what_people_liked(self):
         from constructive_media.shorts import pick
 

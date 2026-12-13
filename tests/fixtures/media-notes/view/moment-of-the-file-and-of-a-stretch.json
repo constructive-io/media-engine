@@ -1,0 +1,50 @@
+{
+  "why": "a file picked as a whole keeps the stretch of it that was turned down: the file and a stretch of it are two questions",
+  "notes": [
+    {
+      "id": "01JG0000000000000000000001",
+      "at": "2026-01-02T09:00:01Z",
+      "by": "person:ada-example",
+      "kind": "moment",
+      "when": [
+        8,
+        10
+      ],
+      "sign": -1,
+      "value": {
+        "label": "pick"
+      }
+    },
+    {
+      "id": "01JG0000000000000000000002",
+      "at": "2026-01-02T09:00:02Z",
+      "by": "person:ada-example",
+      "kind": "moment",
+      "sign": 1,
+      "value": {
+        "label": "pick"
+      }
+    }
+  ],
+  "expect": {
+    "standing": [
+      {
+        "id": "01JG0000000000000000000001",
+        "when": [
+          [
+            8,
+            10
+          ]
+        ]
+      },
+      {
+        "id": "01JG0000000000000000000002",
+        "when": null
+      }
+    ],
+    "overruled": [],
+    "withdrawn": [],
+    "replaced": [],
+    "disagreements": []
+  }
+}

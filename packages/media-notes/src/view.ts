@@ -40,6 +40,9 @@ export const KEYS: Record<string, string[]> = {
   correction: ['value.what'],
   posted: ['value.where'],
   result: [],
+  rating: [],
+  comment: [],
+  metadata: ['value.source'],
   permission: ['who', 'value.for'],
   private: ['value.level']
 };
@@ -88,6 +91,13 @@ export function key(note: Note): string {
       parts.push(got ?? null);
     }
   }
+  if (note.kind === 'rating' || note.kind === 'moment') parts.push(note.when !== undefined && note.when !== null);
+  if (note.kind === 'rating') {
+    const place: Record<string, unknown> = {};
+    for (const [name, one] of Object.entries(where)) if (name !== 'camera') place[name] = one;
+    parts.push(Object.keys(place).length ? place : null);
+  }
+  if (note.kind === 'comment') parts.push(note.id);
   if (note.kind === 'pair') parts = [...parts.slice(0, 2), ...parts.slice(2).map(String).sort()];
   return canonical(parts);
 }

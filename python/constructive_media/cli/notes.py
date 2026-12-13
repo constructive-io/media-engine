@@ -18,7 +18,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-WORDS = ("add", "find", "trace", "merge", "check", "index")
+WORDS = ("add", "find", "trace", "merge", "check", "index", "metadata")
 
 
 def register(commands: Any) -> None:
@@ -35,16 +35,21 @@ def register(commands: Any) -> None:
                "  media notes add talk.mp4 speaker --when 1:00-2:10 --who \"Ada Example\"\n"
                "  media notes add talk.mp4 look --when 3:02-3:20 --box 0,0,0.2,1 --sign - --why \"a private screen\"\n"
                "  media notes add short.mp4 verdict --value '{\"value\": \"keep\", \"stars\": 4}'\n"
+               "  media notes add photo.jpg rating --stars 4 --why \"the light\"\n"
+               "  media notes add talk.mp4 comment --when 3:02-3:20 --text \"use this for the opening\"\n"
+               "  media notes metadata photos/\n"
                "  media notes find footage/ --who ada --kind speaker\n"
+               "  media notes find photos/ --stars 4\n"
                "  media notes trace short.mp4 --in shorts/",
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
-    command.add_argument("target", metavar="FILE|add|find|trace|merge|check|index",
+    command.add_argument("target", metavar="FILE|add|find|trace|merge|check|index|metadata",
                          help="a media file, to say what its notes hold now; or one of: add FILE KIND (a person's "
                               "note), find [FOLDER] (search the notes files under a folder), trace FILE (what it "
                               "was made from and what was made from it), merge FOLDER (fold conflicted copies "
                               "in), check FILE|FOLDER (hold notes files to the spec), index FOLDER (mirror them "
-                              "into the database)")
+                              "into the database), metadata FILE|FOLDER (say in each file's notes what the "
+                              "file says of itself: camera, lens, exposure, when, how long)")
     command.add_argument("more", nargs="*", metavar="ARG", help="with add: FILE KIND; with the others: the file or "
                                                                 "folder")
     shown = command.add_argument_group("showing a file's notes")
@@ -65,6 +70,9 @@ def register(commands: Any) -> None:
     added.add_argument("--why", metavar="WORDS", help="why, in words")
     added.add_argument("--label", metavar="WORDS", help="value.label, for moment, object, topic, tag and scene; with "
                                                        "find: notes whose label or value says this")
+    added.add_argument("--stars", type=int, metavar="1-5",
+                       help="value.stars, for rating; with find: notes of this many stars or more")
+    added.add_argument("--text", metavar="WORDS", help="value.text, for comment and description")
     added.add_argument("--value", metavar="JSON", help="the value, as a JSON object: '{\"value\": \"keep\", "
                                                        "\"stars\": 4}'")
     added.add_argument("--by", metavar="person:ID", help="who says it (default: CONSTRUCTIVE_MEDIA_PERSON, else "
@@ -81,8 +89,25 @@ def register(commands: Any) -> None:
     found.add_argument("--kind", help="with find: only notes of this kind")
     found.add_argument("--in", dest="within", action="append", default=[], metavar="FOLDER",
                        help="with trace: where else to look for what was made from it")
-    found.add_argument("--dry-run", action="store_true", help="with merge: say what would be merged, change nothing")
+    found.add_argument("--dry-run", action="store_true", help="with merge and metadata: say what would be done, "
+                                                               "change nothing")
+    found.add_argument("--gps", action="store_true",
+                       help="with metadata: say where it was taken too (left out unless asked: the notes go where "
+                            "the file goes)")
     command.set_defaults(run=run_notes)
+
+    viewer = commands.add_parser(
+        "view", help="a page to go through a folder on: stars, picks, tags and comments, kept in each file's notes",
+        description="Serve a page on this machine, and open it: each picture, recording and video of FOLDER shown "
+                    "one at a time, with the rest in a strip under it. Keys 1 to 5 give stars, P picks and X "
+                    "turns down, and a tag or a comment goes on the file, on a stretch of a video (I and O mark "
+                    "it) or on a place in the picture (Shift and drag). Everything said is a note in the file's "
+                    "notes file beside it (docs/MEDIA-NOTES.md); nothing else is kept and no database is needed. "
+                    "It is served to this machine only. Stop it with Ctrl-C.")
+    viewer.add_argument("folder", metavar="FOLDER", nargs="?", default=".")
+    viewer.add_argument("--port", type=int, default=8791, help="the port to serve on (default: 8791)")
+    viewer.add_argument("--no-open", action="store_true", help="do not open the page in a browser")
+    viewer.set_defaults(run=run_view)
 
     notice = commands.add_parser(
         "notice", help="say in each file's notes what the engine's database already knows of it",
@@ -96,6 +121,19 @@ def register(commands: Any) -> None:
                         help="photographs' notes beside them, not in the engine's store")
     notice.add_argument("--dry-run", dest="dry", action="store_true", help="say what would be noted, write nothing")
     notice.set_defaults(run=run_notice)
+
+
+def run_view(arguments: argparse.Namespace) -> int:
+    from ..notes import viewer
+
+    folder = Path(arguments.folder).expanduser()
+    if not folder.is_dir():
+        return _fail(f"{folder}: not a folder")
+    try:
+        viewer.run(folder, port=arguments.port, open_page=not arguments.no_open)
+    except viewer.ViewError as error:
+        return _fail(str(error))
+    return 0
 
 
 def run_notice(arguments: argparse.Namespace) -> int:
@@ -131,11 +169,12 @@ def run_notes(arguments: argparse.Namespace) -> int:
             return _add(arguments, Path(rest[0]).expanduser(), rest[1])
         if word == "find":
             return _find(arguments, Path(rest[0]).expanduser() if rest else Path("."))
-        if word in ("trace", "merge", "check", "index"):
+        if word in ("trace", "merge", "check", "index", "metadata"):
             if len(rest) != 1:
                 return _fail(f"{word} takes one {'file' if word == 'trace' else 'file or folder'}")
             target = Path(rest[0]).expanduser()
-            return {"trace": _trace, "merge": _merge, "check": _check, "index": _index}[word](arguments, target)
+            return {"trace": _trace, "merge": _merge, "check": _check, "index": _index,
+                    "metadata": _metadata}[word](arguments, target)
         if rest:
             return _fail(f"one file at a time, or one of: {', '.join(WORDS)}")
         return _show(arguments, Path(arguments.target).expanduser())
@@ -164,6 +203,14 @@ def summary(note: Any, people: dict[str, str] | None = None) -> str:
         if value.get("reasons"):
             said += ": " + "; ".join(value["reasons"])
         parts.append(said)
+    elif kind == "rating":
+        stars = value.get("stars")
+        stars = int(stars) if isinstance(stars, float) and stars.is_integer() else stars
+        parts.append(f"{stars} star{'s' if stars != 1 else ''}")
+    elif kind == "metadata":
+        fields = value.get("fields") or {}
+        shown = [str(fields[name]) for name in ("make", "model", "lens", "taken") if fields.get(name)]
+        parts.append(f"{value.get('source')}: " + (", ".join(shown) or f"{len(fields)} fields"))
     elif kind == "pair":
         parts.append(f"{_short(value.get('better'))} better than {_short(value.get('worse'))}")
     elif kind == "correction":
@@ -388,6 +435,10 @@ def _add(arguments: argparse.Namespace, media: Path, kind: str) -> int:
             return _fail("--value is a JSON object: '{\"label\": \"opening\"}'")
     if arguments.label:
         value["label"] = arguments.label
+    if arguments.stars is not None:
+        value["stars"] = arguments.stars
+    if arguments.text:
+        value["text"] = arguments.text
     when = None
     if arguments.when and arguments.at:
         return _fail("--when or --at, not both")
@@ -442,6 +493,10 @@ def _matches(note: Any, arguments: argparse.Namespace, people: dict[str, str]) -
         named = [one.lower() for one in note.who] + [people.get(one, "").lower() for one in note.who]
         if not any(wanted in one for one in named):
             return False
+    if arguments.stars is not None:
+        stars = note.value.get("stars")
+        if not (isinstance(stars, (int, float)) and not isinstance(stars, bool) and stars >= arguments.stars):
+            return False
     if arguments.label:
         said = json.dumps(note.value, ensure_ascii=False).lower()
         if arguments.label.lower() not in said:
@@ -478,6 +533,23 @@ def _find(arguments: argparse.Namespace, folder: Path) -> int:
         print(f"{len(hits)} note{'s' if len(hits) != 1 else ''} found", file=sys.stderr)
     for line in broken:
         print(f"media notes: skipped {line}", file=sys.stderr)
+    return 0
+
+
+# What a file says of itself
+
+def _metadata(arguments: argparse.Namespace, target: Path) -> int:
+    from ..notes import metadata
+
+    if not target.exists():
+        return _fail(f"{target}: no such file or folder")
+    told = metadata.note_all(target, gps=arguments.gps, dry=arguments.dry_run, say=print)
+    print(f"{told.files} file{'s' if told.files != 1 else ''}, {told.added} note{'s' if told.added != 1 else ''} "
+          "added" + (" (a dry run: nothing written)" if arguments.dry_run else ""))
+    for line in told.skipped[:20]:
+        print(f"  not read: {line}")
+    if len(told.skipped) > 20:
+        print(f"  … and {len(told.skipped) - 20} more not read")
     return 0
 
 

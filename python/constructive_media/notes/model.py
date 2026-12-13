@@ -39,6 +39,7 @@ CORE_KINDS = (
     "interest", "look", "crop", "still", "camera",
     "moment", "cut", "avoid", "quality", "filler",
     "verdict", "pair", "correction", "posted", "result",
+    "rating", "comment", "metadata",
     "permission", "private", "withdraw",
 )
 
@@ -402,6 +403,17 @@ def _value_rules(check: _Check, raw: dict[str, Any], path: str) -> None:
         if "reasons" in value and not (isinstance(value["reasons"], list)
                                        and all(isinstance(one, str) for one in value["reasons"])):
             check.add(f"{v}.reasons", "should be a list of words")
+    elif kind == "rating":
+        if need("stars"):
+            check.integer(value["stars"], f"{v}.stars", 1, 5)
+    elif kind == "comment":
+        if need("text") and not (isinstance(value["text"], str) and value["text"].strip(" \t\r\n")):
+            check.add(f"{v}.text", "should be a few words")
+    elif kind == "metadata":
+        if need("source") and not (isinstance(value["source"], str) and value["source"]):
+            check.add(f"{v}.source", "should name where it was read from: exif, container, …")
+        if need("fields") and not isinstance(value["fields"], dict):
+            check.add(f"{v}.fields", "should be an object of what was read")
     elif kind == "pair":
         for name in ("better", "worse"):
             if need(name):

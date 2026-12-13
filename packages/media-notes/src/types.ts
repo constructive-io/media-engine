@@ -132,5 +132,6 @@ export const CORE_KINDS = [
   'interest', 'look', 'crop', 'still', 'camera',
   'moment', 'cut', 'avoid', 'quality', 'filler',
   'verdict', 'pair', 'correction', 'posted', 'result',
+  'rating', 'comment', 'metadata',
   'permission', 'private', 'withdraw'
 ] as const;

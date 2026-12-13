@@ -745,7 +745,12 @@ media notes talk.mp4                      # what is true of it now; --log for ev
 media notes add talk.mp4 speaker --when 1:00-2:10 --who "Ada Marsh"
 media notes add talk.mp4 look --when 5:00-6:00 --box 0,0,0.2,1 --sign - --why "a private screen"
 media notes add short.mp4 verdict --value '{"value": "keep", "stars": 4}'   # carried back to the footage too
+media view photos/                        # a page to go through a folder on: 1-5 stars, P pick, X reject, tags, comments
+media notes add photo.jpg rating --stars 4 --why "the light"                # a stretch of a video too: --when 1:00-1:20
+media notes add talk.mp4 comment --when 3:02-3:20 --text "use this for the opening"
+media notes metadata photos/              # camera, lens, exposure, when, how long, said in each file's notes
 media notes find footage/ --who ada --kind speaker
+media notes find photos/ --stars 4        # four stars or more
 media notes trace short.mp4               # what it was made from, and what was made from it
 media notes merge footage/                # fold conflicted copies back in
 media notes check footage/

@@ -280,6 +280,20 @@ function valueRules(check: Check, raw: Obj, path: string): void {
         check.add(`${v}.reasons`, 'should be a list of words');
       }
       break;
+    case 'rating':
+      if (need('stars')) check.integer(value.stars, `${v}.stars`, 1, 5);
+      break;
+    case 'comment':
+      if (need('text') && !(typeof value.text === 'string' && /[^ \t\r\n]/.test(value.text))) {
+        check.add(`${v}.text`, 'should be a few words');
+      }
+      break;
+    case 'metadata':
+      if (need('source') && !(typeof value.source === 'string' && value.source)) {
+        check.add(`${v}.source`, 'should name where it was read from: exif, container, …');
+      }
+      if (need('fields') && !isObject(value.fields)) check.add(`${v}.fields`, 'should be an object of what was read');
+      break;
     case 'pair':
       for (const name of ['better', 'worse']) {
         if (need(name)) check.string(value[name], `${v}.${name}`, HASH, "a cut's hash such as qh1:…");

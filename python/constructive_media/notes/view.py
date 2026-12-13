@@ -51,6 +51,9 @@ KEYS: dict[str, tuple[str, ...]] = {
     "correction": ("value.what",),
     "posted": ("value.where",),
     "result": (),
+    "rating": (),
+    "comment": (),
+    "metadata": ("value.source",),
     "permission": ("who", "value.for"),
     "private": ("value.level",),
 }
@@ -111,6 +114,12 @@ def key(note: Note) -> str:
             if note.kind == "interest" and field_name == "rank" and got is None:
                 got = 1
             parts.append(got)
+    if note.kind in ("rating", "moment"):  # what is said of a file and of a stretch of it are two questions
+        parts.append(note.when is not None)
+    if note.kind == "rating":             # and so are the stars of two places in its picture
+        parts.append({name: place for name, place in where.items() if name != "camera"} or None)
+    if note.kind == "comment":            # a comment is never another's answer: each stands
+        parts.append(note.id)
     if note.kind == "pair":   # the same two cuts, whichever was better
         parts = parts[:2] + sorted(str(one) for one in parts[2:])
     return canonical(parts)

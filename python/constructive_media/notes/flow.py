@@ -20,7 +20,7 @@ from .model import Note, Notes, note_json
 
 #: Kinds carried back as they are, mapped into the source's clock and frame.
 SAME = ("avoid", "camera", "crop", "cut", "filler", "interest", "look", "moment", "object", "permission", "person",
-        "quality", "scene", "speaker", "still", "topic")
+        "quality", "rating", "scene", "speaker", "still", "topic")
 #: Kinds that change on the way back: see `_converted`.
 CONVERTED = ("verdict", "pair", "correction")
 #: The roles of a source notes flow back to; music, captions, overlays and references are left alone.

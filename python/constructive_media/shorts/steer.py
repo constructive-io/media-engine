@@ -9,6 +9,8 @@ choose, and the script they write is changed by them before it is made:
 - **Weighed:** a `moment` weighs a stretch up (`sign` 1) or down (-1), by how sure it is: what a cut a person kept or
   killed carried back (`moment` `cut`), a pair's better and worse, a good opening. A pick by counting is scored by
   it; a run draws the stretches it reads more often where they are liked; a pick by the editor is ranked by it.
+  A `rating` weighs the stretch it is of the same way, by its stars: five up as far as a kept cut, one down as far
+  as a killed one, three not at all.
   A start or an end a `cut` hint says is bad (-1) weighs a pick that starts or ends there down.
 - **Moved:** a good place to start or end (`cut` 1) near a short's start or end moves it there: to the line that
   starts (or ends) nearest it within a few seconds, or a moment earlier (later) for room.
@@ -54,8 +56,8 @@ COVERS = 0.5
 #: How sure a model's `speaker` must be to give a line to someone else; a person's always is.
 SPEAKER_SURE = 0.8
 #: Kinds that steer a cut.
-KINDS = ("avoid", "permission", "private", "moment", "cut", "look", "interest", "crop", "camera", "speaker",
-         "quality", "person")
+KINDS = ("avoid", "permission", "private", "moment", "rating", "cut", "look", "interest", "crop", "camera",
+         "speaker", "quality", "person")
 
 
 @dataclass
@@ -78,6 +80,16 @@ class Hint:
             return float(self.note.sure)
         return 1.0 if self.note.by_person or self.note.by.startswith("engine:") else 0.5
 
+    @property
+    def liked(self) -> float:
+        """How much the note likes its stretch, from -1 to 1: a `moment` by its sign, a `rating` by its stars
+        (five 1, three 0, one -1)."""
+        if self.note.kind == "rating":
+            stars = self.note.value.get("stars")
+            whole = isinstance(stars, (int, float)) and not isinstance(stars, bool)
+            return (float(stars) - 3) / 2 if whole else 0.0
+        return float(self.sign)
+
     def overlap(self, a: float, b: float) -> float:
         return max(0.0, min(b, self.end) - max(a, self.start))
 
@@ -88,6 +100,10 @@ class Hint:
         if note.kind == "moment":
             label = note.value.get("label")
             what += f" {label}" + (f" {note.value['verdict']}" if note.value.get("verdict") else "")
+        elif note.kind == "rating":
+            stars = note.value.get("stars")
+            stars = int(stars) if isinstance(stars, float) and stars.is_integer() else stars
+            what += f" {stars} star{'s' if stars != 1 else ''}"
         elif note.kind == "cut":
             what += f" {note.value.get('at')}"
         elif note.kind in ("look", "interest", "camera", "quality"):
@@ -158,15 +174,15 @@ class Steer:
     # Weighed
 
     def weight(self, start: float, end: float) -> tuple[float, list[Hint]]:
-        """How liked a stretch is, from -1 to 1 a note covering it wholly: each `moment` over it by its sign, how
-        sure, and how much of the stretch it covers; and the notes that said so."""
+        """How liked a stretch is, from -1 to 1 a note covering it wholly: each `moment` over it by its sign and
+        each `rating` by its stars, how sure, and how much of the stretch it covers; and the notes that said so."""
         length = max(end - start, 1e-6)
         total, said = 0.0, []
-        for hint in self.of("moment"):
+        for hint in self.of("moment", "rating"):
             share = hint.overlap(start, end) / length
-            if share <= 0:
+            if share <= 0 or not hint.liked:
                 continue
-            total += hint.sign * hint.sure * share
+            total += hint.liked * hint.sure * share
             said.append(hint)
         return total, said
 
