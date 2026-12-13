@@ -30,6 +30,7 @@ from ..highlights import HighlightError
 from ..libraries import LibraryError
 from ..lipsync import LipSyncError
 from ..visuals import VisualsError
+from ..watch import WatchError
 from ..reading import ReadingError
 from ..render import RenderError
 from ..vim3d.writing import SceneWriteError
@@ -51,12 +52,13 @@ from ..transcription import TranscriptionError
 from . import analyze, cut, edit, init, libraries, library, listen, measure, scripts, speech, stage, system, takes
 from . import captions, evals, fillers, generate, highlights, microphones, notes, photos, read, record, reframe, reel, scout, segment, shorts, talk
 from . import spaces as space_commands
+from . import watch
 from ..shorts import ShortsError
 from ..reel import ReelError, ScoutError, ScriptError
 from ..scout import ScoutingError
 
 GROUPS = (library, photos, notes, read, analyze, listen, measure, takes, microphones, edit, cut, scripts, speech, talk, stage, generate,
-          libraries, record, evals, fillers, captions, reframe, segment, highlights, shorts, reel, scout, init, system, space_commands)
+          libraries, record, evals, fillers, captions, reframe, segment, highlights, shorts, reel, scout, watch, init, system, space_commands)
 
 
 def parser() -> argparse.ArgumentParser:
@@ -104,7 +106,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             GenerateError, LaughterError, LibraryError, LipSyncError, ModelError, OrganizeError, PhotoError, ReadingError, ReframeError, ScaffoldError, SegmentationError, SeparationError,
             SettingsError, SpeakerError, SpeechError, StageError, TakeError, TalkError, TextError,
             HighlightError, TranscriptionError, UpkeepError, VisualsError, RenderError, SceneWriteError,
-            ShortsError, ReelError, ScoutError, ScoutingError, ScriptError) as error:
+            ShortsError, ReelError, ScoutError, ScoutingError, ScriptError, WatchError) as error:
         print(f"media: {error}", file=sys.stderr)
         return 1
     except ModuleNotFoundError as error:

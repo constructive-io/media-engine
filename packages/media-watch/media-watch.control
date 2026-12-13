@@ -1,0 +1,7 @@
+# media-watch extension
+comment = 'Cameras: stills from their recordings, and the people, vehicles and plates seen in them'
+default_version = '0.0.1'
+module_pathname = '$libdir/media-watch'
+requires = 'vector,plpgsql,media-core'
+relocatable = false
+superuser = false

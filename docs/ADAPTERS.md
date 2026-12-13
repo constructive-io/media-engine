@@ -20,6 +20,7 @@ that does the job.
 | `segmentation` | what each part of a picture shows, told apart by the names it is given | `words` |
 | `speaker` | a voice as numbers, alike for one person and apart for two | `onnx` |
 | `faces` | the faces in a photograph, each as numbers alike for one person and apart for two | `onnx` |
+| `appearance` | how someone in a still looks, as numbers alike for the same clothes and build | `colors`, `clip` |
 | `speech` | text to speech | `http`, `mlx`, `kokoro` |
 | `denoise` | a voice with the noise under it taken off | `ffmpeg` |
 | `separation` | a recording pulled apart into the voice and what was under it | |
@@ -105,6 +106,7 @@ What an adapter must do is set by its slot:
 | `transcription` | `constructive_media.transcription.Transcriber` | `transcribe(audio, language, prompt)` returns what was said as segments, with a start and an end for every word |
 | `detection` | `constructive_media.detection.Detector` | `detect(images, confidence)` returns the detections for each image, boxes as shares of the frame |
 | `faces` | `constructive_media.faces.Finder` | `find(images, confidence)` returns the faces in each image, the image turned the right way up: each a box and five points as shares of the image, a score, and its numbers at unit length. Its `model` is kept beside every face, and faces found by two models are never compared |
+| `appearance` | `constructive_media.watch.appearance.Describer` | `describe(image, boxes)` returns numbers at unit length for each box of a picture, alike for the same clothes and build. Its `model` and `size` are kept beside every sighting: 256 numbers go in `appearance`, 512 in `reid`, and numbers from two models are never compared |
 | `speaker` | `constructive_media.speakers.Embedder` | `embed(sounds)` returns one row of numbers for each stretch of sound, at unit length, close together for one voice |
 | `voice_conversion` | `constructive_media.conversion.Converter` | `convert(source, target, like=clip)` writes what `source` says as a WAV file at `target`, in the voice heard in `clip`, and returns where it wrote it. The words, their timing and their tune are the recording's; the voice is the clip's. Its `name` and `model` are printed beside what it made |
 | `separation` | `constructive_media.separation.Separator` | `separate(source, folder)` writes the parts of `source` into `folder`, each a WAV file, and returns where each is by its name. One part is `voice`; the others are `rest`, or a name each. Its `name` and `model` are printed beside what it made |

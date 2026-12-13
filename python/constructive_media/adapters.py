@@ -45,6 +45,7 @@ SLOTS: dict[str, str] = {
     "segmentation": "what each part of a picture shows, told apart by the names it is given",
     "speaker": "a voice as numbers, alike for one person and apart for two",
     "faces": "the faces in a photograph, each as numbers alike for one person and apart for two",
+    "appearance": "how someone in a still looks, as numbers alike for the same clothes and build",
     "speech": "text to speech",
     "voice_conversion": "one voice re-spoken in another",
     "image": "image generation",
@@ -249,6 +250,20 @@ def builtins() -> Iterator[Adapter]:
         factory=lazy("constructive_media.faces.onnx:OnnxFaces"),
         license="MIT",
         summary="Faces found with YuNet and told apart with SFace, OpenCV's own models, run on a CPU",
+    )
+    yield Adapter(
+        slot="appearance",
+        name="colors",
+        factory=lazy("constructive_media.watch.appearance:Colors"),
+        license="MIT",
+        summary="How someone looks by the colours of their upper and lower half, with no model",
+    )
+    yield Adapter(
+        slot="appearance",
+        name="clip",
+        factory=lazy("constructive_media.watch.appearance:Clip"),
+        license="MIT",
+        summary="How someone looks, with CLIP's picture half through ONNX Runtime: clothes, build and what they carry",
     )
     yield Adapter(
         slot="reading",
