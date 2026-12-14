@@ -193,7 +193,7 @@ def plan(folder: str | Path, *, below: int | None = None, back: bool = False, fl
             if why is None:
                 continue
             to = place(media, where)
-            if to.exists() or paths.beside(to).exists():
+            if _taken(media, to):
                 told.left.append((media, f"a file of that name is on the floor already ({to})"))
             else:
                 told.out.append(Move(media, to, why))
@@ -207,7 +207,7 @@ def plan(folder: str | Path, *, below: int | None = None, back: bool = False, fl
             if why_swept(said_of(media), entry.get("below")) is not None:
                 continue
         to = home(media, where)
-        if to.exists() or paths.beside(to).exists():
+        if _taken(media, to):
             told.left.append((media, f"a file of that name is where it came from ({to})"))
         else:
             told.back.append(Move(media, to, "asked for" if back else "no longer turned down"))
@@ -229,11 +229,48 @@ def glob_escape(name: str) -> str:
     return "".join(f"[{one}]" if one in "*?[" else one for one in name)
 
 
+def _taken(media: Path, to: Path) -> bool:
+    """Whether anything is already where a file, its notes or a conflicted copy of them would go."""
+    names = [to, paths.beside(to), *(to.parent / extra.name for extra in _beside(media))]
+    return any(os.path.lexists(one) for one in names)
+
+
+def _put(one: Path, to: Path) -> None:
+    """Move one file to a place nothing is in. Never over a file: a place taken since the sweep was planned is an
+    error, and the file stays."""
+    if os.path.lexists(to):
+        raise FileExistsError(17, "its place was taken", str(to))
+    shutil.move(str(one), str(to))
+
+
 def _move(one: Move) -> None:
+    """Move a file, then what goes with it. When its notes cannot follow, the file is put back: the two are never
+    left apart, where the file would seem not to have been turned down."""
+    extras = _beside(one.media)
     one.to.parent.mkdir(parents=True, exist_ok=True)
-    for extra in _beside(one.media):
-        shutil.move(str(extra), str(one.to.parent / extra.name))
-    shutil.move(str(one.media), str(one.to))
+    _put(one.media, one.to)
+    moved: list[tuple[Path, Path]] = []
+    try:
+        for extra in extras:
+            _put(extra, one.to.parent / extra.name)
+            moved.append((extra, one.to.parent / extra.name))
+    except OSError:
+        for was, now in moved:
+            shutil.move(str(now), str(was))
+        shutil.move(str(one.to), str(one.media))
+        raise
+
+
+def _note(floor: Path, key: str, entry: dict[str, Any] | None) -> None:
+    """Say in the floor's record that a file came (or, with no entry, went back): read and written again under a
+    lock each time, so two sweeps of folders that share a floor lose nothing of each other's."""
+    with store.locked(floor / RECORD):
+        known = record(floor)
+        if entry is None:
+            known.pop(key, None)
+        else:
+            known[key] = entry
+        _keep(floor, known)
 
 
 def _emptied(folder: Path, stop: Path) -> None:
@@ -255,29 +292,28 @@ def sweep(folder: str | Path, *, below: int | None = None, back: bool = False, f
         return told
     where = told.floor
     where.mkdir(parents=True, exist_ok=True)
-    known = record(where)
-    done_out, done_back = [], []
-    try:
-        for one in told.out:
-            try:
-                _move(one)
-            except OSError as error:
-                told.left.append((one.media, f"could not be moved: {error.strerror or error}"))
-                continue
-            done_out.append(one)
-            known[one.to.relative_to(where).as_posix()] = {"at": store.now(), "why": one.why, "below": below}
-        for one in told.back:
-            try:
-                _move(one)
-            except OSError as error:
-                told.left.append((one.media, f"could not be moved: {error.strerror or error}"))
-                continue
-            done_back.append(one)
-            known.pop(one.media.relative_to(where).as_posix(), None)
-            _emptied(one.media.parent, where)
-    finally:
-        _keep(where, known)
-        told.out, told.back = done_out, done_back
+    planned_out, planned_back = told.out, told.back
+    told.out, told.back = [], []
+    unsaid = 0
+    for one in [*planned_out, *planned_back]:
+        going = one in planned_out
+        try:
+            _move(one)
+        except OSError as error:
+            told.left.append((one.media, f"could not be moved: {error.strerror or error}"))
+            continue
+        (told.out if going else told.back).append(one)
+        try:
+            if going:
+                _note(where, one.to.relative_to(where).as_posix(), {"at": store.now(), "why": one.why, "below": below})
+            else:
+                _note(where, one.media.relative_to(where).as_posix(), None)
+                _emptied(one.media.parent, where)
+        except (OSError, NotesError):
+            unsaid += 1
+    if unsaid:
+        told.left.append((where / RECORD, f"could not be written: {unsaid} moved all the same, and "
+                          "what went to the floor comes back only with --back"))
     return told
 
 

@@ -93,8 +93,10 @@ def _tags(media: Path) -> set[str]:
             if one.note.kind == "tag" and one.note.sign != -1}
 
 
-def _record(to: Path, settings: Settings) -> Path:
-    return settings.home / "shares" / (hashlib.sha256(str(to).encode()).hexdigest()[:24] + ".json")
+def _record(to: Path, folder: Path, settings: Settings) -> Path:
+    """Where what one folder put in another is kept: a record for each pair, so a file another folder's share put
+    there is, to this one, a file it did not put there."""
+    return settings.home / "shares" / (hashlib.sha256(f"{to}\n{folder}".encode()).hexdigest()[:24] + ".json")
 
 
 def _known(record: Path) -> dict[str, Any]:
@@ -128,33 +130,66 @@ def share(folder: str | Path, to: str | Path, *, stars: int = STARS, picks_only:
         raise ShareError(f"{to} holds the folder itself: sharing it would share everything")
     files, unrated = chosen(folder, stars=stars, picks_only=picks_only, tag=tag, settings=settings)
     told = Shared(to=to, chosen=len(files), unrated=unrated, dry=dry)
-    record = _record(to, settings)
+    record = _record(to, folder, settings)
     known = _known(record)
     wanted: dict[str, Path] = {media.relative_to(folder).as_posix(): media for media in files}
+    try:
+        _copy(told, wanted, known, dry)
+        _stale(told, wanted, known, prune, dry)
+    finally:
+        if not dry:   # what was done is kept even when something later failed
+            record.parent.mkdir(parents=True, exist_ok=True)
+            part = record.with_name(f".{record.name}.{os.getpid()}.part")
+            part.write_text(json.dumps({"version": 1, "to": str(to), "from": str(folder),
+                                        "files": dict(sorted(known.items()))}, indent=1) + "\n", encoding="utf-8")
+            part.replace(record)
+    return told
+
+
+def _inside(target: Path, to: Path) -> bool:
+    """Whether a place in the shared folder is really in it: not through a link that leads somewhere else."""
+    if target.is_symlink():
+        return False
+    real = target.parent.resolve()
+    return real == to or to in real.parents
+
+
+def _copy(told: Shared, wanted: dict[str, Path], known: dict[str, Any], dry: bool) -> None:
+    to = told.to
     for name, media in wanted.items():
         target = to / name
         entry = known.get(name)
-        if target.exists():
-            if not isinstance(entry, dict):
-                told.left.append((target, "a file of that name is there already, and was not put there by a share"))
-                continue
-            if entry.get("from") == _stamp(media) and entry.get("copy") == _stamp(target):
-                told.same += 1
-                continue
-        told.copied.append(target)
-        if dry:
+        if not _inside(target, to):
+            told.left.append((target, "a link there leads out of the folder shared, so nothing was written"))
             continue
-        target.parent.mkdir(parents=True, exist_ok=True)
-        part = target.with_name(f".{target.name}.{os.getpid()}.part")
         try:
-            shutil.copy2(media, part)
-            part.replace(target)
+            source = _stamp(media)   # as it was before the copy: one changed during it is copied again next time
+            if target.exists():
+                if not isinstance(entry, dict):
+                    told.left.append((target, "a file of that name is there already, and was not put there by a "
+                                      "share of this folder"))
+                    continue
+                if entry.get("from") == source and entry.get("copy") == _stamp(target):
+                    told.same += 1
+                    continue
+            if dry:
+                told.copied.append(target)
+                continue
+            target.parent.mkdir(parents=True, exist_ok=True)
+            part = target.with_name(f".{target.name}.{os.getpid()}.part")
+            try:
+                shutil.copy2(media, part)
+                part.replace(target)
+            finally:
+                part.unlink(missing_ok=True)
+            known[name] = {"from": source, "copy": _stamp(target)}
+            told.copied.append(target)
         except OSError as error:
-            part.unlink(missing_ok=True)
-            told.copied.pop()
             told.left.append((media, f"could not be copied: {error.strerror or error}"))
-            continue
-        known[name] = {"from": _stamp(media), "copy": _stamp(target)}
+
+
+def _stale(told: Shared, wanted: dict[str, Path], known: dict[str, Any], prune: bool, dry: bool) -> None:
+    to = told.to
     for name in sorted(set(known) - set(wanted)):
         target, entry = to / name, known[name]
         if not target.exists():
@@ -164,7 +199,7 @@ def share(folder: str | Path, to: str | Path, *, stars: int = STARS, picks_only:
         if not prune:
             told.stale.append(target)
             continue
-        if not isinstance(entry, dict) or entry.get("copy") != _stamp(target):
+        if not _inside(target, to) or not isinstance(entry, dict) or entry.get("copy") != _stamp(target):
             told.left.append((target, "changed since it was put there, so left"))
             continue
         told.pruned.append(target)
@@ -179,10 +214,3 @@ def share(folder: str | Path, to: str | Path, *, stars: int = STARS, picks_only:
             except OSError:
                 break
             folder_left = folder_left.parent
-    if not dry:
-        record.parent.mkdir(parents=True, exist_ok=True)
-        part = record.with_name(f".{record.name}.{os.getpid()}.part")
-        part.write_text(json.dumps({"version": 1, "to": str(to), "from": str(folder),
-                                    "files": dict(sorted(known.items()))}, indent=1) + "\n", encoding="utf-8")
-        part.replace(record)
-    return told

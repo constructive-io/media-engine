@@ -921,6 +921,36 @@ class FloorTest(unittest.TestCase):
         self.assertFalse(by_hand.exists())
         self.assertEqual(list(json.loads((floor / ".floor.json").read_text())["files"]), ["harbour/pier.jpg"])
 
+    def test_a_file_and_its_notes_are_never_left_apart_nor_put_over_a_stray_copy(self):
+        self.reject(self.mast)
+        floor = self.shoot.parent / "Cutting Room Floor"
+        stray = floor / "harbour" / "mast.jpg.media-notes (Ada's conflicted copy 2026-01-02).json"
+        stray.parent.mkdir(parents=True)
+        stray.write_text("{}")
+        notes.beside(self.mast).with_name(stray.name).write_text(notes.beside(self.mast).read_text())
+        told = self.floor.sweep(self.shoot, settings=self.settings)
+        self.assertEqual((told.out, [one[0] for one in told.left]), ([], [self.mast]))
+        self.assertEqual(stray.read_text(), "{}")
+        stray.unlink()
+        with mock.patch.object(self.floor, "_put", side_effect=self._first_then_fail(self.floor._put)):
+            told = self.floor.sweep(self.shoot, settings=self.settings)
+        self.assertEqual(told.out, [])
+        self.assertIn("could not be moved", told.left[0][1])
+        self.assertTrue(self.mast.exists() and notes.beside(self.mast).exists())      # put back, with its notes
+        self.assertEqual(self.floor.said_of(self.mast).flag, "reject")
+        self.assertEqual(len(self.floor.sweep(self.shoot, settings=self.settings).out), 1)   # and it goes next time
+
+    @staticmethod
+    def _first_then_fail(real):
+        calls = []
+
+        def put(one, to):
+            calls.append(one)
+            if len(calls) > 1:
+                raise OSError(13, "Permission denied")
+            real(one, to)
+        return put
+
     def test_the_command(self):
         self.reject(self.gulls)
         status, out, _ = run_cli("sweep", str(self.shoot), "--dry-run")
@@ -1019,6 +1049,22 @@ class ShareTest(unittest.TestCase):
         told = self.share.share(self.shoot, self.to, settings=self.settings)
         self.assertEqual([one[0].name for one in told.left], ["mast.jpg"])
         self.assertEqual((self.to / "mast.jpg").stat().st_size, 20)
+        self.assertEqual(self.there(), ["b-roll/gulls.mov", "mast.jpg"])         # the rest was copied, and is known
+        self.assertEqual(self.share.share(self.shoot, self.to, settings=self.settings).same, 1)
+        other = self.folder / "quay"                                              # another folder, the same names
+        write_bytes(other / "b-roll" / "gulls.mov", 900, seed=b"q")
+        store.add(other / "b-roll" / "gulls.mov", notes.note("person:ada", "rating", value={"stars": 5}),
+                  settings=self.settings)
+        told = self.share.share(other, self.to, settings=self.settings)
+        self.assertEqual(([one[0].name for one in told.left], told.same), (["gulls.mov"], 0))
+        self.assertEqual((self.to / "b-roll" / "gulls.mov").read_bytes()[:1], b"b")
+        outside = self.folder / "outside"
+        outside.mkdir()
+        (self.folder / "linked").mkdir()
+        (self.folder / "linked" / "b-roll").symlink_to(outside, target_is_directory=True)
+        told = self.share.share(self.shoot, self.folder / "linked", picks_only=True, settings=self.settings)
+        self.assertIn("leads out of the folder", told.left[0][1])
+        self.assertEqual(list(outside.iterdir()), [])
 
     def test_the_command(self):
         status, out, _ = run_cli("share", str(self.shoot), "--to", str(self.to))
