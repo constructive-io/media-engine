@@ -20,6 +20,10 @@ class SettingsTest(unittest.TestCase):
         self.assertEqual(settings.work_dir, Path("/srv/media/work"))
         self.assertEqual(settings.models_dir, Path("/srv/media/models"))
 
+    def test_the_floor_is_wherever_it_is_said_to_be(self):
+        self.assertIsNone(Settings.from_env({}).floor)
+        self.assertEqual(Settings.from_env({"CONSTRUCTIVE_MEDIA_FLOOR": "/srv/floor"}).floor, Path("/srv/floor"))
+
     def test_each_directory_can_be_set_alone(self):
         settings = Settings.from_env({
             "CONSTRUCTIVE_MEDIA_HOME": "/srv/media",

@@ -534,6 +534,28 @@ can read; the tables are where the bulk and the numbers stay.
   `O` mark a stretch, and Shift and a drag mark a place in the picture: what is said next is said of that. The
   strip is narrowed by stars, picks, kind and tag. Everything is a note beside the file, written as
   `CONSTRUCTIVE_MEDIA_PERSON`; the page keeps nothing else and needs no database.
+  The header counts what has been gone through (stars, a pick or a pass) and what is left, and `N to go` shows
+  only those. What `media sweep` moved to the floor is listed too, under `On the floor`, as it was named before
+  it went; the `Sweep` button asks, then sweeps.
+- **`media sweep FOLDER`** moves every file of a folder that was turned down (`X`) out of it, to the cutting room
+  floor: a folder named `Cutting Room Floor` beside the folder swept or beside a folder it is in (the nearest
+  there is, else `CONSTRUCTIVE_MEDIA_FLOOR`, else a new one beside the folder; `--floor` names one). A folder
+  that is shared is shared with all that is under it, so the floor belongs outside it. A file's place there is
+  its path from the folder the floor is in (`shoots/harbour/gulls.mov` → `Cutting Room Floor/shoots/harbour/
+  gulls.mov`), and its notes file goes with it: the notes know a file by its content, so they hold wherever it
+  is. With `--below 3` what has one or two stars goes as well (a pick never does). What has no stars and no
+  answer stays. A sweep also brings back what is on the floor and is no longer turned down, by the rule it went
+  by (`.floor.json` there says when and why each file came); `--back` brings everything back; `--dry-run` says
+  and moves nothing. Nothing is ever written over. When the engine's database knows a file by its path, it is
+  told the new one. A script that names a file by its path (`[source ../talk.mp4]`) is not rewritten: what a
+  cut uses should not be turned down as a whole file.
+- **`media share FOLDER --to ELSEWHERE`** copies what was picked, or has four stars or more (`--stars N`,
+  `--picks`, `--tag WORD`), into another folder under the same names and folders, and copies no notes file:
+  what was said of a file, and of the people in it, is not handed over with it. Nothing turned down is copied,
+  and the folder itself is left as it was. Run again it copies what is new or changed; what it put there before
+  and is no longer chosen is said, and taken out with `--prune` (never a file it did not put there, or one
+  changed there since). What it put where is kept in the engine's home (`shares/`), not in the folder shared. A
+  picked stretch of a video is not cut out: the whole file is shared, or none of it.
 - **Stars, comments and what a file says of itself:** `media notes add FILE rating --stars 4`, `media notes add
   FILE comment --text "…"` (either with `--when`, `--box` or `--point` for a part of it), and `media notes metadata
   FOLDER`. `media notes find FOLDER --stars 4` finds what has four stars or more. A cut run and a single pick

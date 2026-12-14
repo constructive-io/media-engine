@@ -746,6 +746,8 @@ media notes add talk.mp4 speaker --when 1:00-2:10 --who "Ada Marsh"
 media notes add talk.mp4 look --when 5:00-6:00 --box 0,0,0.2,1 --sign - --why "a private screen"
 media notes add short.mp4 verdict --value '{"value": "keep", "stars": 4}'   # carried back to the footage too
 media view photos/                        # a page to go through a folder on: 1-5 stars, P pick, X reject, tags, comments
+media sweep photos/                       # what was rejected goes to `Cutting Room Floor/`, keeping its path; --below 3, --back, --dry-run
+media share photos/ --to handover/        # copies of what was picked or has 4+ stars, without any notes file; --prune
 media notes add photo.jpg rating --stars 4 --why "the light"                # a stretch of a video too: --when 1:00-1:20
 media notes add talk.mp4 comment --when 3:02-3:20 --text "use this for the opening"
 media notes metadata photos/              # camera, lens, exposure, when, how long, said in each file's notes
