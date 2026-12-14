@@ -2,6 +2,7 @@
 reading, writing, merging and carrying back of notes, on made-up files in temporary folders."""
 
 import contextlib
+import dataclasses
 import io
 import itertools
 import json
@@ -775,6 +776,32 @@ class ViewerTest(unittest.TestCase):
         self.assertEqual(liked.favour([(2.0, 5.0)])[0], steer.FAVOUR)        # the next cut is weighed by it
         self.assertEqual(liked.favour([(8.0, 10.0)])[0], -steer.FAVOUR)
 
+    def test_what_was_rejected_is_swept_to_the_floor_and_still_shown(self):
+        self.said("/api/flag", {"i": 1, "flag": "reject"})
+        self.said("/api/rate", {"i": 0, "stars": 4})
+        would = self.said("/api/sweep", {"dry": True})
+        self.assertEqual((would["dry"], would["out"], would["back"]), (True, 1, 0))
+        self.assertTrue(self.photo.exists())
+        self.assertEqual(self.ask("/api/sweep", {}, token=False)[0], 403)
+        before = json.loads(self.ask("/api/files")[1])["made"]
+        self.assertEqual(self.said("/api/sweep", {})["out"], 1)
+        floor = self.folder / "Cutting Room Floor"
+        moved = floor / "shown" / "trip" / "harbour.jpg"
+        self.assertFalse(self.photo.exists())
+        self.assertEqual(moved.read_bytes()[:1], b"y")
+        self.assertTrue(notes.beside(moved).exists())
+        listed = json.loads(self.ask("/api/files")[1])
+        self.assertNotEqual(listed["made"], before)
+        self.assertEqual(listed["floor"], str(floor.resolve()))
+        self.assertEqual([(one["name"], one["floor"], one["flag"]) for one in listed["files"]],
+                         [("talk.mov", False, None), ("trip/harbour.jpg", True, "reject")])
+        self.assertEqual(self.ask("/media?i=1")[1], moved.read_bytes())
+        self.said("/api/flag", {"i": 1, "flag": "pick"})                      # wanted after all
+        self.assertEqual(self.said("/api/sweep", {})["back"], 1)
+        self.assertTrue(self.photo.exists())
+        self.assertFalse((floor / "shown").exists())                          # no empty folders left behind
+        self.assertEqual(notes.view(notes.read(notes.beside(self.photo)).notes).standing[-1].note.sign, 1)
+
     def test_the_command(self):
         status, out, _ = run_cli("view", "--help")
         self.assertEqual(status, 0)
@@ -782,6 +809,227 @@ class ViewerTest(unittest.TestCase):
         status, _, err = run_cli("view", str(self.folder / "missing"))
         self.assertEqual(status, 1)
         self.assertIn("not a folder", err)
+
+
+class FloorTest(unittest.TestCase):
+    """`media sweep`: what was turned down leaves the folder for the floor, keeping its place, and comes back."""
+
+    def setUp(self):
+        from constructive_media.notes import floor
+
+        self.floor = floor
+        self.folder = Path(tempfile.mkdtemp()).resolve()
+        self.addCleanup(shutil.rmtree, self.folder, ignore_errors=True)
+        self.settings = Settings.from_env({"CONSTRUCTIVE_MEDIA_HOME": str(self.folder / "home"),
+                                           "CONSTRUCTIVE_MEDIA_PERSON": "ada"})
+        patcher = mock.patch.object(Settings, "from_env", return_value=self.settings)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.shoot = self.folder / "shoots" / "harbour"
+        self.gulls = write_bytes(self.shoot / "b-roll" / "gulls.mov", 900)
+        self.mast = write_bytes(self.shoot / "mast.jpg", 800, seed=b"m")
+        self.pier = write_bytes(self.shoot / "pier.jpg", 700, seed=b"p")
+        self.boat = write_bytes(self.shoot / "boat.jpg", 600, seed=b"b")
+
+    def say(self, media, kind, **fields):
+        store.add(media, notes.note("person:ada", kind, **fields), settings=self.settings)
+
+    def reject(self, media, sign=-1):
+        self.say(media, "moment", value={"label": "pick"}, sign=sign)
+
+    def stars(self, media, stars):
+        self.say(media, "rating", value={"stars": stars})
+
+    def test_where_the_floor_is(self):
+        beside = self.shoot.parent / "Cutting Room Floor"
+        self.assertEqual(self.floor.floor_for(self.shoot, settings=self.settings), beside)
+        above = self.folder / "Cutting Room Floor"
+        above.mkdir()
+        self.assertEqual(self.floor.floor_for(self.shoot, settings=self.settings), above)      # the nearest there is
+        self.assertEqual(self.floor.place(self.gulls, above), above / "shoots" / "harbour" / "b-roll" / "gulls.mov")
+        self.assertEqual(self.floor.home(above / "shoots" / "harbour" / "mast.jpg", above), self.mast)
+        self.assertEqual(self.floor.floor_for(above / "shoots", settings=self.settings), above)
+        named = dataclasses.replace(self.settings, floor=self.folder / "elsewhere" / "out")
+        self.assertEqual(self.floor.floor_for(self.shoot, settings=named), self.folder / "elsewhere" / "out")
+        with self.assertRaisesRegex(self.floor.FloorError, "is not under"):
+            self.floor.plan(self.shoot, floor=self.folder / "elsewhere" / "out", settings=self.settings)
+
+    def test_only_what_was_turned_down_moves_and_its_notes_go_with_it(self):
+        self.reject(self.gulls)
+        self.stars(self.mast, 2)
+        self.stars(self.pier, 5)
+        self.say(self.gulls, "moment", when=[1, 2], value={"label": "pick"}, sign=1)   # a stretch picked: not the file
+        self.say(self.boat, "moment", when=[0, 1], value={"label": "pick"}, sign=-1)
+        copy = self.gulls.with_name("gulls.mov.media-notes (Ada's conflicted copy 2026-01-02).json")
+        copy.write_text(notes.beside(self.gulls).read_text())
+        would = self.floor.sweep(self.shoot, dry=True, settings=self.settings)
+        self.assertEqual(([one.media for one in would.out], would.dry), ([self.gulls], True))
+        self.assertTrue(self.gulls.exists())
+        told = self.floor.sweep(self.shoot, settings=self.settings)
+        floor = self.shoot.parent / "Cutting Room Floor"
+        there = floor / "harbour" / "b-roll" / "gulls.mov"
+        self.assertEqual([(one.media, one.to, one.why) for one in told.out], [(self.gulls, there, "turned down")])
+        self.assertEqual(there.stat().st_size, 900)
+        self.assertEqual(sorted(one.name for one in there.parent.iterdir()),
+                         ["gulls.mov", "gulls.mov.media-notes (Ada's conflicted copy 2026-01-02).json",
+                          "gulls.mov.media-notes.json"])
+        self.assertEqual(sorted(one.name for one in self.shoot.iterdir() if not one.name.endswith(".json")),
+                         ["b-roll", "boat.jpg", "mast.jpg", "pier.jpg"])         # a stretch turned down stays
+        self.assertEqual(self.floor.said_of(there), self.floor.Said(0, "reject"))  # found again where it is
+        self.assertEqual(json.loads((floor / ".floor.json").read_text())["files"]["harbour/b-roll/gulls.mov"]["why"],
+                         "turned down")
+        again = self.floor.sweep(self.shoot, settings=self.settings)
+        self.assertEqual((again.out, again.back, again.left), ([], [], []))
+
+    def test_few_stars_go_only_when_asked_and_come_back_by_the_rule_they_went_by(self):
+        self.stars(self.mast, 2)
+        self.stars(self.pier, 1)
+        self.stars(self.boat, 1)
+        self.reject(self.boat, sign=1)                                           # a pick stays whatever its stars
+        self.stars(self.gulls, 3)
+        self.assertEqual(self.floor.sweep(self.shoot, settings=self.settings).out, [])
+        told = self.floor.sweep(self.shoot, below=3, settings=self.settings)
+        self.assertEqual([(one.media.name, one.why) for one in told.out],
+                         [("mast.jpg", "2 stars, fewer than 3"), ("pier.jpg", "1 star, fewer than 3")])
+        plain = self.floor.sweep(self.shoot, settings=self.settings)               # a plain sweep brings neither back
+        self.assertEqual((plain.out, plain.back), ([], []))
+        floor = self.shoot.parent / "Cutting Room Floor"
+        self.stars(floor / "harbour" / "mast.jpg", 4)
+        told = self.floor.sweep(self.shoot, settings=self.settings)
+        self.assertEqual([one.to for one in told.back], [self.mast])
+        self.assertTrue(self.mast.exists())
+        with self.assertRaisesRegex(self.floor.FloorError, "2 to 5"):
+            self.floor.sweep(self.shoot, below=1, settings=self.settings)
+
+    def test_nothing_is_written_over_and_everything_comes_back_when_asked(self):
+        self.reject(self.mast)
+        floor = self.shoot.parent / "Cutting Room Floor"
+        taken = write_bytes(floor / "harbour" / "mast.jpg", 50, seed=b"z")
+        told = self.floor.sweep(self.shoot, settings=self.settings)
+        self.assertEqual((told.out, [one[0] for one in told.left]), ([], [self.mast]))
+        self.assertEqual((self.mast.stat().st_size, taken.stat().st_size), (800, 50))
+        taken.unlink()
+        self.reject(self.pier)
+        self.assertEqual(len(self.floor.sweep(self.shoot, settings=self.settings).out), 2)
+        by_hand = write_bytes(floor / "harbour" / "left-here.jpg", 40, seed=b"h")
+        self.assertEqual(self.floor.sweep(self.shoot, settings=self.settings).back, [])   # put there by hand: stays
+        write_bytes(self.pier, 10, seed=b"n")                                    # its old place is taken
+        told = self.floor.sweep(self.shoot, back=True, settings=self.settings)
+        self.assertEqual(sorted(one.to.name for one in told.back), ["left-here.jpg", "mast.jpg"])
+        self.assertEqual([one[0].name for one in told.left], ["pier.jpg"])
+        self.assertEqual((self.mast.stat().st_size, self.pier.stat().st_size), (800, 10))
+        self.assertFalse(by_hand.exists())
+        self.assertEqual(list(json.loads((floor / ".floor.json").read_text())["files"]), ["harbour/pier.jpg"])
+
+    def test_the_command(self):
+        self.reject(self.gulls)
+        status, out, _ = run_cli("sweep", str(self.shoot), "--dry-run")
+        self.assertEqual(status, 0)
+        self.assertIn("1 file would go to", out)
+        self.assertIn("nothing moved", out)
+        self.assertTrue(self.gulls.exists())
+        status, out, _ = run_cli("sweep", str(self.shoot))
+        self.assertEqual(status, 0)
+        self.assertIn("1 file went to", out)
+        self.assertFalse(self.gulls.exists())
+        status, out, _ = run_cli("sweep", str(self.shoot), "--back")
+        self.assertIn("1 came back", out)
+        self.assertTrue(self.gulls.exists())
+        status, _, err = run_cli("sweep", str(self.folder / "missing"))
+        self.assertEqual(status, 1)
+        self.assertIn("not a folder", err)
+
+
+class ShareTest(unittest.TestCase):
+    """`media share`: copies of what was chosen, under the same names, and no notes file with them."""
+
+    def setUp(self):
+        from constructive_media.notes import share
+
+        self.share = share
+        self.folder = Path(tempfile.mkdtemp()).resolve()
+        self.addCleanup(shutil.rmtree, self.folder, ignore_errors=True)
+        self.settings = Settings.from_env({"CONSTRUCTIVE_MEDIA_HOME": str(self.folder / "home"),
+                                           "CONSTRUCTIVE_MEDIA_PERSON": "ada"})
+        patcher = mock.patch.object(Settings, "from_env", return_value=self.settings)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.shoot = self.folder / "harbour"
+        self.to = self.folder / "handover"
+        self.files = {name: write_bytes(self.shoot / name, size, seed=name[:1].encode()) for name, size in
+                      (("b-roll/gulls.mov", 900), ("mast.jpg", 800), ("pier.jpg", 700), ("boat.jpg", 600),
+                       ("quay.jpg", 500))}
+        self.say("b-roll/gulls.mov", "moment", value={"label": "pick"}, sign=1)
+        self.say("b-roll/gulls.mov", "comment", value={"text": "not for anyone else to read"})
+        self.say("mast.jpg", "rating", value={"stars": 4})
+        self.say("mast.jpg", "tag", value={"label": "Cover"})
+        self.say("pier.jpg", "rating", value={"stars": 3})
+        self.say("boat.jpg", "rating", value={"stars": 5})
+        self.say("boat.jpg", "moment", value={"label": "pick"}, sign=-1)
+
+    def say(self, name, kind, **fields):
+        store.add(self.files[name], notes.note("person:ada", kind, **fields), settings=self.settings)
+
+    def there(self):
+        return sorted(one.relative_to(self.to).as_posix() for one in self.to.rglob("*") if one.is_file())
+
+    def test_what_was_chosen_is_copied_and_nothing_said_of_it(self):
+        would = self.share.share(self.shoot, self.to, dry=True, settings=self.settings)
+        self.assertEqual((would.chosen, len(would.copied), would.unrated), (2, 2, 1))
+        self.assertFalse(self.to.exists())
+        told = self.share.share(self.shoot, self.to, settings=self.settings)
+        self.assertEqual(self.there(), ["b-roll/gulls.mov", "mast.jpg"])          # not three stars, not turned down
+        self.assertEqual((self.to / "mast.jpg").read_bytes(), self.files["mast.jpg"].read_bytes())
+        self.assertEqual((len(told.copied), told.same), (2, 0))
+        again = self.share.share(self.shoot, self.to, settings=self.settings)
+        self.assertEqual((again.copied, again.same), ([], 2))
+        self.assertEqual(self.share.share(self.shoot, self.to, stars=3, settings=self.settings).chosen, 3)
+        self.assertEqual(self.share.share(self.shoot, self.folder / "b", picks_only=True, settings=self.settings).chosen, 1)
+        self.assertEqual(self.share.share(self.shoot, self.folder / "c", tag="cover", settings=self.settings).chosen, 1)
+        self.assertEqual(sorted(one.name for one in self.shoot.iterdir() if one.suffix == ".jpg"),
+                         ["boat.jpg", "mast.jpg", "pier.jpg", "quay.jpg"])       # nothing left the folder
+
+    def test_what_is_no_longer_chosen_is_said_and_taken_out_only_when_asked(self):
+        self.share.share(self.shoot, self.to, stars=3, settings=self.settings)
+        mine = write_bytes(self.to / "from-me.jpg", 30)
+        self.say("pier.jpg", "rating", value={"stars": 1})
+        self.say("mast.jpg", "moment", value={"label": "pick"}, sign=-1)
+        told = self.share.share(self.shoot, self.to, stars=3, settings=self.settings)
+        self.assertEqual(sorted(one.name for one in told.stale), ["mast.jpg", "pier.jpg"])
+        self.assertEqual(self.there(), ["b-roll/gulls.mov", "from-me.jpg", "mast.jpg", "pier.jpg"])
+        write_bytes(self.to / "pier.jpg", 9)                                     # changed there since: left
+        told = self.share.share(self.shoot, self.to, stars=3, prune=True, settings=self.settings)
+        self.assertEqual(([one.name for one in told.pruned], [one[0].name for one in told.left]),
+                         (["mast.jpg"], ["pier.jpg"]))
+        self.assertEqual(self.there(), ["b-roll/gulls.mov", "from-me.jpg", "pier.jpg"])
+        self.assertTrue(mine.exists())
+        write_bytes(self.files["b-roll/gulls.mov"], 950)                         # the original changed: copied again
+        store.add(self.files["b-roll/gulls.mov"], notes.note("person:ada", "moment", value={"label": "pick"}, sign=1),
+                  settings=self.settings)
+        told = self.share.share(self.shoot, self.to, stars=3, settings=self.settings)
+        self.assertEqual([one.name for one in told.copied], ["gulls.mov"])
+        self.assertEqual((self.to / "b-roll" / "gulls.mov").stat().st_size, 950)
+
+    def test_a_share_is_never_inside_what_it_shares_nor_over_a_file_it_did_not_put_there(self):
+        for to, wrong in ((self.shoot / "picks", "inside the folder"), (self.shoot, "inside the folder"),
+                          (self.folder, "holds the folder itself")):
+            with self.assertRaisesRegex(self.share.ShareError, wrong):
+                self.share.share(self.shoot, to, settings=self.settings)
+        write_bytes(self.to / "mast.jpg", 20)
+        told = self.share.share(self.shoot, self.to, settings=self.settings)
+        self.assertEqual([one[0].name for one in told.left], ["mast.jpg"])
+        self.assertEqual((self.to / "mast.jpg").stat().st_size, 20)
+
+    def test_the_command(self):
+        status, out, _ = run_cli("share", str(self.shoot), "--to", str(self.to))
+        self.assertEqual(status, 0)
+        self.assertIn("2 files chosen: 2 copied, 0 there already", out)
+        self.assertIn("1 file in the folder is not rated yet", out)
+        self.assertIn("No notes file was copied.", out)
+        self.assertEqual(self.there(), ["b-roll/gulls.mov", "mast.jpg"])
+        status, _, err = run_cli("share", str(self.shoot), "--to", str(self.shoot / "picks"))
+        self.assertEqual(status, 1)
+        self.assertIn("inside the folder", err)
 
 
 class RecognitionTest(unittest.TestCase):

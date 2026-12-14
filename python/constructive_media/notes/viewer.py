@@ -9,7 +9,8 @@ is needed.
 
 It is served on 127.0.0.1 only, and answers only to a browser that asks for it by that name. Everything that changes
 something must carry a token the page was given when it was served. Only the files of the folder it was started on
-are ever sent, each asked for by its number in the list.
+are ever sent, each asked for by its number in the list: those in the folder, and those of it that `media sweep`
+moved to the cutting room floor (`floor`), which the page shows when asked and can sweep to and from.
 """
 
 from __future__ import annotations
@@ -29,6 +30,7 @@ from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
 from ..settings import Settings
+from . import floor as floors
 from . import metadata, paths, store
 from .model import Note, NotesError
 from .notice import media_files
@@ -54,7 +56,12 @@ class Viewer:
     def __init__(self, folder: str | Path, port: int = 8791, *, settings: Settings | None = None) -> None:
         self.settings = settings or Settings.from_env()
         self.folder = Path(folder).expanduser().resolve()
-        self.files = list(media_files(self.folder))
+        try:
+            self.floor: Path | None = floors.floor_for(self.folder, settings=self.settings)
+        except floors.FloorError:
+            self.floor = None
+        self.files: list[Path] = []
+        self.list_files()
         self.token = secrets.token_urlsafe(24)
         self.lock = threading.Lock()
         handler = type("Handler", (_Handler,), {"viewer": self})
@@ -82,6 +89,18 @@ class Viewer:
 
     # The files ---------------------------------------------------------------------------------
 
+    def list_files(self) -> None:
+        """The folder's files, then those of it on the floor. Each listing has a name of its own (`made`), so a
+        picture kept by a browser for one listing's number is never shown for another's."""
+        here = list(media_files(self.folder))
+        swept = floors.swept_files(self.folder, self.floor) if self.floor is not None else []
+        seen = set(here)
+        self.files = here + [media for media in swept if media not in seen]
+        self.made = secrets.token_hex(4)
+
+    def swept(self, media: Path) -> bool:
+        return self.floor is not None and floors.on_floor(media, self.floor)
+
     def file(self, number: Any) -> Path:
         try:
             return self.files[int(number)]
@@ -89,6 +108,12 @@ class Viewer:
             raise ViewError(f"no file {number!r} in this folder") from None
 
     def name(self, media: Path) -> str:
+        """A file's name in the folder; one on the floor is named as it was before it went."""
+        if self.swept(media) and self.floor is not None and not floors.on_floor(self.folder, self.floor):
+            try:
+                return str(floors.home(media, self.floor).relative_to(self.folder))
+            except ValueError:
+                pass
         try:
             return str(media.relative_to(self.folder))
         except ValueError:
@@ -98,7 +123,8 @@ class Viewer:
         """Every file, with what its notes beside it say of the whole of it: enough for the strip and to filter."""
         out = []
         for number, media in enumerate(self.files):
-            one: dict[str, Any] = {"i": number, "name": self.name(media), "kind": paths.kind_of(media)}
+            one: dict[str, Any] = {"i": number, "name": self.name(media), "kind": paths.kind_of(media),
+                                   "floor": self.swept(media)}
             here = paths.beside(media)
             try:
                 if here.exists():
@@ -110,7 +136,23 @@ class Viewer:
             except NotesError as error:
                 one["broken"] = error.problems[0]
             out.append(one)
-        return {"folder": str(self.folder), "by": store.person(self.settings), "files": out}
+        return {"folder": str(self.folder), "by": store.person(self.settings), "files": out, "made": self.made,
+                "floor": str(self.floor) if self.floor is not None else None}
+
+    def sweep(self, body: dict[str, Any]) -> dict[str, Any]:
+        """Move what was turned down to the floor and bring back what no longer belongs there (`floor.sweep`), or
+        with `dry` say how many would move. The files are listed again after, so their numbers change."""
+        below = body.get("below")
+        try:
+            told = floors.sweep(self.folder, below=int(below) if below else None, dry=bool(body.get("dry")),
+                                floor=self.floor, settings=self.settings)
+        except floors.FloorError as error:
+            raise ViewError(str(error)) from None
+        if not told.dry:
+            floors.tell_database(told)
+            self.list_files()
+        return {"dry": told.dry, "floor": str(told.floor), "out": len(told.out), "back": len(told.back),
+                "left": [f"{self.name(media)}: {why}" for media, why in told.left]}
 
     def _writable(self, folder: Path) -> bool:
         known = self.__dict__.setdefault("_folders", {})
@@ -125,7 +167,7 @@ class Viewer:
         standing = view(found.notes).standing
         people = dict(found.main.people) if found.main else {}
         out: dict[str, Any] = {"i": int(number), "name": self.name(media), "kind": paths.kind_of(media),
-                               "shown": self.shown(media), "notes": [_told(one, people) for one in standing]}
+                               "floor": self.swept(media), "shown": self.shown(media), "notes": [_told(one, people) for one in standing]}
         out.update(_whole(standing))
         facts = [one.note for one in standing if one.note.kind == "metadata"]
         out["metadata"] = {note.value.get("source"): note.value.get("fields") for note in facts}
@@ -179,6 +221,8 @@ class Viewer:
     # What the page says --------------------------------------------------------------------------
 
     def post(self, path: str, body: dict[str, Any]) -> dict[str, Any] | None:
+        if path == "/api/sweep":
+            return self.sweep(body)
         number = body.get("i")
         media = self.file(number)
         by = store.person(self.settings)

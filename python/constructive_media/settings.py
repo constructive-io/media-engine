@@ -32,6 +32,7 @@ lives, or which adapter to use, asks for a `Settings`.
 | `CONSTRUCTIVE_MEDIA_LISTEN_PAUSE_S`   | How many seconds of quiet between two words is a pause worth a listen (`audio.listen.quiets`) | `0.2` |
 | `CONSTRUCTIVE_MEDIA_LISTEN_PAUSE_DB`  | The level a line is under, in dB, to be quiet there | `-45` |
 | `CONSTRUCTIVE_MEDIA_PERSON`           | Who a note added by hand is from (`media notes add`): a person's id, as `ada` or `person:ada` | `person:me` |
+| `CONSTRUCTIVE_MEDIA_FLOOR`            | Where `media sweep` moves what was turned down (`notes.floor`): a folder; a file's place in it is its path from the folder the floor is in | the nearest `Cutting Room Floor` beside the folder swept or beside a folder it is in, else a new one beside it |
 | `CONSTRUCTIVE_MEDIA_PHOTO_NOTES`      | Where a photograph's notes go when its faces are named (`faces.noted`): `store`, the engine's, by its hash, or `beside` it | `store` |
 
 Without a database URL the standard `PGHOST`, `PGPORT`, `PGUSER`, `PGPASSWORD`
@@ -223,6 +224,8 @@ class Settings:
     person: str | None = None
     #: Where a photograph's notes go when its faces are named: `store` (the engine's, by its hash) or `beside` it.
     photo_notes: str = "store"
+    #: Where `media sweep` puts what was turned down (`notes.floor`); None for the nearest `Cutting Room Floor`.
+    floor: Path | None = None
 
     @classmethod
     def from_env(cls, env: Mapping[str, str] | None = None) -> Settings:
@@ -268,6 +271,7 @@ class Settings:
             agent=value("AGENT") or env.get("AI_AGENT") or ("claude-code" if env.get("CLAUDECODE") else None),
             person=value("PERSON"),
             photo_notes="beside" if (value("PHOTO_NOTES") or "").strip().lower() == "beside" else "store",
+            floor=Path(value("FLOOR")).expanduser() if value("FLOOR") else None,
             session=next((env[name] for name in SESSIONS if env.get(name)), None),
             listen=_listen(env),
             work_cap_gb=_gb(_CAP + "GB", value("WORK_CAP_GB"), DEFAULT_WORK_CAP_GB),
