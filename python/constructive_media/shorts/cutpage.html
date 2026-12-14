@@ -1,0 +1,477 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Cut</title>
+<style>
+:root{--bg:#f7f7f5;--panel:#fff;--fg:#1b1b1a;--muted:#6b6b66;--line:#deded9;--accent:#2457c5;
+  --up:#1f7a3a;--down:#b3261e;--chip:#eeeee9;--warn:#9a4a00;--warnbg:#fdf0d8}
+@media (prefers-color-scheme:dark){:root{--bg:#121211;--panel:#1c1c1b;--fg:#ececea;--muted:#9a9a94;--line:#30302e;
+  --accent:#7ea2ff;--up:#5fcf80;--down:#ff7a70;--chip:#2a2a28;--warn:#f0b35a;--warnbg:#33250d}}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.4 system-ui,-apple-system,sans-serif}
+body{padding:12px 16px 24px}
+header{display:flex;gap:12px;align-items:baseline;flex-wrap:wrap;margin-bottom:8px}
+header h1{font-size:16px;margin:0;font-weight:600}
+.muted{color:var(--muted)}.small{font-size:12px}
+.grow{flex:1}
+main{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(300px,1fr);gap:16px;align-items:start}
+@media (max-width:900px){main{grid-template-columns:minmax(0,1fr)}}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:12px;margin-bottom:12px}
+.panel h2{font-size:13px;margin:0 0 8px;font-weight:650;text-transform:none}
+.stage{position:relative;background:#000;border-radius:8px;overflow:hidden;height:46vh;min-height:220px}
+.stage video{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;display:none;background:#000}
+.stage video.on{display:block}
+.stage .win{position:absolute;border:2px solid #fff;box-shadow:0 0 0 4000px rgba(0,0,0,.45);pointer-events:none;display:none}
+.stage .win.unsure{border-style:dashed}
+.stage .said{position:absolute;inset:0;display:none;align-items:center;justify-content:center;text-align:center;
+  color:#ddd;padding:24px;font-size:14px;background:#111}
+.stage .said.on{display:flex}
+.transport{display:flex;gap:8px;align-items:center;margin:8px 0;flex-wrap:wrap}
+button{font:inherit;color:inherit;background:var(--chip);border:1px solid var(--line);border-radius:6px;padding:5px 10px;cursor:pointer}
+button:disabled{opacity:.45;cursor:default}
+button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+button.main{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}
+button.on{background:var(--fg);color:var(--bg);border-color:var(--fg)}
+button.up.on{background:var(--up);border-color:var(--up);color:#fff}
+button.down.on{background:var(--down);border-color:var(--down);color:#fff}
+.strip{position:relative;display:flex;gap:2px;height:46px;margin:6px 0 2px}
+.strip .piece{position:relative;min-width:8px;border-radius:4px;padding:3px 5px;overflow:hidden;white-space:nowrap;
+  font-size:11px;cursor:pointer;color:#fff;border:2px solid transparent}
+.strip .piece.sel{border-color:var(--fg)}
+.strip .piece.missing{background-image:repeating-linear-gradient(45deg,rgba(0,0,0,.25) 0 6px,transparent 6px 12px)}
+.strip .piece b{display:block;font-weight:650}
+.strip .join{align-self:stretch;width:3px;border-radius:2px;background:var(--muted)}
+.strip .join.soft{background:var(--accent)}
+.head{position:absolute;top:-3px;bottom:-3px;width:2px;background:var(--down);pointer-events:none;display:none}
+table{border-collapse:collapse;width:100%}
+td{padding:4px 6px;border-top:1px solid var(--line);vertical-align:top}
+tr.row{cursor:pointer}
+tr.row.sel td{background:var(--chip)}
+tr.row.dropped td{color:var(--muted);text-decoration:line-through}
+tr.row.dropped td.keep{text-decoration:none}
+tr.mark td{color:var(--muted);font-size:12px;padding:1px 6px;border-top:0}
+td.num{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+.tag{display:inline-block;font-size:11px;padding:0 6px;border-radius:3px;background:var(--chip);color:var(--muted);margin-right:4px}
+.tag.up{color:var(--up)}.tag.down{color:var(--down)}
+.warn{background:var(--warnbg);color:var(--warn);border-radius:6px;padding:6px 10px;margin-bottom:8px;font-size:13px}
+.line{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-bottom:8px}
+.line label{min-width:44px;color:var(--muted)}
+input[type=text]{font:inherit;padding:5px 8px;border-radius:6px;border:1px solid var(--line);background:var(--panel);color:var(--fg);width:92px}
+textarea{font:inherit;width:100%;min-height:58px;padding:6px 8px;border-radius:6px;border:1px solid var(--line);background:var(--panel);color:var(--fg)}
+select{font:inherit;padding:4px;border-radius:6px;border:1px solid var(--line);background:var(--panel);color:var(--fg)}
+.note{border-top:1px solid var(--line);padding:6px 0;font-size:13px;display:flex;gap:8px;align-items:flex-start}
+.note .grow{overflow-wrap:anywhere}
+code{background:var(--chip);padding:1px 4px;border-radius:3px;font:12px ui-monospace,monospace;overflow-wrap:anywhere}
+#msg{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);background:var(--fg);color:var(--bg);padding:8px 14px;
+  border-radius:8px;max-width:80vw;display:none;z-index:5}
+#made video{width:100%;max-height:60vh;background:#000;border-radius:6px}
+kbd{font:11px ui-monospace,monospace;border:1px solid var(--line);border-radius:3px;padding:0 4px;background:var(--panel)}
+</style>
+</head>
+<body>
+<header>
+  <h1 id="name">Cut</h1>
+  <span id="sum" class="muted"></span>
+  <span class="grow"></span>
+  <button id="undo" disabled>Undo</button>
+  <button id="render">Render preview</button>
+</header>
+<div id="problems"></div>
+<main>
+  <section>
+    <div class="stage" id="stage">
+      <div class="said" id="said"></div>
+      <div class="win" id="win"></div>
+    </div>
+    <div class="transport">
+      <button id="play" class="main">Play</button>
+      <span id="time" class="muted">0:00 / 0:00</span>
+      <label class="small muted"><input type="checkbox" id="showwin" checked> show the <span id="shape">9:16</span> window</label>
+      <span class="grow"></span>
+      <span class="small muted"><kbd>space</kbd> play <kbd>&uarr;</kbd><kbd>&darr;</kbd> piece <kbd>i</kbd><kbd>o</kbd> mark a stretch</span>
+    </div>
+    <div class="strip" id="strip"><div class="head" id="head"></div></div>
+    <p class="small muted" id="rough">A rough look at what is said and when, played from the recordings as they are. Captions, grades,
+      dissolves, J-cuts, fillers taken out and framing that follows a face are the render's and are not shown; the
+      window is where the script's own numbers put it, or the middle of the picture when the render chooses.</p>
+    <div class="panel"><table id="list"></table></div>
+    <div class="panel" id="made" style="display:none"></div>
+    <div class="panel" id="loose" style="display:none"></div>
+  </section>
+  <aside id="side"></aside>
+</main>
+<div id="msg"></div>
+<script>
+"use strict";
+const TOKEN = "{{token}}";
+const $ = id => document.getElementById(id);
+let S = null, sel = null, playing = false, cur = -1, stopAtEnd = false;
+let held = {from: 0, into: 0};
+let mark = null;              // a stretch marked inside the selected piece: {line, a, b}
+let form = {thumb: 0, scope: "cut", decision: "span", whole: false};
+const vids = {}, bad = {};
+let seekId = 0, lastRender = "";
+
+function h(tag, attrs, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (k === "class") e.className = v; else if (k.startsWith("on")) e.addEventListener(k.slice(2), v);
+    else if (v === true) e.setAttribute(k, ""); else if (v !== false && v != null) e.setAttribute(k, v);
+  }
+  for (const kid of kids.flat()) if (kid != null && kid !== false) e.append(kid.nodeType ? kid : document.createTextNode(kid));
+  return e;
+}
+function clock(t) {
+  if (t == null) return "";
+  const ms = Math.round(t * 1000), m = Math.floor(ms / 60000), s = (ms % 60000) / 1000;
+  let said = m ? m + ":" + (s < 10 ? "0" : "") + s.toFixed(3) : s.toFixed(3);
+  return said.replace(/0+$/, "").replace(/\.$/, "");
+}
+function short(t) { const m = Math.floor(t / 60), s = t - m * 60; return m + ":" + (s < 10 ? "0" : "") + s.toFixed(1); }
+function seconds(said) {
+  const parts = String(said).trim().split(":");
+  if (!parts.length || parts.some(p => !/^\d*\.?\d+$|^\d+\.$/.test(p.trim()))) return NaN;
+  return parts.reduce((total, p) => total * 60 + parseFloat(p), 0);
+}
+function say(text) {
+  const m = $("msg"); m.textContent = text; m.style.display = "block";
+  clearTimeout(say.t); say.t = setTimeout(() => { m.style.display = "none"; }, 5000);
+}
+const live = () => S ? S.pieces.filter(p => !p.dropped) : [];
+const piece = line => S ? S.pieces.find(p => p.line === line) : null;
+const length = p => p.plays_to - p.a;
+const playable = p => p.file != null && !bad[p.file];
+function hue(p) { let n = 0; for (const c of String(p.source || "")) n = (n * 31 + c.charCodeAt(0)) % 360; return n; }
+
+async function load() {
+  const got = await fetch("/api/cut"); take(await got.json());
+}
+async function post(path, body, pick) {
+  const got = await fetch(path, {method: "POST", headers: {"Content-Type": "application/json", "X-Token": TOKEN},
+                                 body: JSON.stringify({rev: S && S.rev, ...body})});
+  const answer = await got.json();
+  if (!got.ok || answer.error) { say(answer.error || "it could not be done"); await load(); return null; }
+  take(answer, pick); return answer;
+}
+function take(state, pick) {
+  // `pick` says which piece to stay on, when the change gave it another line.
+  if (state.error) { say(state.error); return; }
+  const changed = !S || S.rev !== state.rev;
+  S = state;
+  const picked = pick ? pick() : null;
+  if (picked != null) sel = picked;
+  if (sel == null || !piece(sel)) sel = (live()[0] || S.pieces[0] || {}).line ?? null;
+  if (mark && (!piece(mark.line) || mark.line !== sel)) mark = null;
+  if (changed) {
+    // The script is another script now: stop, and stand at the start of the piece chosen.
+    pause(); stopAtEnd = false; mark = null;
+    const p = piece(sel);
+    cur = p ? live().indexOf(p) : -1; held = {from: 0, into: 0};
+    if (p && playable(p)) seek(video(p.file), Math.max(0, p.a - p.offset));
+  }
+  draw();
+}
+
+// The player ---------------------------------------------------------------------------------------
+
+function video(number) {
+  if (!vids[number]) {
+    const v = h("video", {preload: "metadata", playsinline: true, src: "/media?i=" + number});
+    v.addEventListener("error", () => { bad[number] = "this browser cannot play this recording as it is"; draw(); });
+    $("stage").prepend(v); vids[number] = v;
+  }
+  return vids[number];
+}
+function show(p) {
+  for (const [n, v] of Object.entries(vids)) { const on = p && playable(p) && +n === p.file; v.classList.toggle("on", on); if (!on) v.pause(); }
+  const said = $("said");
+  if (p && !playable(p)) {
+    said.textContent = (p.file == null ? p.why_not : bad[p.file]) + ". Played, it is held for its " + length(p).toFixed(1) + " s.";
+    said.classList.add("on");
+  } else said.classList.remove("on");
+}
+function seek(v, t) {
+  const id = ++seekId;
+  return new Promise(done => {
+    const go = () => {
+      if (Math.abs(v.currentTime - t) < 0.01) return done(id === seekId);
+      v.addEventListener("seeked", () => done(id === seekId), {once: true}); v.currentTime = t;
+    };
+    if (v.readyState >= 1) go(); else v.addEventListener("loadedmetadata", go, {once: true});
+  });
+}
+async function playAt(i, into) {
+  const all = live();
+  if (i < 0 || i >= all.length) { pause(); cur = -1; return; }
+  cur = i; const p = all[i]; into = into || 0;
+  if (sel !== p.line) { sel = p.line; mark = null; drawSide(); drawList(); }
+  drawStrip(); show(p);
+  if (!playable(p)) { held = {from: performance.now() - into * 1000, into}; return; }
+  const v = video(p.file);
+  if (await seek(v, Math.max(0, p.a - p.offset + into)) && playing && cur === i) v.play().catch(() => { pause(); say("the browser would not start it: press Play"); });
+}
+function play() {
+  if (!live().length) return;
+  playing = true; stopAtEnd = false; $("play").textContent = "Pause";
+  if (cur < 0) { const at = live().findIndex(p => p.line === sel); return playAt(Math.max(at, 0)); }
+  const p = live()[cur];
+  if (playable(p)) video(p.file).play().catch(() => pause()); else held.from = performance.now() - held.into * 1000;
+}
+function pause() {
+  playing = false; $("play").textContent = "Play";
+  for (const v of Object.values(vids)) v.pause();
+}
+function now() {
+  // Where the cut is: the piece playing, and the time in its recording's clock as the script counts it.
+  const p = live()[cur]; if (!p) return null;
+  if (!playable(p)) {
+    if (playing) held.into = (performance.now() - held.from) / 1000;
+    return {p, t: p.a + Math.min(held.into, length(p)), over: held.into >= length(p)};
+  }
+  const v = video(p.file), t = v.currentTime + p.offset;
+  return {p, t, over: !v.seeking && (t >= p.plays_to - 0.02 || v.ended)};
+}
+function frame() {
+  requestAnimationFrame(frame);
+  if (!S) return;
+  const at = now();
+  if (at && playing && at.over) {
+    if (stopAtEnd) { pause(); stopAtEnd = false; } else if (cur + 1 < live().length) playAt(cur + 1); else { pause(); cur = -1; }
+  }
+  const total = S.seconds || 0, where = at ? at.p.at + Math.max(0, Math.min(at.t, at.p.plays_to) - at.p.a) : 0;
+  $("time").textContent = short(where) + " / " + short(total);
+  const head = $("head"), box = at && document.querySelector('.strip .piece[data-line="' + at.p.line + '"]');
+  if (box) {
+    const share = Math.max(0, Math.min(1, (at.t - at.p.a) / Math.max(length(at.p), 0.001)));
+    head.style.display = "block"; head.style.left = (box.offsetLeft + box.offsetWidth * share) + "px";
+  } else head.style.display = "none";
+  windowOf(at ? at.p : piece(sel));
+}
+function windowOf(p) {
+  // Where the output's window sits on the picture, roughly: by the script's own numbers when it follows nothing.
+  const win = $("win"), v = p && playable(p) ? vids[p.file] : null;
+  if (!v || !v.videoWidth || !S.window || !$("showwin").checked) { win.style.display = "none"; return; }
+  const f = p.framing || {}, follow = f.follow;
+  if (follow === "fit" || follow === "wide") { win.style.display = "none"; return; }
+  const stage = $("stage"), W = stage.clientWidth, H = stage.clientHeight, va = v.videoWidth / v.videoHeight;
+  const pw = Math.min(W, H * va), ph = pw / va, px = (W - pw) / 2, py = (H - ph) / 2;
+  const oa = S.window[0] / S.window[1], zoom = Math.max(1, parseFloat(f.zoom) || 1);
+  let ww = (oa < va ? oa / va : 1) / zoom, wh = (oa < va ? 1 : va / oa) / zoom, cx = 0.5, cy = 0.5;
+  const sure = follow === "centre";
+  if (sure) { cx += (parseFloat(f.x) || 0) * (1 - ww) / 2; cy += (parseFloat(f.y) || 0) * (1 - wh) / 2; }
+  win.className = "win" + (sure ? "" : " unsure");
+  win.style.display = "block";
+  win.style.left = (px + (cx - ww / 2) * pw) + "px"; win.style.top = (py + (cy - wh / 2) * ph) + "px";
+  win.style.width = (ww * pw) + "px"; win.style.height = (wh * ph) + "px";
+}
+
+// What is shown ------------------------------------------------------------------------------------
+
+function draw() {
+  $("name").textContent = S.script; document.title = S.script;
+  const all = live(), gone = S.pieces.length - all.length;
+  $("sum").textContent = all.length + (all.length === 1 ? " piece, " : " pieces, ") + short(S.seconds) + ", " + S.aspect
+    + (gone ? ", " + gone + " dropped" : "") + ". Notes as " + S.by + ".";
+  $("shape").textContent = S.aspect;
+  $("undo").disabled = !S.undo; $("undo").textContent = S.undo ? "Undo: " + S.undo : "Undo";
+  const problems = $("problems"); problems.replaceChildren(...S.problems.map(p => h("div", {class: "warn"}, p)));
+  for (const p of S.pieces) if (p.file != null) video(p.file);
+  drawStrip(); drawList(); drawSide(); drawMade(); drawLoose();
+  if (!playing) { const p = cur >= 0 ? live()[cur] : piece(sel); show(p); }
+}
+function thumbs(p) {
+  const up = p.notes.filter(n => n.kind === "moment" && n.sign === 1).length, down = p.notes.filter(n => n.kind === "moment" && n.sign === -1).length;
+  const words = p.notes.length - up - down;
+  return [up ? h("span", {class: "tag up"}, "up" + (up > 1 ? " " + up : "")) : null,
+          down ? h("span", {class: "tag down"}, "down" + (down > 1 ? " " + down : "")) : null,
+          words ? h("span", {class: "tag"}, words + (words === 1 ? " note" : " notes")) : null];
+}
+function drawStrip() {
+  const strip = $("strip"), head = $("head"); strip.replaceChildren(head);
+  live().forEach((p, i) => {
+    if (i && p.join) strip.append(h("div", {class: "join" + (p.join.kind === "cut" ? "" : " soft"), title: "[" + (p.join.kind === "cut" ? "cut" : "join " + p.join.kind) + "]"}));
+    strip.append(h("div", {class: "piece" + (p.line === sel ? " sel" : "") + (playable(p) ? "" : " missing"), "data-line": p.line,
+      style: "flex:" + Math.max(length(p), 0.05) + " 1 0;background-color:hsl(" + hue(p) + " 45% 38%)",
+      title: p.who + " " + clock(p.a) + "-" + clock(p.b) + " (" + length(p).toFixed(1) + " s) " + (p.shown || p.source || ""),
+      onclick: () => { playing = true; stopAtEnd = false; $("play").textContent = "Pause"; playAt(i); }},
+      h("b", {}, p.who), p.words));
+  });
+}
+function drawList() {
+  const rows = [];
+  for (const p of S.pieces) {
+    if (p.join && !p.dropped) {
+      const j = p.join, more = ["for", "lead", "trail"].filter(k => j[k] != null).map(k => k + " " + j[k] + " s").join(", ");
+      rows.push(h("tr", {class: "mark"}, h("td", {}), h("td", {colspan: 4}, "[" + (j.kind === "cut" ? "cut" : "join " + j.kind + (j.way ? ":" + j.way : "")) + "]" + (more ? " " + more : "") + ", line " + j.line)));
+    }
+    rows.push(h("tr", {class: "row" + (p.line === sel ? " sel" : "") + (p.dropped ? " dropped" : ""), "data-line": p.line, onclick: () => choose(p.line)},
+      h("td", {class: "num muted"}, p.dropped ? "" : short(p.at)),
+      h("td", {}, h("b", {}, p.who)),
+      h("td", {class: "num"}, clock(p.a) + " – " + clock(p.b), h("div", {class: "muted small"}, (p.b - p.a).toFixed(2) + " s" + (p.plays_to > p.b ? ", then the pause" : ""))),
+      h("td", {}, p.words, h("div", {class: "muted small"}, (p.shown || p.source || "no recording") + (p.camera && p.camera !== "auto" ? ", camera " + p.camera : "") + ", line " + p.line + (playable(p) ? "" : ", not played here"))),
+      h("td", {class: "keep"}, p.dropped ? h("button", {onclick: e => { e.stopPropagation(); post("/api/restore", {line: p.line}); }}, "Bring back") : thumbs(p))));
+  }
+  $("list").replaceChildren(...rows);
+}
+function choose(line) {
+  sel = line; mark = null; const p = piece(line), at = live().indexOf(p);
+  if (playing) pause();
+  stopAtEnd = false;
+  if (at >= 0) playAt(at); else { cur = -1; show(p); if (p && playable(p)) seek(video(p.file), Math.max(0, p.a - p.offset)); drawStrip(); }
+  drawList(); drawSide();
+}
+function nudges(p, end) {
+  const value = end ? p.b : p.a, key = end ? "b" : "a";
+  const set = t => post("/api/trim", {line: p.line, [key]: Math.max(0, Math.round(t * 1000) / 1000)});
+  const input = h("input", {type: "text", value: clock(value), "aria-label": end ? "where it ends" : "where it starts",
+    onkeydown: e => { if (e.key === "Enter") e.target.blur(); },
+    onchange: e => { const t = seconds(e.target.value); if (isNaN(t)) { say("a time is seconds, or m:ss.xx"); e.target.value = clock(value); } else if (Math.abs(t - value) > 0.0005) set(t); }});
+  const here = () => { const at = now(); if (!at || at.p.line !== p.line) return say("play or stop inside this piece first"); set(at.t); };
+  return h("div", {class: "line"}, h("label", {}, end ? "End" : "Start"),
+    [-0.5, -0.1].map(d => h("button", {onclick: () => set(value + d)}, String(d))), input,
+    [0.1, 0.5].map(d => h("button", {onclick: () => set(value + d)}, "+" + d)),
+    h("button", {onclick: here, title: "where the player is now"}, end ? "end here" : "start here"));
+}
+function playEnd(p, tail) {
+  const at = live().indexOf(p); if (at < 0) return;
+  playing = true; stopAtEnd = true; $("play").textContent = "Pause";
+  playAt(at, tail ? Math.max(0, length(p) - 2) : 0);
+}
+function drawSide() {
+  const side = $("side"), p = piece(sel);
+  if (!p) { side.replaceChildren(h("div", {class: "panel muted"}, "No piece to show.")); return; }
+  const all = live(), at = all.indexOf(p);
+  const head = h("div", {class: "panel"},
+    h("h2", {}, p.who + ", line " + p.line + (p.dropped ? " (dropped)" : "")),
+    h("div", {}, p.words),
+    h("div", {class: "muted small", style: "margin:4px 0 10px"}, (p.shown || p.source || "no recording") + ": said " + clock(p.start) + " – " + clock(p.end)
+      + (p.why_not ? ". " + p.why_not : "")),
+    p.dropped ? h("div", {class: "line"}, h("button", {onclick: () => post("/api/restore", {line: p.line})}, "Bring back")) : [
+      nudges(p, false), nudges(p, true),
+      h("div", {class: "line"},
+        h("button", {onclick: () => playEnd(p, false)}, "Play it"), h("button", {onclick: () => playEnd(p, true)}, "Play its last 2 s"),
+        h("span", {class: "grow"}),
+        h("button", {disabled: at <= 0, onclick: () => post("/api/move", {line: p.line, by: -1}, () => moved(p))}, "Earlier"),
+        h("button", {disabled: at < 0 || at >= all.length - 1, onclick: () => post("/api/move", {line: p.line, by: 1}, () => moved(p))}, "Later"),
+        h("button", {onclick: () => post("/api/drop", {line: p.line})}, "Drop"))]);
+
+  // What was being typed of this piece is kept when the page is drawn again.
+  const typed = $("why") && drawSide.line === p.line ? $("why").value : "";
+  drawSide.line = p.line;
+  const text = h("textarea", {placeholder: "why (a comment)", id: "why"});
+  text.value = typed;
+  const whole = h("input", {type: "checkbox", id: "whole", disabled: form.scope !== "footage", checked: form.whole && form.scope === "footage",
+                            onchange: e => { form.whole = e.target.checked; }});
+  const scope = which => h("label", {}, h("input", {type: "radio", name: "scope", checked: form.scope === which,
+    onchange: () => { form.scope = which; if (which !== "footage") form.whole = false; whole.disabled = which !== "footage"; if (whole.disabled) whole.checked = false; }}),
+    which === "cut" ? " this cut only" : " the footage in general");
+  const thumb = (sign, word) => h("button", {class: (sign > 0 ? "up" : "down") + (form.thumb === sign ? " on" : ""),
+    onclick: e => { form.thumb = form.thumb === sign ? 0 : sign; for (const b of e.target.parentNode.querySelectorAll("button.up,button.down")) b.classList.remove("on"); if (form.thumb) e.target.classList.add("on"); }}, word);
+  const stretch = mark && mark.line === p.line && mark.a != null && mark.b != null;
+  const noting = h("div", {class: "panel"},
+    h("h2", {}, "Say why"),
+    h("div", {class: "line"}, thumb(1, "Thumb up"), thumb(-1, "Thumb down"),
+      h("select", {title: "which choice of the edit it is about", onchange: e => { form.decision = e.target.value; }},
+        S.decisions.map(d => h("option", {value: d, selected: d === form.decision}, d)))),
+    text,
+    h("div", {class: "line small", style: "margin-top:6px"},
+      h("span", {class: "muted"}, stretch ? "of " + clock(mark.a) + " – " + clock(mark.b) : mark && mark.line === p.line ? "marked from " + clock(mark.a ?? mark.b) + ": mark the other end" : "of the whole piece"),
+      h("button", {onclick: () => setMark("a")}, "mark in"), h("button", {onclick: () => setMark("b")}, "mark out"),
+      mark ? h("button", {onclick: () => { mark = null; drawSide(); }}, "clear") : null),
+    h("div", {class: "line"}, scope("cut"), scope("footage")),
+    h("div", {class: "line"}, h("label", {style: "min-width:0;color:inherit"}, whole, " and turn the whole recording down")),
+    h("div", {class: "small muted", style: "margin-bottom:8px"}, "This cut only: kept in " + S.notes_file + " beside the script, and goes no further. The footage: written in the recording's own notes, over the stretch this piece uses, where the next cut reads it."),
+    h("button", {class: "main", onclick: async () => {
+      const body = {line: p.line, scope: form.scope, thumb: form.thumb, text: $("why").value, decision: form.decision, whole: whole.checked};
+      if (stretch) body.when = [mark.a, mark.b];
+      const kept = $("why").value;
+      const done = await post("/api/note", body);
+      if (done) { form.thumb = 0; form.whole = false; form.scope = "cut"; mark = null; $("why").value = ""; drawSide(); say("noted in " + done.written.join(", ")); } else if ($("why")) $("why").value = kept;
+    }}, "Keep the note"));
+
+  const standing = h("div", {class: "panel"}, h("h2", {}, "Notes on it"),
+    p.notes.length ? p.notes.map(n => noteRow(n)) : h("div", {class: "muted"}, "None yet."));
+  side.replaceChildren(head, noting, standing);
+}
+function moved(p) {
+  // After a move the piece is on another line: the line it is on now.
+  const found = S.pieces.find(q => !q.dropped && q.who === p.who && q.a === p.a && q.b === p.b && q.words === p.words && q.source === p.source && q.line !== p.line);
+  return found ? found.line : null;
+}
+function setMark(end) {
+  const p = piece(sel), at = now();
+  let t = at && at.p.line === sel ? at.t : null;
+  if (t == null && p && playable(p)) { const v = vids[p.file]; if (v && v.classList.contains("on")) t = v.currentTime + p.offset; }
+  if (t == null) return say("play or stop inside this piece first");
+  t = Math.round(Math.max(p.a, Math.min(p.b, t)) * 1000) / 1000;
+  if (!mark || mark.line !== sel) mark = {line: sel, a: null, b: null};
+  mark[end] = t;
+  if (mark.a != null && mark.b != null && mark.b < mark.a) [mark.a, mark.b] = [mark.b, mark.a];
+  drawSide();
+}
+function noteRow(n) {
+  const said = (n.value && n.value.text) || n.why || "";
+  const what = n.kind === "moment" && n.value && n.value.label === "pick" ? null : n.kind + (n.value && n.value.label ? " " + n.value.label : "") + (n.value && n.value.stars ? " " + n.value.stars + " stars" : "");
+  const spans = n.whole ? "the whole " + (n.scope === "cut" ? "cut" : "recording") : (n.spans || []).map(s => clock(s[0] ?? 0) + " – " + (s[1] == null ? "the end" : clock(s[1]))).join(", ");
+  return h("div", {class: "note"},
+    h("div", {}, n.sign === 1 ? h("span", {class: "tag up"}, "up") : n.sign === -1 ? h("span", {class: "tag down"}, "down") : h("span", {class: "tag"}, "note")),
+    h("div", {class: "grow"}, said || h("span", {class: "muted"}, "(no comment)"),
+      h("div", {class: "muted small"}, [n.scope === "cut" ? "this cut only" : "the footage: " + n.file, what, spans, n.decision ? "about the " + n.decision : null,
+        n.scope !== "cut" && n.conv ? "said of " + n.conv : null, n.by].filter(Boolean).join(" · "))),
+    h("button", {title: "take this note back", onclick: () => post("/api/withdraw", {id: n.id, scope: n.scope, file: n.number})}, "Take back"));
+}
+function drawLoose() {
+  const box = $("loose");
+  box.style.display = S.loose.length ? "" : "none";
+  box.replaceChildren(h("h2", {}, "Notes on this cut that fit no piece of it now"), ...S.loose.map(n => noteRow(n)));
+}
+function drawMade() {
+  const box = $("made"), r = S.render || {}, key = r.state + "|" + r.rev + "|" + r.said;
+  $("render").disabled = r.state === "running";
+  if (key === lastRender && box.childNodes.length) { const old = box.querySelector(".stale"); if (old) old.style.display = r.rev === S.rev ? "none" : ""; return; }
+  lastRender = key;
+  if (!r.state || r.state === "idle") {
+    box.style.display = ""; box.replaceChildren(h("h2", {}, "Made for real"),
+      h("div", {class: "muted small"}, "Render preview makes the short as the render does, small, and plays it here. Or run: ", h("code", {}, S.command)));
+    return;
+  }
+  box.style.display = "";
+  const kids = [h("h2", {}, "Made for real")];
+  if (r.state === "running") kids.push(h("div", {class: "muted"}, "Making it: " + (r.said || "")));
+  if (r.state === "failed") kids.push(h("div", {class: "warn"}, "It could not be made: " + r.said));
+  if (r.state === "done") {
+    kids.push(h("div", {class: "warn stale", style: r.rev === S.rev ? "display:none" : ""}, "Made before the script's last change."));
+    kids.push(h("video", {controls: true, playsinline: true, src: "/rendered?r=" + encodeURIComponent(r.rev + Date.now())}));
+    for (const note of r.notes || []) kids.push(h("div", {class: "muted small"}, note));
+  }
+  kids.push(h("div", {class: "muted small", style: "margin-top:6px"}, "The short itself: ", h("code", {}, S.command)));
+  box.replaceChildren(...kids);
+}
+
+async function poll() {
+  try {
+    const got = await (await fetch("/api/rev")).json();
+    if (S && got.rev && got.rev !== S.rev) await load();
+    else if (S && got.render) { S.render = got.render; drawMade(); }
+  } catch (e) { /* the server was stopped: the page stays as it is */ }
+  setTimeout(poll, 1500);
+}
+
+$("play").addEventListener("click", () => playing ? pause() : play());
+$("undo").addEventListener("click", () => post("/api/undo", {}));
+$("render").addEventListener("click", () => post("/api/render", {}));
+window.addEventListener("keydown", e => {
+  if (/INPUT|TEXTAREA|SELECT/.test(e.target.tagName) || e.metaKey || e.ctrlKey || e.altKey || !S) return;
+  if (e.key === " ") { e.preventDefault(); playing ? pause() : play(); }
+  else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+    e.preventDefault();
+    const at = S.pieces.findIndex(p => p.line === sel), to = S.pieces[at + (e.key === "ArrowDown" ? 1 : -1)];
+    if (to) choose(to.line);
+  } else if (e.key === "i") setMark("a"); else if (e.key === "o") setMark("b");
+});
+load().then(() => { requestAnimationFrame(frame); poll(); });
+</script>
+</body>
+</html>

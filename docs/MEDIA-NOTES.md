@@ -380,6 +380,35 @@ A note added to a file with an `origin` is copied to each source the note touche
 - A source is looked for at its `path`, then by name beside the output and in the folders given (`--near`). One not
   found gets its copy in the store under its hash, and is found there when its notes are read.
 
+### A script that is not made yet
+
+`media shorts edit SHORT.conv` takes notes on a cut before there is a file of it, so before there is an `origin`
+to carry anything back by. Each note says where it is meant to stand:
+
+- **On this cut only.** The note goes in the notes file beside the script, `short-01.conv.media-notes.json`, whose
+  subject is the script by name (`{"kind": "other", "name": "short-01.conv"}`) and has no hash: a script changes
+  with every edit, and its notes are still its notes. That file has no `origin`, so nothing in it is carried
+  anywhere, and a short rendered later starts a notes file of its own. `when` is where the piece was in the cut
+  as it was laid then (line after line; none for a line that was dropped).
+- **On the footage.** The note is written straight into the recording's own notes, `when` being the stretch of
+  the recording the line uses (of a take: on the camera the line is seen through and the recording it is heard
+  through, each in its own clock). It is a note on the recording like any other, with no `via`: there is no cut
+  to name. The whole recording turned down is a `moment` `{"label": "pick"}`, `sign` -1, with no `when`.
+
+Both carry `context`: the script, the line and the decision.
+
+```jsonc
+{ "kind": "moment", "by": "person:ada", "when": [3.0, 5.5], "value": { "label": "pick" }, "sign": -1,
+  "why": "she trails off here",
+  "context": { "conv": "short-01.conv", "line": 13, "decision": "ending",
+               "source": "../talk.mp4", "src": [10.0, 12.5] } }
+```
+
+A thumb is a `moment` `pick`, 1 or -1, with the comment as its `why`; a comment alone is a `comment`. On a
+cut-only note `context.source` and `context.src` name the recording as the script names it and the stretch of it
+(in the script's clock) the note was said of: lines move and are trimmed, so the page finds a note's piece again
+by that stretch, and by `line` only when there is none.
+
 ## Reading: the current view
 
 To know what is true now, a reader:
@@ -522,6 +551,10 @@ can read; the tables are where the bulk and the numbers stay.
   found `rule:shorts-check@1` notes. A small copy has the same origin. A short made again over one with notes moves
   those to the store by the old hash, and the new names it `previous`. `media shorts notes RUN` writes the notes
   of a run's cuts made before this, from the origin a render kept, or from the script (`"approximate"`).
+- **`media shorts edit SHORT.conv`** serves a page for a script before it is made: its pieces played from the
+  recordings, trimmed, dropped and moved there. What is said of a piece is a `moment` `pick` (a thumb) or a
+  `comment`, with `context`, kept beside the script (this cut only) or written on the recording over the stretch
+  the piece uses (the footage in general): [a script that is not made yet](#a-script-that-is-not-made-yet).
 - **The review page** (`media shorts review`) writes `verdict` and `pair` notes, and corrections said at the moment
   playing: the wrong person framed (`correction` frame: `was` who the frame followed, `should` who was talking or
   who is chosen), the wrong camera (`correction` camera, `was` its hash), start later and end earlier (`correction`
