@@ -109,6 +109,40 @@ def register(commands: Any) -> None:
     viewer.add_argument("--no-open", action="store_true", help="do not open the page in a browser")
     viewer.set_defaults(run=run_view)
 
+    sweep = commands.add_parser(
+        "sweep", help="move what was turned down out of a folder, to a cutting room floor that keeps its place",
+        description="Move every picture, recording and video of FOLDER that was turned down (X in `media view`) "
+                    "to the floor: a folder named `Cutting Room Floor` beside FOLDER or beside a folder it is in "
+                    "(the nearest there is, or CONSTRUCTIVE_MEDIA_FLOOR, or a new one beside FOLDER). A file's "
+                    "place there is its path from the folder the floor is in, so it keeps its name and folders. "
+                    "Its notes file goes with it. A file with no stars and no answer stays. What is on the floor "
+                    "and is no longer turned down is put back. Nothing is written over. A folder that is shared "
+                    "is shared with all that is under it: keep the floor outside it.")
+    sweep.add_argument("folder", metavar="FOLDER", nargs="?", default=".")
+    sweep.add_argument("--below", type=int, metavar="STARS",
+                       help="also move what has fewer stars than this (2 to 5); a pick stays")
+    sweep.add_argument("--back", action="store_true", help="put everything of FOLDER that is on the floor back")
+    sweep.add_argument("--floor", metavar="FOLDER", help="the floor to use")
+    sweep.add_argument("--dry-run", dest="dry", action="store_true", help="say what would move, move nothing")
+    sweep.set_defaults(run=run_sweep)
+
+    share = commands.add_parser(
+        "share", help="copy what was picked in a folder into another to hand over, without the notes",
+        description="Copy the files of FOLDER that were picked (P in `media view`) or have four stars or more "
+                    "into another folder, under the same names and folders, and leave every notes file behind: "
+                    "what was said of a file is not handed over with it. What was turned down is never copied. "
+                    "Run again, only what is new or changed is copied, and what was put there before and is no "
+                    "longer chosen is said (--prune takes it out). A file it did not put there is never touched.")
+    share.add_argument("folder", metavar="FOLDER")
+    share.add_argument("--to", required=True, metavar="FOLDER", help="where the copies go")
+    share.add_argument("--stars", type=int, default=4, help="the fewest stars a file is shared with (default: 4)")
+    share.add_argument("--picks", action="store_true", help="only what was picked, whatever its stars")
+    share.add_argument("--tag", metavar="WORD", help="only what has this tag")
+    share.add_argument("--prune", action="store_true",
+                       help="take out what an earlier share put there and is no longer chosen")
+    share.add_argument("--dry-run", dest="dry", action="store_true", help="say what would be copied, copy nothing")
+    share.set_defaults(run=run_share)
+
     notice = commands.add_parser(
         "notice", help="say in each file's notes what the engine's database already knows of it",
         description="For every picture, recording and video at FOLDER (or one FILE), what the engine's tables hold "
@@ -121,6 +155,65 @@ def register(commands: Any) -> None:
                         help="photographs' notes beside them, not in the engine's store")
     notice.add_argument("--dry-run", dest="dry", action="store_true", help="say what would be noted, write nothing")
     notice.set_defaults(run=run_notice)
+
+
+def _count(number: int, one: str = "file") -> str:
+    return f"{number} {one}{'' if number == 1 else 's'}"
+
+
+def run_sweep(arguments: argparse.Namespace) -> int:
+    from ..notes import floor
+
+    try:
+        told = floor.sweep(arguments.folder, below=arguments.below, back=arguments.back, floor=arguments.floor,
+                           dry=arguments.dry)
+    except floor.FloorError as error:
+        print(f"media sweep: {error}", file=sys.stderr)
+        return 1
+    would = "would go" if told.dry else "went"
+    for one in told.out:
+        print(f"  to the floor  {one.media}  ({one.why})")
+    for one in told.back:
+        print(f"  back          {one.to}  ({one.why})")
+    for media, why in told.left:
+        print(f"  left          {media}: {why}")
+    print(f"{_count(len(told.out))} {would} to {told.floor}, {len(told.back)} {'would come' if told.dry else 'came'}"
+          f" back" + (f", {len(told.left)} left where they are" if told.left else "")
+          + (" (a dry run: nothing moved)" if told.dry else ""))
+    known = floor.tell_database(told)
+    if known:
+        print(f"the engine's database knows where {_count(known)} went")
+    return 1 if told.left else 0
+
+
+def run_share(arguments: argparse.Namespace) -> int:
+    from ..notes import share
+
+    try:
+        told = share.share(arguments.folder, arguments.to, stars=arguments.stars, picks_only=arguments.picks,
+                           tag=arguments.tag, prune=arguments.prune, dry=arguments.dry)
+    except share.ShareError as error:
+        print(f"media share: {error}", file=sys.stderr)
+        return 1
+    for target in told.copied:
+        print(f"  {'would copy' if told.dry else 'copied'}  {target}")
+    for target in told.pruned:
+        print(f"  {'would take out' if told.dry else 'taken out'}  {target}")
+    for target in told.stale:
+        print(f"  no longer chosen  {target}")
+    for path, why in told.left:
+        print(f"  left  {path}: {why}")
+    print(f"{_count(told.chosen)} chosen: {len(told.copied)} {'to copy' if told.dry else 'copied'}, {told.same} "
+          f"there already" + (f", {len(told.pruned)} taken out" if told.pruned else "")
+          + f", in {told.to}" + (" (a dry run: nothing copied)" if told.dry else ""))
+    if told.stale:
+        print(f"{_count(len(told.stale))} put there before {'is' if len(told.stale) == 1 else 'are'} no longer "
+              "chosen: --prune takes them out")
+    if told.unrated:
+        print(f"{_count(told.unrated)} in the folder {'is' if told.unrated == 1 else 'are'} not rated yet, and "
+              "not shared")
+    print("No notes file was copied.")
+    return 1 if told.left else 0
 
 
 def run_view(arguments: argparse.Namespace) -> int:

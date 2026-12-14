@@ -83,6 +83,11 @@ dt{color:var(--muted)}dd{margin:0;overflow-wrap:anywhere}
 .cell .s{position:absolute;left:0;right:0;bottom:0;font-size:11px;line-height:1.5;padding:0 4px;color:var(--star);
   background:linear-gradient(transparent,rgba(0,0,0,.8));display:flex;justify-content:space-between}
 .cell .f{color:var(--pick)}.cell.reject .f{color:var(--reject)}
+.cell.floor{outline:1px dashed var(--reject);outline-offset:-3px}
+.cell .fl{position:absolute;top:2px;left:3px;font-size:10px;color:#0b0b0b;background:var(--reject);border-radius:3px;
+  padding:0 4px}
+#togo{background:none;border:none;padding:0;color:var(--accent);text-decoration:underline;cursor:pointer}
+#togo[hidden]{display:none}
 .cell .k{position:absolute;top:2px;right:3px;font-size:10px;color:#fff;background:rgba(0,0,0,.55);border-radius:3px;
   padding:0 4px}
 #said{position:fixed;left:50%;bottom:126px;transform:translateX(-50%);background:var(--reject);color:#0b0b0b;
@@ -97,7 +102,12 @@ kbd{font:11px ui-monospace,monospace;background:var(--chip);border:1px solid var
 <header>
   <h1 id="folder">Media view</h1>
   <span class="muted" id="count"></span>
+  <button id="togo" hidden title="Show only what has no stars and no answer yet"></button>
   <span class="grow"></span>
+  <select id="ffloor" aria-label="In the folder or on the cutting room floor">
+    <option value="">In the folder</option><option value="floor">On the floor</option>
+    <option value="all">Folder and floor</option>
+  </select>
   <select id="fkind" aria-label="Kind of file">
     <option value="">All kinds</option><option value="photo">Photos</option><option value="video">Videos</option>
     <option value="audio">Recordings</option>
@@ -113,6 +123,11 @@ kbd{font:11px ui-monospace,monospace;background:var(--chip);border:1px solid var
   </select>
   <input type="text" id="ftag" placeholder="Tag or name" style="width:130px" aria-label="Filter by tag or name">
   <label class="muted"><input type="checkbox" id="advance"> Next after rating</label>
+  <select id="sweepwhat" aria-label="What a sweep moves">
+    <option value="">Sweep: rejected</option><option value="2">Sweep: rejected and 1 star</option>
+    <option value="3">Sweep: rejected and under 3 stars</option>
+  </select>
+  <button id="sweep" title="Move what was rejected to the cutting room floor, and bring back what no longer belongs there">Sweep</button>
 </header>
 
 <section id="stage">
@@ -154,7 +169,7 @@ kbd{font:11px ui-monospace,monospace;background:var(--chip);border:1px solid var
 <script>
 const TOKEN = "{{token}}";
 const $ = (id) => document.getElementById(id);
-let files = [], shown = [], cur = -1, detail = null, span = null, box = null, asked = 0;
+let files = [], shown = [], cur = -1, detail = null, span = null, box = null, asked = 0, made = "", floor = null;
 const left = new Set();   // files changed so that the filters no longer show them: taken off the strip on moving away
 
 function el(tag, attrs, ...kids) {
@@ -212,7 +227,8 @@ function player() { return document.querySelector("#frame video, #frame audio");
 
 function passes(file) {
   const kind = $("fkind").value, stars = $("fstars").value, flag = $("fflag").value;
-  const word = $("ftag").value.trim().toLowerCase();
+  const word = $("ftag").value.trim().toLowerCase(), place = $("ffloor").value;
+  if (place !== "all" && Boolean(file.floor) !== (place === "floor")) return false;
   if (kind && file.kind !== kind) return false;
   if (stars === "0" ? file.stars : stars && (file.stars || 0) < Number(stars)) return false;
   if (flag === "pick" && file.flag !== "pick") return false;
@@ -225,6 +241,7 @@ function passes(file) {
 
 function badge(cell, file) {
   cell.classList.toggle("reject", file.flag === "reject");
+  cell.classList.toggle("floor", Boolean(file.floor));
   cell.querySelector(".s").replaceChildren(
     el("span", {}, "★".repeat(file.stars || 0)),
     el("span", {class: "f"}, file.flag === "pick" ? "✓" : file.flag === "reject" ? "✕" : ""));
@@ -238,19 +255,33 @@ function strip() {
     const cell = el("div", {class: "cell" + (i === cur ? " cur" : ""), "data-i": i, title: file.name,
                             onclick: () => show(i)},
       el("div", {class: "n"}, file.name.split("/").pop()),
-      file.kind === "audio" ? null : el("img", {loading: "lazy", alt: "", src: `/thumb?i=${i}`,
+      file.kind === "audio" ? null : el("img", {loading: "lazy", alt: "", src: `/thumb?i=${i}&v=${made}`,
                                                 onerror: (event) => event.target.remove()}),
       file.kind === "photo" ? null : el("span", {class: "k"}, file.kind === "video" ? "video" : "sound"),
+      file.floor ? el("span", {class: "fl", title: "On the cutting room floor"}, "floor") : null,
       el("div", {class: "s"}));
     badge(cell, file);
     return cell;
   });
   $("strip").replaceChildren(...cells);
-  $("count").textContent = shown.length === files.length ? `${files.length} files` : `${shown.length} of ${files.length} files`;
+  tally();
   if (!shown.includes(cur)) {
     if (shown.length) show(shown[0]);
     else none(files.length ? "Nothing matches these filters." : "No pictures, recordings or videos in this folder.");
   }
+}
+
+// How many are shown, how many of the folder's files have been gone through (stars, a pick or a pass), how many are
+// left, and how many are on the floor.
+function tally() {
+  const here = files.filter((file) => !file.floor), swept = files.length - here.length;
+  const rated = here.filter((file) => file.stars || file.flag).length, togo = here.length - rated;
+  const parts = [shown.length === files.length ? `${files.length} files` : `${shown.length} of ${files.length} files`];
+  if (here.length) parts.push(`${rated} of ${here.length} rated`);
+  if (swept) parts.push(`${swept} on the floor`);
+  $("count").textContent = parts.join(" · ");
+  $("togo").hidden = !togo;
+  $("togo").textContent = `${togo} to go`;
 }
 
 function none(words) {
@@ -315,7 +346,7 @@ function drop(i) {
   shown = shown.filter((one) => one !== i);
   const cell = document.querySelector(`.cell[data-i="${i}"]`);
   if (cell) cell.remove();
-  $("count").textContent = shown.length === files.length ? `${files.length} files` : `${shown.length} of ${files.length} files`;
+  tally();
 }
 
 function took(got) {
@@ -324,6 +355,7 @@ function took(got) {
   Object.assign(file, {stars: got.stars, flag: got.flag, tags: got.tags, comments: got.comments});
   const cell = document.querySelector(`.cell[data-i="${got.i}"]`);
   if (cell) badge(cell, file);
+  tally();
   if (!passes(file)) {
     if (got.i === cur) left.add(got.i); else drop(got.i);   // the one on screen stays until it is left
   } else {
@@ -348,7 +380,8 @@ function scope() {
 function panel() {
   const file = detail;
   $("name").textContent = file ? file.name.split("/").pop() : " ";
-  $("where").textContent = file ? (file.name.includes("/") ? file.name.slice(0, file.name.lastIndexOf("/")) : "") : "";
+  $("where").textContent = file ? [file.name.includes("/") ? file.name.slice(0, file.name.lastIndexOf("/")) : "",
+    file.floor ? "On the cutting room floor. Un-reject it (U, or P) and sweep to put it back." : ""].filter(Boolean).join(" · ") : "";
   let stars = file ? file.stars : 0, flag = file ? file.flag : null;
   if (file && span) {
     const rated = onspan("rating"), flagged = onspan("moment");
@@ -543,7 +576,42 @@ $("comment").addEventListener("keydown", async (event) => {
   }
 });
 
-for (const id of ["fkind", "fstars", "fflag"]) $(id).addEventListener("change", strip);
+for (const id of ["fkind", "fstars", "fflag", "ffloor"]) $(id).addEventListener("change", strip);
+$("togo").addEventListener("click", () => {
+  $("fstars").value = "0"; $("fflag").value = "none"; $("ffloor").value = ""; $("fkind").value = ""; $("ftag").value = "";
+  strip();
+});
+
+async function post(path, body) {
+  const answer = await fetch(path, {method: "POST", headers: {"Content-Type": "application/json", "X-Token": TOKEN},
+                                    body: JSON.stringify(body)});
+  const got = await answer.json();
+  if (got.error) throw new Error(got.error);
+  return got;
+}
+
+// What was rejected leaves the folder, what is no longer rejected comes back: asked first, with the numbers.
+$("sweep").addEventListener("click", async () => {
+  const below = $("sweepwhat").value ? Number($("sweepwhat").value) : null;
+  try {
+    const would = await post("/api/sweep", {dry: true, below});
+    if (!would.out && !would.back) {
+      complain(would.left.length ? would.left[0] : "Nothing to sweep: nothing here is rejected, and nothing on the floor is wanted back.");
+      return;
+    }
+    const lines = [];
+    if (would.out) lines.push(`Move ${would.out} file${would.out === 1 ? "" : "s"} to the cutting room floor?`);
+    if (would.back) lines.push(`${would.back} no longer rejected come${would.back === 1 ? "s" : ""} back to the folder.`);
+    lines.push("", `The floor: ${would.floor}`, "Each file keeps its name and folders there, with its notes.");
+    if (would.left.length) lines.push("", `${would.left.length} cannot move: ${would.left[0]}`);
+    if (!confirm(lines.join("\n"))) return;
+    await post("/api/sweep", {below});
+    cur = -1;
+    await load();
+  } catch (error) {
+    complain(error.message);
+  }
+});
 $("ftag").addEventListener("input", strip);
 
 window.addEventListener("keydown", (event) => {
@@ -586,10 +654,11 @@ window.addEventListener("keydown", (event) => {
   event.preventDefault();
 });
 
-(async () => {
+async function load() {
   try {
     const got = await ask("/api/files");
-    files = got.files;
+    files = got.files; made = got.made; floor = got.floor;
+    $("sweep").title = `Move what was rejected to the cutting room floor (${floor || "none"}), and bring back what no longer belongs there`;
     $("folder").textContent = got.folder.split("/").filter(Boolean).pop() || got.folder;
     $("folder").title = `${got.folder} (notes are written as ${got.by})`;
     document.title = `${$("folder").textContent} · Media view`;
@@ -597,7 +666,8 @@ window.addEventListener("keydown", (event) => {
   } catch (error) {
     none(error.message);
   }
-})();
+}
+load();
 </script>
 </body>
 </html>
