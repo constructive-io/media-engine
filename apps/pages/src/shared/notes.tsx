@@ -132,7 +132,7 @@ export function NotesBar({
               aria-label="Where the note is kept"
             >
               {scopes.map((one) => (
-                <ToggleGroupItem key={one.id} value={one.id} className="flex-1">
+                <ToggleGroupItem key={one.id} value={one.id} className="flex-1 px-2 text-xs">
                   {one.label}
                 </ToggleGroupItem>
               ))}
@@ -211,7 +211,7 @@ export function NotesList({ notes, scopes, onTakeBack }: { notes: NoteTold[]; sc
           spans,
           note.decision ? `about the ${note.decision}` : null,
           note.scope !== 'cut' && note.conv ? `said of ${note.conv}` : null,
-          note.by,
+          note.by.replace(/^person:/, ''),
         ];
         return (
           <li key={`${note.scope}-${note.id}`} className="flex items-start gap-2 py-2 text-sm">

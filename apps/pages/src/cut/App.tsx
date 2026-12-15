@@ -315,7 +315,7 @@ export function App() {
     short(cut.seconds),
     cut.aspect,
     dropped.length ? `${dropped.length} dropped` : null,
-    `notes as ${cut.by}`,
+    `notes as ${cut.by.replace(/^person:/, '')}`,
   ];
   const stretch =
     mark?.a != null && mark.b != null
@@ -463,7 +463,7 @@ export function App() {
             </Card>
           )}
           <Collapsible open={script} onOpenChange={setScript}>
-            <CollapsibleTrigger className="flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground" data-slot="script-toggle">
+            <CollapsibleTrigger className="flex w-fit items-center justify-start gap-1 text-sm text-muted-foreground hover:text-foreground" data-slot="script-toggle">
               <ChevronRight className={`size-4 transition-transform ${script ? 'rotate-90' : ''}`} />
               The script, line by line
             </CollapsibleTrigger>

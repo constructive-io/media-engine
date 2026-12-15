@@ -1,10 +1,20 @@
 import { Button } from '@constructive-io/ui/button';
-import { Popover, PopoverContent, PopoverTrigger } from '@constructive-io/ui/popover';
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from '@constructive-io/ui/popover';
 import { Spinner } from '@constructive-io/ui/spinner';
 import { ToggleGroup, ToggleGroupItem } from '@constructive-io/ui/toggle-group';
 import { useDrag } from '@use-gesture/react';
 import { Check, ChevronDown, RotateCcw, ScanSearch } from 'lucide-react';
-import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
+import {
+  forwardRef,
+  useEffect,
+  useImperativeHandle,
+  useRef,
+  useState,
+} from 'react';
 
 import { Hud } from '../shared/Hud';
 import type { Rect } from '../shared/Stage';
@@ -23,14 +33,30 @@ type Live = { box: Box; zoom: number; x: number; y: number };
 
 /** What each thing a line can follow is called on the page, and what it means. */
 export const FOLLOWS: Record<string, { label: string; help: string }> = {
-  faces: { label: 'Let the render choose', help: 'It finds the faces and frames each shot when the short is made.' },
-  group: { label: 'Everyone in the shot', help: 'The render keeps them all in frame when they fit.' },
-  centre: { label: 'A window I set', help: 'Drag the window, or a corner of it.' },
-  fit: { label: 'The whole picture', help: 'Shown whole, over a blur of itself.' },
-  wide: { label: 'The whole picture', help: 'Shown whole, over a blur of itself.' },
+  faces: {
+    label: 'Let the render choose',
+    help: 'It finds the faces and frames each shot when the short is made.',
+  },
+  group: {
+    label: 'Everyone in the shot',
+    help: 'The render keeps them all in frame when they fit.',
+  },
+  centre: {
+    label: 'A window I set',
+    help: 'Drag the window, or a corner of it.',
+  },
+  fit: {
+    label: 'The whole picture',
+    help: 'Shown whole, over a blur of itself.',
+  },
+  wide: {
+    label: 'The whole picture',
+    help: 'Shown whole, over a blur of itself.',
+  },
 };
 
-const followed = (who: string | null | undefined): string => (who ? (FOLLOWS[who]?.label ?? `Follow ${who}`) : '');
+const followed = (who: string | null | undefined): string =>
+  who ? (FOLLOWS[who]?.label ?? `Follow ${who}`) : '';
 
 /** The window where it is `into` seconds into a piece: between the two readings either side. */
 function boxAt(boxes: [number, Box][], into: number): Box {
@@ -46,7 +72,8 @@ function boxAt(boxes: [number, Box][], into: number): Box {
   return boxes[boxes.length - 1][1];
 }
 
-const clamp = (value: number, low: number, high: number): number => Math.min(Math.max(value, low), Math.max(low, high));
+const clamp = (value: number, low: number, high: number): number =>
+  Math.min(Math.max(value, low), Math.max(low, high));
 
 /**
  * The short's window, drawn over the recording where the render puts it, and moved by hand.
@@ -75,11 +102,34 @@ export const FrameBox = forwardRef<
     onGrab(): void;
     onFrame(asked: Framing): Promise<unknown>;
   }
->(function FrameBox({ rect, piece, frame, cast, follows, zooms, editing, end, onEnd, working, onWorkOut, onGrab, onFrame }, ref) {
+>(function FrameBox(
+  {
+    rect,
+    piece,
+    frame,
+    cast,
+    follows,
+    zooms,
+    editing,
+    end,
+    onEnd,
+    working,
+    onWorkOut,
+    onGrab,
+    onFrame,
+  },
+  ref
+) {
   const element = useRef<HTMLDivElement>(null);
+  const label = useRef<HTMLDivElement>(null);
   const [live, setLive] = useState<Live | null>(null);
   const [open, setOpen] = useState(false);
-  const asking = useRef({ sent: 0, shown: 0, busy: false, next: null as Box | null });
+  const asking = useRef({
+    sent: 0,
+    shown: 0,
+    busy: false,
+    next: null as Box | null,
+  });
   const candidate = useRef<Box | null>(null);
   const base = useRef<Box | null>(null);
   const settle = useRef<number | undefined>(undefined);
@@ -104,6 +154,12 @@ export const FrameBox = forwardRef<
     style.top = `${rect.top + box[1] * rect.height}px`;
     style.width = `${box[2] * rect.width}px`;
     style.height = `${box[3] * rect.height}px`;
+    // Its tag sits in its corner, and is no part of it: what is pressed there does not move the window.
+    if (label.current) {
+      const wide = label.current.offsetWidth;
+      label.current.style.left = `${Math.max(Math.min(rect.left + box[0] * rect.width + 8, rect.left + rect.width - wide - 8), 8)}px`;
+      label.current.style.top = `${rect.top + box[1] * rect.height + 8}px`;
+    }
   };
   useImperativeHandle(ref, () => ({
     at(seconds) {
@@ -128,7 +184,10 @@ export const FrameBox = forwardRef<
     }
     state.busy = true;
     const mine = ++state.sent;
-    get<Live>('/api/window', { line: piece.line, box: box.map((value) => value.toFixed(6)).join(',') })
+    get<Live>('/api/window', {
+      line: piece.line,
+      box: box.map((value) => value.toFixed(6)).join(','),
+    })
       .then((told) => {
         if (mine > state.shown && candidate.current) {
           state.shown = mine;
@@ -174,10 +233,15 @@ export const FrameBox = forwardRef<
         grab();
       }
       const from = base.current!;
-      ask([clamp(from[0] + dx / rect.width, 0, 1 - from[2]), clamp(from[1] + dy / rect.height, 0, 1 - from[3]), from[2], from[3]]);
+      ask([
+        clamp(from[0] + dx / rect.width, 0, 1 - from[2]),
+        clamp(from[1] + dy / rect.height, 0, 1 - from[3]),
+        from[2],
+        from[3],
+      ]);
       if (last) commit();
     },
-    { filterTaps: true, pointer: { keys: false } },
+    { filterTaps: true, pointer: { keys: false } }
   );
   const cornered = useDrag(
     ({ args: [corner], movement: [dx], first, last, event }) => {
@@ -185,17 +249,24 @@ export const FrameBox = forwardRef<
       event.stopPropagation();
       if (first) grab();
       const from = base.current!;
-      const [east, south] = [(corner as Corner).includes('e'), (corner as Corner).includes('s')];
+      const [east, south] = [
+        (corner as Corner).includes('e'),
+        (corner as Corner).includes('s'),
+      ];
       // The corner across from the one held stays where it is.
       const ax = east ? from[0] : from[0] + from[2];
       const ay = south ? from[1] : from[1] + from[3];
       const room = Math.min(east ? 1 - ax : ax, (south ? 1 - ay : ay) / shape);
-      const w = clamp(from[2] + ((east ? 1 : -1) * dx) / rect.width, rest[2] / zooms[1], Math.min(rest[2] / zooms[0], room));
+      const w = clamp(
+        from[2] + ((east ? 1 : -1) * dx) / rect.width,
+        rest[2] / zooms[1],
+        Math.min(rest[2] / zooms[0], room)
+      );
       const h = w * shape;
       ask([east ? ax : ax - w, south ? ay : ay - h, w, h]);
       if (last) commit();
     },
-    { pointer: { keys: false } },
+    { pointer: { keys: false } }
   );
   /** A change made in steps (the wheel, the keys): shown at once, written when the steps stop. */
   const step = (change: (from: Box) => Box) => {
@@ -212,7 +283,9 @@ export const FrameBox = forwardRef<
     const wheel = (event: WheelEvent) => {
       if (!can) return;
       event.preventDefault();
-      stepped.current((from) => sized(from, from[2] * Math.exp(event.deltaY * 0.002)));
+      stepped.current((from) =>
+        sized(from, from[2] * Math.exp(event.deltaY * 0.002))
+      );
     };
     box.addEventListener('wheel', wheel, { passive: false });
     return () => box.removeEventListener('wheel', wheel);
@@ -227,173 +300,228 @@ export const FrameBox = forwardRef<
   const above = (live?.box ?? standing())[1] * rect.height + rect.top > 40;
 
   return (
-    <div
-      ref={element}
-      {...(can ? moved() : {})}
-      tabIndex={editing ? 0 : -1}
-      role="group"
-      aria-label={`The short's window on line ${piece.line}: ${tag}. Arrow keys move it, plus and minus zoom it.`}
-      data-slot="frame-box"
-      data-known={known ? '' : undefined}
-      onDoubleClick={() => can && frame.said && void onFrame({ reset: true })}
-      onKeyDown={(event) => {
-        if (!can || event.target !== event.currentTarget) return;
-        const by = event.shiftKey ? 0.05 : 0.01;
-        const moves: Record<string, [number, number]> = { ArrowLeft: [-by, 0], ArrowRight: [by, 0], ArrowUp: [0, -by], ArrowDown: [0, by] };
-        if (moves[event.key]) {
-          const [dx, dy] = moves[event.key];
-          step((from) => [clamp(from[0] + dx, 0, 1 - from[2]), clamp(from[1] + dy, 0, 1 - from[3]), from[2], from[3]]);
-        } else if (event.key === '+' || event.key === '=') step((from) => sized(from, from[2] / 1.05));
-        else if (event.key === '-' || event.key === '_') step((from) => sized(from, from[2] * 1.05));
-        else return;
-        event.preventDefault();
-        event.stopPropagation();
-      }}
-      className={cn(
-        'absolute z-10 touch-none rounded-[2px] border-2 border-white outline-none',
-        known || live ? 'shadow-[0_0_0_4000px_rgb(0_0_0/0.5)]' : 'border-dashed border-white/80 shadow-[0_0_0_4000px_rgb(0_0_0/0.25)]',
-        can ? 'cursor-move focus-visible:border-primary' : 'pointer-events-none border',
-        editing && fixed && 'pointer-events-auto',
-      )}
-    >
-      {can &&
-        (['nw', 'ne', 'sw', 'se'] as Corner[]).map((corner) => {
-          const bound = cornered(corner);
-          return (
-            <div
-              key={corner}
-              {...bound}
-              onPointerDown={(event) => {
-                event.stopPropagation();
-                bound.onPointerDown?.(event);
-              }}
-              data-corner={corner}
-              className={cn(
-                'absolute z-10 size-3.5 touch-none rounded-full border-2 border-white bg-primary shadow',
-                corner.includes('n') ? '-top-2' : '-bottom-2',
-                corner.includes('w') ? '-left-2' : '-right-2',
-                corner === 'nw' || corner === 'se' ? 'cursor-nwse-resize' : 'cursor-nesw-resize',
-              )}
-            />
-          );
-        })}
-      {live && (
-        <Hud className={cn('left-0', above ? 'bottom-full mb-2' : 'top-full mt-2')}>
-          zoom {signed(live.zoom)}× · offset {signed(live.x)}, {signed(live.y)}
-          {end && known ? ' · where it ends' : ''}
-        </Hud>
-      )}
-      {editing && !live && (
-        <Popover open={open} onOpenChange={setOpen}>
-          <PopoverTrigger
-            render={
-              <button
-                type="button"
-                data-slot="frame-tag"
-                onPointerDown={(event) => event.stopPropagation()}
-                onDoubleClick={(event) => event.stopPropagation()}
-                className="absolute top-1.5 left-1.5 flex max-w-[calc(100%-0.75rem)] cursor-pointer items-center gap-1 rounded-md bg-black/70 px-2 py-1 text-xs font-medium whitespace-nowrap text-white outline-none hover:bg-black/85 focus-visible:ring-2 focus-visible:ring-ring"
-              />
-            }
-          >
-            <span className="truncate">{tag}</span>
-            <ChevronDown className="size-3 shrink-0" />
-          </PopoverTrigger>
-          <PopoverContent align="start" className="flex w-80 flex-col gap-3 p-3" data-slot="frame-popover">
-            <div className="flex flex-col gap-0.5">
-              <div className="px-2 text-xs font-medium text-muted-foreground">What the window follows</div>
-              {[...follows, ...cast].map((who) => {
-                const on = frame.follow === who || (who === 'fit' && frame.follow === 'wide');
-                return (
-                  <button
-                    key={who}
-                    type="button"
-                    disabled={fixed}
-                    onClick={() => {
-                      setOpen(false);
-                      if (!on) void onFrame({ follow: who });
-                    }}
-                    className="flex items-start gap-2 rounded-md px-2 py-1.5 text-left text-sm outline-none hover:bg-accent focus-visible:bg-accent disabled:opacity-50"
-                  >
-                    <Check className={cn('mt-0.5 size-4 shrink-0', on ? 'text-primary' : 'invisible')} />
-                    <span>
-                      {followed(who)}
-                      <span className="block text-xs text-muted-foreground">
-                        {FOLLOWS[who]?.help ?? 'The render finds their face and stays on them.'}
-                      </span>
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-            {known && frame.follow === 'centre' && !fixed && (
-              <div className="flex flex-col gap-1.5 border-t pt-3">
-                <div className="text-xs font-medium text-muted-foreground">A move through the piece</div>
-                <ToggleGroup variant="outline" size="sm" value={[end ? 'end' : 'start']} onValueChange={(values: string[]) => values[0] && onEnd(values[0] === 'end')}>
-                  <ToggleGroupItem value="start" className="flex-1">
-                    Where it starts
-                  </ToggleGroupItem>
-                  <ToggleGroupItem value="end" className="flex-1">
-                    Where it ends
-                  </ToggleGroupItem>
-                </ToggleGroup>
-                <p className="text-xs text-muted-foreground">
-                  Set the window at each end and it moves from one to the other while the piece plays.
-                </p>
-                {frame.pan && (
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    className="self-start"
-                    onClick={() => {
-                      setOpen(false);
-                      onEnd(false);
-                      void onFrame({ pan: false });
-                    }}
-                  >
-                    Take the move away
-                  </Button>
-                )}
-              </div>
-            )}
-            {frame.chooses && frame.chooses !== 'group' && (
-              <div className="flex flex-col gap-1.5 border-t pt-3">
-                <Button variant="outline" size="sm" disabled={working.state === 'running'} onClick={onWorkOut}>
-                  {working.state === 'running' ? <Spinner /> : <ScanSearch />}
-                  Work out the framing
-                </Button>
-                <p className="text-xs text-muted-foreground">
-                  {working.state === 'running'
-                    ? `Looking through the recordings: ${working.said ?? ''}`
-                    : 'Looks through the recordings now and writes each shot’s window into the script, so it can be seen and moved here. Or drag the window to set it yourself.'}
-                </p>
-              </div>
-            )}
-            {(fixed || frame.inline) && (
-              <p className="border-t pt-3 text-xs text-muted-foreground">
-                {fixed
-                  ? 'This line’s framing is written as keys at times of their own. The window shows them as it plays; change them in the script, or reset the line first.'
-                  : 'This line also has keys at its words (<key …>). They are kept as written and play as shown.'}
-              </p>
-            )}
-            {frame.said && (
-              <Button
-                variant="ghost"
-                size="sm"
-                className="self-start"
-                onClick={() => {
-                  setOpen(false);
-                  onEnd(false);
-                  void onFrame({ reset: true });
+    <>
+      <div
+        ref={element}
+        {...(can ? moved() : {})}
+        tabIndex={editing ? 0 : -1}
+        role="group"
+        aria-label={`The short's window on line ${piece.line}: ${tag}. Arrow keys move it, plus and minus zoom it.`}
+        data-slot="frame-box"
+        data-known={known ? '' : undefined}
+        onDoubleClick={() => can && frame.said && void onFrame({ reset: true })}
+        onKeyDown={(event) => {
+          if (!can || event.target !== event.currentTarget) return;
+          const by = event.shiftKey ? 0.05 : 0.01;
+          const moves: Record<string, [number, number]> = {
+            ArrowLeft: [-by, 0],
+            ArrowRight: [by, 0],
+            ArrowUp: [0, -by],
+            ArrowDown: [0, by],
+          };
+          if (moves[event.key]) {
+            const [dx, dy] = moves[event.key];
+            step((from) => [
+              clamp(from[0] + dx, 0, 1 - from[2]),
+              clamp(from[1] + dy, 0, 1 - from[3]),
+              from[2],
+              from[3],
+            ]);
+          } else if (event.key === '+' || event.key === '=')
+            step((from) => sized(from, from[2] / 1.05));
+          else if (event.key === '-' || event.key === '_')
+            step((from) => sized(from, from[2] * 1.05));
+          else return;
+          event.preventDefault();
+          event.stopPropagation();
+        }}
+        className={cn(
+          'absolute z-10 touch-none rounded-[2px] border-2 border-white outline-none',
+          known || live
+            ? 'shadow-[0_0_0_4000px_rgb(0_0_0/0.5)]'
+            : 'border-dashed border-white/80 shadow-[0_0_0_4000px_rgb(0_0_0/0.25)]',
+          can
+            ? 'cursor-move focus-visible:border-primary'
+            : 'pointer-events-none border',
+          editing && fixed && 'pointer-events-auto'
+        )}
+      >
+        {can &&
+          (['nw', 'ne', 'sw', 'se'] as Corner[]).map((corner) => {
+            const bound = cornered(corner);
+            return (
+              <div
+                key={corner}
+                {...bound}
+                onPointerDown={(event) => {
+                  event.stopPropagation();
+                  bound.onPointerDown?.(event);
                 }}
-              >
-                <RotateCcw />
-                Reset to the render’s choice
-              </Button>
+                data-corner={corner}
+                className={cn(
+                  'absolute z-10 size-3.5 touch-none rounded-full border-2 border-white bg-primary shadow',
+                  corner.includes('n') ? '-top-2' : '-bottom-2',
+                  corner.includes('w') ? '-left-2' : '-right-2',
+                  corner === 'nw' || corner === 'se'
+                    ? 'cursor-nwse-resize'
+                    : 'cursor-nesw-resize'
+                )}
+              />
+            );
+          })}
+        {live && (
+          <Hud
+            className={cn(
+              'left-0',
+              above ? 'bottom-full mb-2' : 'top-full mt-2'
             )}
-          </PopoverContent>
-        </Popover>
+          >
+            zoom {signed(live.zoom)}× · offset {signed(live.x)},{' '}
+            {signed(live.y)}
+            {end && known ? ' · where it ends' : ''}
+          </Hud>
+        )}
+      </div>
+      {editing && !live && (
+        <div ref={label} className="absolute z-20 flex" data-slot="frame-label">
+          <Popover open={open} onOpenChange={setOpen}>
+            <PopoverTrigger
+              render={
+                <button
+                  type="button"
+                  data-slot="frame-tag"
+                  className="flex cursor-pointer items-center gap-1 rounded-md bg-black/70 px-2 py-1 text-xs font-medium whitespace-nowrap text-white outline-none hover:bg-black/85 focus-visible:ring-2 focus-visible:ring-ring"
+                />
+              }
+            >
+              <span className="truncate">{tag}</span>
+              <ChevronDown className="size-3 shrink-0" />
+            </PopoverTrigger>
+            <PopoverContent
+              align="start"
+              className="flex w-80 flex-col gap-3 p-3"
+              data-slot="frame-popover"
+            >
+              <div className="flex flex-col gap-0.5">
+                <div className="px-2 text-xs font-medium text-muted-foreground">
+                  What the window follows
+                </div>
+                {[...follows, ...cast].map((who) => {
+                  const on =
+                    frame.follow === who ||
+                    (who === 'fit' && frame.follow === 'wide');
+                  return (
+                    <button
+                      key={who}
+                      type="button"
+                      disabled={fixed}
+                      onClick={() => {
+                        setOpen(false);
+                        if (!on) void onFrame({ follow: who });
+                      }}
+                      className="flex items-start gap-2 rounded-md px-2 py-1.5 text-left text-sm outline-none hover:bg-accent focus-visible:bg-accent disabled:opacity-50"
+                    >
+                      <Check
+                        className={cn(
+                          'mt-0.5 size-4 shrink-0',
+                          on ? 'text-primary' : 'invisible'
+                        )}
+                      />
+                      <span>
+                        {followed(who)}
+                        <span className="block text-xs text-muted-foreground">
+                          {FOLLOWS[who]?.help ??
+                            'The render finds their face and stays on them.'}
+                        </span>
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+              {known && frame.follow === 'centre' && !fixed && (
+                <div className="flex flex-col gap-1.5 border-t pt-3">
+                  <div className="text-xs font-medium text-muted-foreground">
+                    A move through the piece
+                  </div>
+                  <ToggleGroup
+                    variant="outline"
+                    size="sm"
+                    value={[end ? 'end' : 'start']}
+                    onValueChange={(values: string[]) =>
+                      values[0] && onEnd(values[0] === 'end')
+                    }
+                  >
+                    <ToggleGroupItem value="start" className="flex-1">
+                      Where it starts
+                    </ToggleGroupItem>
+                    <ToggleGroupItem value="end" className="flex-1">
+                      Where it ends
+                    </ToggleGroupItem>
+                  </ToggleGroup>
+                  <p className="text-xs text-muted-foreground">
+                    Set the window at each end and it moves from one to the
+                    other while the piece plays.
+                  </p>
+                  {frame.pan && (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="self-start"
+                      onClick={() => {
+                        setOpen(false);
+                        onEnd(false);
+                        void onFrame({ pan: false });
+                      }}
+                    >
+                      Take the move away
+                    </Button>
+                  )}
+                </div>
+              )}
+              {frame.chooses && frame.chooses !== 'group' && (
+                <div className="flex flex-col gap-1.5 border-t pt-3">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={working.state === 'running'}
+                    onClick={onWorkOut}
+                  >
+                    {working.state === 'running' ? <Spinner /> : <ScanSearch />}
+                    Work out the framing
+                  </Button>
+                  <p className="text-xs text-muted-foreground">
+                    {working.state === 'running'
+                      ? `Looking through the recordings: ${working.said ?? ''}`
+                      : 'Looks through the recordings now and writes each shot’s window into the script, so it can be seen and moved here. Or drag the window to set it yourself.'}
+                  </p>
+                </div>
+              )}
+              {(fixed || frame.inline) && (
+                <p className="border-t pt-3 text-xs text-muted-foreground">
+                  {fixed
+                    ? 'This line’s framing is written as keys at times of their own. The window shows them as it plays; change them in the script, or reset the line first.'
+                    : 'This line also has keys at its words (<key …>). They are kept as written and play as shown.'}
+                </p>
+              )}
+              {frame.said && frame.chooses !== 'faces' && (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="self-start"
+                  onClick={() => {
+                    setOpen(false);
+                    onEnd(false);
+                    void onFrame({ reset: true });
+                  }}
+                >
+                  <RotateCcw />
+                  Reset to the render’s choice
+                </Button>
+              )}
+            </PopoverContent>
+          </Popover>
+        </div>
       )}
-    </div>
+    </>
   );
 });

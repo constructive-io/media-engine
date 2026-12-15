@@ -5,17 +5,28 @@
 The page shows the pieces the script stitches together, in order and to scale: each placed line with its recording,
 where it starts and ends, who says it and its words, and the `[cut]` or `[join]` written before it. Play plays the
 cut straight from the recordings, in the browser, with nothing made first: each piece from where it starts to where
-it ends, then the next. It is a rough look at what is said and when. Framing that follows a face, captions, grades,
-dissolves, J-cuts and fillers taken out are the render's (`media shorts render`), and are not shown.
+it ends, then the next. Captions, grades, dissolves, J-cuts and fillers taken out are the render's
+(`media shorts render`), and are not shown.
 
-A piece is changed on the page and the change is written into the script, the rest of the file left as it is:
+Over the picture is the short's window: the part of the recording the short shows. Where it is drawn is read from
+the function the render's own notes are made with (`edit.frame_boxes`, through `shown`), never worked out again on
+the page, so it is the window the render cuts out. A line the render frames when it is made (on the faces, a group,
+a person) has no window until then, and the page says so; `work_out` runs what `media shorts frame` does, which
+writes those windows into the script.
 
+A piece is changed on the page, by hand, and the change is written into the script, the rest of the file left as
+it is:
+
+- **framed**: its window dragged or zoomed is `follow:centre` with the `zoom:` and `offset:` that put it there
+  (`framing_of`, the other way round from `shown`); where a move ends is set apart from where it starts
+  (`zoom:1->1.3`); or it follows the faces, a group, the whole picture or a character. The keys among a line's words
+  are never touched, and every other piece is framed as it was (`pinned`: a key holds until the next);
 - **trimmed**: where it starts and ends. Inside the line's `start:` and `end:` that is its `in:` and `out:`, as the
   format trims a line; past them, `start:` or `end:` moves;
 - **dropped**: its line becomes a comment, `# dropped: LINE`, which the page lists and can bring back;
-- **moved**: it changes places with the piece before or after it. The marks between them stay where they are; a
-  `[source]` between them is kept true by writing `source:FILE` on each line, and a `[camera]`, `[sound]`, `[grade]`
-  or `[look]` between them is a reason to move it by hand instead.
+- **moved**: to another place, changing places with each piece on the way. The marks between them stay where they
+  are; a `[source]` between them is kept true by writing `source:FILE` on each line, and a `[camera]`, `[sound]`,
+  `[grade]` or `[look]` between them is a reason to move it by hand instead.
 
 What is written is read back with the format's own reader before the file is replaced (through a file beside it,
 renamed over it), so a change that would leave a script that cannot be made is refused, and the file is as it was.
@@ -26,14 +37,16 @@ places:
 
 - **this cut only**: in the notes file beside the script, `SHORT.conv.media-notes.json`. It is about this cut and
   goes no further.
-- **the footage in general**: in the notes of the recording the piece is cut from, over the stretch of it the piece
+- **this footage, always**: in the notes of the recording the piece is cut from, over the stretch of it the piece
   uses, where the next cut from that footage reads it; and, when asked, the whole recording turned down (the same
   note `media view` writes for a file turned down).
 
 Every note says which script, which line and which choice (`context`), so it is clear what it was about.
 
-Served on 127.0.0.1 only, to a browser that asks for it by that name. Everything that changes something must carry
-the token the page was given. Only the recordings the script names are sent, each asked for by its number.
+The page itself is built from `apps/pages` and kept, built, beside this file (`cutpage/`): nothing but the standard
+library is needed to serve it. Served on 127.0.0.1 only, to a browser that asks for it by that name. Everything that
+changes something must carry the token the page was given. Only the recordings the script names are sent, each
+asked for by its number, and the page's own files by their exact names.
 """
 
 from __future__ import annotations
