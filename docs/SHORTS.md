@@ -443,6 +443,66 @@ The example shows both marks; in a real short show one at a time. On a captioned
 them covers the picture and makes both hard to read. Leave `[name …]` out of a short with captions, and
 use a name card where the captions are off (`[captions off]`) or before they start.
 
+### Watch it while you edit: `media shorts edit`
+
+`media shorts edit SHORT.conv` serves a page for one short's script (on this machine, port 8794), before anything
+is made from it:
+
+```sh
+media shorts edit out/short-01-postgres.conv              # opens the page
+media shorts edit out/short-01-postgres.conv --no-open    # prints its address and opens nothing
+media shorts edit out/short-01-postgres.conv --port 9001
+```
+
+- **The pieces.** Each placed line is a piece: who says it, its words, the recording it is cut from, where it
+  starts and ends, and the `[cut]` or `[join]` written before it. They are shown in order as a strip, each as
+  wide as it is long, with the length of the whole cut, and as a list under it.
+- **Play.** The cut plays in the browser straight from the recordings, each piece from where it starts to where
+  it ends and then the next, with nothing made first. A click on a piece in the strip plays from it. The pause
+  between two lines that follow each other in one recording is played, as the render plays it. It is a rough
+  look at what is said and when: captions, grades, dissolves, J-cuts, fillers taken out and framing that follows
+  a face are the render's, and are not shown. The window of the output's shape is drawn over the picture where
+  the script's own numbers put it (`follow:centre` with `zoom:` and `offset:`, as a line starts), roughly; when
+  the render chooses the framing (`follow:faces`, a person) it is drawn dashed in the middle of the picture.
+  The sound is the recording's own, so a line of a take is heard through its camera, not its microphone.
+- **A recording that is not there.** A piece whose recording cannot be found, or that the browser cannot play, is
+  still shown, with why, and the player holds for its length. A short cut from a take (`[source take:NAME]`) is
+  played from each line's camera when the engine's database knows the take; when it does not, the pieces are
+  listed and none is played.
+- **Trim.** A piece's start and end are typed (seconds or `m:ss.xx`), nudged by 0.1 s or 0.5 s, or set to where
+  the player is. Inside the line's `start:` and `end:` the trim is written as `in:` and `out:`; past them,
+  `start:` or `end:` moves, and the line's words are then timed over the longer stretch.
+- **Drop, and bring back.** A dropped piece's line becomes a comment, `# dropped: LINE`. The page lists it, and
+  brings it back as it was; so does deleting `# dropped: ` by hand.
+- **Move.** A piece changes places with the one before or after it: the two lines are written in each other's
+  place, and every mark stays where it is, so a join, a name card or a `[frame]` written between them is still
+  between them. A `[source]` between them is kept true by writing `source:FILE` on each line. A `[camera]`,
+  `[sound]`, `[grade]` or `[look]` between them is refused, since a line moved past one is seen, heard or coloured
+  another way: move that one in the file.
+- **What is written.** Only the lines changed: every other line, comment, mark and key is as it was. What a
+  change leaves is read by the format's reader before the file is replaced (through a file beside it, renamed
+  over it); one the reader refuses is not written, and the page says why. Undo takes back the changes made on
+  the page, newest first, while the file is as the page left it. A script changed in an editor is read again
+  within a moment, and a change asked of a script that has changed since is refused.
+- **Say why.** A piece, or a stretch marked inside it (`i` and `o`), takes a thumb up or down, a comment, or
+  both, about one choice of the edit (the span by default; the opening, ending, camera, frame, sound, caption,
+  order, length, …), in one of two places:
+  - **this cut only**: a note in `SHORT.conv.media-notes.json`, beside the script. It goes no further.
+  - **the footage in general**: a note in the recording's own notes, over the stretch of it the piece uses,
+    where the next cut from that footage reads it (a thumb is a `moment`, weighed up or down: "What a cut is made
+    from, and what its footage's notes say to the next one", below). With
+    "turn the whole recording down" the recording gets the note `media view` writes for a file turned down.
+  Each piece shows the notes standing on it, the cut's own and those people put on the stretch of the recording
+  it uses, and each can be taken back. [Media notes](./MEDIA-NOTES.md) says how they are written.
+- **Made for real.** "Render preview" makes the short as `media shorts render --preview` does, into the engine's
+  work folder, and plays its small copy on the page; a short beside the script is left alone. The page prints
+  the command that makes the short itself.
+
+The page is for a short's script. A reel (`.reel`) is edited in its file.
+
+Only this machine can reach the page, by `127.0.0.1` or `localhost`; a change is taken only from the page the
+server gave (it carries a token); and only the recordings the script names are sent.
+
 ### Words written one way and said another
 
 A script may write a word as it is shown and as it is said, `{written|said}` (the format's inline form): a film's

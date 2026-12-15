@@ -21,14 +21,15 @@ def register(commands: argparse._SubParsersAction) -> None:
     )
     command.add_argument("video", help="the recording to cut from; `take:NAME`, a take's cameras and microphones "
                          "(as `media takes` lists them); `render`, to make a short from its script; `frame`, to "
-                         "write a short's framing into its script, shot by shot; `sentences`, to print the "
+                         "write a short's framing into its script, shot by shot; `edit`, to watch a short's script on a page, "
+                         "change its pieces there and say what is wrong with one; `sentences`, to print the "
                          "numbered sentences an editor chooses from; `run`, to make many cuts unattended from a "
                          "plan (PLAN.toml); `review`, to go through a run's cuts on a page and keep what you say "
                          "of each; `check`, to have a machine look a finished cut (or a run's cuts) over for faults; "
                          "`report`, a run's numbers; or `notes`, to write the notes files of a run's cuts made "
                          "before shorts wrote their own (docs/MEDIA-NOTES.md)")
     command.add_argument("folder", help="where the shorts, shorts.json and index.md go; with `render`, a short's "
-                         ".conv, or a folder of them; with `frame`, a short's .conv; with `sentences`, the "
+                         ".conv, or a folder of them; with `frame` and `edit`, a short's .conv; with `sentences`, the "
                          "recording or `take:NAME`; with `run`, the plan (.toml), then where its cuts go (default: "
                          "the plan's `folder`, else beside it); with `review`, `report` and `notes`, the folder a run made; with "
                          "`check`, a cut's .conv (then its video, when it is not beside it by the same name) or the "
@@ -81,7 +82,9 @@ def register(commands: argparse._SubParsersAction) -> None:
                          "cuts (the keep rate of the top, by source, aspect and look; the reasons) and serve nothing")
     command.add_argument("--host", default="127.0.0.1", help="with `review`: where to listen (127.0.0.1, this "
                          "machine only; 0.0.0.0 lets a phone on the same network in)")
-    command.add_argument("--port", type=int, default=None, help="with `review`: the page's port (8793)")
+    command.add_argument("--port", type=int, default=None, help="with `review`: the page's port (8793); with `edit`, 8794")
+    command.add_argument("--no-open", dest="open_page", action="store_false",
+                         help="with `edit`: do not open the page in a browser")
     command.add_argument("--from", dest="start", type=float, metavar="SECONDS", help="pick only from what is "
                          "said after this (take time, for a take)")
     command.add_argument("--to", dest="end", type=float, metavar="SECONDS", help="pick only from what is said "
@@ -137,6 +140,8 @@ def run_shorts(arguments: argparse.Namespace) -> int | None:
         return run_plan(arguments)
     if arguments.video == "review":
         return run_review(arguments)
+    if arguments.video == "edit":
+        return run_edit(arguments)
     if arguments.video == "check":
         return run_check(arguments)
     if arguments.video == "report":
@@ -361,6 +366,19 @@ def run_review(arguments: argparse.Namespace) -> int:
         pass
     finally:
         served.close()
+    return 0
+
+
+def run_edit(arguments: argparse.Namespace) -> int:
+    """`media shorts edit SHORT.conv`: a short's script on a page, before anything is made: its pieces in order,
+    played from the recordings; a piece trimmed, dropped or moved there is written into the script, and what is said
+    of one is a note on this cut or on its footage (`shorts.cutpage`)."""
+    from ..shorts import cutpage
+
+    if arguments.more:
+        raise cutpage.CutError("media shorts edit takes one script: `media shorts edit short-01.conv`")
+    cutpage.run(arguments.folder, arguments.port if arguments.port is not None else cutpage.PORT,
+                open_page=arguments.open_page)
     return 0
 
 

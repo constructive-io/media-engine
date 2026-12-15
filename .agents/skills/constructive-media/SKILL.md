@@ -1065,6 +1065,7 @@ media shorts talk.mp4 out/ --aspect original --longest 90
 media shorts take:panel-01 out/ --from 180 --to 340   # only that stretch, in take time
 media shorts sentences take:panel-01 --from 180 --to 340   # the numbered sentences, to edit yourself
 media shorts run plan.toml                            # many cuts, unattended, until its budget is spent
+media shorts edit out/short-01-x.conv                 # a short's script on a page: watch it, trim, drop and move its pieces, say why
 media shorts review out/                              # go through a run's cuts: k keep, m maybe, x kill
 media shorts review out/ --report                     # the keep rate of the top, by source, aspect, look
 media shorts check short-01.conv                      # a finished cut looked over by machine: findings, with when and why
@@ -1227,6 +1228,21 @@ media shorts report out/                              # a run's numbers: made, n
   `.mp4`, a line printed for each; one that fails doesn't stop the rest, and the
   command then exits non-zero. `--preview` adds `X.small.mp4`, 540 wide: send
   that one to a phone, not the full one.
+
+  To watch a script while it is changed, `media shorts edit out/short-01-x.conv`
+  serves a page on 127.0.0.1:8794 (`--port`, `--no-open`): the script's pieces
+  in order and to scale, played straight from the recordings with nothing made
+  (a rough look: no captions, grades, joins or followed framing). A piece is
+  trimmed (`in:`/`out:`, or `start:`/`end:` past them), dropped (its line
+  becomes `# dropped: LINE`, brought back from the page) or moved one place,
+  and only that line of the script changes; a change the reader would refuse
+  is not written. A thumb or a comment on a piece is a note, with the script,
+  line and choice in its `context`: on **this cut only**
+  (`SHORT.conv.media-notes.json` beside the script, carried nowhere) or on
+  **the footage in general** (the recording's own notes, over the stretch the
+  piece uses, which the next cut reads; optionally the whole recording turned
+  down). Hand the person the page; never judge a piece for them. Not for
+  `.reel` scripts.
 
   In it (the conv skill's "Cut it" has the whole syntax): `in:`/`out:` trim a
   line; `zoom:1.3` holds, `zoom:1->1.3` pushes in, `offset:-0.5/0->0.5/0` pans;
