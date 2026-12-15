@@ -472,7 +472,8 @@ keys.
   listed and none is played.
 - **The window.** The part of the picture the short shows is drawn over the recording: where the render puts it,
   read from the render's own function, not worked out again on the page. On the piece chosen it is moved by hand:
-  dragged to move it (`offset:`), a corner dragged, the wheel or a pinch to zoom (`zoom:`), or with the arrow
+  dragged to move it (`offset:`), a corner dragged or the wheel to zoom (`zoom:`; a pinch on a trackpad is a
+  wheel to the browser, two fingers on a touch screen are not read), or with the arrow
   keys and `+` `-` once it has the focus. A small readout beside it shows the numbers while it moves
   (`zoom 1.3x, offset -0.6, 0`). Let go, it is written on the line as `follow:centre, zoom:Z, offset:X/Y`, to three
   decimal places, which on a recording 1920 wide is within half a pixel of where it was left. A double click
@@ -495,8 +496,16 @@ keys.
     those in the file, or reset the line first.
   - **The lines after it.** A key holds until the next, so a zoom written on one line would be the next line's
     too. The page keeps every other piece framed as it was: the first line that would begin another way is given
-    what it had, in its own keys (so a drag on one line may write `follow:faces, zoom:1, offset:0/0` on the next).
-    The same is done when a piece is dropped, brought back or moved.
+    what it had, in its own keys and to the number (so a drag on one line may write `follow:faces, zoom:1,
+    offset:0/0` on the next). The same is done when a piece is dropped, brought back or moved.
+  - **A line that moves from the one before it.** A line with a key at a time of its own and none at its start
+    (`zoom:2@2`) eases from what the line before it left, and so does each line under a `[frame]` that moves over
+    several (`[frame zoom:1->1.4]`). Nothing the page may write keeps such a line as it was, so a change that
+    would start its framing from somewhere else (to the line before it, or dropping, bringing back or moving a
+    piece) is refused, and the page names the line: make that change in the file, or give the line a framing of
+    its own first. Where a move ends can be set on a line that begins inside such a `[frame]`: its start is
+    written as where the render had the window then. How long an ease that runs over several lines takes is not
+    held: a piece dropped or moved before it changes that whatever is written.
 - **Trim.** A piece's left or right edge is dragged in the strip; the readout shows where it would start and end
   and how long it would be, and the picture shows the frame under the edge. Inside the line's `start:` and `end:`
   the trim is written as `in:` and `out:`; past them, `start:` or `end:` moves, and the line's words are then timed
@@ -545,8 +554,10 @@ server gave (it carries a token); and only the recordings the script names are s
 
 The page is built from `apps/pages` (React, on Constructive's own components, `@constructive-io/ui`) and kept,
 built, in the package (`shorts/cutpage/`), so nothing but Python is needed to serve it and nothing is fetched from
-anywhere. `pnpm --filter pages build` builds it again; `pnpm --filter pages dev` serves it while it is worked on,
-beside `media shorts edit SHORT.conv --no-open`.
+anywhere. `pnpm --filter pages build` builds it again. To work on it, start the engine first
+(`media shorts edit SHORT.conv --no-open`), then `pnpm --filter pages dev` and open the address Vite prints: the
+Vite page takes its token from the engine's page as it is loaded, so one opened before the engine was up is
+refused every change (403) until it is loaded again.
 
 ### Words written one way and said another
 

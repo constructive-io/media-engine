@@ -134,7 +134,8 @@ export const Strip = forwardRef<StripHandle, Props>(function Strip({ pieces, sel
           <div key={piece.id} className="contents">
             {piece.join && <div className={cn('w-0.5 shrink-0 self-stretch rounded-full', piece.join === 'cut' ? 'bg-muted-foreground/60' : 'bg-primary')} />}
             {/* The piece, and on it what is pressed apart from it: its edges and its cross are beside the part that is dragged,
-                not inside it, so pressing one never starts a move. */}
+                not inside it, so pressing one never starts a move. However short it is, it is wide enough to have a
+                middle to move it by between its two edges. */}
             <div
               ref={(element) => {
                 if (element) boxes.current.set(piece.id, element);
@@ -142,7 +143,7 @@ export const Strip = forwardRef<StripHandle, Props>(function Strip({ pieces, sel
               }}
               data-piece={piece.id}
               data-selected={piece.id === selected ? '' : undefined}
-              className={cn('group relative min-w-3', mine?.kind === 'move' && 'z-10 opacity-80')}
+              className={cn('group relative min-w-9', mine?.kind === 'move' && 'z-10 opacity-80')}
               style={{ flex: `${Math.max(piece.length, 0.05)} 1 0`, transform: mine?.kind === 'move' ? `translateX(${mine.dx}px)` : undefined }}
             >
               <div

@@ -51,6 +51,7 @@ asked for by its number, and the page's own files by their exact names.
 
 from __future__ import annotations
 
+import difflib
 import hashlib
 import json
 import math
@@ -62,6 +63,7 @@ import shutil
 import sys
 import threading
 import webbrowser
+from collections import Counter
 from collections.abc import Callable
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -333,6 +335,13 @@ def _n(value: float) -> str:
     return f"{round(float(value), PLACES) + 0.0:g}"
 
 
+def _exact(value: float) -> str:
+    """A zoom or an offset written as the number it is (to a millionth), for a value that was not set by a drag:
+    one a line already had, or took from the line before it. Rounded as a drag is, it would be another framing."""
+    said = f"{round(float(value), 6):.6f}".rstrip("0").rstrip(".")
+    return "0" if said in ("-0", "") else said
+
+
 def pictured(file: Path) -> tuple[int, int] | None:
     """A recording's picture as the render sizes it (shown upright, even sides), or None where it has none that
     can be read."""
@@ -456,16 +465,17 @@ def _plain(*values: Any) -> bool:
 def framed(body: str, follow: str | None, start: dict[str, float] | None = None,
            end: dict[str, float] | None = None) -> str:
     """A placed line with its framing written again, the rest of it as it was: `follow:`, then `zoom:` and
-    `offset:` from `start` (and to `end`, a pan: `zoom:1->1.3`, `offset:-0.2/0->0.2/0`). What is None is taken off
-    the line. The line's words, and so the keys written among them, are not touched."""
+    `offset:` from `start` (and to `end`, a pan: `zoom:1->1.3`, `offset:-0.2/0->0.2/0`), each number as it is
+    given (a drag's are rounded where they are worked out, `framing_of`). What is None is taken off the line. The line's words, and so the keys written among them, are not touched."""
     body = set_keys(body, dict.fromkeys(("x", "y", "offset", "zoom", "follow")))
     # A new key goes after the line's times, so the last set here is the first read: follow, zoom, offset.
     changes: dict[str, str | None] = {}
     if start is not None:
         to = end or start
-        first, last = f"{_n(start['x'])}/{_n(start['y'])}", f"{_n(to['x'])}/{_n(to['y'])}"
+        first, last = f"{_exact(start['x'])}/{_exact(start['y'])}", f"{_exact(to['x'])}/{_exact(to['y'])}"
         changes["offset"] = first + (f"->{last}" if last != first else "")
-        changes["zoom"] = _n(start["zoom"]) + (f"->{_n(to['zoom'])}" if _n(to["zoom"]) != _n(start["zoom"]) else "")
+        changes["zoom"] = _exact(start["zoom"]) + (f"->{_exact(to['zoom'])}"
+                                                   if _exact(to["zoom"]) != _exact(start["zoom"]) else "")
     if follow is not None:
         changes["follow"] = follow
     return set_keys(body, changes) if changes else body
@@ -476,8 +486,11 @@ def pinned(before: str, after: str, source: str, *, skip: frozenset[int] | set[i
     """`after`, with every line but those in `skip` beginning with the framing it began with in `before`. A key
     holds until the next, so a zoom written on one line, or a line dropped or moved, would change how the lines
     after it are framed: the first line that would begin another way is given what it had, in its own keys, and so
-    the ones after it are as they were too. `came_from` says which line of `before` a line of `after` was, where
-    lines changed places."""
+    the ones after it are as they were too, to the number (`_exact`: what it had, not that rounded). `came_from`
+    says which line of `before` a line of `after` was, where lines changed places.
+
+    This keeps what a line begins with. A line that moves from what is before it (a key at a time of its own with
+    none at its start, a `[frame]` that moves over several lines) is not kept by it: `Editor._kept` looks."""
     from ..conv import parse
 
     was_read = parse(before, source=source, strict=False)
@@ -498,11 +511,11 @@ def pinned(before: str, after: str, source: str, *, skip: frozenset[int] | set[i
             changes: dict[str, str | None] = {}
             if (b["x"], b["y"]) != (n["x"], n["y"]) and _plain(b["x"], b["y"]):
                 if said & {"x", "y"}:
-                    changes.update({k: _n(b[k]) for k in ("x", "y") if b[k] != n[k] and k not in said})
+                    changes.update({k: _exact(b[k]) for k in ("x", "y") if b[k] != n[k] and k not in said})
                 elif "offset" not in said:
-                    changes["offset"] = f"{_n(b['x'])}/{_n(b['y'])}"
+                    changes["offset"] = f"{_exact(b['x'])}/{_exact(b['y'])}"
             if b["zoom"] != n["zoom"] and _plain(b["zoom"]) and "zoom" not in said:
-                changes["zoom"] = _n(b["zoom"])
+                changes["zoom"] = _exact(b["zoom"])
             if b["follow"] != n["follow"] and isinstance(b["follow"], str) and "follow" not in said:
                 changes["follow"] = b["follow"]
             if changes:
@@ -512,6 +525,51 @@ def pinned(before: str, after: str, source: str, *, skip: frozenset[int] | set[i
         else:
             return after
     return after
+
+
+def through(made: dict[str, Any], clip: dict[str, Any]) -> list[Any]:
+    """What one line's framing starts from, on the timeline the render planned (`edit.plan`): who it follows and
+    from when, and the zoom and offset of the last key at or before its start, which is what it holds, and what any
+    move in it or through it moves from. Two plans that say the same of a line start its framing from the same
+    place; a line's own keys are then its own. When a move that runs over several lines begins, and how long it
+    takes, is not told: a line dropped or moved before it changes that whatever is written (a `<key zoom:1.3>` at
+    a word eases from the key before it, however far back that is)."""
+    from . import edit
+
+    keys, at = made["keys"], float(clip["at"])
+    told: list[Any] = []
+    for a, _, who in edit.follows(keys, clip):
+        if not told or told[-1][1] != who:               # the next line's key, under a join, is this one again
+            told.append((round(a, 3), who))
+    for prop in ("zoom", "x", "y"):
+        value = edit.DEFAULTS.get(prop)
+        for key in keys:
+            if key["property"] == prop and key["at"] <= at + 1e-3:
+                value = key["value"]
+        told.append((prop, round(float(value), 6)))
+    return told
+
+
+def ended_as(before: str, after: str) -> str:
+    """`after` (a script written again from `before`, its lines ended plainly) with each line `before` had ended as
+    it was there, and a new line ended as the line it stands in for, so a script written on another system is not
+    changed from top to bottom when one line of it is."""
+    old = rows(before)
+    if old and old[-1] == ["", ""]:
+        old.pop()                                         # what is left after the last line's end: no line
+    new = after.splitlines()
+    ends = Counter(end for _, end in old if end)
+    usual = ends.most_common(1)[0][0] if ends else "\n"
+    out: list[str] = []
+    for tag, i1, i2, j1, j2 in difflib.SequenceMatcher(None, [body for body, _ in old], new, autojunk=False).get_opcodes():
+        if tag == "equal":
+            out += [body + end for body, end in old[i1:i2]]
+            continue
+        put = [[line, next((end for _, end in old[i1:i2] if end), usual)] for line in new[j1:j2]]
+        if put and i2 == len(old) and i2 > i1 and not old[-1][1]:
+            put[-1][1] = ""                               # the last line had no end, and what replaces it has none
+        out += [line + end for line, end in put]
+    return "".join(out)
 
 
 # ------------------------------------------------------------------------------------------------------ the server
@@ -592,15 +650,25 @@ class Editor:
 
     def _planned(self, text: str) -> Any:
         """The script as the render plans it (`edit.plan`: its lines in time, the keys on its timeline, what each
-        line of a take is seen and heard through), or why it could not be planned. Planned once for a script as it
-        stands."""
+        line of a take is seen and heard through), or why it could not be planned. It is `text` that is planned,
+        not what the file says by now, so a plan and the revision it is kept under are of one script; the path says
+        where its recordings are. A key at a word is put where the render puts it: by the recording's words, when
+        they are kept beside it (nothing is heard here to find them), else by the line's letters."""
         key = _rev(text)
         if key not in self._plans:
             from . import edit
 
-            self._plans.clear()
+            def heard(recording: Path) -> Any:
+                try:
+                    return edit._heard(Path(recording), None, False, None, self.settings, None, []) \
+                        if Path(recording).is_file() else None
+                except Exception:  # noqa: BLE001 - words that cannot be read: timed by letters, as the render does
+                    return None
+
+            if len(self._plans) > 3:
+                self._plans.clear()
             try:
-                self._plans[key] = edit.plan(self.script, shoot=self.shoot, words=False)
+                self._plans[key] = edit.plan(self.script, shoot=self.shoot, words=heard, text=text)
             except Exception as error:  # noqa: BLE001 - no database, a take it does not know, a look not found: said
                 self._plans[key] = " ".join(str(error).split())[:240] or type(error).__name__
         return self._plans[key]
@@ -745,7 +813,7 @@ class Editor:
                 "picture": list(picture), "size": list(size), "rest": shown(picture, size),
                 "follow": whom[0], "follows": whom, "chooses": None if sure else next(
                     who for who in whom if who not in ("centre", "wide", "fit")),
-                "whole": whom[0] in ("wide", "fit"), "boxes": None,
+                "whole": all(who in ("wide", "fit") for who in whom), "boxes": None,
                 "said": bool(own["follow"] or own["start"] or own["end"] or own["timed"]),
                 "pan": bool(own["end"]), "timed": own["timed"], "inline": own["inline"],
                 **{prop: [float(edit.value_at(keys, prop, clip["at"])), float(edit.value_at(keys, prop, last))]
@@ -759,9 +827,12 @@ class Editor:
                 inside = sorted({round(k["at"] - clip["at"], 3) for k in keys
                                  if 0 < k["at"] - clip["at"] <= seconds + 1e-6}
                                 | {round(a, 3) for a, _, _ in spans if a > 0})
+                # A move that began before the piece or ends after it has no key in it, and moves through it still.
+                moves = any(how != "hold" and v0 != v1 and a < clip["at"] + seconds - 1e-6 and b > clip["at"] + 1e-6
+                            for prop in ("zoom", "x", "y") for a, b, v0, v1, how in edit.stretches(keys, prop))
                 times = {0.0}
-                if inside:
-                    # It moves, or cuts to another framing, inside the piece: read through it, and either side of
+                if inside or moves:
+                    # It moves, or cuts to another framing, in the piece: read through it, and either side of
                     # each key, so a cut is drawn as a cut.
                     times |= {round(k * WINDOW_EVERY, 3) for k in range(int(seconds / WINDOW_EVERY) + 1)}
                     times |= {t for one in inside for t in (one, round(one - 0.001, 3))}
@@ -837,6 +908,16 @@ class Editor:
         # What it begins with now and pans to, as numbers a window in the middle is written with.
         start = {prop: float(state["begins"][prop]) if centred and _plain(state["begins"][prop]) else default
                  for prop, default in (("zoom", 1.0), ("x", 0.0), ("y", 0.0))}
+        known = not centred or _plain(*(state["begins"][prop] for prop in start))
+        if not known:
+            # It begins inside a move written before it (`[frame zoom:2->4]` over several lines): where the render
+            # has the window as the line starts is read from the render's plan, not guessed.
+            info = self._framing(text, told, {one["line"]: self._where(one, text) for one in told["pieces"]}).get(line)
+            if info and "zoom" in info:
+                start, known = {prop: round(float(info[prop][0]), 6) for prop in start}, True
+        unknown = CutError(f"line {line} begins inside a move written before it, and where that has the window as the "
+                           "line starts cannot be told here, so its start would not be kept. Nothing was changed; "
+                           "set where it starts first, or change it in the file")
         end = {prop: float(own["end"].get(prop, start[prop])) for prop in start} if centred and own["end"] else None
         timed = CutError(f"line {line}'s framing is written as keys at times of their own (`zoom:1@0 1.3@2.5`), which "
                          "this page leaves as they are: change them in the file, or reset the line's framing first")
@@ -869,6 +950,8 @@ class Editor:
             if own["timed"]:
                 raise timed
             if who == "centre":
+                if not known:
+                    raise unknown
                 after = framed(raw, "centre", start, end)
             else:
                 # A zoom or an offset held from an earlier line would be on top of what the render finds: said off.
@@ -881,56 +964,104 @@ class Editor:
                 raise CutError(f"line {line} has no move to take away")
             if own["timed"]:
                 raise timed
+            if not known:
+                raise unknown
             after, what = framed(raw, "centre", start), f"line {line}'s move taken away"
         elif body.get("box") is not None or any(body.get(prop) is not None for prop in ("zoom", "x", "y")):
             if own["timed"]:
                 raise timed
             new = numbers()
             if body.get("end"):
+                if not known:
+                    raise unknown
                 after, what = framed(raw, "centre", start, new), f"line {line} framed: where its move ends"
             else:
                 after, what = framed(raw, "centre", new, end), f"line {line} framed"
         else:
             raise CutError("a framing says a window (`box`), numbers (`zoom`, `x`, `y`), who to `follow`, or `reset`")
         lines[line - 1][0] = after
-        self._write(text, pinned(text, _joined(lines), str(self.script), skip={line}), what)
+        after = pinned(text, _joined(lines), str(self.script), skip={line})
+        self._kept(text, after, skip={line})
+        self._write(text, after, what)
         return {"line": line}
+
+    def _kept(self, before: str, after: str, *, skip: frozenset[int] | set[int] = frozenset(),
+              came_from: dict[int, int] | None = None) -> None:
+        """Refuses a change that would frame a line it is not about another way. `pinned` gives each line the
+        framing it began with; a line that moves from what is before it (`zoom:2@2` with no key at its start, a
+        `[frame]` that moves over several lines) could only be kept by changing keys this page leaves as they are.
+        So each line but those in `skip` is read through both plans (`through`), and a difference is said. A script
+        that cannot be planned here (a take the database does not know) is not looked at."""
+        was, now = self._planned(before), self._planned(after)
+        if isinstance(was, str) or isinstance(now, str):
+            return
+        old: dict[int, dict[str, Any]] = {}
+        for clip in was["clips"]:
+            old.setdefault(clip["line"], clip)
+        seen: set[int] = set()
+        for clip in now["clips"]:
+            line = clip["line"]
+            source = old.get((came_from or {}).get(line, line))
+            if line in skip or line in seen or source is None:
+                continue
+            seen.add(line)
+            if through(was, source) != through(now, clip):
+                raise CutError(f"line {line} takes its framing from what is before it (a key at a time of its own with "
+                               "none at its start, or a `[frame]` that moves over several lines), and this would "
+                               "change how it is framed. Nothing was changed; make this change in the file, or give "
+                               f"line {line} a framing of its own first")
 
     def work_out(self, body: dict[str, Any]) -> None:
         """What `media shorts frame` does, started here: each line the render would frame itself (on the faces, or
         on a person) framed shot by shot and written into the script in plain numbers, so its windows are known
-        and can be moved. It looks through the recordings, so it runs beside the page; `working` says how it goes."""
+        and can be moved. It looks through the recordings, so it runs beside the page; `working` says how it goes.
+        What is framed is the script the page asked about, as it was read here, whatever the file says later."""
         text, _ = self._based(body)
-        if self.working.get("state") == "running":
-            raise CutError("the framing is being worked out already")
-        self.working = {"state": "running", "rev": _rev(text), "said": "starting"}
-        threading.Thread(target=self._work_out, args=(self.working, text), daemon=True).start()
+        with self.lock:
+            if self.working.get("state") == "running":
+                raise CutError("the framing is being worked out already")
+            told = self.working = {"state": "running", "rev": _rev(text), "said": "starting"}
+        try:
+            threading.Thread(target=self._work_out, args=(told, text), daemon=True).start()
+        except Exception as error:  # noqa: BLE001 - no thread to be had: said, and the next asking is free to try
+            why = (str(error).strip().splitlines() or [type(error).__name__])[-1][:300]
+            told.update(state="failed", said=f"it could not be started: {why}")
+            raise CutError(f"the framing could not be started ({why}); nothing was changed") from None
 
     def _work_out(self, told: dict[str, Any], text: str) -> None:
-        # Written beside the script first, so the script itself is changed here, whole, checked, and to be undone.
-        beside = self.script.with_name(f".{self.script.stem}.framing-{os.getpid()}.conv")
+        # Written beside the script first, in a file of this asking's own, so the script itself is changed here,
+        # whole, checked, and to be undone. How it ended is said only once that file is gone.
+        beside = self.script.with_name(f".{self.script.stem}.framing-{secrets.token_hex(6)}.conv")
         try:
-            from . import framing
+            try:
+                from . import framing
 
-            made = framing.frame(self.script, beside, settings=self.settings, shoot=self.shoot,
-                                 progress=lambda line: told.update(said=" ".join(str(line).split())[:200]))
-            with beside.open(encoding="utf-8", newline="") as file:
-                after = file.read()
-            changed = [one for one in made["lines"] if one["what"].startswith("framed")]
-            with self.lock:
-                if self.text() != text:
-                    raise CutError("the script changed while its framing was worked out, so nothing was written; "
-                                   "ask again")
-                if changed and after.splitlines() != text.splitlines():
-                    self._write(text, after, "framing worked out")
-            said = (f"{len(changed)} line{'' if len(changed) == 1 else 's'} framed shot by shot" if changed
-                    else "no line was left to frame: each is framed by hand, or could not be framed shot by shot")
-            told.update(state="done", said=said, notes=[" ".join(str(note).split())[:300] for note in made["notes"]][:20],
-                        lines=[f"line {one['line']}: {one['what']}" for one in made["lines"]][:200])
-        except Exception as error:  # noqa: BLE001 - whatever stops it is said on the page
-            told.update(state="failed", said=(str(error).strip().splitlines() or [type(error).__name__])[-1][:400])
-        finally:
-            beside.unlink(missing_ok=True)
+                made = framing.frame(self.script, beside, settings=self.settings, shoot=self.shoot, text=text,
+                                     progress=lambda line: told.update(said=" ".join(str(line).split())[:200]))
+                with beside.open(encoding="utf-8", newline="") as file:
+                    after = file.read()
+                changed = [one for one in made["lines"] if one["what"].startswith("framed")]
+                with self.lock:
+                    if self.text() != text:
+                        raise CutError("the script changed while its framing was worked out, so nothing was written; "
+                                       "ask again")
+                    if changed and after.splitlines() != text.splitlines():
+                        self._write(text, ended_as(text, after), "framing worked out")
+                said = (f"{len(changed)} line{'' if len(changed) == 1 else 's'} framed shot by shot" if changed
+                        else "no line was left to frame: each is framed by hand, or could not be framed shot by shot")
+                ended = {"state": "done", "said": said,
+                         "notes": [" ".join(str(note).split())[:300] for note in made["notes"]][:20],
+                         "lines": [f"line {one['line']}: {one['what']}" for one in made["lines"]][:200]}
+            finally:
+                for left in (beside, beside.with_name(beside.stem + ".before.conv")):
+                    try:
+                        left.unlink(missing_ok=True)
+                    except OSError:
+                        pass
+        except (Exception, SystemExit) as error:  # noqa: BLE001 - whatever stops it is said on the page
+            ended = {"state": "failed",
+                     "said": (str(error).strip().splitlines() or [type(error).__name__])[-1][:400]}
+        told.update(ended)
 
     # Changing it ---------------------------------------------------------------------------------
 
@@ -982,7 +1113,9 @@ class Editor:
         piece = self._piece(told, body.get("line"))
         lines = rows(text)
         lines[piece["line"] - 1][0] = DROPPED + lines[piece["line"] - 1][0].strip()
-        self._write(text, pinned(text, _joined(lines), str(self.script)), f"line {piece['line']} dropped")
+        after = pinned(text, _joined(lines), str(self.script))
+        self._kept(text, after)
+        self._write(text, after, f"line {piece['line']} dropped")
 
     def restore(self, body: dict[str, Any]) -> None:
         text, told = self._based(body)
@@ -990,6 +1123,7 @@ class Editor:
         lines = rows(text)
         lines[piece["line"] - 1][0] = _dropped(lines[piece["line"] - 1][0]) or lines[piece["line"] - 1][0]
         after = pinned(text, _joined(lines), str(self.script), skip={piece["line"]})
+        self._kept(text, after, skip={piece["line"]})
         self._write(text, after, f"line {piece['line']} brought back")
 
     def move(self, body: dict[str, Any]) -> dict[str, Any]:
@@ -1019,6 +1153,7 @@ class Editor:
             came_from[line], came_from[other] = came_from.get(other, other), came_from.get(line, line)
             line = other
         after = pinned(text, after, str(self.script), came_from=came_from)
+        self._kept(text, after, came_from=came_from)
         places = abs(to - at)
         self._write(text, after, f"line {piece['line']} moved {'later' if to > at else 'earlier'}"
                     + (f", {places} places" if places > 1 else ""))

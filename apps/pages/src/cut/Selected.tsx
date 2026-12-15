@@ -13,10 +13,14 @@ import type { Cut, Framing, Piece } from './types';
 // Whether the numbers are open is remembered from piece to piece: someone who works in numbers keeps them.
 let fineOpen = false;
 
-/** A field that is written when it is left, or on Enter; what cannot be read is said and put back. */
-function Field({ label, value, onSet, parse, wide }: { label: string; value: string; onSet(value: number): void; parse(typed: string): number; wide?: boolean }) {
+/**
+ * A field that is written when it is left, or on Enter; what cannot be read is said and put back. Once the engine
+ * has answered, the field says what is true: the value taken, or, when it was refused, the value it still has.
+ */
+function Field({ label, value, onSet, parse, wide }: { label: string; value: string; onSet(value: number): Promise<unknown> | void; parse(typed: string): number; wide?: boolean }) {
   const [typed, setTyped] = useState(value);
-  useEffect(() => setTyped(value), [value]);
+  const [answered, setAnswered] = useState(0);
+  useEffect(() => setTyped(value), [value, answered]);
   return (
     <Input
       aria-label={label}
@@ -34,7 +38,7 @@ function Field({ label, value, onSet, parse, wide }: { label: string; value: str
         if (Number.isNaN(told)) {
           toast.info({ message: `${label}: that is not a number this takes` });
           setTyped(value);
-        } else onSet(told);
+        } else void Promise.resolve(onSet(told)).finally(() => setAnswered((count) => count + 1));
       }}
     />
   );
@@ -71,7 +75,7 @@ export function Selected({
   stretch: { said: string; marked: boolean };
   scopes: Record<string, string>;
   onPlay(tail: boolean): void;
-  onTrim(change: { a?: number; b?: number }): void;
+  onTrim(change: { a?: number; b?: number }): Promise<unknown> | void;
   /** Where the player is in this piece, in its recording's time; null when it is elsewhere. */
   onHere(): number | null;
   onMove(by: -1 | 1): void;
@@ -189,10 +193,10 @@ export function Selected({
               {numbered && frame && (
                 <div className="flex items-center gap-1">
                   <span className="w-14 shrink-0 text-xs text-muted-foreground">Window</span>
-                  <Field label={`Zoom, ${cut.zooms[0]} to ${cut.zooms[1]}`} value={signed(frame.zoom![which], 3)} parse={(typed) => Number(typed.replace('−', '-'))} onSet={(zoom) => void onFrame({ zoom, end })} />
+                  <Field label={`Zoom, ${cut.zooms[0]} to ${cut.zooms[1]}`} value={signed(frame.zoom![which], 3)} parse={(typed) => Number(typed.replace('−', '-'))} onSet={(zoom) => onFrame({ zoom, end })} />
                   <span className="text-xs text-muted-foreground">×</span>
-                  <Field label="Across, -1 (left) to 1 (right)" value={signed(frame.x![which], 3)} parse={(typed) => Number(typed.replace('−', '-'))} onSet={(x) => void onFrame({ x, end })} />
-                  <Field label="Down, -1 (top) to 1 (bottom)" value={signed(frame.y![which], 3)} parse={(typed) => Number(typed.replace('−', '-'))} onSet={(y) => void onFrame({ y, end })} />
+                  <Field label="Across, -1 (left) to 1 (right)" value={signed(frame.x![which], 3)} parse={(typed) => Number(typed.replace('−', '-'))} onSet={(x) => onFrame({ x, end })} />
+                  <Field label="Down, -1 (top) to 1 (bottom)" value={signed(frame.y![which], 3)} parse={(typed) => Number(typed.replace('−', '-'))} onSet={(y) => onFrame({ y, end })} />
                   {frame.pan && <span className="text-xs text-muted-foreground">{end ? 'end' : 'start'}</span>}
                 </div>
               )}

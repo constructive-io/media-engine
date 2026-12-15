@@ -944,8 +944,11 @@ class WorkedOut(Served):
     def framer(self, release=None, text=None):
         from constructive_media.shorts import framing
 
+        self.given = []
+
         def frame(script, target, **how):
             self.assertEqual(Path(script), self.script)
+            self.given.append((how["text"], Path(target)))
             how["progress"]("line 13 (GRACE): framed on faces")
             if release is not None:
                 release.wait(10)
@@ -1013,6 +1016,201 @@ class WorkedOut(Served):
         self.assertEqual(told["working"]["state"], "failed")
         self.assertIn("cannot be made", told["working"]["said"])
         self.assertEqual(self.script.read_text(), SCRIPT)
+
+
+    def test_what_is_framed_is_the_script_that_was_asked_about_whatever_the_file_says_meanwhile(self):
+        import threading
+
+        release = threading.Event()
+        self.framer(release)
+        self.said("/api/work-out")
+        self.script.write_text(SCRIPT + "# written meanwhile\n")
+        self.script.write_text(SCRIPT)                       # and taken back before the job looks again
+        release.set()
+        told = self.finished()
+        self.assertEqual(told["working"]["state"], "done")
+        self.assertEqual(self.given[0][0], SCRIPT)           # the text it was given: not what the file said then
+        self.assertNotIn("written meanwhile", self.script.read_text())
+
+    def test_each_asking_writes_beside_the_script_in_a_file_of_its_own_gone_before_it_says_it_is_done(self):
+        self.framer(text=SCRIPT)                              # nothing to frame: nothing written, and asked again
+        self.said("/api/work-out")
+        self.assertEqual(self.finished()["working"]["state"], "done")
+        self.assertEqual(sorted(p.name for p in self.cut.iterdir()), ["intro.mp4", "short.conv", "talk.mp4"])
+        self.said("/api/work-out")
+        self.assertEqual(self.finished()["working"]["state"], "done")
+        self.assertEqual(sorted(p.name for p in self.cut.iterdir()), ["intro.mp4", "short.conv", "talk.mp4"])
+        (_, first), (_, second) = self.given
+        self.assertNotEqual(first, second)
+        self.assertEqual({first.parent, second.parent}, {self.cut})
+
+    def test_a_finder_that_exits_is_said_and_the_next_asking_is_free(self):
+        from constructive_media.shorts import framing
+
+        with mock.patch.object(framing, "frame", side_effect=SystemExit("no face finder is installed")):
+            self.said("/api/work-out")
+            told = self.finished()
+        self.assertEqual((told["working"]["state"], told["working"]["said"]), ("failed", "no face finder is installed"))
+        self.framer()
+        self.said("/api/work-out")
+        self.assertEqual(self.finished()["working"]["state"], "done")
+
+    def test_a_job_that_cannot_be_started_is_not_left_running(self):
+        import threading
+
+        real = threading.Thread
+
+        def none_to_be_had(*args, **how):
+            if getattr(how.get("target"), "__name__", "") == "_work_out":
+                raise RuntimeError("can't start new thread")
+            return real(*args, **how)
+
+        with mock.patch.object(cutpage.threading, "Thread", side_effect=none_to_be_had):
+            self.assertIn("could not be started", self.refused("/api/work-out"))
+        told = json.loads(self.ask("/api/rev")[1])["working"]
+        self.assertEqual(told["state"], "failed")
+        self.framer()
+        self.said("/api/work-out")
+        self.assertEqual(self.finished()["working"]["state"], "done")
+
+    def test_lines_it_did_not_frame_keep_the_ends_they_were_written_with(self):
+        written = SCRIPT.replace("\n", "\r\n")
+        with self.script.open("w", encoding="utf-8", newline="") as file:
+            file.write(written)
+        self.framer()
+        self.said("/api/work-out")
+        self.assertEqual(self.finished()["working"]["state"], "done")
+        with self.script.open(encoding="utf-8", newline="") as file:
+            after = file.read()
+        self.assertNotIn("\n", after.replace("\r\n", ""))
+        self.assertEqual(after, written.replace("GRACE[start:0:10.0, end:0:12.5]",
+                                                "# shot 1 of 1: the whole picture (no face)\r\n"
+                                                "GRACE[start:0:10.0, end:0:12.5, follow:fit]"))
+
+    def test_line_ends_are_put_back_as_they_were(self):
+        self.assertEqual(cutpage.ended_as("a\r\nb\r\nc", "a\nB\nB2\nc\n"), "a\r\nB\r\nB2\r\nc")
+        self.assertEqual(cutpage.ended_as("a\nb\n", "a\nb\n"), "a\nb\n")
+        self.assertEqual(cutpage.ended_as("a\nb", "a\nB\n"), "a\nB")
+        self.assertEqual(cutpage.ended_as("a\r\nb\n", "A\nb\n"), "A\r\nb\n")
+
+
+class KeptAsItWas(Framing):
+    """What a change to one line must not do to another, and what the page is told of a framing that moves."""
+
+    def write(self, text):
+        self.script.write_text(text, encoding="utf-8")
+
+    def test_a_line_that_moves_from_the_line_before_it_stops_that_line_being_changed(self):
+        # B has no key at its start: its zoom eases to 2 from whatever A left. Nothing the page may write keeps it.
+        self.write("[source talk.mp4]\n[output 9:16]\n"
+                   "A[start:1, end:3, follow:centre, zoom:1.5]: One two.\n[cut]\n"
+                   "B[start:4, end:8, zoom:2@2, ease:linear]: Three four.\n[cut]\n"
+                   "C[start:9, end:11, follow:centre, zoom:1]: Five.\n")
+        before = self.planned()
+        self.assertAlmostEqual(edit.value_at(before["keys"], "zoom", 2.0), 1.75)     # as B starts
+        # (moved, it is said by the line it would be on)
+        for path, body, on in (("/api/frame", {"line": 3, "zoom": 3}, 5), ("/api/frame", {"line": 3, "follow": "fit"}, 5),
+                               ("/api/frame", {"line": 3, "reset": True}, 5), ("/api/drop", {"line": 3}, 5),
+                               ("/api/move", {"line": 5, "by": -1}, 3), ("/api/move", {"line": 3, "to": 2}, 3)):
+            why = self.refused(path, body)
+            self.assertIn(f"line {on} takes its framing from what is before it", why, (path, body))
+            self.assertIn("Nothing was changed", why)
+        # A line after it is not held by it: C says its own, and may be changed.
+        self.said("/api/frame", {"line": 7, "zoom": 2})
+        self.assertIn("C[start:9, end:11, follow:centre, zoom:2, offset:0/0]", self.script.read_text())
+
+    def test_bringing_a_line_back_before_one_that_moves_from_it_is_refused(self):
+        self.write("[source talk.mp4]\n[output 9:16]\n"
+                   "# dropped: A[start:1, end:3, follow:centre, zoom:1.5]: One two.\n[cut]\n"
+                   "B[start:4, end:8, zoom:2@2, ease:linear]: Three four.\n")
+        self.assertIn("line 5 takes its framing", self.refused("/api/restore", {"line": 3}))
+
+    def test_a_line_framed_as_the_one_before_it_is_given_that_framing_to_the_number(self):
+        self.write("[source talk.mp4]\n[output 9:16]\n"
+                   "A[start:1, end:3, follow:centre, zoom:1.2345, offset:0.33333/-0.1]: One two.\n[cut]\n"
+                   "B[start:4, end:8]: Three four.\n")
+        self.said("/api/frame", {"line": 3, "zoom": 2})
+        self.assertEqual(self.lines()[4], "B[start:4, end:8, zoom:1.2345]: Three four.")
+        keys = self.planned()["keys"]
+        self.assertEqual([edit.value_at(keys, prop, 2.5) for prop in ("zoom", "x", "y")], [1.2345, 0.33333, -0.1])
+        # and the line changed keeps what it was not asked to change
+        self.assertEqual(self.lines()[2], "A[start:1, end:3, follow:centre, zoom:2, offset:0.33333/-0.1]: One two.")
+
+    def test_where_a_move_ends_is_set_with_the_start_the_render_has(self):
+        # The line begins inside a move written before it: its start is where the render has the window then.
+        self.write("[source talk.mp4]\n[frame 9:16 centre zoom:2->4]\nA[start:0, end:4]: aa\n")
+        self.assertEqual(self.frames()[3]["zoom"][0], 2.0)
+        self.said("/api/frame", {"line": 3, "zoom": 3, "end": True})
+        self.assertEqual(self.lines()[2], "A[start:0, end:4, follow:centre, zoom:2->3, offset:0/0]: aa")
+        self.assertEqual(self.frames()[3]["zoom"][0], 2.0)
+        # The second of two lines under it starts where the move had got to.
+        self.write("[source talk.mp4]\n[frame 9:16 centre zoom:2->4 ease:linear]\nA[start:0, end:4]: aa\n"
+                   "B[start:10, end:14]: bb\n")
+        self.assertAlmostEqual(self.frames()[4]["zoom"][0], 3.0)
+        self.said("/api/frame", {"line": 4, "zoom": 3.5, "end": True})
+        self.assertEqual(self.lines()[3], "B[start:10, end:14, follow:centre, zoom:3->3.5, offset:0/0]: bb")
+        self.assertAlmostEqual(self.frames()[3]["zoom"][0], 2.0)
+
+    def test_a_change_to_a_line_under_a_move_that_runs_on_is_refused_for_the_lines_after_it(self):
+        self.write("[source talk.mp4]\n[frame 9:16 centre zoom:2->4]\nA[start:0, end:4]: aa\nB[start:10, end:14]: bb\n")
+        self.assertIn("line 4 takes its framing", self.refused("/api/frame", {"line": 3, "zoom": 3, "end": True}))
+        self.assertIn("line 4 takes its framing", self.refused("/api/frame", {"line": 3, "zoom": 3}))
+
+    def test_a_start_that_cannot_be_told_is_not_guessed(self):
+        self.write("[source talk.mp4]\n[frame 9:16 centre zoom:2->4]\nA[start:0, end:4]: aa\n")
+        with mock.patch.object(cutpage, "pictured", side_effect=lambda file: None):
+            self.server._frames.clear()
+            self.server._pictures.clear()
+            for body in ({"zoom": 3, "end": True}, {"follow": "centre"}):
+                self.assertIn("begins inside a move written before it", self.refused("/api/frame", {"line": 3, **body}))
+
+    def test_the_plan_is_of_the_text_it_is_kept_under(self):
+        other = FRAMED.replace("[cut]\nGRACE[start:10, end:12, follow:fit]: Ten.\n", "")
+        self.write(other)                                    # an editor saved another script meanwhile
+        made = self.server._planned(FRAMED)
+        self.assertEqual([clip["line"] for clip in made["clips"]], [7, 9, 11, 13, 15])
+        self.assertEqual([clip["line"] for clip in self.server._planned(other)["clips"]], [7, 9, 11, 13])
+
+    def test_a_piece_is_the_whole_picture_only_when_all_of_it_is(self):
+        self.write("[source talk.mp4]\n[output 9:16]\n"
+                   "A[start:1, end:5, follow:fit]: One two <frame follow:centre zoom:2> three four.\n[cut]\n"
+                   "B[start:6, end:8, follow:fit]: Five.\n")
+        frames = self.frames()
+        self.assertFalse(frames[3]["whole"])
+        self.assertEqual(frames[3]["follows"], ["fit", "centre"])
+        self.assertEqual(frames[3]["boxes"][0][1], [0.0, 0.0, 1.0, 1.0])
+        self.assertEqual(frames[3]["boxes"][-1][1], cutpage.shown(self.picture, (1080, 1920), 2))
+        self.assertTrue(frames[5]["whole"])
+
+    def test_a_move_that_only_passes_through_a_piece_is_read_through_it(self):
+        self.write("[source talk.mp4]\n[frame 9:16 centre zoom:1->1.4 ease:linear]\nA[start:0, end:4]: aa\n"
+                   "B[start:10, end:14]: bb\n")
+        frames = self.frames()
+        for line, (first, last) in ((3, (1.0, 1.2)), (4, (1.2, 1.4))):
+            boxes = frames[line]["boxes"]
+            self.assertGreater(len(boxes), 1, line)
+            self.near(boxes[0][1], cutpage.shown(self.picture, (1080, 1920), first))
+            self.assertAlmostEqual(boxes[-1][0], 3.999, places=3)
+            self.near(boxes[-1][1], cutpage.shown(self.picture, (1080, 1920), last), within=2.0)
+        # A window that stays is still told once.
+        self.write(FRAMED)
+        self.assertEqual(len(self.frames()[9]["boxes"]), 1)
+
+    def test_a_key_at_a_word_is_put_where_the_recording_says_the_word_was_said(self):
+        text = ("[source talk.mp4]\n[output 9:16]\n"
+                "A[start:0, end:4, follow:centre, zoom:1]: abcd <key zoom:2 ease:hold> efgh\n")
+        self.write(text)
+
+        def cut_at():
+            boxes = self.frames()[3]["boxes"]
+            return next(boxes[n][0] for n in range(1, len(boxes)) if boxes[n][1] != boxes[n - 1][1])
+
+        self.assertAlmostEqual(cut_at(), 2.0, delta=0.3)     # by its letters, when no words are kept
+        (self.cut / "talk.words.json").write_text(json.dumps({"words": [
+            {"start": 0.0, "end": 0.5, "text": "abcd"}, {"start": 3.0, "end": 3.5, "text": "efgh"}]}))
+        self.write(text + "# read again\n")
+        with mock.patch("constructive_media.captions.words_of", side_effect=AssertionError("nothing is heard here")):
+            self.assertAlmostEqual(cut_at(), 3.0, places=2)
 
 
 class TheBuiltPage(Served):

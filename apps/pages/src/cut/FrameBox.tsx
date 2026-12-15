@@ -121,6 +121,10 @@ export const FrameBox = forwardRef<
   ref
 ) {
   const element = useRef<HTMLDivElement>(null);
+  /** The window being written now, and whether a newer one is waiting for that to settle. */
+  const writing = useRef<Box | null>(null);
+  const waiting = useRef(false);
+  const committing = useRef<() => void>(() => undefined);
   const label = useRef<HTMLDivElement>(null);
   const [live, setLive] = useState<Live | null>(null);
   const [open, setOpen] = useState(false);
@@ -168,11 +172,20 @@ export const FrameBox = forwardRef<
     },
   }));
   useEffect(() => draw(live ? live.box : standing()));
-  // Another piece, or the script changed under this one: whatever was being dragged is over.
+  // Another piece: whatever was being dragged is over.
   useEffect(() => {
     setLive(null);
     candidate.current = null;
-  }, [piece.line, frame]);
+    writing.current = null;
+    waiting.current = false;
+  }, [piece.line]);
+  // The script changed under this one. What was written, or was only being looked at, gives way to what the
+  // script says now; a window moved again since it was sent is a newer gesture, and stays until it is written.
+  useEffect(() => {
+    if (candidate.current && candidate.current !== writing.current) return;
+    setLive(null);
+    candidate.current = null;
+  }, [frame]);
 
   /** Ask the engine where a window let go at `box` would be, and draw that; one question at a time. */
   const ask = (box: Box) => {
@@ -202,14 +215,29 @@ export const FrameBox = forwardRef<
         if (next && candidate.current) ask(next);
       });
   };
+  /** Write the window where it was let go. One write at a time: a window moved again while one is being
+   *  written is written after it, and is not cleared when the first one settles. */
   const commit = () => {
     const box = candidate.current;
     if (!box) return;
+    if (writing.current) {
+      waiting.current = true;
+      return;
+    }
+    writing.current = box;
     void onFrame({ box, end: end && known }).finally(() => {
-      candidate.current = null;
-      setLive(null);
+      writing.current = null;
+      if (candidate.current === box || !candidate.current) {
+        candidate.current = null;
+        waiting.current = false;
+        setLive(null);
+      } else if (waiting.current) {
+        waiting.current = false;
+        committing.current();
+      }
     });
   };
+  committing.current = commit;
   const grab = () => {
     window.clearTimeout(settle.current);
     if (!candidate.current) onGrab();

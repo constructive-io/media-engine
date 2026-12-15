@@ -106,6 +106,8 @@ export function App() {
       setCut(next);
       setProblem(null);
       if (line !== now.current.selected) choose(line);
+      // A stretch marked for a note was marked in the script as it was: the piece may not hold it now.
+      else if (changed) setMark(null);
       const on = player.clips[player.cur]?.id;
       if (changed) player.pause();
       player.setClips(playing.map(clipOf));
@@ -514,7 +516,7 @@ export function App() {
               stretch={stretch}
               scopes={SCOPES}
               onPlay={(tail) => player.play({ id: piece.line, into: tail ? Math.max(0, length(piece) - 2) : 0, once: true })}
-              onTrim={(change) => void act('/api/trim', { line: piece.line, ...change }, { about: 'span' })}
+              onTrim={(change) => act('/api/trim', { line: piece.line, ...change }, { about: 'span' })}
               onHere={() => {
                 const at = player.now();
                 return at && at.clip.id === piece.line ? piece.a + at.into : null;
