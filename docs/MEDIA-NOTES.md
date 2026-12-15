@@ -528,15 +528,27 @@ can read; the tables are where the bulk and the numbers stay.
 
 ## How the engine uses them
 
-- **`media view FOLDER`** serves a page to go through a folder on, to this machine only: one picture, recording
-  or video at a time, the rest in a strip under it. `1` to `5` give stars and `0` takes them back, `P` picks and
-  `X` turns down (a `moment` `pick`, `sign` 1 or -1), `T` and `C` add a `tag` and a `comment`. In a video `I` and
-  `O` mark a stretch, and Shift and a drag mark a place in the picture: what is said next is said of that. The
-  strip is narrowed by stars, picks, kind and tag. Everything is a note beside the file, written as
-  `CONSTRUCTIVE_MEDIA_PERSON`; the page keeps nothing else and needs no database.
-  The header counts what has been gone through (stars, a pick or a pass) and what is left, and `N to go` shows
-  only those. What `media sweep` moved to the floor is listed too, under `On the floor`, as it was named before
-  it went; the `Sweep` button asks, then sweeps.
+- **`media view FOLDER`** serves a page to go through a folder on, to this machine only. It opens on one
+  picture, recording or video at a time with the rest in a strip under it: the arrows move, Space plays, `1` to
+  `5` give stars and `0` takes them back, `P` picks and `X` rejects (a `moment` `pick`, `sign` 1 or -1). `G`
+  shows the folder as a grid instead, where a click, Shift and a click, Cmd or Ctrl and a click and Cmd-A choose
+  many files, and stars, a pick, a reject or a tag are given to all of them at once; Enter or a double click
+  goes back to one file. `T` and `C` add a `tag` and a `comment`, and `D` opens the side panel with them, with
+  everything said of the file and with what the file says of itself. In a video a drag on the timeline marks a
+  stretch (its ends drag too; `I` and `O` mark at the playhead), and Shift and a drag mark a place in the
+  picture: what is said next is said of that. `F` narrows what is shown by stars, picks, kind and tag, and `?`
+  lists every key. Everything is a note beside the file, written as `CONSTRUCTIVE_MEDIA_PERSON`; the page keeps
+  nothing else and needs no database.
+  The header says how many files are rated (stars, a pick or a reject) and how many are to go, and shows only
+  those when asked. Its `Export & move` menu is where files are copied and moved, and the same is offered for
+  one file in the `…` menu by its name and on a right click: copy what was picked to a folder (`media share`),
+  move what is selected to another folder with its notes, move what was rejected to the cutting room floor
+  (`media sweep`), and bring it back. Each first shows exactly which files would go where, what will not
+  happen and how to undo it, and does nothing until confirmed; afterwards it says what happened, shows the
+  place in the file manager and, for a move, offers to undo it. The page never deletes a file: the floor is
+  where a file not wanted goes. A rejected file stays in the folder until it is moved there, and what is on the
+  floor is still listed, under `On the floor`, as it was named before it went. A folder is typed as a whole
+  path or chosen in the system's own dialog where there is one (macOS; `zenity` or `kdialog` on Linux).
 - **`media sweep FOLDER`** moves every file of a folder that was turned down (`X`) out of it, to the cutting room
   floor: a folder named `Cutting Room Floor` beside the folder swept or beside a folder it is in (the nearest
   there is, else `CONSTRUCTIVE_MEDIA_FLOOR`, else a new one beside the folder; `--floor` names one). A folder
@@ -555,7 +567,8 @@ can read; the tables are where the bulk and the numbers stay.
   and the folder itself is left as it was. Run again it copies what is new or changed; what it put there before
   and is no longer chosen is said, and taken out with `--prune` (never a file it did not put there, or one
   changed there since). What it put where is kept in the engine's home (`shares/`), not in the folder shared. A
-  picked stretch of a video is not cut out: the whole file is shared, or none of it.
+  picked stretch of a video is not cut out: the whole file is shared, or none of it. From the page of
+  `media view` the files selected there can be shared as well, whatever their stars (never one rejected).
 - **Stars, comments and what a file says of itself:** `media notes add FILE rating --stars 4`, `media notes add
   FILE comment --text "…"` (either with `--when`, `--box` or `--point` for a part of it), and `media notes metadata
   FOLDER`. `media notes find FOLDER --stars 4` finds what has four stars or more. A cut run and a single pick

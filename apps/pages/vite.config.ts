@@ -8,11 +8,13 @@ import { type Plugin, defineConfig } from 'vite';
 // `main.tsx`, built on its own into the Python package, beside the server that serves it:
 //
 //   vite build --mode cut     ->  python/constructive_media/shorts/cutpage/   (`media shorts edit`)
+//   vite build --mode view    ->  python/constructive_media/notes/viewpage/   (`media view`)
 //
 // What the pages share is in `src/shared/`. A new page is a new entry here and a new `vite build --mode`
 // in package.json's `build`.
 const PAGES: Record<string, { out: string; engine: string }> = {
   cut: { out: '../../python/constructive_media/shorts/cutpage', engine: 'http://127.0.0.1:8794' },
+  view: { out: '../../python/constructive_media/notes/viewpage', engine: 'http://127.0.0.1:8791' },
 };
 
 // While a page is worked on (`pnpm dev`), the engine serves the API (`media shorts edit SHORT.conv --no-open`)
@@ -55,7 +57,7 @@ function ownPageOnly(paths: string[]): Plugin {
   };
 }
 
-const HANDED_ON = ['/api', '/media', '/rendered'];
+const HANDED_ON = ['/api', '/media', '/rendered', '/thumb', '/preview'];
 
 export default defineConfig(({ mode }) => {
   const page = PAGES[mode];

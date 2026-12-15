@@ -802,6 +802,274 @@ class ViewerTest(unittest.TestCase):
         self.assertFalse((floor / "shown").exists())                          # no empty folders left behind
         self.assertEqual(notes.view(notes.read(notes.beside(self.photo)).notes).standing[-1].note.sign, 1)
 
+    # The page, as it is built and kept in the package ------------------------------------------------
+
+    def named(self):
+        from constructive_media.notes import viewer
+
+        page = (viewer.PAGE / "index.html").read_text(encoding="utf-8")
+        return viewer.PAGE, page, re.findall(r'(?:src|href)="([^"]+)"', page)
+
+    def test_the_built_page_names_only_files_that_are_kept_with_it(self):
+        folder, page, named = self.named()
+        self.assertIn('<meta name="media-token" content="{{token}}"', page)
+        self.assertTrue(named)
+        for name in named:
+            self.assertTrue(name.startswith("./assets/"), name)
+            self.assertTrue((folder / name).is_file(), name)
+        kept = sorted(file.name for file in (folder / "assets").iterdir())
+        self.assertEqual(sorted(name.rsplit("/", 1)[1] for name in named), kept)   # and nothing is kept that it does not name
+        for file in (folder / "assets").iterdir():                                 # nothing is fetched from anywhere else
+            text = file.read_text(encoding="utf-8")
+            if file.suffix == ".css":
+                self.assertEqual(re.findall(r"url\((?!['\"]?data:)[^)]*\)", text), [], file.name)
+                self.assertNotIn("@import", text)
+            self.assertEqual(re.findall(r"""(?:src|href)=["']https?://""", text), [], file.name)
+
+    def test_the_pages_files_are_sent_by_their_exact_names_and_nothing_else_is(self):
+        folder, _, named = self.named()
+        kinds = {".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8"}
+        for name in named:
+            status, body, headers = self.ask(name[1:])
+            self.assertEqual((status, headers["Content-Type"]), (200, kinds[Path(name).suffix]), name)
+            self.assertEqual(body, (folder / name).read_bytes())
+            self.assertEqual(self.ask(name[1:], host="elsewhere.example")[0], 403)
+        for nothing in ("/assets/", "/assets/nothing.js", "/assets/../index.html", "/assets/%2e%2e/index.html",
+                        "/assets/..%2Fviewer.py", "/viewer.py", "/assets//etc/hosts", "/view.html"):
+            self.assertEqual(self.ask(nothing)[0], 404, nothing)
+
+    # Many files at once ------------------------------------------------------------------------------
+
+    def test_many_files_are_rated_picked_and_tagged_in_one_request(self):
+        got = self.said("/api/batch", {"files": [0, 1, 1], "stars": 4})
+        self.assertEqual([(one["i"], one["stars"]) for one in got["files"]], [(0, 4), (1, 4)])
+        self.assertEqual(got["left"], [])
+        got = self.said("/api/batch", {"files": [0, 1], "flag": "reject", "tag": " Cover  shot "})
+        self.assertEqual([(one["flag"], one["tags"]) for one in got["files"]], [("reject", ["Cover shot"])] * 2)
+        self.said("/api/batch", {"files": [0, 1], "tag": "cover shot"})                       # there already: said once
+        written = notes.read(notes.beside(self.photo)).notes
+        self.assertEqual([(one.kind, one.value, one.sign) for one in written],
+                         [("rating", {"stars": 4}, None), ("moment", {"label": "pick"}, -1),
+                          ("tag", {"label": "Cover shot"}, None)])
+        got = self.said("/api/batch", {"files": [1], "stars": 0, "flag": None, "untag": "COVER SHOT"})
+        self.assertEqual((got["files"][0]["stars"], got["files"][0]["flag"], got["files"][0]["tags"]), (0, None, []))
+        listed = json.loads(self.ask("/api/files")[1])["files"]
+        self.assertEqual([(one["stars"], one["flag"], one["tags"]) for one in listed],
+                         [(4, "reject", ["Cover shot"]), (0, None, [])])
+        self.said("/api/tag", {"i": 0, "label": "the mast", "when": [1, 2]})                  # on a stretch: not the file's
+        self.said("/api/batch", {"files": [0], "untag": "the mast"})
+        self.assertIn("the mast", json.loads(self.ask("/api/file?i=0")[1])["tags"])
+        for body, wrong in (({"files": [], "stars": 1}, "no files"), ({"files": [0]}, "nothing to say"),
+                            ({"files": [0], "stars": 6}, "0 to 5"), ({"files": [0], "stars": "4"}, "0 to 5"),
+                            ({"files": [0], "flag": "maybe"}, "pick, reject or neither"),
+                            ({"files": [0], "tag": "  "}, "a tag is"), ({"files": [0, 9], "stars": 1}, "no file")):
+            status, answer, _ = self.ask("/api/batch", body)
+            self.assertEqual(status, 400, body)
+            self.assertIn(wrong, json.loads(answer)["error"])
+        self.assertEqual(self.ask("/api/batch", {"files": [0], "stars": 1}, token=False)[0], 403)
+        self.assertEqual(self.ask("/api/batch", {"files": [0], "stars": 1}, host="elsewhere.example")[0], 403)
+        self.assertEqual(json.loads(self.ask("/api/files")[1])["files"][0]["stars"], 4)
+
+    # Copies and moves, from the page ---------------------------------------------------------------------
+
+    def there(self, folder):
+        return sorted(one.relative_to(folder).as_posix() for one in folder.rglob("*") if one.is_file())
+
+    def test_what_was_chosen_is_copied_from_the_page_without_its_notes(self):
+        base = self.server.folder.parent
+        to = base / "handover"
+        self.said("/api/flag", {"i": 1, "flag": "pick"})
+        self.said("/api/rate", {"i": 0, "stars": 3})
+        would = self.said("/api/share", {"to": str(to), "what": "picks", "dry": True})
+        self.assertEqual((would["dry"], would["exists"], would["copied"], would["unrated"]), (True, False, ["trip/harbour.jpg"], 0))
+        self.assertFalse(to.exists())                                                         # a preview makes nothing
+        self.assertEqual(self.ask("/api/share", {"to": str(to), "what": "picks"}, token=False)[0], 403)
+        self.assertFalse(to.exists())
+        done = self.said("/api/share", {"to": str(to), "what": "stars", "stars": 3})
+        self.assertEqual((done["copied"], done["same"], done["exists"]), (["talk.mov", "trip/harbour.jpg"], 0, True))
+        self.assertEqual(self.there(to), ["talk.mov", "trip/harbour.jpg"])                    # and no notes file
+        self.assertTrue(notes.beside(self.photo).exists() and self.photo.exists())
+        only = self.said("/api/share", {"to": str(to), "what": "selection", "files": [0], "dry": True})
+        self.assertEqual((only["copied"], only["same"], only["stale"]), ([], 1, ["trip/harbour.jpg"]))
+        pruned = self.said("/api/share", {"to": str(to), "what": "selection", "files": [0], "prune": True})
+        self.assertEqual(pruned["pruned"], ["trip/harbour.jpg"])
+        self.assertEqual(self.there(to), ["talk.mov"])
+        self.said("/api/flag", {"i": 1, "flag": "reject"})                                    # a selection never shares a reject
+        told = self.said("/api/share", {"to": str(base / "other"), "what": "selection", "files": [0, 1], "dry": True})
+        self.assertEqual(told["copied"], ["talk.mov"])
+        self.assertIn("turned down, so not shared", told["left"][0])
+        for body, wrong in (({"to": str(self.server.folder / "picks")}, "inside the folder"),
+                            ({"to": str(base)}, "holds the folder itself"), ({"to": "handover"}, "not a whole path"),
+                            ({"to": "  "}, "name a folder"), ({"to": str(self.outside.resolve())}, "is a file"),
+                            ({"to": str(to), "what": "everything"}, "what is copied"),
+                            ({"to": str(to), "what": "selection", "files": []}, "no files"),
+                            ({"to": str(to), "what": "selection", "files": [5]}, "no file"),
+                            ({"to": str(to), "stars": 9}, "1 to 5")):
+            status, answer, _ = self.ask("/api/share", body)
+            self.assertEqual(status, 400, body)
+            self.assertIn(wrong, json.loads(answer)["error"])
+
+    def test_files_are_moved_from_the_page_with_their_notes_and_put_back(self):
+        base = self.server.folder.parent
+        to = base / "elsewhere" / "kept"
+        self.said("/api/rate", {"i": 1, "stars": 5})
+        self.said("/api/comment", {"i": 0, "text": "keep"})
+        before = json.loads(self.ask("/api/files")[1])["made"]
+        would = self.said("/api/move", {"to": str(to), "files": [0, 1], "dry": True})
+        self.assertEqual(([one["name"] for one in would["moved"]], would["exists"], would["undo"]),
+                         (["talk.mov", "trip/harbour.jpg"], False, None))
+        self.assertFalse(to.exists())
+        self.assertEqual(self.ask("/api/move", {"to": str(to), "files": [0]}, token=False)[0], 403)
+        self.assertTrue(self.clip.exists())
+        done = self.said("/api/move", {"to": str(to), "files": [0, 1]})
+        self.assertEqual([one["to"] for one in done["moved"]], [str(to / "talk.mov"), str(to / "harbour.jpg")])
+        self.assertEqual(self.there(to), ["harbour.jpg", "harbour.jpg.media-notes.json", "talk.mov",
+                                          "talk.mov.media-notes.json"])
+        self.assertFalse(self.clip.exists() or notes.beside(self.clip).exists() or self.photo.exists())
+        listed = json.loads(self.ask("/api/files")[1])
+        self.assertEqual((listed["files"], listed["made"] != before), ([], True))             # listed again
+        self.assertEqual(self.ask("/api/undo", {"id": done["undo"]}, token=False)[0], 403)
+        back = self.said("/api/undo", {"id": done["undo"]})
+        self.assertEqual((back["back"], back["left"]), (2, []))
+        self.assertTrue(self.clip.exists() and notes.beside(self.photo).exists())
+        self.assertFalse((base / "elsewhere").exists())                                       # the folders it made are gone
+        self.assertEqual(json.loads(self.ask("/api/files")[1])["files"][1]["stars"], 5)
+        status, answer, _ = self.ask("/api/undo", {"id": done["undo"]})                       # once only
+        self.assertEqual((status, json.loads(answer)["error"]), (400, "that can no longer be undone from here"))
+        write_bytes(to / "talk.mov", 7, seed=b"q")                                            # never over a file
+        told = self.said("/api/move", {"to": str(to), "files": [0, 1]})
+        self.assertEqual([one["name"] for one in told["moved"]], ["trip/harbour.jpg"])
+        self.assertIn("a file of that name is there already", told["left"][0])
+        self.assertEqual(((to / "talk.mov").stat().st_size, self.clip.stat().st_size), (7, 5000))
+        for body, wrong in (({"to": "kept", "files": [0]}, "not a whole path"), ({"to": str(to), "files": []}, "no files"),
+                            ({"to": str(self.outside.resolve()), "files": [0]}, "is a file"),
+                            ({"to": str(base / "Cutting Room Floor" / "x"), "files": [0]}, "on the cutting room floor")):
+            status, answer, _ = self.ask("/api/move", body)
+            self.assertEqual(status, 400, body)
+            self.assertIn(wrong, json.loads(answer)["error"])
+        told = self.said("/api/move", {"to": str(self.server.folder), "files": [0], "dry": True})
+        self.assertEqual((told["moved"], "already in that folder" in told["left"][0]), ([], True))
+
+    def test_one_way_of_a_sweep_files_chosen_and_undo(self):
+        floor = self.server.folder.parent / "Cutting Room Floor"
+        self.said("/api/flag", {"i": 0, "flag": "reject"})
+        would = self.said("/api/sweep", {"dry": True, "only": [1], "reject": True})          # not rejected yet: it would be
+        self.assertEqual(([one["name"] for one in would["going"]], would["back"]), (["trip/harbour.jpg"], 0))
+        self.assertEqual(json.loads(self.ask("/api/file?i=1")[1])["flag"], None)              # a preview says nothing
+        done = self.said("/api/sweep", {"only": [1], "reject": True})
+        self.assertEqual((done["out"], done["going"][0]["to"]), (1, str(floor / "shown" / "trip" / "harbour.jpg")))
+        self.assertTrue(self.clip.exists())                                                   # rejected, but not chosen
+        listed = json.loads(self.ask("/api/files")[1])["files"]
+        self.assertEqual([(one["name"], one["floor"], one["flag"]) for one in listed],
+                         [("talk.mov", False, "reject"), ("trip/harbour.jpg", True, "reject")])
+        back = self.said("/api/undo", {"id": done["undo"]})                                   # back, and not rejected
+        self.assertEqual(back["back"], 1)
+        listed = json.loads(self.ask("/api/files")[1])["files"]
+        self.assertEqual([(one["floor"], one["flag"]) for one in listed], [(False, "reject"), (False, None)])
+        self.assertFalse((floor / "shown").exists())
+        self.assertEqual(self.said("/api/sweep", {"way": "back", "dry": True})["out"], 0)     # one way: nothing goes
+        self.assertEqual(self.said("/api/sweep", {"way": "out"})["out"], 1)
+        self.said("/api/flag", {"i": 0, "flag": "reject"})                                    # the one still in the folder
+        went = self.said("/api/sweep", {"way": "back"})
+        self.assertEqual((went["out"], went["back"]), (0, 0))                                 # one way: it stays
+        self.assertTrue(self.photo.exists())
+        everything = self.said("/api/sweep", {"way": "back", "back": True, "dry": True})
+        self.assertEqual([one["name"] for one in everything["coming"]], ["talk.mov"])
+        number = [one["i"] for one in json.loads(self.ask("/api/files")[1])["files"] if one["floor"]]
+        came = self.said("/api/sweep", {"only": number, "back": True, "unreject": True})
+        self.assertEqual(came["back"], 1)
+        self.assertEqual(json.loads(self.ask("/api/files")[1])["files"][0]["flag"], None)
+        self.said("/api/undo", {"id": came["undo"]})                                          # on the floor again
+        listed = json.loads(self.ask("/api/files")[1])["files"]
+        self.assertEqual([(one["name"], one["floor"]) for one in listed], [("trip/harbour.jpg", False), ("talk.mov", True)])
+        self.assertIn("shown/talk.mov", json.loads((floor / ".floor.json").read_text())["files"])
+
+    def test_what_is_at_a_path_typed_in(self):
+        base = self.server.folder.parent
+        (base / "there").mkdir()
+        write_bytes(base / "there" / "one.jpg", 5)
+        self.assertEqual(self.ask("/api/where", {"to": str(base / "there")}, token=False)[0], 403)
+        got = self.said("/api/where", {"to": str(base / "there")})
+        self.assertEqual((got["path"], got["exists"], got["refused"], got["holds"]), (str(base / "there"), True, None, 1))
+        got = self.said("/api/where", {"to": str(base / "new" / "deeper")})
+        self.assertEqual((got["exists"], got["refused"], got["under"]), (False, None, str(base)))
+        self.assertFalse((base / "new").exists())                                             # asking makes nothing
+        for body, wrong in (({"to": "there"}, "not a whole path"), ({"to": ""}, "name a folder"),
+                            ({"to": str(self.server.folder / "in")}, "inside the folder"),
+                            ({"to": str(self.outside.resolve())}, "is a file"),
+                            ({"to": str(base / "Cutting Room Floor"), "for": "move"}, "on the cutting room floor")):
+            got = self.said("/api/where", body)
+            self.assertIn(wrong, got["refused"], body)
+        self.assertIsNone(self.said("/api/where", {"to": str(self.server.folder / "in"), "for": "move"})["refused"])
+
+    def test_the_folder_dialog_is_the_systems_and_never_holds_up_the_page(self):
+        import threading
+
+        from constructive_media.notes import desktop
+
+        base = self.server.folder.parent
+        self.assertEqual(self.ask("/api/choose-folder", {}, token=False)[0], 403)
+        self.assertEqual(self.ask("/api/choose-folder", {}, host="elsewhere.example")[0], 403)
+        with mock.patch.object(desktop, "can_choose", return_value=False):
+            self.assertEqual(self.said("/api/choose-folder", {}), {"path": None, "unavailable": True})
+            self.assertFalse(json.loads(self.ask("/api/files")[1])["chooser"])
+        asked = []
+        with mock.patch.object(desktop, "can_choose", return_value=True), \
+                mock.patch.object(desktop, "choose_folder", side_effect=lambda prompt: asked.append(prompt) or base / "picked"):
+            self.assertEqual(self.said("/api/choose-folder", {"for": "move", "prompt": 'x" & (do shell script "id")'}),
+                             {"path": str(base / "picked"), "unavailable": False})
+            self.assertTrue(json.loads(self.ask("/api/files")[1])["chooser"])
+        self.assertEqual(asked, ["Move the files to this folder"])                            # the words are the engine's own
+        with mock.patch.object(desktop, "can_choose", return_value=True), \
+                mock.patch.object(desktop, "choose_folder", return_value=None):
+            self.assertEqual(self.said("/api/choose-folder", {}), {"path": None, "unavailable": False})   # closed
+        opened, close = threading.Event(), threading.Event()
+
+        def waits(prompt):
+            opened.set()
+            close.wait(10)
+            return base / "late"
+
+        answers = []
+        with mock.patch.object(desktop, "can_choose", return_value=True), \
+                mock.patch.object(desktop, "choose_folder", side_effect=waits):
+            first = threading.Thread(target=lambda: answers.append(self.said("/api/choose-folder", {})))
+            first.start()
+            self.assertTrue(opened.wait(10))
+            self.assertEqual(self.said("/api/rate", {"i": 0, "stars": 2})["stars"], 2)       # the page goes on working
+            self.assertEqual(self.ask("/api/files")[0], 200)
+            status, answer, _ = self.ask("/api/choose-folder", {})
+            self.assertEqual(status, 400)
+            self.assertIn("already open", json.loads(answer)["error"])
+            close.set()
+            first.join(10)
+        self.assertEqual(answers, [{"path": str(base / "late"), "unavailable": False}])
+
+    def test_only_its_own_places_are_shown_in_the_file_manager(self):
+        from constructive_media.notes import desktop
+
+        base = self.server.folder.parent
+        with mock.patch.object(desktop, "reveal") as shown:
+            self.assertEqual(self.ask("/api/reveal", {"what": "folder"}, token=False)[0], 403)
+            self.assertEqual(self.said("/api/reveal", {"what": "folder"})["shown"], str(self.server.folder))
+            self.assertEqual(self.said("/api/reveal", {"i": 1})["shown"], str(self.server.folder / "trip" / "harbour.jpg"))
+            for body, wrong in (({"what": "floor"}, "no cutting room floor yet"), ({"path": str(base)}, "only the folder"),
+                                ({"path": str(self.outside)}, "only the folder"), ({"i": 9}, "no file"), ({}, "only the folder")):
+                status, answer, _ = self.ask("/api/reveal", body)
+                self.assertEqual(status, 400, body)
+                self.assertIn(wrong, json.loads(answer)["error"])
+            self.said("/api/flag", {"i": 1, "flag": "pick"})
+            self.said("/api/share", {"to": str(base / "handover"), "what": "picks"})
+            self.assertEqual(self.said("/api/reveal", {"path": str(base / "handover")})["shown"], str(base / "handover"))
+            self.said("/api/sweep", {"only": [0], "reject": True})
+            self.assertEqual(self.said("/api/reveal", {"what": "floor"})["shown"], str(base / "Cutting Room Floor"))
+        self.assertEqual([call.args[0] for call in shown.call_args_list],
+                         [self.server.folder, self.server.folder / "trip" / "harbour.jpg", base / "handover",
+                          base / "Cutting Room Floor"])
+        listed = json.loads(self.ask("/api/files")[1])
+        self.assertEqual(listed["manager"], desktop.manager())
+        self.assertEqual(json.loads(self.ask("/api/file?i=0")[1])["path"], str(self.server.files[0]))
+
     def test_the_command(self):
         status, out, _ = run_cli("view", "--help")
         self.assertEqual(status, 0)
@@ -951,6 +1219,55 @@ class FloorTest(unittest.TestCase):
             real(one, to)
         return put
 
+    def test_only_the_files_chosen_and_a_sweep_undone(self):
+        self.reject(self.gulls)
+        self.reject(self.mast)
+        would = self.floor.plan(self.shoot, only=[self.mast, self.pier], settings=self.settings)
+        self.assertEqual([one.media for one in would.out], [self.mast])                        # pier is not turned down
+        would = self.floor.plan(self.shoot, only=[self.pier], whatever=True, settings=self.settings)
+        self.assertEqual([(one.media, one.why) for one in would.out], [(self.pier, "turned down")])
+        told = self.floor.sweep(self.shoot, only=[self.mast], settings=self.settings)
+        floor = self.shoot.parent / "Cutting Room Floor"
+        self.assertEqual([one.to for one in told.out], [floor / "harbour" / "mast.jpg"])
+        self.assertTrue(self.gulls.exists())
+        self.assertEqual(self.floor.plan(self.shoot, only=[self.gulls], back=True, settings=self.settings).back, [])
+        write_bytes(self.mast, 5, seed=b"n")                                                   # its old place is taken
+        back = self.floor.undo(told)
+        self.assertEqual((back.back, [one[0] for one in back.left]), ([], [floor / "harbour" / "mast.jpg"]))
+        self.mast.unlink()
+        back = self.floor.undo(told)
+        self.assertEqual([(one.media, one.to) for one in back.back], [(floor / "harbour" / "mast.jpg", self.mast)])
+        self.assertTrue(notes.beside(self.mast).exists())
+        self.assertEqual(self.floor.said_of(self.mast).flag, "reject")                          # nothing said is changed
+        self.assertEqual(self.floor.record(floor), {})
+        self.assertFalse((floor / "harbour").exists())
+        self.stars(self.pier, 2)
+        self.floor.sweep(self.shoot, below=3, only=[self.pier], settings=self.settings)
+        came = self.floor.sweep(self.shoot, back=True, only=[floor / "harbour" / "pier.jpg"], settings=self.settings)
+        self.assertEqual(came.was["harbour/pier.jpg"]["below"], 3)
+        again = self.floor.undo(came)                                                           # on the floor, as it was said
+        self.assertEqual([one.to for one in again.out], [floor / "harbour" / "pier.jpg"])
+        self.assertEqual(self.floor.record(floor)["harbour/pier.jpg"]["below"], 3)
+        self.assertEqual(self.floor.undo(self.floor.sweep(self.shoot, dry=True, settings=self.settings)).back, [])
+
+    def test_a_file_is_moved_with_its_notes_or_not_at_all(self):
+        self.stars(self.mast, 4)
+        to = self.folder / "kept" / "mast.jpg"
+        to.parent.mkdir()
+        self.assertFalse(self.floor.taken(self.mast, to))
+        notes.beside(to).write_text("{}")                                                      # its notes' place is taken
+        self.assertTrue(self.floor.taken(self.mast, to))
+        with self.assertRaises(FileExistsError):
+            self.floor.move_with_notes(self.mast, to)
+        self.assertTrue(self.mast.exists() and notes.beside(self.mast).exists() and not to.exists())
+        notes.beside(to).unlink()
+        self.floor.move_with_notes(self.mast, to)
+        self.assertEqual((to.stat().st_size, self.floor.said_of(to).stars, self.mast.exists()), (800, 4, False))
+        with self.assertRaises(FileExistsError):
+            self.floor.move_with_notes(self.pier, to)
+        self.assertEqual((self.pier.stat().st_size, to.stat().st_size), (700, 800))
+        self.assertEqual(self.floor.tell_moved([]), 0)
+
     def test_the_command(self):
         self.reject(self.gulls)
         status, out, _ = run_cli("sweep", str(self.shoot), "--dry-run")
@@ -1066,6 +1383,25 @@ class ShareTest(unittest.TestCase):
         self.assertIn("leads out of the folder", told.left[0][1])
         self.assertEqual(list(outside.iterdir()), [])
 
+    def test_the_files_named_are_shared_whatever_their_stars(self):
+        named = [self.files["pier.jpg"], self.files["quay.jpg"], self.files["boat.jpg"], self.folder / "elsewhere.jpg"]
+        would = self.share.share(self.shoot, self.to, files=named, dry=True, settings=self.settings)
+        self.assertEqual((would.chosen, [one.name for one in would.copied]), (2, ["pier.jpg", "quay.jpg"]))
+        self.assertEqual([(one.name, why) for one, why in would.left],
+                         [("boat.jpg", "turned down, so not shared"), ("elsewhere.jpg", "not a file of this folder")])
+        told = self.share.share(self.shoot, self.to, files=named, settings=self.settings)
+        self.assertEqual(self.there(), ["pier.jpg", "quay.jpg"])                               # and no notes file
+        self.assertEqual(len(told.copied), 2)
+        tagged = self.share.share(self.shoot, self.folder / "b", files=list(self.files.values()), tag="cover",
+                                  settings=self.settings)
+        self.assertEqual([one.name for one in tagged.copied], ["mast.jpg"])
+        self.assertEqual(self.share.share(self.shoot, self.folder / "c", files=[], settings=self.settings).chosen, 0)
+        picks = self.share.share(self.shoot, self.to, settings=self.settings)                  # what the names put there
+        self.assertEqual(sorted(one.name for one in picks.stale), ["pier.jpg", "quay.jpg"])     # is this folder's own
+        self.assertEqual(self.share.destination(self.shoot, self.to), self.to)
+        with self.assertRaisesRegex(self.share.ShareError, "is a file"):
+            self.share.destination(self.shoot, write_bytes(self.folder / "a-file", 3))
+
     def test_the_command(self):
         status, out, _ = run_cli("share", str(self.shoot), "--to", str(self.to))
         self.assertEqual(status, 0)
@@ -1076,6 +1412,163 @@ class ShareTest(unittest.TestCase):
         status, _, err = run_cli("share", str(self.shoot), "--to", str(self.shoot / "picks"))
         self.assertEqual(status, 1)
         self.assertIn("inside the folder", err)
+
+
+class MovesTest(unittest.TestCase):
+    """Files moved to another folder from `media view`: each with its notes, never over a file, and put back."""
+
+    def setUp(self):
+        from constructive_media.notes import moves
+
+        self.moves = moves
+        self.folder = Path(tempfile.mkdtemp()).resolve()
+        self.addCleanup(shutil.rmtree, self.folder, ignore_errors=True)
+        self.settings = Settings.from_env({"CONSTRUCTIVE_MEDIA_HOME": str(self.folder / "home"),
+                                           "CONSTRUCTIVE_MEDIA_PERSON": "ada"})
+        patcher = mock.patch.object(Settings, "from_env", return_value=self.settings)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.shoot = self.folder / "harbour"
+        self.gulls = write_bytes(self.shoot / "b-roll" / "gulls.mov", 900)
+        self.mast = write_bytes(self.shoot / "mast.jpg", 800, seed=b"m")
+        self.pier = write_bytes(self.shoot / "pier.jpg", 700, seed=b"p")
+        store.add(self.mast, notes.note("person:ada", "rating", value={"stars": 4}), settings=self.settings)
+        store.add(self.gulls, notes.note("person:ada", "comment", value={"text": "the long one"}), settings=self.settings)
+        self.to = self.folder / "elsewhere" / "kept"
+
+    def there(self, folder):
+        return sorted(one.relative_to(folder).as_posix() for one in folder.rglob("*") if one.is_file())
+
+    def test_files_go_with_their_notes_and_come_back(self):
+        would = self.moves.move(self.shoot, [self.gulls, self.mast, self.pier], self.to, dry=True, settings=self.settings)
+        self.assertEqual(([one.to for one in would.moved], would.left, would.dry),
+                         ([self.to / "gulls.mov", self.to / "mast.jpg", self.to / "pier.jpg"], [], True))
+        self.assertFalse(self.to.exists())
+        told = self.moves.move(self.shoot, [self.gulls, self.mast, self.pier], self.to, settings=self.settings)
+        self.assertEqual(self.there(self.to), ["gulls.mov", "gulls.mov.media-notes.json", "mast.jpg",
+                                               "mast.jpg.media-notes.json", "pier.jpg"])
+        self.assertEqual(self.there(self.shoot), [])
+        self.assertEqual(told.made, [self.folder / "elsewhere", self.to])
+        self.assertEqual(self.moves.tell_database(told), 0)                                    # no database: no matter
+        write_bytes(self.pier, 3, seed=b"n")                                                   # its old place is taken
+        back = self.moves.undo(told)
+        self.assertEqual(([one.to for one in back.moved], [one[0] for one in back.left]),
+                         ([self.gulls, self.mast], [self.to / "pier.jpg"]))
+        self.assertTrue(notes.beside(self.mast).exists() and notes.beside(self.gulls).exists())
+        self.assertEqual((self.pier.stat().st_size, (self.to / "pier.jpg").stat().st_size), (3, 700))
+        self.assertTrue(self.to.is_dir())                                                      # not empty: it stays
+        self.assertEqual(self.moves.undo(self.moves.move(self.shoot, [self.mast], self.to, dry=True,
+                                                         settings=self.settings)).moved, [])
+
+    def test_nothing_is_written_over_and_what_cannot_move_is_said(self):
+        write_bytes(self.to / "mast.jpg", 20, seed=b"z")
+        notes.beside(self.to / "pier.jpg").write_text("{}")                                    # only its notes' place
+        floor = self.folder / "Cutting Room Floor"
+        swept = write_bytes(floor / "harbour" / "old.jpg", 5)
+        outside = write_bytes(self.folder / "outside.jpg", 5)
+        told = self.moves.move(self.shoot, [self.mast, self.pier, self.gulls, swept, outside,
+                                            self.shoot / "missing.jpg"], self.to, settings=self.settings)
+        self.assertEqual([one.media for one in told.moved], [self.gulls])
+        said = {media.name: why for media, why in told.left}
+        self.assertIn("a file of that name is there already", said["mast.jpg"])
+        self.assertIn("a file of that name is there already", said["pier.jpg"])
+        self.assertEqual((said["old.jpg"], said["outside.jpg"], said["missing.jpg"]),
+                         ("on the cutting room floor: bring it back first", "not a file of this folder",
+                          "not a file that can be moved"))
+        self.assertEqual(((self.to / "mast.jpg").stat().st_size, self.mast.stat().st_size), (20, 800))
+        self.assertTrue(self.pier.exists())
+        two = self.moves.move(self.shoot, [self.pier, write_bytes(self.shoot / "b-roll" / "Pier.JPG", 4)],
+                              self.folder / "flat", dry=True, settings=self.settings)
+        self.assertEqual(([one.media for one in two.moved], len(two.left)), ([self.pier], 1))  # one name, one place
+        inside = self.moves.move(self.shoot, [self.pier], self.shoot / "keepers", settings=self.settings)
+        self.assertEqual([one.to for one in inside.moved], [self.shoot / "keepers" / "pier.jpg"])   # a folder of its own
+        same = self.moves.move(self.shoot, [self.shoot / "keepers" / "pier.jpg"], self.shoot / "keepers",
+                               settings=self.settings)
+        self.assertEqual(same.left[0][1], "already in that folder")
+
+    def test_where_files_may_not_go(self):
+        for to, wrong in ((self.mast, "is a file"), (self.folder / "Cutting Room Floor" / "harbour", "on the cutting room floor")):
+            with self.assertRaisesRegex(self.moves.MoveError, wrong):
+                self.moves.move(self.shoot, [self.pier], to, settings=self.settings)
+        with self.assertRaisesRegex(self.moves.MoveError, "not a folder"):
+            self.moves.move(self.folder / "missing", [self.pier], self.to, settings=self.settings)
+        with mock.patch.object(self.moves.floors, "move_with_notes", side_effect=OSError(13, "Permission denied")):
+            told = self.moves.move(self.shoot, [self.pier], self.to, settings=self.settings)
+        self.assertEqual((told.moved, told.left[0][1]), ([], "could not be moved: Permission denied"))
+        self.assertFalse((self.folder / "elsewhere").exists())                                  # nothing moved: nothing made
+
+
+class DesktopTest(unittest.TestCase):
+    """The system's folder dialog and file manager, asked for by a page's server: each run as a list, never a shell."""
+
+    def setUp(self):
+        from constructive_media.notes import desktop
+
+        self.desktop = desktop
+
+    def on(self, platform, programs=()):
+        return (mock.patch.object(self.desktop.sys, "platform", platform),
+                mock.patch.object(self.desktop.shutil, "which",
+                                  side_effect=lambda name: f"/usr/bin/{name}" if name in programs else None))
+
+    def test_the_dialog_each_system_has(self):
+        first, second = self.on("darwin", ["osascript"])
+        with first, second:
+            command = self.desktop._chooser('a "folder" \\ for it')
+            self.assertEqual(command[0], "osascript")
+            self.assertEqual(command[-1], "POSIX path of (choose folder with prompt \"a 'folder'   for it\")")
+            self.assertTrue(self.desktop.can_choose())
+            self.assertEqual(self.desktop.manager(), "Finder")
+        first, second = self.on("linux", ["kdialog", "zenity"])
+        with first, second:
+            self.assertEqual(self.desktop._chooser("Here")[:3], ["zenity", "--file-selection", "--directory"])
+        first, second = self.on("linux", ["kdialog"])
+        with first, second:
+            self.assertEqual(self.desktop._chooser("Here")[0], "kdialog")
+        for platform in ("linux", "win32", "darwin"):
+            first, second = self.on(platform)
+            with first, second:
+                self.assertFalse(self.desktop.can_choose(), platform)
+                with self.assertRaisesRegex(self.desktop.DesktopError, "type the folder's path"):
+                    self.desktop.choose_folder("Here")
+
+    def test_a_folder_chosen_a_dialog_closed_and_one_that_cannot_open(self):
+        first, second = self.on("darwin", ["osascript"])
+        ran = mock.Mock(returncode=0, stdout="/somewhere/picked/\n", stderr="")
+        with first, second, mock.patch.object(self.desktop.subprocess, "run", return_value=ran) as run:
+            self.assertEqual(self.desktop.choose_folder("Here"), Path("/somewhere/picked"))
+            (command,), how = run.call_args
+            self.assertIsInstance(command, list)
+            self.assertNotIn("shell", how)
+            self.assertEqual(how["timeout"], self.desktop.PATIENCE)
+            ran.returncode, ran.stdout = 1, ""                                                 # cancelled
+            self.assertIsNone(self.desktop.choose_folder("Here"))
+            run.side_effect = subprocess.TimeoutExpired("osascript", 1)
+            self.assertIsNone(self.desktop.choose_folder("Here"))
+            run.side_effect = OSError(2, "No such file or directory")
+            with self.assertRaisesRegex(self.desktop.DesktopError, "could not be opened"):
+                self.desktop.choose_folder("Here")
+
+    def test_a_file_or_a_folder_is_shown_in_the_file_manager(self):
+        folder = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, folder, ignore_errors=True)
+        file = write_bytes(folder / "one.jpg", 3)
+        for platform, programs, of_file, of_folder in (
+                ("darwin", [], ["open", "-R", str(file)], ["open", str(folder)]),
+                ("win32", [], ["explorer", f"/select,{file}"], ["explorer", str(folder)]),
+                ("linux", ["xdg-open"], ["/usr/bin/xdg-open", str(folder)], ["/usr/bin/xdg-open", str(folder)])):
+            first, second = self.on(platform, programs)
+            with first, second, mock.patch.object(self.desktop.subprocess, "Popen") as opened:
+                self.desktop.reveal(file)
+                self.desktop.reveal(folder)
+                self.assertEqual([call.args[0] for call in opened.call_args_list], [of_file, of_folder], platform)
+        first, second = self.on("linux")
+        with first, second, self.assertRaisesRegex(self.desktop.DesktopError, "no file manager"):
+            self.desktop.reveal(folder)
+        first, second = self.on("darwin")
+        with first, second, mock.patch.object(self.desktop.subprocess, "Popen", side_effect=OSError(2, "nothing")), \
+                self.assertRaisesRegex(self.desktop.DesktopError, "could not be opened"):
+            self.desktop.reveal(folder)
 
 
 class RecognitionTest(unittest.TestCase):

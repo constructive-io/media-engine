@@ -99,10 +99,15 @@ def register(commands: Any) -> None:
     viewer = commands.add_parser(
         "view", help="a page to go through a folder on: stars, picks, tags and comments, kept in each file's notes",
         description="Serve a page on this machine, and open it: each picture, recording and video of FOLDER shown "
-                    "one at a time, with the rest in a strip under it. Keys 1 to 5 give stars, P picks and X "
-                    "turns down, and a tag or a comment goes on the file, on a stretch of a video (I and O mark "
-                    "it) or on a place in the picture (Shift and drag). Everything said is a note in the file's "
-                    "notes file beside it (docs/MEDIA-NOTES.md); nothing else is kept and no database is needed. "
+                    "one at a time, with the rest in a strip under it (G shows them as a grid, where many are "
+                    "chosen and rated at once). The arrows move, Space plays, keys 1 to 5 give stars, P picks and "
+                    "X rejects, and a tag or a comment goes on the file, on a stretch of a video (drag on the "
+                    "timeline, or I and O) or on a place in the picture (Shift and drag); ? lists every key. "
+                    "Everything said is a note in the file's notes file beside it (docs/MEDIA-NOTES.md); nothing "
+                    "else is kept and no database is needed. The page's 'Export & move' menu copies what was "
+                    "picked to a folder (as 'media share' does), moves files to another folder with their notes, "
+                    "and moves what was rejected to the cutting room floor and back (as 'media sweep' does): each "
+                    "shows what it would do and asks first, and nothing is ever deleted. "
                     "It is served to this machine only. Stop it with Ctrl-C.")
     viewer.add_argument("folder", metavar="FOLDER", nargs="?", default=".")
     viewer.add_argument("--port", type=int, default=8791, help="the port to serve on (default: 8791)")
