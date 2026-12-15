@@ -187,6 +187,7 @@ class ThePage(Served):
         self.assertEqual(status, 200)
         self.assertIn(self.server.token.encode(), page)
         self.assertNotIn(b"{{token}}", page)
+        self.assertIn(b'<div id="root">', page)
         self.assertEqual(self.ask("/", host="elsewhere.example:8794")[0], 403)
         self.assertEqual(self.ask("/api/cut", host="elsewhere.example")[0], 403)
         self.assertTrue(self.server.address.startswith("http://127.0.0.1:"))
@@ -328,13 +329,17 @@ class Changing(Served):
     def test_a_piece_moves_earlier_and_later_and_the_marks_stay_where_they_are(self):
         told = self.said("/api/move", {"line": 13, "by": -1})
         now = self.lines()
-        self.assertEqual((now[10], now[12]), (SCRIPT.split("\n")[12], SCRIPT.split("\n")[10]))
+        # Grace's line was framed by the key Ada's left (a key holds until the next): moved before it, it says so
+        # itself, and is framed as it was.
+        graces = "GRACE[start:0:10.0, end:0:12.5, follow:centre, zoom:1.2]: Into the column names, mostly.   # keep this one"
+        self.assertEqual((now[10], now[12]), (graces, SCRIPT.split("\n")[10]))
+        self.assertEqual(told["line"], 11)
         self.unchanged_but(11, 13)
         self.assertEqual([(p["who"], p["a"]) for p in told["pieces"]], [("GRACE", 10.0), ("ADA", 1.0), ("ADA", 81.0)])
         self.assertEqual([(c["who"], c["a"], c["join"]["kind"]) for c in self.planned()["clips"]],
                          [("GRACE", 10.0, "cut"), ("ADA", 1.0, "cut"), ("ADA", 81.0, "dissolve")])
-        self.said("/api/move", {"line": 11, "by": 1})
-        self.assertEqual(self.script.read_text(), SCRIPT)
+        self.assertEqual(self.said("/api/move", {"line": 11, "by": 1})["line"], 13)
+        self.assertEqual(self.script.read_text(), SCRIPT.replace(SCRIPT.split("\n")[12], graces))
         self.assertIn("first piece already", self.refused("/api/move", {"line": 11, "by": -1}))
         self.assertIn("last piece already", self.refused("/api/move", {"line": 15, "by": 1}))
         self.assertIn("earlier (-1) or later (1)", self.refused("/api/move", {"line": 13, "by": 3}))
@@ -660,6 +665,438 @@ class MadeForReal(Served):
         self.assertEqual(found.width, 540)
         self.assertEqual(beside.read_bytes()[:21], b"the short made before")
         self.assertEqual(sorted(p.name for p in self.cut.iterdir()), ["intro.mp4", "short.conv", "short.mp4", "talk.mp4"])
+
+
+FRAMED = """@characters
+ADA: { persona: ada }
+GRACE: { persona: grace }
+---
+[source talk.mp4]
+[output 9:16]
+ADA[start:1, end:3]: One two three.
+[cut]
+GRACE[start:4, end:6, follow:centre, zoom:1.5, offset:0.5/-0.25]: Four five six.
+[cut]
+ADA[start:7, end:9]: Seven <key zoom:2 ease:hold> eight nine.
+[cut]
+GRACE[start:10, end:12, follow:fit]: Ten.
+[cut]
+ADA[start:13, end:15, follow:centre, zoom:1.2, offset:0/0@0 0.5/0@1]: Eleven.
+"""
+
+
+class Geometry(unittest.TestCase):
+    """The window the page draws, and the numbers a window dragged there is written as."""
+
+    def test_the_window_shown_is_the_one_the_renders_own_function_gives(self):
+        with tempfile.TemporaryDirectory() as folder:
+            script = Path(folder) / "short.conv"
+            script.write_text(FRAMED)
+            made = edit.plan(script, words=False)
+        clip = made["clips"][1]
+        picture, size = (1920, 1080), edit.SIZES["9:16"]
+        boxes = edit.frame_boxes(clip, made["keys"], edit.follows(made["keys"], clip), {}, picture,
+                                 edit._window(*picture, size))
+        self.assertEqual(cutpage.shown(picture, size, 1.5, 0.5, -0.25), boxes[0][1])
+        self.assertEqual(cutpage.shown(picture, size, follow="fit"), [0.0, 0.0, 1.0, 1.0])
+        # At rest: the middle of the picture, as tall as it is, as wide as the short's shape gives.
+        left, top, wide, high = cutpage.shown(picture, size)
+        self.assertEqual((top, high), (0.0, 1.0))
+        self.assertAlmostEqual(wide * 1920, 607, delta=1)
+        self.assertAlmostEqual(left + wide / 2, 0.5, places=4)
+
+    def test_a_window_dragged_is_written_as_numbers_that_put_it_back_where_it_was_left(self):
+        import random
+
+        chance = random.Random(7)
+        for picture, size, within in (((1920, 1080), (1080, 1920), 1.0), ((1280, 720), (1080, 1350), 1.0),
+                                      ((1080, 1920), (1080, 1920), 1.0), ((640, 360), (180, 320), 1.0),
+                                      ((3840, 2160), (1080, 1920), 2.0), ((1920, 1080), None, 1.0)):
+            width, height = picture
+            cw, ch = edit._window(width, height, size or picture)
+            for _ in range(200):
+                zoom = chance.uniform(1.0, 8.0)
+                wide, high = cw / zoom / width, ch / zoom / height
+                box = [chance.uniform(0, 1 - wide), chance.uniform(0, 1 - high), wide, high]
+                numbers = cutpage.framing_of(box, picture, size)
+                self.assertTrue(1 <= numbers["zoom"] <= 8 and -1 <= numbers["x"] <= 1 and -1 <= numbers["y"] <= 1)
+                # As the script would say them, read back by the format's own reader.
+                line = conv.parse("[source a.mp4]\n" + cutpage.framed("A[start:1, end:2]: x", "centre", numbers)
+                                  + "\n")["items"][-1]
+                read = {key["property"]: key["value"] for key in line["keys"]}
+                back = cutpage.shown(picture, size, read["zoom"], read["x"], read["y"])
+                for was, now, side in zip(box, back, (width, height, width, height)):
+                    self.assertAlmostEqual(was * side, now * side, delta=within, msg=(picture, size, box, numbers))
+
+    def test_a_window_the_format_cannot_say_gives_the_nearest_it_can(self):
+        picture, size = (1920, 1080), (1080, 1920)
+        self.assertEqual(cutpage.framing_of([0.9, 0.0, 0.3, 1.0], picture, size), {"zoom": 1.054, "x": 1.0, "y": 0.0})
+        self.assertEqual(cutpage.framing_of([0.0, 0.0, 0.9, 1.0], picture, size)["zoom"], 1.0)
+        self.assertEqual(cutpage.framing_of([0.5, 0.5, 0.001, 0.001], picture, size)["zoom"], 8.0)
+        for bad in ([1, 2, 3], "window", [0, 0, 0, 1], [0, 0, float("nan"), 1], None):
+            with self.assertRaises(cutpage.CutError):
+                cutpage.framing_of(bad, picture, size)
+
+    def test_a_lines_framing_is_written_again_and_its_words_are_not_touched(self):
+        line = "  ADA[start:1, end:3, x:0.2, hold:2, follow:faces]: One <key zoom:2> two   # kept"
+        self.assertEqual(cutpage.framed(line, "centre", {"zoom": 1.25, "x": -0.5, "y": 0}),
+                         "  ADA[start:1, end:3, follow:centre, zoom:1.25, offset:-0.5/0, hold:2]: One <key zoom:2> two   # kept")
+        self.assertEqual(cutpage.framed("A[start:1, end:3]: x", "centre", {"zoom": 1, "x": 0, "y": 0},
+                                        {"zoom": 1.3, "x": 0.2, "y": 0}),
+                         "A[start:1, end:3, follow:centre, zoom:1->1.3, offset:0/0->0.2/0]: x")
+        self.assertEqual(cutpage.framed("A[start:1, end:3, zoom:1->1.3, offset:0/0->0.2/0, follow:centre]: x", None),
+                         "A[start:1, end:3]: x")
+        self.assertEqual(cutpage._n(-0.0004), "0")
+
+    def test_what_is_in_force_where_each_line_starts(self):
+        states = cutpage.held(conv.parse(FRAMED)["items"])
+        self.assertEqual(states[7]["begins"], {"follow": "faces", "zoom": 1.0, "x": 0.0, "y": 0.0})
+        self.assertEqual(states[9]["begins"], {"follow": "centre", "zoom": 1.5, "x": 0.5, "y": -0.25})
+        # A key holds until the next: the third line begins as the second left off, and leaves its own zoom.
+        self.assertEqual(states[11]["before"], states[9]["begins"])
+        self.assertEqual(states[13]["before"]["zoom"], 2)
+        self.assertEqual(states[13]["marks"], {"follow": "faces", "zoom": 1.0, "x": 0.0, "y": 0.0})
+        self.assertEqual(states[15]["before"]["follow"], "fit")
+
+    def test_the_lines_after_a_change_begin_as_they_began(self):
+        before = "[source a.mp4]\nA[start:1, end:2, zoom:1.5]: one\nA[start:3, end:4]: two\nA[start:5, end:6]: three\n"
+        after = before.replace("zoom:1.5", "zoom:2, follow:centre")
+        self.assertEqual(cutpage.pinned(before, after, "x.conv", skip={2}).split("\n")[2:4],
+                         ["A[start:3, end:4, follow:faces, zoom:1.5]: two", "A[start:5, end:6]: three"])
+        self.assertEqual(cutpage.pinned(before, before, "x.conv"), before)
+
+
+class Framing(Served):
+    """A piece's window: where the page is told it is, and what moving it writes."""
+
+    script_text = FRAMED
+    picture = (1920, 1080)
+
+    def setUp(self):
+        patcher = mock.patch.object(cutpage, "pictured", side_effect=lambda file: self.picture)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        super().setUp()
+
+    def frames(self):
+        return {piece["line"]: piece["frame"] for piece in self.state()["pieces"]}
+
+    def near(self, box, other, within=1.0):
+        for a, b, side in zip(box, other, (*self.picture, *self.picture)):
+            self.assertAlmostEqual(a * side, b * side, delta=within, msg=(box, other))
+
+    def test_each_piece_is_told_its_window_or_that_the_render_will_choose(self):
+        told = self.state()
+        self.assertEqual((told["cast"], told["follows"], told["zooms"]), (["ADA", "GRACE"], ["faces", "group", "centre", "fit"], [1.0, 8.0]))
+        frames = self.frames()
+        first = frames[7]
+        self.assertEqual((first["chooses"], first["boxes"], first["said"], first["picture"]), ("faces", None, False, [1920, 1080]))
+        self.assertEqual(first["rest"], cutpage.shown(self.picture, (1080, 1920)))
+        second = frames[9]
+        self.assertEqual((second["follow"], second["chooses"], second["said"], second["pan"]), ("centre", None, True, False))
+        self.assertEqual(second["boxes"], [[0.0, cutpage.shown(self.picture, (1080, 1920), 1.5, 0.5, -0.25)]])
+        self.assertEqual((second["zoom"], second["x"], second["y"]), ([1.5, 1.5], [0.5, 0.5], [-0.25, -0.25]))
+        # A key at a word is a cut to another framing inside the piece: drawn as a cut, not a glide.
+        third = frames[11]
+        self.assertTrue(third["inline"] and not third["said"])
+        self.assertEqual(third["boxes"][0][1], second["boxes"][0][1])
+        self.assertEqual(third["boxes"][-1][1], cutpage.shown(self.picture, (1080, 1920), 2, 0.5, -0.25))
+        jump = [n for n in range(1, len(third["boxes"])) if third["boxes"][n][1] != third["boxes"][n - 1][1]]
+        self.assertEqual(len(jump), 1)
+        self.assertAlmostEqual(third["boxes"][jump[0]][0] - third["boxes"][jump[0] - 1][0], 0.001, places=3)
+        self.assertTrue(frames[13]["whole"])
+        self.assertEqual(frames[13]["boxes"], [[0.0, [0.0, 0.0, 1.0, 1.0]]])
+        # Keys at times of their own are shown as they move.
+        fifth = frames[15]
+        self.assertTrue(fifth["timed"])
+        self.assertEqual(fifth["boxes"][0][1], cutpage.shown(self.picture, (1080, 1920), 1.2, 0, 0))
+        self.assertEqual(fifth["boxes"][-1][1], cutpage.shown(self.picture, (1080, 1920), 1.2, 0.5, 0))
+        self.assertGreater(len(fifth["boxes"]), 3)
+
+    def test_a_window_dragged_is_written_on_the_line_and_is_where_it_was_left(self):
+        before = self.frames()
+        box = [0.1, 0.2, 0.158, 0.5]
+        asked = json.loads(self.ask("/api/window?line=9&box=" + ",".join(map(str, box)))[1])
+        self.assertEqual(self.script.read_text(), FRAMED)                       # asking writes nothing
+        self.near(asked["box"], box)
+        told = self.said("/api/frame", {"line": 9, "box": box})
+        self.assertEqual(told["line"], 9)
+        self.assertEqual(self.lines()[8], f"GRACE[start:4, end:6, follow:centre, zoom:{asked['zoom']:g}, "
+                                          f"offset:{asked['x']:g}/{asked['y']:g}]: Four five six.")
+        now = self.frames()
+        self.assertEqual(now[9]["boxes"], [[0.0, asked["box"]]])
+        self.near(now[9]["boxes"][0][1], box)
+        # The line after it began with this line's framing, and still begins with what that was.
+        self.assertEqual(self.lines()[10], "ADA[start:7, end:9, zoom:1.5, offset:0.5/-0.25]: Seven "
+                                           "<key zoom:2 ease:hold> eight nine.")
+        self.assertEqual({line: now[line]["boxes"] for line in (11, 13, 15)}, {line: before[line]["boxes"] for line in (11, 13, 15)})
+        self.assertEqual(told["undo"], "line 9 framed")
+        self.said("/api/undo")
+        self.assertEqual(self.script.read_text(), FRAMED)
+
+    def test_a_window_dragged_where_the_render_would_choose_sets_it_by_hand(self):
+        self.said("/api/frame", {"line": 7, "box": cutpage.shown(self.picture, (1080, 1920), 2, -1, 0)})
+        self.assertEqual(self.lines()[6], "ADA[start:1, end:3, follow:centre, zoom:2, offset:-1/0]: One two three.")
+        self.assertEqual(self.lines()[8], FRAMED.split("\n")[8])                # it says its own framing already
+        frame = self.frames()[7]
+        self.assertEqual((frame["chooses"], frame["boxes"][0][1][0]), (None, 0.0))
+
+    def test_where_a_move_ends_is_set_apart_from_where_it_starts(self):
+        end = cutpage.shown(self.picture, (1080, 1920), 2, 0.5, 0.5)
+        self.said("/api/frame", {"line": 9, "box": end, "end": True})
+        self.assertEqual(self.lines()[8], "GRACE[start:4, end:6, follow:centre, zoom:1.5->2, offset:0.5/-0.25->0.5/0.5]: Four five six.")
+        frame = self.frames()[9]
+        self.assertTrue(frame["pan"])
+        self.assertEqual(frame["ends"], {"zoom": 2.0, "x": 0.5, "y": 0.5, "box": end})
+        self.assertEqual(frame["boxes"][0][1], cutpage.shown(self.picture, (1080, 1920), 1.5, 0.5, -0.25))
+        self.near(frame["boxes"][-1][1], end, within=2.0)                        # read a moment before the end
+        self.assertGreater(len(frame["boxes"]), 2)
+        # The start moved, the end stays; and in numbers.
+        self.said("/api/frame", {"line": 9, "zoom": 1, "x": 0, "y": 0})
+        self.assertIn("zoom:1->2, offset:0/0->0.5/0.5", self.lines()[8])
+        self.said("/api/frame", {"line": 9, "y": -0.5, "end": True})
+        self.assertIn("zoom:1->2, offset:0/0->0.5/-0.5", self.lines()[8])
+        self.assertEqual(self.said("/api/frame", {"line": 9, "pan": False})["undo"], "line 9's move taken away")
+        self.assertEqual(self.lines()[8], "GRACE[start:4, end:6, follow:centre, zoom:1, offset:0/0]: Four five six.")
+        self.assertIn("no move to take away", self.refused("/api/frame", {"line": 9, "pan": False}))
+
+    def test_who_a_line_follows_is_one_of_the_formats_or_of_the_cast(self):
+        self.said("/api/frame", {"line": 9, "follow": "GRACE"})
+        self.assertEqual(self.lines()[8], "GRACE[start:4, end:6, follow:GRACE]: Four five six.")
+        frame = self.frames()[9]
+        self.assertEqual((frame["chooses"], frame["boxes"]), ("GRACE", None))
+        self.said("/api/frame", {"line": 9, "follow": "fit"})
+        self.assertTrue(self.frames()[9]["whole"])
+        self.said("/api/frame", {"line": 9, "follow": "centre"})
+        self.assertEqual(self.lines()[8], "GRACE[start:4, end:6, follow:centre, zoom:1, offset:0/0]: Four five six.")
+        # Following the faces again, where a zoom is held from the line before: said, so it is not on top of them.
+        self.said("/api/frame", {"line": 13, "follow": "faces"})
+        self.assertEqual(self.lines()[12], "GRACE[start:10, end:12, follow:faces, zoom:1, offset:0/0]: Ten.")
+        for nobody in ("NOBODY", "", 7, None):
+            self.assertIn("a character of the script (ADA, GRACE)", self.refused("/api/frame", {"line": 9, "follow": nobody}))
+
+    def test_reset_gives_the_line_back_to_the_render(self):
+        told = self.said("/api/frame", {"line": 9, "reset": True})
+        self.assertEqual(self.lines()[8], "GRACE[start:4, end:6]: Four five six.")
+        self.assertEqual(told["undo"], "line 9's framing given back to the render")
+        self.assertEqual(self.frames()[9]["chooses"], "faces")
+        # The line after it keeps the window it had, which it had from this line.
+        self.assertIn("follow:centre, zoom:1.5, offset:0.5/-0.25", self.lines()[10])
+        # A line that begins with what an earlier line left is given the script's own framing, said.
+        self.said("/api/frame", {"line": 15, "reset": True})
+        self.assertEqual(self.lines()[14], "ADA[start:13, end:15, follow:faces, zoom:1, offset:0/0]: Eleven.")
+
+    def test_keys_at_words_are_kept_and_keys_at_times_are_left_alone(self):
+        self.said("/api/frame", {"line": 11, "box": cutpage.shown(self.picture, (1080, 1920), 1.25, 0, 0)})
+        self.assertEqual(self.lines()[10], "ADA[start:7, end:9, follow:centre, zoom:1.25, offset:0/0]: Seven "
+                                           "<key zoom:2 ease:hold> eight nine.")
+        self.assertEqual(self.frames()[11]["boxes"][-1][1], cutpage.shown(self.picture, (1080, 1920), 2, 0, 0))
+        for asked in ({"box": [0.1, 0.1, 0.2, 0.6]}, {"zoom": 2}, {"follow": "faces"}):
+            self.assertIn("keys at times of their own", self.refused("/api/frame", {"line": 15, **asked}))
+
+    def test_what_a_framing_must_say(self):
+        self.assertIn("a number from 1 to 8", self.refused("/api/frame", {"line": 9, "zoom": 9}))
+        self.assertIn("a number from -1 to 1", self.refused("/api/frame", {"line": 9, "x": "left"}))
+        self.assertIn("four numbers", self.refused("/api/frame", {"line": 9, "box": [1, 2]}))
+        self.assertIn("who to `follow`, or `reset`", self.refused("/api/frame", {"line": 9}))
+        self.assertIn("no piece at line 8", self.refused("/api/frame", {"line": 8, "zoom": 2}))
+        status, answer, _ = self.ask("/api/window?line=9&box=1,2")
+        self.assertEqual(status, 400)
+        status, answer, _ = self.ask("/api/frame", {"rev": "stale", "line": 9, "zoom": 2})
+        self.assertIn("changed since the page read it", json.loads(answer)["error"])
+
+    def test_a_recording_with_no_picture_to_read_has_no_window(self):
+        self.picture = None
+        frame = self.frames()[9]
+        self.assertEqual(list(frame), ["why_not"])
+        self.assertIn("has no window to move here", self.refused("/api/frame", {"line": 9, "box": [0.1, 0.1, 0.2, 0.6]}))
+        self.said("/api/frame", {"line": 9, "zoom": 2})                         # numbers need no picture
+        self.assertIn("zoom:2, offset:0.5/-0.25", self.lines()[8])
+
+    def test_a_piece_dropped_or_brought_back_leaves_the_others_framed_as_they_were(self):
+        before = self.frames()
+        self.said("/api/drop", {"line": 9})
+        self.assertEqual(self.lines()[10], "ADA[start:7, end:9, follow:centre, zoom:1.5, offset:0.5/-0.25]: Seven "
+                                           "<key zoom:2 ease:hold> eight nine.")
+        self.assertEqual(self.frames()[11]["boxes"], before[11]["boxes"])
+        self.said("/api/restore", {"line": 9})
+        self.assertEqual(self.frames()[11]["boxes"], before[11]["boxes"])
+
+    def test_a_piece_moves_to_a_place_and_each_is_framed_as_it_was(self):
+        before = self.state()
+        told = self.said("/api/move", {"line": 7, "to": 2})
+        self.assertEqual(told["line"], 11)
+        self.assertEqual([p["words"].split()[0] for p in told["pieces"]], ["Four", "Seven", "One", "Ten.", "Eleven."])
+        self.assertEqual(told["undo"], "line 7 moved later, 2 places")
+        was = {p["words"]: p["frame"]["boxes"] for p in before["pieces"]}
+        self.assertEqual({p["words"]: p["frame"]["boxes"] for p in told["pieces"]}, was)
+        self.assertEqual({p["words"]: p["frame"]["chooses"] for p in told["pieces"]}["One two three."], "faces")
+        self.said("/api/undo")
+        self.assertEqual(self.script.read_text(), FRAMED)
+        self.assertIn("it is there already", self.refused("/api/move", {"line": 7, "to": 0}))
+        for nowhere in (5, -1, "2", 1.5, True):
+            self.assertIn("counted from 0", self.refused("/api/move", {"line": 7, "to": nowhere}))
+
+
+class WorkedOut(Served):
+    """Working out the framing: what `media shorts frame` does, started from the page."""
+
+    def framer(self, release=None, text=None):
+        from constructive_media.shorts import framing
+
+        def frame(script, target, **how):
+            self.assertEqual(Path(script), self.script)
+            how["progress"]("line 13 (GRACE): framed on faces")
+            if release is not None:
+                release.wait(10)
+            Path(target).write_text(text or SCRIPT.replace("GRACE[start:0:10.0, end:0:12.5]",
+                                                           "# shot 1 of 1: the whole picture (no face)\n"
+                                                           "GRACE[start:0:10.0, end:0:12.5, follow:fit]"))
+            return {"lines": [{"line": 11, "what": "left as framed by hand"},
+                              {"line": 13, "what": "framed shot by shot, in 1 part"}], "notes": ["a note"], "before": None}
+
+        patcher = mock.patch.object(framing, "frame", side_effect=frame)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def finished(self):
+        for _ in range(200):
+            told = json.loads(self.ask("/api/rev")[1])
+            if told["working"]["state"] != "running":
+                return told
+            time.sleep(0.02)
+        self.fail("it never finished")
+
+    def test_the_framing_is_worked_out_beside_the_page_and_written_as_one_change(self):
+        import threading
+
+        release = threading.Event()
+        self.framer(release)
+        told = self.said("/api/work-out")
+        self.assertEqual(told["working"]["state"], "running")
+        self.assertIn("worked out already", self.refused("/api/work-out"))
+        self.assertEqual(self.script.read_text(), SCRIPT)
+        release.set()
+        told = self.finished()
+        self.assertEqual((told["working"]["state"], told["working"]["said"]), ("done", "1 line framed shot by shot"))
+        self.assertEqual(told["working"]["notes"], ["a note"])
+        self.assertIn("GRACE[start:0:10.0, end:0:12.5, follow:fit]", self.script.read_text())
+        self.assertEqual(sorted(p.name for p in self.cut.iterdir()), ["intro.mp4", "short.conv", "talk.mp4"])
+        self.assertEqual(self.state()["undo"], "framing worked out")
+        self.said("/api/undo")
+        self.assertEqual(self.script.read_text(), SCRIPT)
+
+    def test_a_script_changed_meanwhile_is_not_written_over(self):
+        import threading
+
+        release = threading.Event()
+        self.framer(release)
+        self.said("/api/work-out")
+        changed = SCRIPT.replace("mostly.", "mostly!")
+        self.script.write_text(changed)
+        release.set()
+        told = self.finished()
+        self.assertEqual(told["working"]["state"], "failed")
+        self.assertIn("changed while its framing was worked out", told["working"]["said"])
+        self.assertEqual(self.script.read_text(), changed)
+
+    def test_what_stops_it_is_said_and_a_script_it_would_break_is_left(self):
+        from constructive_media.shorts import framing
+
+        with mock.patch.object(framing, "frame", side_effect=framing.FrameError("talk.mp4 holds no picture")):
+            self.said("/api/work-out")
+            told = self.finished()
+        self.assertEqual((told["working"]["state"], told["working"]["said"]), ("failed", "talk.mp4 holds no picture"))
+        self.framer(text="[source talk.mp4]\nADA[start:1, end:2, zoom:99]: no\n")
+        self.said("/api/work-out")
+        told = self.finished()
+        self.assertEqual(told["working"]["state"], "failed")
+        self.assertIn("cannot be made", told["working"]["said"])
+        self.assertEqual(self.script.read_text(), SCRIPT)
+
+
+class TheBuiltPage(Served):
+    """The page as it is built from apps/pages and kept in the package: all there, and nothing from elsewhere."""
+
+    def named(self):
+        import re
+
+        page = (cutpage.PAGE / "index.html").read_text(encoding="utf-8")
+        return page, re.findall(r'(?:src|href)="([^"]+)"', page)
+
+    def test_the_page_names_only_files_that_are_kept_with_it(self):
+        page, named = self.named()
+        self.assertIn('<meta name="media-token" content="{{token}}"', page)
+        self.assertTrue(named)
+        for name in named:
+            self.assertTrue(name.startswith("./assets/"), name)
+            self.assertTrue((cutpage.PAGE / name).is_file(), name)
+        kept = sorted(file.name for file in (cutpage.PAGE / "assets").iterdir())
+        self.assertEqual(sorted(name.rsplit("/", 1)[1] for name in named), kept)   # and nothing is kept that it does not name
+
+    def test_nothing_is_fetched_from_anywhere_else(self):
+        import re
+
+        for file in (cutpage.PAGE / "assets").iterdir():
+            text = file.read_text(encoding="utf-8")
+            if file.suffix == ".css":
+                self.assertEqual(re.findall(r"url\((?!['\"]?data:)[^)]*\)", text), [], file.name)
+                self.assertNotIn("@import", text)
+            self.assertEqual(re.findall(r"""(?:src|href)=["']https?://""", text), [], file.name)
+
+    def test_its_files_are_sent_by_their_exact_names_and_nothing_else_is(self):
+        _, named = self.named()
+        kinds = {".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8"}
+        for name in named:
+            status, body, headers = self.ask(name[1:])
+            self.assertEqual((status, headers["Content-Type"]), (200, kinds[Path(name).suffix]), name)
+            self.assertEqual(body, (cutpage.PAGE / name).read_bytes())
+            self.assertEqual(self.ask(name[1:], host="elsewhere.example")[0], 403)
+        for nothing in ("/assets/", "/assets/nothing.js", "/assets/../index.html", "/assets/%2e%2e/index.html",
+                        "/assets/..%2Fcutpage.py", "/cutpage.py", "/assets//etc/hosts"):
+            self.assertEqual(self.ask(nothing)[0], 404, nothing)
+
+
+@unittest.skipUnless(HAVE_FFMPEG and HAVE_PIL and HAVE_NUMPY, "ffmpeg, Pillow and numpy are needed")
+class FramedForReal(Served):
+    """A window set on the page is the part of the picture the render shows."""
+
+    script_text = ("[source talk.mp4]\n[output 9:16 size:180x320]\n[captions off]\n"
+                   "A[start:1, end:2]: one two\n[cut]\nA[start:4, end:5]: three four\n")
+
+    def setUp(self):
+        from constructive_media import ffmpeg
+
+        super().setUp()
+        # Brighter from left to right and redder from top to bottom: where a window is can be read off it.
+        ffmpeg.run(ffmpeg.FFMPEG, "-hide_banner", "-loglevel", "error", "-y",
+                   "-f", "lavfi", "-i", "nullsrc=s=640x360:r=24:d=6", "-f", "lavfi", "-i", "sine=f=440:d=6",
+                   "-vf", "geq=lum='X/W*255':cb=128:cr='Y/H*255',format=yuv420p",
+                   "-c:v", "libx264", "-preset", "ultrafast", "-crf", "10", "-c:a", "aac", "-shortest", self.talk)
+
+    def test_the_render_shows_the_part_of_the_picture_the_window_was_left_on(self):
+        import numpy as np
+
+        from constructive_media import ffmpeg
+
+        box = [0.55, 0.5, 0.158203125, 0.5]                      # right of the middle, the lower half
+        self.assertEqual(self.state()["pieces"][0]["frame"]["picture"], [640, 360])
+        told = self.said("/api/frame", {"line": 4, "box": box})
+        shown = told["pieces"][0]["frame"]["boxes"][0][1]
+        for was, now, side in zip(box, shown, (640, 360, 640, 360)):
+            self.assertAlmostEqual(was * side, now * side, delta=1.0)
+        made = edit.render(self.script, self.folder / "made.mp4", settings=self.settings, notes_file=False)
+        raw = ffmpeg.run(ffmpeg.FFMPEG, "-v", "error", "-ss", "0.5", "-i", made["output"], "-frames:v", "1",
+                         "-f", "rawvideo", "-pix_fmt", "yuv444p", "-", binary=True).stdout
+        luma, _, red = np.frombuffer(raw, dtype=np.uint8).reshape(3, 320, 180).astype(float)
+        left, top, wide, high = shown
+        # Its left and right edges are as bright as the picture is at the window's, its top and bottom as red.
+        self.assertAlmostEqual(luma[:, :3].mean(), left * 255, delta=6)
+        self.assertAlmostEqual(luma[:, -3:].mean(), (left + wide) * 255, delta=6)
+        self.assertAlmostEqual(red[:5, :].mean(), top * 255, delta=8)
+        self.assertAlmostEqual(red[-5:, :].mean(), (top + high) * 255, delta=8)
+        # The piece after it was framed by the render and still is: nothing was written on it but that.
+        self.assertEqual(self.lines()[5], "A[start:4, end:5, follow:faces, zoom:1, offset:0/0]: three four")
 
 
 if __name__ == "__main__":
