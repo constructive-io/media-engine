@@ -106,6 +106,8 @@ export function App() {
       setCut(next);
       setProblem(null);
       if (line !== now.current.selected) choose(line);
+      // A stretch marked for a note was marked in the script as it was: the piece may not hold it now.
+      else if (changed) setMark(null);
       const on = player.clips[player.cur]?.id;
       if (changed) player.pause();
       player.setClips(playing.map(clipOf));
@@ -315,7 +317,7 @@ export function App() {
     short(cut.seconds),
     cut.aspect,
     dropped.length ? `${dropped.length} dropped` : null,
-    `notes as ${cut.by}`,
+    `notes as ${cut.by.replace(/^person:/, '')}`,
   ];
   const stretch =
     mark?.a != null && mark.b != null
@@ -463,7 +465,7 @@ export function App() {
             </Card>
           )}
           <Collapsible open={script} onOpenChange={setScript}>
-            <CollapsibleTrigger className="flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground" data-slot="script-toggle">
+            <CollapsibleTrigger className="flex w-fit items-center justify-start gap-1 text-sm text-muted-foreground hover:text-foreground" data-slot="script-toggle">
               <ChevronRight className={`size-4 transition-transform ${script ? 'rotate-90' : ''}`} />
               The script, line by line
             </CollapsibleTrigger>
@@ -514,7 +516,7 @@ export function App() {
               stretch={stretch}
               scopes={SCOPES}
               onPlay={(tail) => player.play({ id: piece.line, into: tail ? Math.max(0, length(piece) - 2) : 0, once: true })}
-              onTrim={(change) => void act('/api/trim', { line: piece.line, ...change }, { about: 'span' })}
+              onTrim={(change) => act('/api/trim', { line: piece.line, ...change }, { about: 'span' })}
               onHere={() => {
                 const at = player.now();
                 return at && at.clip.id === piece.line ? piece.a + at.into : null;

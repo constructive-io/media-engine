@@ -13,16 +13,20 @@ import type { Cut, Framing, Piece } from './types';
 // Whether the numbers are open is remembered from piece to piece: someone who works in numbers keeps them.
 let fineOpen = false;
 
-/** A field that is written when it is left, or on Enter; what cannot be read is said and put back. */
-function Field({ label, value, onSet, parse, wide }: { label: string; value: string; onSet(value: number): void; parse(typed: string): number; wide?: boolean }) {
+/**
+ * A field that is written when it is left, or on Enter; what cannot be read is said and put back. Once the engine
+ * has answered, the field says what is true: the value taken, or, when it was refused, the value it still has.
+ */
+function Field({ label, value, onSet, parse, wide }: { label: string; value: string; onSet(value: number): Promise<unknown> | void; parse(typed: string): number; wide?: boolean }) {
   const [typed, setTyped] = useState(value);
-  useEffect(() => setTyped(value), [value]);
+  const [answered, setAnswered] = useState(0);
+  useEffect(() => setTyped(value), [value, answered]);
   return (
     <Input
       aria-label={label}
       title={label}
       size="sm"
-      className={`tabular ${wide ? 'w-24' : 'w-16'} text-center`}
+      className={`tabular ${wide ? 'w-24' : 'w-16'} shrink-0 text-center`}
       value={typed}
       onChange={(event) => setTyped(event.target.value)}
       onKeyDown={(event) => {
@@ -34,7 +38,7 @@ function Field({ label, value, onSet, parse, wide }: { label: string; value: str
         if (Number.isNaN(told)) {
           toast.info({ message: `${label}: that is not a number this takes` });
           setTyped(value);
-        } else onSet(told);
+        } else void Promise.resolve(onSet(told)).finally(() => setAnswered((count) => count + 1));
       }}
     />
   );
@@ -71,7 +75,7 @@ export function Selected({
   stretch: { said: string; marked: boolean };
   scopes: Record<string, string>;
   onPlay(tail: boolean): void;
-  onTrim(change: { a?: number; b?: number }): void;
+  onTrim(change: { a?: number; b?: number }): Promise<unknown> | void;
   /** Where the player is in this piece, in its recording's time; null when it is elsewhere. */
   onHere(): number | null;
   onMove(by: -1 | 1): void;
@@ -91,14 +95,14 @@ export function Selected({
     const set = (t: number) => onTrim(isEnd ? { b: Math.max(0, Math.round(t * 1000) / 1000) } : { a: Math.max(0, Math.round(t * 1000) / 1000) });
     return (
       <div className="flex items-center gap-1">
-        <span className="w-10 shrink-0 text-xs text-muted-foreground">{isEnd ? 'End' : 'Start'}</span>
-        {[-0.5, -0.1].map((by) => (
+        <span className="w-14 shrink-0 text-xs text-muted-foreground">{isEnd ? 'End' : 'Start'}</span>
+        {[-0.1].map((by) => (
           <Button key={by} variant="outline" size="xs" onClick={() => set(value + by)} aria-label={`${isEnd ? 'End' : 'Start'} ${-by} s earlier`}>
             {signed(by, 1)}
           </Button>
         ))}
         <Field label={isEnd ? 'Where it ends' : 'Where it starts'} value={clock(value)} parse={seconds} onSet={set} wide />
-        {[0.1, 0.5].map((by) => (
+        {[0.1].map((by) => (
           <Button key={by} variant="outline" size="xs" onClick={() => set(value + by)} aria-label={`${isEnd ? 'End' : 'Start'} ${by} s later`}>
             +{by}
           </Button>
@@ -178,7 +182,7 @@ export function Selected({
           }}
           className="border-t pt-3"
         >
-          <CollapsibleTrigger className="flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground" data-slot="fine-toggle">
+          <CollapsibleTrigger className="flex w-fit items-center justify-start gap-1 text-sm text-muted-foreground hover:text-foreground" data-slot="fine-toggle">
             <ChevronRight className={`size-4 transition-transform ${fine ? 'rotate-90' : ''}`} />
             Fine tune
           </CollapsibleTrigger>
@@ -188,16 +192,16 @@ export function Selected({
               {edge(true)}
               {numbered && frame && (
                 <div className="flex items-center gap-1">
-                  <span className="w-10 shrink-0 text-xs text-muted-foreground">Window</span>
-                  <Field label={`Zoom, ${cut.zooms[0]} to ${cut.zooms[1]}`} value={signed(frame.zoom![which], 3)} parse={(typed) => Number(typed.replace('−', '-'))} onSet={(zoom) => void onFrame({ zoom, end })} />
+                  <span className="w-14 shrink-0 text-xs text-muted-foreground">Window</span>
+                  <Field label={`Zoom, ${cut.zooms[0]} to ${cut.zooms[1]}`} value={signed(frame.zoom![which], 3)} parse={(typed) => Number(typed.replace('−', '-'))} onSet={(zoom) => onFrame({ zoom, end })} />
                   <span className="text-xs text-muted-foreground">×</span>
-                  <Field label="Across, -1 (left) to 1 (right)" value={signed(frame.x![which], 3)} parse={(typed) => Number(typed.replace('−', '-'))} onSet={(x) => void onFrame({ x, end })} />
-                  <Field label="Down, -1 (top) to 1 (bottom)" value={signed(frame.y![which], 3)} parse={(typed) => Number(typed.replace('−', '-'))} onSet={(y) => void onFrame({ y, end })} />
-                  <span className="text-xs text-muted-foreground">{frame.pan ? (end ? 'at its end' : 'at its start') : 'zoom, across, down'}</span>
+                  <Field label="Across, -1 (left) to 1 (right)" value={signed(frame.x![which], 3)} parse={(typed) => Number(typed.replace('−', '-'))} onSet={(x) => onFrame({ x, end })} />
+                  <Field label="Down, -1 (top) to 1 (bottom)" value={signed(frame.y![which], 3)} parse={(typed) => Number(typed.replace('−', '-'))} onSet={(y) => onFrame({ y, end })} />
+                  {frame.pan && <span className="text-xs text-muted-foreground">{end ? 'end' : 'start'}</span>}
                 </div>
               )}
               <div className="flex items-center gap-1">
-                <span className="w-10 shrink-0 text-xs text-muted-foreground">Place</span>
+                <span className="w-14 shrink-0 text-xs text-muted-foreground">Place</span>
                 <Button variant="outline" size="xs" disabled={place[0] <= 0} onClick={() => onMove(-1)}>
                   <ArrowLeft />
                   Earlier

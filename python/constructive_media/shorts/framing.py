@@ -48,9 +48,13 @@ class FrameError(RuntimeError):
 
 def frame(script: str | Path, target: str | Path | None = None, *, every: bool = False, finder: Any = None,
           words: Any = None, settings: Settings | None = None,
-          progress: Callable[[str], None] | None = None, shoot: Any = None) -> dict[str, Any]:
+          progress: Callable[[str], None] | None = None, shoot: Any = None,
+          text: str | None = None) -> dict[str, Any]:
     """Write the framing of a short's lines into its script (`target`, by default the script itself, the old one
     kept beside it as SHORT.before.conv), and say what was done to each line.
+
+    `text` is the script as it was read already: that is what is framed, whatever the file says by now, and the
+    path then only says where the recordings it names are looked for.
 
     A short cut from a take (`[source take:NAME]`) has each line framed through the camera it is seen through
     (`edit.plan`: its `camera:`, or the one the renderer chooses), in that camera's own time, and split where that
@@ -61,7 +65,7 @@ def frame(script: str | Path, target: str | Path | None = None, *, every: bool =
     path = Path(script).expanduser()
     target = Path(target).expanduser() if target is not None else path
     notes: list[str] = []
-    made = _planned(path, words, settings, progress, notes, shoot)
+    made = _planned(path, words, settings, progress, notes, shoot, text)
     take = made["shoot"]
     if take is None:
         for named in made["videos"]:
@@ -95,7 +99,7 @@ def frame(script: str | Path, target: str | Path | None = None, *, every: bool =
     for named in made["videos"]:
         picture_of(Path(named))
     notes += made["notes"]
-    lines = path.read_text(encoding="utf-8").splitlines()
+    lines = (path.read_text(encoding="utf-8") if text is None else text).splitlines()
     clips, keys = made["clips"], made["keys"]
     for k, clip in enumerate(clips):
         clip["index"] = k
@@ -194,7 +198,7 @@ def frame(script: str | Path, target: str | Path | None = None, *, every: bool =
 
 
 def _planned(path: Path, words: Any, settings: Settings | None, progress: Callable[[str], None] | None,
-             notes: list[str], shoot: Any = None) -> dict[str, Any]:
+             notes: list[str], shoot: Any = None, text: str | None = None) -> dict[str, Any]:
     """The script, planned as the render plans it, with each recording's words (`heard`, by its path) when they are
     known."""
     kept: dict[str, Any] = {}
@@ -206,7 +210,7 @@ def _planned(path: Path, words: Any, settings: Settings | None, progress: Callab
         return kept[recording]
 
     try:
-        made = edit.plan(path, words=hear, shoot=shoot)
+        made = edit.plan(path, words=hear, shoot=shoot, text=text)
     except edit.EditError as error:
         raise FrameError(str(error)) from None
     made["heard"] = kept

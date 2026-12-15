@@ -98,7 +98,6 @@ export const Strip = forwardRef<StripHandle, Props>(function Strip({ pieces, sel
   const scale = useRef(0);
   const trim = useDrag(
     ({ args: [id, edge], movement: [dx], first, last, event }) => {
-      event.stopPropagation();
       if (first) scale.current = perPixel();
       const told = onTrim?.(id as number, edge as 'start' | 'end', dx * scale.current, last);
       setDragging(last ? null : { kind: 'trim', id: id as number, edge: edge as 'start' | 'end', dx, said: told || '' });
@@ -117,10 +116,6 @@ export const Strip = forwardRef<StripHandle, Props>(function Strip({ pieces, sel
           return (
             <div
               {...bound}
-              onPointerDown={(event) => {
-                event.stopPropagation();
-                bound.onPointerDown?.(event);
-              }}
               data-edge={which}
               title={which === 'start' ? 'Drag to change where it starts' : 'Drag to change where it ends'}
               className={cn(
@@ -138,34 +133,39 @@ export const Strip = forwardRef<StripHandle, Props>(function Strip({ pieces, sel
         return (
           <div key={piece.id} className="contents">
             {piece.join && <div className={cn('w-0.5 shrink-0 self-stretch rounded-full', piece.join === 'cut' ? 'bg-muted-foreground/60' : 'bg-primary')} />}
+            {/* The piece, and on it what is pressed apart from it: its edges and its cross are beside the part that is dragged,
+                not inside it, so pressing one never starts a move. However short it is, it is wide enough to have a
+                middle to move it by between its two edges. */}
             <div
               ref={(element) => {
                 if (element) boxes.current.set(piece.id, element);
                 else boxes.current.delete(piece.id);
               }}
-              {...move(piece.id)}
-              role="button"
-              tabIndex={0}
-              aria-pressed={piece.id === selected}
-              aria-label={`${piece.title}: ${piece.text}`}
               data-piece={piece.id}
               data-selected={piece.id === selected ? '' : undefined}
-              onKeyDown={(event) => {
-                if (event.key === 'Enter') {
-                  event.preventDefault();
-                  onSelect(piece.id);
-                }
-              }}
-              className={cn(
-                'group relative min-w-3 cursor-pointer touch-none overflow-visible rounded-md border bg-muted/60 text-left outline-none transition-colors',
-                'hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring',
-                'data-[selected]:border-primary data-[selected]:bg-primary/10',
-                piece.missing && 'bg-[repeating-linear-gradient(45deg,transparent_0_6px,var(--border)_6px_12px)]',
-                mine?.kind === 'move' && 'z-10 opacity-80 shadow-lg',
-              )}
+              className={cn('group relative min-w-9', mine?.kind === 'move' && 'z-10 opacity-80')}
               style={{ flex: `${Math.max(piece.length, 0.05)} 1 0`, transform: mine?.kind === 'move' ? `translateX(${mine.dx}px)` : undefined }}
             >
-              <div className="pointer-events-none h-full overflow-hidden px-2 py-1.5">
+              <div
+                {...move(piece.id)}
+                role="button"
+                tabIndex={0}
+                aria-pressed={piece.id === selected}
+                aria-label={`${piece.title}: ${piece.text}`}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter') {
+                    event.preventDefault();
+                    onSelect(piece.id);
+                  }
+                }}
+                className={cn(
+                  'h-full cursor-pointer touch-none overflow-hidden rounded-md border bg-muted/60 px-2 py-1.5 text-left outline-none transition-colors',
+                  'hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring',
+                  'group-data-[selected]:border-primary group-data-[selected]:bg-primary/10',
+                  piece.missing && 'bg-[repeating-linear-gradient(45deg,transparent_0_6px,var(--border)_6px_12px)]',
+                  mine?.kind === 'move' && 'shadow-lg',
+                )}
+              >
                 <div className="flex items-center gap-1.5 text-xs font-semibold whitespace-nowrap">
                   {piece.title}
                   {piece.marks}
@@ -180,11 +180,7 @@ export const Strip = forwardRef<StripHandle, Props>(function Strip({ pieces, sel
                   type="button"
                   aria-label={`Drop ${piece.title}: ${piece.text}`}
                   title="Drop this piece (Delete)"
-                  onPointerDown={(event) => event.stopPropagation()}
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    onRemove(piece.id);
-                  }}
+                  onClick={() => onRemove(piece.id)}
                   className="absolute -top-2 -right-2 z-20 hidden size-5 items-center justify-center rounded-full border bg-background text-muted-foreground shadow-sm group-hover:flex hover:text-destructive focus-visible:flex"
                 >
                   <X className="size-3" />

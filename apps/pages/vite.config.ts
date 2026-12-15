@@ -19,7 +19,8 @@ const PAGES: Record<string, { out: string; engine: string }> = {
 
 // While a page is worked on (`pnpm dev`), the engine serves the API (`media shorts edit SHORT.conv --no-open`)
 // and this server the page. The engine gives its page a token in the page itself; here it is read from the
-// engine's own page and written into this one, so the page asks as the engine's would.
+// engine's own page and written into this one, so the page asks as the engine's would. Start the engine first:
+// a page loaded before it was up has no token, and is refused every change until it is loaded again.
 function engineToken(engine: string): Plugin {
   return {
     name: 'engine-token',
