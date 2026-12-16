@@ -4,18 +4,18 @@ import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import { type Plugin, defineConfig } from 'vite';
 
+import pages from './pages.json';
+
 // One app for the pages the engine serves. Each page is a folder of `src/` with an `index.html` and a
-// `main.tsx`, built on its own into the Python package, beside the server that serves it:
+// `main.tsx`, built on its own into the Python package, beside the server that serves it. `pages.json` names
+// them: where each is built to, and where the engine serves it while the page is worked on.
 //
-//   vite build --mode cut     ->  python/constructive_media/shorts/cutpage/   (`media shorts edit`)
-//   vite build --mode view    ->  python/constructive_media/notes/viewpage/   (`media view`)
+//   pnpm build                   every page that is written
+//   pnpm build:page view         one of them
+//   pnpm dev:page view           one of them, served here, with the engine behind it
 //
-// What the pages share is in `src/shared/`. A new page is a new entry here and a new `vite build --mode`
-// in package.json's `build`.
-const PAGES: Record<string, { out: string; engine: string }> = {
-  cut: { out: '../../python/constructive_media/shorts/cutpage', engine: 'http://127.0.0.1:8794' },
-  view: { out: '../../python/constructive_media/notes/viewpage', engine: 'http://127.0.0.1:8791' },
-};
+// What the pages share is in `src/shared/`. A new page is a new folder of `src/` and a line of `pages.json`.
+const PAGES: Record<string, { out: string; engine: string; serves: string }> = pages;
 
 // While a page is worked on (`pnpm dev`), the engine serves the API (`media shorts edit SHORT.conv --no-open`)
 // and this server the page. The engine gives its page a token in the page itself; here it is read from the
