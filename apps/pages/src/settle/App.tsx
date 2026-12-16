@@ -11,7 +11,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { Blank } from '../shared/Blank';
 import { Failed, Frame, Loading } from '../shared/Frame';
-import { Keys } from '../shared/Keys';
+import { type KeyGroup, Keys } from '../shared/Keys';
+import { useStamp } from '../shared/Stamp';
 import { ProgressLine } from '../shared/ProgressLine';
 import { Tip } from '../shared/Tip';
 import { get, post, said } from '../shared/api';
@@ -23,13 +24,27 @@ import { Places } from './Places';
 import { Readings } from './Readings';
 import { type Choice, type Item, type Listing, kindOf } from './types';
 
-const KEYS = [
+const KEYS: KeyGroup[] = [
   {
     title: 'Going through them',
     keys: [
-      { keys: ['←', '→'], does: 'The one before, the one after' },
+      {
+        keys: ['←', '→'],
+        does: 'The one before, the one after',
+        each: [
+          { keys: ['←'], does: 'The one before' },
+          { keys: ['→'], does: 'The one after' },
+        ],
+      },
       { keys: ['N'], does: 'The next one still to settle' },
-      { keys: ['Home', 'End'], does: 'The first one, the end' },
+      {
+        keys: ['Home', 'End'],
+        does: 'The first one, the end',
+        each: [
+          { keys: ['Home'], does: 'The first one' },
+          { keys: ['End'], does: 'The end' },
+        ],
+      },
       { keys: ['?'], does: 'These keys' },
     ],
   },
@@ -39,19 +54,26 @@ const KEYS = [
       { keys: ['1'], does: 'As the main reader read it' },
       { keys: ['2'], does: 'As the second reader read it' },
       { keys: ['E'], does: 'Type what the page says' },
-      { keys: ['Enter'], does: 'Keep what is typed' },
+      { keys: ['Enter'], does: 'Keep what is typed', quiet: true },
       { keys: ['U'], does: 'Take a choice back' },
-      { keys: ['⌘ / Ctrl', 'Z'], does: 'Undo the last thing done' },
+      { keys: ['⌘ / Ctrl', 'Z'], does: 'Undo the last thing done', press: 'Meta+z' },
     ],
   },
   {
     title: 'Looking at the page',
     keys: [
-      { keys: ['+', '−'], does: 'Closer, further away' },
+      {
+        keys: ['+', '−'],
+        does: 'Closer, further away',
+        each: [
+          { keys: ['+'], does: 'Closer', press: '+' },
+          { keys: ['−'], does: 'Further away', press: '-' },
+        ],
+      },
       { keys: ['0'], does: 'Back to the line' },
-      { keys: ['⌘ / Ctrl', 'scroll'], does: 'Closer where the pointer is (or pinch)' },
-      { keys: ['Drag'], does: 'Move about the crop' },
-      { keys: ['Double-click'], does: 'Close to a place, or back' },
+      { keys: ['⌘ / Ctrl', 'scroll'], does: 'Closer where the pointer is (or pinch)', quiet: true },
+      { keys: ['Drag'], does: 'Move about the crop', quiet: true },
+      { keys: ['Double-click'], does: 'Close to a place, or back', quiet: true },
     ],
   },
 ];
@@ -101,6 +123,7 @@ export function App() {
   const [saved, setSaved] = useState('');
   const [undos, setUndos] = useState<Undo[]>([]);
   const crop = useRef<CropHandle>(null);
+  const [mark, stamp] = useStamp();
   const moving = useRef(0);
   const flash = useRef(0);
   const placed = useRef(false);
@@ -182,6 +205,7 @@ export function App() {
       try {
         const told = await post<Choice>('/api/choose', { made, n, chosen, by: who.trim() });
         took(told.item, record ? 'Saved' : 'Put back');
+        if (record) stamp('good', 'Settled', <Check strokeWidth={3} />);
         setTyping(false);
         if (record) setUndos((old) => [...old.slice(-49), { n, chosen: was.chosen, by: was.by }]);
         if (!told.placed) say.warning({ message: 'Kept, but not put into the text', description: `Its place was not found once and once only in ${listing?.name ?? 'the text'}: put it in by hand.` });
@@ -195,7 +219,7 @@ export function App() {
         setBusy(false);
       }
     },
-    [by, items, made, advance, listing?.name, took, failed],
+    [by, items, made, advance, listing?.name, took, failed, stamp],
   );
 
   /** Take a choice back: the main reader's words stand again, and the place is to settle again. */
@@ -280,7 +304,12 @@ export function App() {
     return () => document.removeEventListener('click', clicked);
   }, []);
 
-  if (!listing) return <Frame title="Settle">{problem ? <Failed>{problem}</Failed> : <Loading>Reading what there is to settle</Loading>}</Frame>;
+  if (!listing)
+    return (
+      <Frame title="Settle" serves="media read --settle">
+        {problem ? <Failed>{problem}</Failed> : <Loading>Reading what there is to settle</Loading>}
+      </Frame>
+    );
 
   const unplaced = items.filter((one) => one.chosen != null && one.placed === false);
   const kinds = { main: 0, second: 0, own: 0 };
@@ -361,7 +390,7 @@ export function App() {
 
   if (!items.length)
     return (
-      <Frame title={`Settle ${listing.name}`} hint={hint} onKeys={() => setKeys(true)}>
+      <Frame title={`Settle ${listing.name}`} hint={hint} onKeys={() => setKeys(true)} serves="media read --settle">
         <Blank slot="empty-nothing" icon={<SearchCheck />} title="Nothing to settle" footer="You can close this page, and stop the engine with Ctrl-C where it was started.">
           {listing.read > 0 && listing.readers.length < 2 ? (
             <>
@@ -389,10 +418,11 @@ export function App() {
     void settle(asking.n, asking.chosen, who);
   };
   return (
-    <Frame title={`Settle ${listing.name}`} hint={hint} progress={progress} actions={actions} onKeys={() => setKeys(true)}>
+    <Frame title={`Settle ${listing.name}`} hint={hint} progress={progress} actions={actions} onKeys={() => setKeys(true)} commands={KEYS} serves="media read --settle">
       <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto" data-slot="place">
         {item ? (
           <>
+            <div className="relative flex min-h-44 flex-1 flex-col">
             <Crop
               key={`${made}:${item.n}`}
               ref={crop}
@@ -406,6 +436,8 @@ export function App() {
                   : `No reader said where its lines are, so the place could not be found. Look at page ${item.page}${listing.source ? ` of ${listing.source}` : ''}.`
               }
             />
+            {mark}
+            </div>
             <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1" data-slot="place-bar">
               <div className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-3 gap-y-0.5">
                 <span className="tabular text-sm font-semibold whitespace-nowrap" data-slot="place-said">

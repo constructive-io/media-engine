@@ -267,7 +267,9 @@ place, or is drawn where none is.
 ## The page
 
 `media photos serve` serves it at `http://127.0.0.1:8790` and opens it. It is
-light or dark as the machine is, and `?` lists its keys.
+light or dark as the machine is; `?` lists its keys, and `⌘K` (Ctrl-K) lists
+everything the page can do, to search and choose. Should the engine stop, the
+page says so and carries on when it is started again.
 
 The header says how far the collection is (how many of the photographs are
 sorted) and holds the five parts of the page:

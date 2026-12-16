@@ -37,7 +37,7 @@ import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } fro
 
 import { Blank } from '../shared/Blank';
 import { Failed, Frame, Loading } from '../shared/Frame';
-import { Keys } from '../shared/Keys';
+import { type KeyGroup, Keys } from '../shared/Keys';
 import { ProgressLine } from '../shared/ProgressLine';
 import { Tip } from '../shared/Tip';
 import { get, post, said as words } from '../shared/api';
@@ -54,7 +54,7 @@ import { Queue } from './Queue';
 import { Reasons } from './Reasons';
 import { type Chose, type Correction, type Cut, type Draft, type Fix, type Item, MODES, type Mode, type Review, VERDICTS, type Verdict, isPair } from './types';
 
-const KEYS = (pairs: boolean) => [
+const KEYS = (pairs: boolean): KeyGroup[] => [
   {
     title: pairs ? 'Answering a pair' : 'Answering a cut',
     keys: pairs
@@ -69,7 +69,7 @@ const KEYS = (pairs: boolean) => [
           { keys: ['K'], does: 'Keep' },
           { keys: ['M'], does: 'Maybe' },
           { keys: ['X'], does: 'Kill' },
-          { keys: ['1', '–', '5'], does: 'Stars (0 takes them back)' },
+          { keys: ['1', '–', '5'], does: 'Stars (0 takes them back)', each: [...[1, 2, 3, 4, 5].map((n) => ({ keys: [String(n)], does: `${n} star${n > 1 ? 's' : ''}` })), { keys: ['0'], does: 'No stars' }] },
           { keys: ['W'], does: 'Why: one reason' },
           { keys: ['N'], does: 'A note (Enter keeps it)' },
         ],
@@ -79,15 +79,16 @@ const KEYS = (pairs: boolean) => [
     keys: [
       { keys: ['Space'], does: 'Play or pause' },
       { keys: ['R'], does: 'From the start' },
-      { keys: ['Shift', '←'], does: 'Back two seconds' },
-      { keys: ['Shift', '→'], does: 'On two seconds' },
+      { keys: ['Shift', '←'], does: 'Back two seconds', press: 'Shift+ArrowLeft' },
+      { keys: ['Shift', '→'], does: 'On two seconds', press: 'Shift+ArrowRight' },
     ],
   },
   {
     title: 'Going through them',
     keys: [
-      { keys: ['←', 'J'], does: 'The one before' },
-      { keys: ['→', 'L'], does: 'The next one' },
+      { keys: ['←', 'J'], does: 'The one before', press: 'ArrowLeft' },
+      { keys: ['→', 'L'], does: 'The next one', press: 'ArrowRight' },
+      { keys: ['U'], does: 'The next one not answered yet' },
       { keys: ['Home'], does: 'The first' },
       { keys: ['End'], does: 'The last' },
     ],
@@ -98,7 +99,7 @@ const KEYS = (pairs: boolean) => [
       ...(pairs ? [] : [{ keys: ['H'], does: 'Wrong here, at this moment' }]),
       { keys: ['E'], does: 'Edit the cut in the cut editor' },
       { keys: ['D'], does: 'Show or hide the details' },
-      { keys: ['Esc'], does: 'Leave what is open' },
+      { keys: ['Esc'], does: 'Leave what is open', quiet: true },
       { keys: ['?'], does: 'These keys' },
     ],
   },
@@ -409,7 +410,11 @@ export function App() {
         else h.go(now.at + (key === 'ArrowLeft' ? -1 : 1));
       } else if (key === 'j') h.go(now.at - 1);
       else if (key === 'l') h.go(now.at + 1);
-      else if (key === 'Home') h.go(0);
+      else if (key === 'u') {
+        const open = [...now.items.slice(now.at + 1), ...now.items.slice(0, Math.max(now.at, 0))].find((one) => !answered(one));
+        if (open) h.go(now.items.indexOf(open));
+        else toast.info({ message: 'Every one of these has an answer' });
+      } else if (key === 'Home') h.go(0);
       else if (key === 'End') h.go(now.items.length - 1);
       else if (key === ' ' && !held(event)) {
         event.preventDefault();
@@ -441,7 +446,12 @@ export function App() {
     return () => window.removeEventListener('keydown', pressed);
   }, [setPanel]);
 
-  if (!review) return <Frame title="Review">{problem ? <Failed title="The run could not be read">{problem}</Failed> : <Loading>Reading the run</Loading>}</Frame>;
+  if (!review)
+    return (
+      <Frame title="Review" serves="media shorts review">
+        {problem ? <Failed title="The run could not be read">{problem}</Failed> : <Loading>Reading the run</Loading>}
+      </Frame>
+    );
 
   const over = at >= items.length;
   const progress = (
@@ -697,12 +707,41 @@ export function App() {
     </Blank>
   ) : null;
 
+  // Everything the page can do, for ⌘K: its keys, and what the header's menus hold.
+  const commands: KeyGroup[] = [
+    ...KEYS(!!pairs),
+    {
+      title: 'Which cuts',
+      keys: [
+        ...(Object.keys(MODES) as Mode[]).map((one) => ({ keys: [], does: `Go through: ${MODES[one].name.toLowerCase()}`, run: () => void show(one) })),
+        ...(review.mode === 'sample' || review.mode === 'pairs' ? [{ keys: [], does: review.mode === 'pairs' ? 'Draw other pairs' : 'Draw another sample', run: () => void show(review.mode, true) }] : []),
+        { keys: [], does: 'The numbers: what was said so far', run: () => setNumbers(true) },
+      ],
+    },
+    {
+      title: 'How the page behaves',
+      keys: [
+        { keys: [], does: advance ? 'Stay on a cut after answering it' : 'Go on to the next one after an answer', run: () => setAdvance(!advance) },
+        { keys: [], does: autoplay ? 'Do not play each cut as it is shown' : 'Play each cut as it is shown', run: () => setAutoplay(!autoplay) },
+        { keys: [], does: 'Edit the reasons offered…', run: () => setReasons(true) },
+      ],
+    },
+  ];
+
   const next = items[at + 1];
   const ahead = next ? (isPair(next) ? next.a.video : next.video) : null;
   const shared = { speed, muted };
 
   return (
-    <Frame title={review.run} hint={`${review.run}: ${count(review.cuts, 'cut')}, ${review.judged} judged`} progress={progress} actions={actions} onKeys={() => setKeys(true)}>
+    <Frame
+      title={review.run}
+      hint={`${review.run}: ${count(review.cuts, 'cut')}, ${review.judged} judged`}
+      progress={progress}
+      actions={actions}
+      onKeys={() => setKeys(true)}
+      commands={commands}
+      serves="media shorts review"
+    >
       {empty ? (
         empty
       ) : (

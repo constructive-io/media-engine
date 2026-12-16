@@ -364,8 +364,8 @@ export function Library({ filters, onFilters }: { filters: Filters; onFilters(fi
               }}
             />
           ) : (
-            <div className="flex min-h-0 flex-1 items-center justify-center rounded-lg bg-black">
-              <Spinner decorative className="text-white/70" />
+            <div className="stage flex min-h-0 flex-1 items-center justify-center rounded-lg">
+              <Spinner decorative className="opacity-70" />
             </div>
           )}
           <PhotoStrip total={total} at={list.at} current={index} onShow={setIndex} />

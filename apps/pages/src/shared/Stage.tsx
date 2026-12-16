@@ -48,9 +48,9 @@ export function Stage({
     rect = { left: (w - width) / 2, top: (h - width / shape) / 2, width, height: width / shape };
   }
   return (
-    <div ref={stage} className={cn('relative overflow-hidden rounded-lg bg-black select-none', className)} data-slot="stage">
+    <div ref={stage} className={cn('stage relative overflow-hidden rounded-lg select-none', className)} data-slot="stage">
       {unplayed && (
-        <div className="absolute inset-0 flex items-center justify-center p-8 text-center text-sm text-white/80">
+        <div className="absolute inset-0 flex items-center justify-center p-8 text-center text-sm opacity-80">
           {unplayed}. Played, it is held for its {(clip.to - clip.from).toFixed(1)} s.
         </div>
       )}

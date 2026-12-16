@@ -5,6 +5,7 @@ import { Crosshair, EyeOff, Film, Pause, Play, RotateCcw, Volume2, VolumeX } fro
 import { type PointerEvent as ReactPointerEvent, type ReactNode, forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react';
 
 import { Hud } from '../shared/Hud';
+import { Backdrop } from '../shared/Backdrop';
 import { cn } from '../shared/cn';
 import { short } from '../shared/time';
 import { Tip } from '../shared/Tip';
@@ -267,7 +268,7 @@ export const Player = forwardRef<PlayerHandle, Props>(function Player(
       <div
         ref={stage}
         data-slot="stage"
-        className={cn('relative min-h-0 flex-1 overflow-hidden rounded-lg bg-black select-none', aiming && can && 'cursor-crosshair')}
+        className={cn('stage relative min-h-0 flex-1 overflow-hidden rounded-lg select-none', aiming && can && 'cursor-crosshair')}
         onPointerMove={(event) => {
           if (!aiming) return;
           const at = placeOf(event);
@@ -293,13 +294,14 @@ export const Player = forwardRef<PlayerHandle, Props>(function Player(
           setMenu({ ...at, t: video.current?.currentTime ?? 0 });
         }}
       >
+        <Backdrop src={cut.sheet ?? null} />
         {cut.video && !failed ? (
           <video ref={video} src={cut.video} playsInline preload="auto" muted={muted} className="absolute inset-0 h-full w-full object-contain" />
         ) : (
-          <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 p-6 text-center text-white/75" data-slot="no-video">
+          <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 p-6 text-center" data-slot="no-video">
             <Film className="size-7 opacity-60" />
-            <div className="text-sm font-medium text-white/90">{failed ? 'This browser cannot play this cut’s small copy' : 'No small copy of this cut'}</div>
-            <div className="max-w-xs text-xs">{failed ? 'It can still be answered from its stills and its script.' : 'The run made none, or it is not in the run’s folder now. Its stills and its script are beside it.'}</div>
+            <div className="text-sm font-medium">{failed ? 'This browser cannot play this cut’s small copy' : 'No small copy of this cut'}</div>
+            <div className="max-w-xs text-xs opacity-75">{failed ? 'It can still be answered from its stills and its script.' : 'The run made none, or it is not in the run’s folder now. Its stills and its script are beside it.'}</div>
             {cut.sheet && <img src={cut.sheet} alt="Three stills of the cut" className="mt-2 max-h-[45%] max-w-full rounded-md" />}
           </div>
         )}

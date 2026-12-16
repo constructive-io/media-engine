@@ -11,6 +11,7 @@ import { get, post } from '../shared/api';
 import { cn } from '../shared/cn';
 import { Tip } from '../shared/Tip';
 import { held } from '../shared/pressed';
+import { useStamp } from '../shared/Stamp';
 import { resultToast, say } from '../shared/toasts';
 import { count } from '../shared/words';
 import { type Box, Viewer } from './Viewer';
@@ -185,12 +186,14 @@ export function PhotoPane({
   const aside = (here?.faces ?? []).filter((face) => face.ignored);
   const offered = faces.find((face) => !face.name && face.suggested);
   const auto = prefs.auto && !!prefs.into.trim();
+  const [mark, stamp] = useStamp();
 
   const done = useCallback(async () => {
     if (!here || here.sorted || !here.willBe) return;
     if (here.done && !auto) return onDone(false);
     // Sorting at once moves a file: the first time while the page is open, it is shown on a card and asked.
     if (auto && asking.done) return page.act({ kind: 'sort', photos: [here.id], first: true, then: () => shown.current === here.id && onDone(true) });
+    stamp('good', auto ? 'Done, and sorted' : 'Done', <Check strokeWidth={3} />);
     try {
       const told = await post<Partial<Sorted> & { done: number }>('/api/done', { photos: [here.id], ...(auto ? { into: prefs.into.trim() } : {}) });
       const failed = told.failed ?? [];
@@ -208,10 +211,11 @@ export function PhotoPane({
     } catch (error) {
       refused(error);
     }
-  }, [here, auto, prefs.into, summary.manager, page, onDone]);
+  }, [here, auto, prefs.into, summary.manager, page, onDone, stamp]);
 
   const undone = async () => {
     if (!here) return;
+    stamp('plain', 'Not done');
     try {
       await post('/api/done', { photos: [here.id], done: false });
       await page.refresh();
@@ -249,7 +253,7 @@ export function PhotoPane({
     <>
       <div className="relative flex min-h-0 flex-1 gap-3">
         {problem ? (
-          <div className="flex min-h-0 flex-1 items-center justify-center rounded-lg bg-black px-8 text-center text-sm text-white/75">{problem}</div>
+          <div className="flex min-h-0 flex-1 items-center justify-center stage rounded-lg px-8 text-center text-sm">{problem}</div>
         ) : (
           <Viewer
             id={id}
@@ -260,6 +264,7 @@ export function PhotoPane({
             lit={lit}
             onLit={setLit}
             onChanged={() => undefined}
+            over={mark}
             onDrawn={(box: Box, who, isNew) => {
               setDrawing(false);
               void act.draw(id, box, who, isNew);
@@ -297,7 +302,7 @@ export function PhotoPane({
                 )}
                 {aside.length > 0 && (
                   <>
-                    <button type="button" className="self-start text-xs text-muted-foreground underline-offset-2 outline-none hover:underline focus-visible:underline" onClick={() => setPrefs({ ignored: !prefs.ignored })}>
+                    <button type="button" className="self-start text-xs text-muted-foreground underline-offset-2 rounded-sm outline-none hover:underline focus-visible:underline focus-visible:ring-2 focus-visible:ring-ring" onClick={() => setPrefs({ ignored: !prefs.ignored })}>
                       {prefs.ignored ? 'Hide' : 'Show'} {count(aside.length, 'face')} set aside
                     </button>
                     {prefs.ignored && (

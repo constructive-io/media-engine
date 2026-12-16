@@ -28,7 +28,7 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { Failed, Frame, Loading } from '../shared/Frame';
-import { Keys } from '../shared/Keys';
+import { type KeyGroup, Keys } from '../shared/Keys';
 import { ProgressLine } from '../shared/ProgressLine';
 import { get, post, said } from '../shared/api';
 import { Tip } from '../shared/Tip';
@@ -46,18 +46,32 @@ import { PhotoStrip } from './lists';
 import { type Page, PageContext, type Prefs, type Section, ToolsContext, keepPrefs, keptPrefs, refused, useKeys, usePage } from './state';
 import { type Action, type AlikeSet, type Filters, type Job, NO_FILTERS, type Name, type Summary, type Undone } from './types';
 
-const KEYS = [
+const KEYS: KeyGroup[] = [
   {
     title: 'Going through photographs',
     keys: [
-      { keys: ['←', '→'], does: 'The photograph before, the one after' },
-      { keys: ['Home', 'End'], does: 'The first photograph, the last' },
+      {
+        keys: ['←', '→'],
+        does: 'The photograph before, the one after',
+        each: [
+          { keys: ['←'], does: 'The photograph before' },
+          { keys: ['→'], does: 'The photograph after' },
+        ],
+      },
+      {
+        keys: ['Home', 'End'],
+        does: 'The first photograph, the last',
+        each: [
+          { keys: ['Home'], does: 'The first photograph' },
+          { keys: ['End'], does: 'The last photograph' },
+        ],
+      },
       { keys: ['G'], does: 'The grid, or back to one photograph' },
       { keys: ['Enter'], does: 'Done: gone through' },
       { keys: ['T'], does: 'Say when it was taken' },
       { keys: ['D'], does: 'About the photograph' },
       { keys: ['F'], does: 'Filters' },
-      { keys: ['Esc'], does: 'Close what is open' },
+      { keys: ['Esc'], does: 'Close what is open', quiet: true },
     ],
   },
   {
@@ -66,7 +80,7 @@ const KEYS = [
       { keys: ['Y'], does: 'Yes, it is who it was offered to be' },
       { keys: ['N'], does: 'No, it is not' },
       { keys: ['M'], does: 'Mark a face it missed' },
-      { keys: ['Shift', 'drag'], does: 'The same, at once' },
+      { keys: ['Shift', 'drag'], does: 'The same, at once', quiet: true },
       { keys: ['B'], does: 'Draw the faces, or hide them' },
     ],
   },
@@ -76,7 +90,7 @@ const KEYS = [
       { keys: ['Y'], does: 'Yes' },
       { keys: ['N'], does: 'No: never offered again' },
       { keys: ['I'], does: 'Not a face' },
-      { keys: ['←', '↑', '↓', '→'], does: 'Move' },
+      { keys: ['←', '↑', '↓', '→'], does: 'Move', quiet: true },
       { keys: ['Enter'], does: 'See the photograph' },
     ],
   },
@@ -421,7 +435,12 @@ export function App() {
     return true;
   });
 
-  if (!summary || !page) return <Frame title="Photographs">{problem ? <Failed title="The collection could not be read">{problem}</Failed> : <Loading>Reading the collection</Loading>}</Frame>;
+  if (!summary || !page)
+    return (
+      <Frame title="Photographs" serves="media photos serve">
+        {problem ? <Failed title="The collection could not be read">{problem}</Failed> : <Loading>Reading the collection</Loading>}
+      </Frame>
+    );
 
   const sorting = summary.sorting;
   const toName = summary.groups + summary.suggested;
@@ -432,7 +451,7 @@ export function App() {
       label="How much of the collection is sorted"
       said={
         <Tip text="How far the collection is: what is sorted, done and still in the way" side="bottom">
-          <button type="button" className="underline-offset-2 outline-none hover:underline focus-visible:underline max-md:hidden" data-slot="progress-go" onClick={() => go('sort')}>
+          <button type="button" className="underline-offset-2 rounded-sm outline-none hover:underline focus-visible:underline focus-visible:ring-2 focus-visible:ring-ring max-md:hidden" data-slot="progress-go" onClick={() => go('sort')}>
             {sorting.sorted.toLocaleString()} of {summary.photos.toLocaleString()} sorted
           </button>
         </Tip>
@@ -464,6 +483,26 @@ export function App() {
     </>
   );
 
+  // Everything the page can do, for ⌘K: its keys, its parts, and the work it can start.
+  const commands: KeyGroup[] = [
+    {
+      title: 'Go to',
+      keys: [
+        { keys: [], does: 'Photographs', run: () => go('photos') },
+        { keys: [], does: 'Photographs not sorted yet', run: () => go('photos', { unsorted: true }) },
+        { keys: [], does: `Faces to name${toName ? ` (${toName.toLocaleString()})` : ''}`, run: () => go('faces') },
+        { keys: [], does: 'People', run: () => go('people') },
+        { keys: [], does: 'Sort into folders', run: () => go('sort') },
+        { keys: [], does: 'Look-alikes', run: () => go('alike') },
+      ],
+    },
+    ...KEYS,
+    {
+      title: 'The collection',
+      keys: [{ keys: [], does: 'Look for faces in what has not been looked at', run: () => void page.start({ what: 'faces' }) }],
+    },
+  ];
+
   return (
     <PageContext.Provider value={page}>
       <ToolsContext.Provider value={tools}>
@@ -474,6 +513,8 @@ export function App() {
           tabs={tabs}
           actions={actions}
           onKeys={() => setKeys(true)}
+          commands={commands}
+          serves="media photos serve"
         >
           {summary.unlooked > 0 && summary.photos > 0 && (
             <div role="status" className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-info/40 bg-info/10 px-3 py-1.5 text-sm" data-slot="unlooked">

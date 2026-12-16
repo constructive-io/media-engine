@@ -124,6 +124,7 @@ on to the next one still to settle:
 | `←` `→`, `N`, `Home`, `End` | The one before or after, the next still to settle, the first, the end |
 | `+` `-` `0`, pinch or `⌘`/`Ctrl`-scroll, drag, double-click | Look closer at the crop, move about it, go back to the line |
 | `?` | The keys |
+| `⌘K` / `Ctrl-K` | Everything the page can do, to search and choose |
 
 A row along the bottom has every disagreement with what was read and whether
 it is settled, and the header counts them (`7 of 23 settled`). The end of the

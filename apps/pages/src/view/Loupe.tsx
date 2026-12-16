@@ -1,7 +1,9 @@
 import { AudioLines } from 'lucide-react';
-import { type PointerEvent as ReactPointerEvent, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { type PointerEvent as ReactPointerEvent, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
+import { Backdrop } from '../shared/Backdrop';
 import { cn } from '../shared/cn';
+import { ready } from '../shared/preload';
 import { Timeline } from './Timeline';
 import { type FileRow, type Note, base } from './types';
 
@@ -32,6 +34,7 @@ export function Loupe({
   onSpan,
   onBox,
   onMedia,
+  over,
 }: {
   file: FileRow;
   made: string;
@@ -43,11 +46,16 @@ export function Loupe({
   onBox(box: Box | null, done: boolean): void;
   /** The player there is now, or null: the page's keys play it and read where it is. */
   onMedia(media: HTMLMediaElement | null): void;
+  /** What lies over the picture for a moment: what was just said of it. */
+  over?: ReactNode;
 }) {
   const stage = useRef<HTMLDivElement>(null);
   const frame = useRef<HTMLDivElement>(null);
   const [room, setRoom] = useState<[number, number]>([0, 0]);
   const [natural, setNatural] = useState<[number, number] | null>(null);
+  // The shape of the picture, known from its small copy before the picture itself is here: nothing jumps.
+  const [shape, setShape] = useState<number | null>(null);
+  const [sharp, setSharp] = useState(false);
   const [media, setMedia] = useState<HTMLMediaElement | null>(null);
   const [source, setSource] = useState<'first' | 'whole' | 'none'>('first');
   const [now, setNow] = useState(0);
@@ -92,12 +100,19 @@ export function Loupe({
   };
 
   const address = `/media?i=${file.i}&v=${made}`;
+  const small = file.kind === 'audio' ? null : `/thumb?i=${file.i}&v=${made}`;
   const picture = file.shown === 'image' || file.shown === 'preview';
+  const whole = file.shown === 'image' || source === 'whole' ? address : `/preview?i=${file.i}&v=${made}`;
+  // Made ready while the one before was looked at: shown at once, with nothing under it.
+  const [held] = useState(() => (picture ? ready(whole) : null));
   // Where the picture sits in the room there is: as large as fits, in its own shape.
   let fit: { width: number; height: number } | null = null;
   if (natural && room[0] && room[1]) {
-    const shape = natural[0] / natural[1];
-    const width = Math.min(room[0], room[1] * shape, picture ? natural[0] * 2 : Infinity);
+    const own = natural[0] / natural[1];
+    const width = Math.min(room[0], room[1] * own, picture ? natural[0] * 2 : Infinity);
+    fit = { width, height: width / own };
+  } else if (shape && room[0] && room[1]) {
+    const width = Math.min(room[0], room[1] * shape);
     fit = { width, height: width / shape };
   }
 
@@ -135,9 +150,10 @@ export function Loupe({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-2" data-slot="loupe">
-      <div ref={stage} className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden rounded-lg bg-black select-none">
+      <div ref={stage} className="stage relative flex min-h-0 flex-1 items-center justify-center overflow-hidden rounded-lg select-none" data-slot="stage">
+        <Backdrop src={small} />
         {file.shown === 'audio' ? (
-          <div className="flex flex-col items-center gap-3 text-white/70">
+          <div className="flex flex-col items-center gap-3 opacity-70">
             <AudioLines className="size-12" />
             <span className="max-w-md px-6 text-center text-sm break-all">{base(file.name)}</span>
             <audio key={address} ref={took} src={address} preload="auto" />
@@ -167,22 +183,41 @@ export function Loupe({
                   if (video.paused) void video.play().catch(() => undefined);
                   else video.pause();
                 }}
-                className="h-full w-full bg-black object-contain"
+                className="relative h-full w-full object-contain"
               />
             ) : source === 'none' ? (
-              <div className="flex h-full w-full items-center justify-center p-8 text-center text-sm text-white/80">
+              <div className="flex h-full w-full items-center justify-center p-8 text-center text-sm opacity-80">
                 This browser cannot show this file. It can still be rated, tagged and moved.
               </div>
             ) : (
-              <img
-                key={`${address}-${source}`}
-                alt={base(file.name)}
-                draggable={false}
-                src={file.shown === 'image' || source === 'whole' ? address : `/preview?i=${file.i}&v=${made}`}
-                onLoad={(event) => setNatural([event.currentTarget.naturalWidth || 1, event.currentTarget.naturalHeight || 1])}
-                onError={() => setSource(file.shown === 'preview' && source === 'first' ? 'whole' : 'none')}
-                className="h-full w-full object-contain"
-              />
+              <>
+                {/* Its small copy, there at once (the strip already has it), until the picture itself is. */}
+                {!held && !sharp && small && (
+                  <img
+                    alt=""
+                    aria-hidden
+                    draggable={false}
+                    src={small}
+                    data-slot="soft"
+                    onLoad={(event) => setShape((event.currentTarget.naturalWidth || 1) / (event.currentTarget.naturalHeight || 1))}
+                    onError={() => setSharp(true)}
+                    className="absolute inset-0 h-full w-full object-contain"
+                  />
+                )}
+                <img
+                  key={`${address}-${source}`}
+                  alt={base(file.name)}
+                  draggable={false}
+                  src={held ?? whole}
+                  onLoad={(event) => {
+                    setNatural([event.currentTarget.naturalWidth || 1, event.currentTarget.naturalHeight || 1]);
+                    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) setSharp(true);
+                  }}
+                  onAnimationEnd={() => setSharp(true)}
+                  onError={() => setSource(file.shown === 'preview' && source === 'first' ? 'whole' : 'none')}
+                  className={cn('relative h-full w-full object-contain', !held && (natural ? 'sharpen' : 'opacity-0'))}
+                />
+              </>
             )}
             {shown.map((note) =>
               note.box ? (
@@ -206,6 +241,7 @@ export function Loupe({
             )}
           </div>
         )}
+        {over}
       </div>
       {media && <Timeline media={media} notes={notes} span={span} onSpan={onSpan} />}
     </div>
