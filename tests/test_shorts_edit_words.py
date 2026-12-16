@@ -369,6 +369,15 @@ class WhatALineSays(Worded):
 
 
 class TheJoins(Worded):
+    def test_the_page_is_told_every_join_there_is_with_the_ways_each_may_go(self):
+        from constructive_media.conv.edit import JOINS
+
+        told = self.state()
+        self.assertEqual(told["joins"], {kind: list(ways) for kind, ways in JOINS.items()})
+        self.assertEqual(told["joins"]["dip"], ["black", "white"])
+        self.assertEqual(told["joins"]["cut"], [])
+        self.assertFalse(told["take"])
+
     def test_a_join_is_changed_where_it_is_written_and_what_is_not_said_is_kept(self):
         before = self.script.read_text()
         self.assertEqual(self.piece(THIRD)["join"], {"kind": "dissolve", "line": 13, "for": 0.4})

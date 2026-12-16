@@ -763,7 +763,8 @@ class Editor:
                 "notes_file": paths.beside(self.script).name, "decisions": list(DECISIONS),
                 "cast": told.get("cast", []), "follows": ["faces", "group", "centre", "fit"],
                 "speakers": list(dict.fromkeys([*told.get("cast", []), *(piece["who"] for piece in told["pieces"])])),
-                "look": self._look(text, told), "sources": self._sources(told, wheres),
+                "look": self._look(text, told), "sources": self._sources(told, wheres), "joins": _joins(),
+                "take": any(piece["take"] is not None for piece in told["pieces"]),
                 "zooms": list(ZOOMS), "working": dict(self.working),
                 "undo": self.undo[-1][2] if self.undo else None, "render": self._render_said(),
                 "command": f"media shorts render {_quoted(self.script)} --preview"}
@@ -2081,6 +2082,13 @@ class Editor:
             return None
         told = doing(body)
         return {**self.state(), **(told or {})}
+
+
+def _joins() -> dict[str, list[str]]:
+    """Every way one piece may follow another, each with the ways it may go."""
+    from ..conv.edit import JOINS
+
+    return {kind: list(ways) for kind, ways in JOINS.items()}
 
 
 def cutlines_captions() -> tuple[str, ...]:

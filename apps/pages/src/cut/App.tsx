@@ -3,7 +3,7 @@ import { Button } from '@constructive-io/ui/button';
 import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogPanel, DialogPopup, DialogTitle } from '@constructive-io/ui/dialog';
 import { Popover, PopoverContent, PopoverTrigger } from '@constructive-io/ui/popover';
 import { Spinner } from '@constructive-io/ui/spinner';
-import { Clapperboard, ClipboardCopy, ListOrdered, MonitorPlay, Pause, Play, TriangleAlert, Undo2 } from 'lucide-react';
+import { Clapperboard, ClipboardCopy, ListOrdered, MonitorPlay, Pause, Play, Plus, TriangleAlert, Undo2, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 
 import { Failed, Frame, Loading } from '../shared/Frame';
@@ -19,9 +19,13 @@ import { type Clip, SequencePlayer } from '../shared/player';
 import { clock, short } from '../shared/time';
 import { refused, resultToast, say } from '../shared/toasts';
 import { count } from '../shared/words';
+import { AddPiece, type PieceAsked } from './AddPiece';
 import { FrameBox, type FrameBoxHandle } from './FrameBox';
-import { Selected } from './Selected';
-import type { Cut, Framing, Job, Piece } from './types';
+import { JoinPop, type JoinAsked } from './JoinPop';
+import { type CaptionsAsked, type GradeAsked, LookPop } from './LookPop';
+import { PieceBar, type PieceBarHandle } from './PieceBar';
+import { type NameAsked, Selected } from './Selected';
+import type { Cut, Framing, Job, KeyAsked, Piece } from './types';
 
 const KEYS = [
   {
@@ -30,13 +34,15 @@ const KEYS = [
       { keys: ['Space'], does: 'Play or pause' },
       { keys: ['←', '→'], does: 'The piece before, the piece after' },
       { keys: ['Home', 'End'], does: 'The first piece, the last' },
-      { keys: ['Esc'], does: 'Let go of the piece' },
+      { keys: ['Esc'], does: 'Let go of the piece, or of the change of framing chosen in it' },
     ],
   },
   {
     title: 'The piece chosen',
     keys: [
       { keys: ['Delete'], does: 'Drop it (it can be brought back)' },
+      { keys: ['S'], does: 'Split it in two where the player is' },
+      { keys: ['K'], does: 'Change the framing from the word said here' },
       { keys: ['Alt', '←'], does: 'Move it earlier' },
       { keys: ['Alt', '→'], does: 'Move it later' },
       { keys: ['I'], does: 'A note’s stretch starts here' },
@@ -77,15 +83,20 @@ export function App() {
   const [keys, setKeys] = useState(false);
   const [script, setScript] = useState(false);
   const [watching, setWatching] = useState(false);
+  const [chosenKey, setChosenKey] = useState<number | null>(null);
+  const [adding, setAdding] = useState(false);
 
   const player = useMemo(() => new SequencePlayer((file) => `/media?i=${file}`), []);
   useSyncExternalStore(player.subscribe, player.snapshot);
   const strip = useRef<StripHandle>(null);
   const box = useRef<FrameBoxHandle>(null);
+  const bar = useRef<PieceBarHandle>(null);
   const time = useRef<HTMLSpanElement>(null);
   // What the handlers that outlive a render read: the cut and the piece chosen, as they are now.
-  const now = useRef<{ cut: Cut | null; selected: number | null }>({ cut: null, selected: null });
+  const now = useRef<{ cut: Cut | null; selected: number | null; key: number | null }>({ cut: null, selected: null, key: null });
   const flash = useRef<number | undefined>(undefined);
+  // The change being asked for leaves the span of the piece chosen as it is.
+  const stay = useRef(false);
 
   const live = useMemo(() => (cut ? cut.pieces.filter((piece) => !piece.dropped) : []), [cut]);
   const dropped = useMemo(() => (cut ? cut.pieces.filter((piece) => piece.dropped) : []), [cut]);
@@ -97,6 +108,8 @@ export function App() {
     setSelected(line);
     setEnd(false);
     setMark(null);
+    now.current.key = null;
+    setChosenKey(null);
   }, []);
 
   /** Take what the engine says the cut is now. `pick` is the piece to be on, when the change moved it. */
@@ -105,6 +118,7 @@ export function App() {
       const before = now.current.cut;
       const changed = !before || before.rev !== next.rev;
       const playing = next.pieces.filter((one) => !one.dropped);
+      const chosenWas = now.current.selected;
       let line = pick !== undefined ? pick : now.current.selected;
       if (line != null && !playing.some((one) => one.line === line)) line = null;
       now.current.cut = next;
@@ -114,13 +128,17 @@ export function App() {
       // A stretch marked for a note was marked in the script as it was: the piece may not hold it now.
       else if (changed) setMark(null);
       const on = player.clips[player.cur]?.id;
+      const was = player.now();
       if (changed) player.pause();
       player.setClips(playing.map(clipOf));
       // The script is another script now: stand at the start of the piece chosen, or where the player was.
       if (changed) {
         const stand = line ?? (playing.some((one) => one.line === on) ? on : playing[0]?.line);
-        if (stand != null) player.stand(stand);
+        // A change that leaves the piece's span alone leaves the player where it was in it.
+        const there = stay.current && was && was.clip.id === chosenWas && stand === line ? playing.find((one) => one.line === stand) : null;
+        if (stand != null) player.stand(stand, there ? Math.min(Math.max(was!.into, 0), Math.max(length(there) - 0.04, 0)) : 0);
       }
+      stay.current = false;
     },
     [player, choose],
   );
@@ -135,9 +153,10 @@ export function App() {
 
   /** Ask the engine to change something, and take the cut it answers with. What it refuses is said. */
   const act = useCallback(
-    async (path: string, body: object, done?: { line?: (answer: Cut) => number | null | undefined; about?: string; quiet?: boolean }): Promise<Cut | null> => {
+    async (path: string, body: object, done?: { line?: (answer: Cut) => number | null | undefined; about?: string; quiet?: boolean; stay?: boolean }): Promise<Cut | null> => {
       try {
         const answer = await post<Cut>(path, { rev: now.current.cut?.rev, ...body });
+        stay.current = !!done?.stay;
         take(answer, done?.line?.(answer));
         const line = now.current.selected;
         if (line != null && done?.about) setLast({ line, about: done.about });
@@ -205,6 +224,7 @@ export function App() {
       if (time.current) time.current.textContent = `${short(on ? (on.at ?? 0) + into : 0)} / ${short(have.seconds)}`;
       strip.current?.head(on ? on.line : null, on ? into / Math.max(length(on), 0.001) : 0);
       box.current?.at(into);
+      bar.current?.head(on && on.line === now.current.selected ? into : 0);
     };
     // The piece chosen goes along with what is playing.
     player.onEnter = (clip) => {
@@ -257,8 +277,75 @@ export function App() {
     });
   };
   const frame = (asked: Framing) => (selected == null ? Promise.resolve(null) : act('/api/frame', { line: selected, ...asked }, { about: 'frame' }));
+  /** Stand in the piece chosen, `into` seconds in. */
+  const seek = (into: number) => {
+    if (!piece) return;
+    player.pause();
+    player.stand(piece.line, Math.min(Math.max(into, 0), Math.max(length(piece) - 0.04, 0)));
+  };
+  /** Choose one of the piece's changes of framing (or none): the player stands where it falls, so the window is its own. */
+  const chooseKey = (n: number | null, among: Piece | null = piece) => {
+    now.current.key = n;
+    setChosenKey(n);
+    setEnd(false);
+    const key = n == null ? null : among?.text?.keys.find((one) => one.n === n);
+    if (among && key) {
+      player.pause();
+      player.stand(among.line, Math.min(key.at, Math.max(length(among) - 0.04, 0)));
+    }
+  };
+  /** After a change to the keys: be on the one the engine says it is now. */
+  const keyed = (answer: Cut | null) => {
+    if (!answer) return;
+    const on = answer.pieces.find((one) => one.line === now.current.selected && !one.dropped) ?? null;
+    chooseKey(answer.key ?? null, on);
+  };
+  const here = (): number | null => {
+    const at = player.now();
+    return piece && at && at.clip.id === piece.line ? Math.min(Math.max(at.into, 0), length(piece)) : null;
+  };
+  const addKey = async () => {
+    if (!piece) return;
+    if (piece.text?.why_not) return void say.info({ message: 'This line’s words are written in a way the page leaves as it is', description: 'Its keys are changed in the script.' });
+    keyed(await act('/api/key', { line: piece.line, add: true, at: here() ?? 0 }, { about: 'frame' }));
+  };
+  const moveKey = async (n: number, word: number) => piece && keyed(await act('/api/key', { line: piece.line, n, word }, { about: 'frame' }));
+  const setKey = async (asked: KeyAsked) => {
+    if (!piece || chosenKey == null) return null;
+    const answer = await act('/api/key', { line: piece.line, n: chosenKey, ...asked }, { about: 'frame' });
+    if (answer) keyed(answer);
+    return answer;
+  };
+  const showWords = (first: number, last: number, shown: string) => (piece ? act('/api/words', { line: piece.line, first, last, shown }, { about: 'caption', stay: true }) : Promise.resolve(null));
+  const split = () => {
+    if (!piece) return;
+    const into = here();
+    if (into == null || into < 0.05 || into > piece.b - piece.a - 0.05) return void say.info({ message: 'Stand the player inside the piece, where it is to be cut', description: 'Click or drag along the bar under the picture.' });
+    void act('/api/split', { line: piece.line, at: Math.round((piece.a + into) * 1000) / 1000 }, { line: (answer) => answer.line, about: 'span' });
+  };
+  const duplicate = () => piece && void act('/api/duplicate', { line: piece.line }, { line: (answer) => answer.line, about: 'order' });
+  const says = (asked: object, about = 'caption') => (piece ? act('/api/says', { line: piece.line, ...asked }, { about, stay: true }) : Promise.resolve(null));
+  const name = (asked: NameAsked) => piece && void act('/api/name', { line: piece.line, ...asked }, { line: (answer) => answer.line, stay: true });
+  const join = (line: number, asked: JoinAsked) => void act('/api/join', { line, ...asked }, { line: (answer) => (now.current.selected === line ? answer.line : shifted(line, answer.line)), quiet: true, stay: true });
+  /** The line the piece chosen is on, after rows were put in or taken out before the piece at `line`. */
+  const shifted = (line: number, became: number | null | undefined): number | null => {
+    const on = now.current.selected;
+    return on == null || became == null ? on : on >= line ? on + (became - line) : on;
+  };
+  /** A change to the whole short: the piece chosen stays chosen, on whatever line it is then. */
+  const whole = (path: string, asked: object) => act(path, { selected: now.current.selected, ...asked }, { line: (answer) => answer.line, quiet: true, stay: true });
+  const captions = (asked: CaptionsAsked) => whole('/api/captions', asked);
+  const insert = async (asked: PieceAsked) => {
+    const answer = await act('/api/insert', asked, { line: (told) => told.line, about: 'span' });
+    if (answer) setAdding(false);
+  };
+  const forget = async (line: number) => {
+    const was = dropped.find((one) => one.line === line);
+    const answer = await whole('/api/forget', { line });
+    if (answer && was) resultToast({ message: `Taken out for good: ${was.who}`, description: `“${was.words}” is no longer in the script.`, undo: () => undo() });
+  };
   const workOut = () => void act('/api/work-out', {}, { quiet: true });
-  const undo = () => void act('/api/undo', {}, { quiet: true });
+  const undo = () => (now.current.cut?.undo ? void act('/api/undo', {}, { quiet: true, stay: true }) : void say.info({ message: 'Nothing to undo', description: 'No change was made on this page.' }));
 
   const setMarkAt = (which: 'in' | 'out' | 'clear') => {
     if (which === 'clear') return setMark(null);
@@ -283,8 +370,8 @@ export function App() {
   const takeBack = (note: NoteTold) => void act('/api/withdraw', { id: note.id, scope: note.scope, file: note.number }, { quiet: true });
 
   // The keys. What is typed into a field is the field's.
-  const handlers = useRef({ toggle, select, drop, move, undo, setMarkAt });
-  handlers.current = { toggle, select, drop, move, undo, setMarkAt };
+  const handlers = useRef({ toggle, select, drop, move, undo, setMarkAt, split, addKey, chooseKey });
+  handlers.current = { toggle, select, drop, move, undo, setMarkAt, split, addKey, chooseKey };
   useEffect(() => {
     const pressed = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement;
@@ -321,9 +408,12 @@ export function App() {
       } else if ((key === 'Delete' || key === 'Backspace') && at >= 0) {
         event.preventDefault();
         void h.drop(playing[at].line);
-      } else if (key === 'Escape' && on.selected != null) choose(null);
+      } else if (key === 'Escape' && on.key != null) h.chooseKey(null);
+      else if (key === 'Escape' && on.selected != null) choose(null);
       else if (key === 'i') h.setMarkAt('in');
       else if (key === 'o') h.setMarkAt('out');
+      else if (key === 's' && at >= 0) h.split();
+      else if (key === 'k' && at >= 0) void h.addKey();
     };
     window.addEventListener('keydown', pressed);
     return () => window.removeEventListener('keydown', pressed);
@@ -332,6 +422,25 @@ export function App() {
   useEffect(() => {
     if (cut) document.title = cut.script;
   }, [cut]);
+
+  // The pictures are tinted roughly as the grade will leave them; what CSS cannot do is the preview's to show.
+  const grade = cut?.look.grade;
+  useEffect(() => {
+    const tint = [
+      grade?.contrast != null ? `contrast(${grade.contrast})` : '',
+      grade?.saturation != null ? `saturate(${grade.saturation})` : '',
+      grade?.brightness != null ? `brightness(${1 + grade.brightness})` : '',
+    ];
+    player.tint(tint.filter(Boolean).join(' '));
+  }, [player, grade?.contrast, grade?.saturation, grade?.brightness]);
+  // A key that is no longer there is no longer chosen.
+  const keyThere = chosenKey != null && !!piece?.text?.keys.some((one) => one.n === chosenKey);
+  useEffect(() => {
+    if (chosenKey != null && !keyThere) {
+      now.current.key = null;
+      setChosenKey(null);
+    }
+  }, [chosenKey, keyThere]);
 
   // The preview is shown when it is made, to whoever asked for it here.
   const asked = useRef(false);
@@ -378,6 +487,7 @@ export function App() {
           <Undo2 />
         </Button>
       </Tip>
+      <LookPop look={cut.look} onCaptions={(asked) => void captions(asked)} onOutput={(asked) => void whole('/api/output', asked)} onGrade={(asked: GradeAsked) => void whole('/api/grade', asked)} />
       <Popover open={script} onOpenChange={setScript}>
         <Tip text="Every line of the script, in order, with what was dropped" side="bottom">
           <PopoverTrigger asChild>
@@ -425,8 +535,8 @@ export function App() {
             </div>
           )}
           <p className="text-xs text-muted-foreground">
-            The page plays the recordings as they are: what is said, when, and where the short’s window sits. Captions, grades, dissolves and framing that follows a face are the render’s;{' '}
-            <em>Render preview</em> shows them.
+            The page plays the recordings as they are: what is said, when, where the short’s window sits, and its captions roughly. Captions as they are drawn, grades, joins and framing that follows a
+            face are the render’s; <em>Render preview</em> shows them.
           </p>
         </PopoverContent>
       </Popover>
@@ -483,8 +593,15 @@ export function App() {
                   follows={cut.follows}
                   zooms={cut.zooms}
                   editing={shown.line === selected && !player.playing}
+                  stop={shown.line === selected && chosenKey != null ? (shown.text?.keys.find((one) => one.n === chosenKey) ?? null) : null}
+                  onKey={setKey}
+                  look={cut.look}
+                  onCaptions={(at) => captions({ at })}
+                  onSays={(asked) => says(asked, 'frame')}
                   end={end}
                   onEnd={(next) => {
+                    now.current.key = null;
+                    setChosenKey(null);
                     setEnd(next);
                     player.stand(shown.line, next ? Math.max(length(shown) - 0.05, 0) : 0);
                   }}
@@ -492,13 +609,14 @@ export function App() {
                   onWorkOut={workOut}
                   onGrab={() => {
                     const at = player.now();
-                    if (!end && at && at.into > 0.05) player.stand(shown.line, 0);
+                    if (chosenKey == null && !end && at && at.into > 0.05) player.stand(shown.line, 0);
                   }}
                   onFrame={frame}
                 />
               ) : null
             }
           </Stage>
+          {piece && <PieceBar ref={bar} key={piece.line} piece={piece} chosen={chosenKey} onSeek={seek} onKey={chooseKey} onKeyMove={(n, word) => void moveKey(n, word)} onKeyAdd={() => void addKey()} />}
           <div className="flex min-h-8 shrink-0 items-center gap-3" data-slot="transport">
             <Tip text={player.playing ? 'Pause' : 'Play'} keys="Space">
               <Button variant="outline" size="icon-sm" aria-label={player.playing ? 'Pause' : 'Play'} onClick={toggle} disabled={!live.length} data-slot="play">
@@ -518,7 +636,7 @@ export function App() {
               </span>
             ) : !piece ? (
               <span className="min-w-0 truncate text-xs text-muted-foreground max-sm:hidden" data-slot="nothing-chosen">
-                Click a piece to trim it, set its window, or say what is right or wrong with it. Drag an edge to trim, drag a piece to move it.
+                Click a piece to change it: its span, its window, its words. Drag an edge to trim, drag a piece to move it, press between two for how they join.
               </span>
             ) : null}
             <span className="grow" />
@@ -526,14 +644,21 @@ export function App() {
               <div className="flex min-w-0 items-center gap-1.5 overflow-x-auto text-xs text-muted-foreground" data-slot="dropped">
                 <span className="shrink-0">Dropped</span>
                 {dropped.map((one) => (
-                  <Tip key={one.line} text="Bring it back">
-                    <Button variant="outline" size="xs" onClick={() => void act('/api/restore', { line: one.line }, { line: () => one.line })} className="max-w-48 shrink-0">
-                      <Undo2 />
-                      <span className="truncate">
-                        {one.who}: {one.words}
-                      </span>
-                    </Button>
-                  </Tip>
+                  <span key={one.line} className="flex shrink-0 items-center" data-slot="dropped-piece">
+                    <Tip text="Bring it back">
+                      <Button variant="outline" size="xs" onClick={() => void act('/api/restore', { line: one.line }, { line: () => one.line })} className="max-w-48 shrink-0 rounded-e-none">
+                        <Undo2 />
+                        <span className="truncate">
+                          {one.who}: {one.words}
+                        </span>
+                      </Button>
+                    </Tip>
+                    <Tip text="Take it out of the script for good">
+                      <Button variant="outline" size="icon-xs" aria-label={`Take ${one.who}: ${one.words} out of the script for good`} onClick={() => void forget(one.line)} className="-ms-px shrink-0 rounded-s-none text-muted-foreground hover:text-destructive" data-slot="forget">
+                        <X />
+                      </Button>
+                    </Tip>
+                  </span>
                 ))}
               </div>
             )}
@@ -546,6 +671,14 @@ export function App() {
             piece={piece}
             place={[live.indexOf(piece), live.length]}
             end={end}
+            chosenKey={chosenKey}
+            onSeek={seek}
+            onShow={showWords}
+            onKey={chooseKey}
+            onSplit={split}
+            onDuplicate={duplicate}
+            onSays={(asked) => void says(asked)}
+            onName={name}
             about={last?.line === piece.line ? last.about : 'span'}
             stretch={stretch}
             scopes={SCOPES}
@@ -571,8 +704,9 @@ export function App() {
           />
         )}
       </div>
-      <div className="shrink-0 border-t pt-2.5 pb-1.5" data-slot="strip-row">
+      <div className="flex shrink-0 items-stretch gap-2 border-t pt-2.5 pb-1.5" data-slot="strip-row">
         {live.length ? (
+          <div className="min-w-0 flex-1">
           <Strip
             ref={strip}
             pieces={live.map((one, n) => ({
@@ -590,14 +724,27 @@ export function App() {
             onTrim={trim}
             onMove={move}
             onRemove={drop}
+            between={(line) => {
+              const one = live.find((each) => each.line === line);
+              return one ? <JoinPop piece={one} joins={cut.joins} onJoin={(asked) => join(line, asked)} /> : null;
+            }}
           />
+          </div>
         ) : (
-          <p className="flex h-[52px] items-center justify-center rounded-md border border-dashed text-sm text-muted-foreground" data-slot="no-pieces">
+          <p className="flex h-[52px] flex-1 items-center justify-center rounded-md border border-dashed text-sm text-muted-foreground" data-slot="no-pieces">
             {dropped.length ? 'Every piece is dropped. Bring one back, above.' : 'The script has no lines that play.'}
           </p>
         )}
+        {cut.sources.length > 0 && !cut.take && (
+          <Tip text={piece ? 'Add a piece from the recording, after the one chosen' : 'Add a piece from the recording, at the end'}>
+            <Button variant="outline" aria-label="Add a piece from the recording" onClick={() => { player.pause(); setAdding(true); }} className="h-auto w-9 shrink-0 px-0" data-slot="add-piece-open">
+              <Plus />
+            </Button>
+          </Tip>
+        )}
       </div>
 
+      <AddPiece cut={cut} after={piece} open={adding} onOpenChange={setAdding} onAdd={insert} />
       <Keys open={keys} onOpenChange={setKeys} groups={KEYS} />
       <Dialog open={watching && making.state === 'done'} onOpenChange={setWatching}>
         <DialogPopup className="sm:max-w-3xl" data-slot="made">

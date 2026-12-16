@@ -1,14 +1,77 @@
 import { Button } from '@constructive-io/ui/button';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@constructive-io/ui/collapsible';
 import { Input } from '@constructive-io/ui/input';
-import { ArrowLeft, ArrowRight, ChevronRight, Play, SkipForward, Trash2, X } from 'lucide-react';
+import { Popover, PopoverContent, PopoverTrigger } from '@constructive-io/ui/popover';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@constructive-io/ui/select';
+import { ArrowLeft, ArrowRight, ChevronRight, Copy, IdCard, Play, Scissors, SkipForward, Trash2, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 
 import { Tip } from '../shared/Tip';
 import { NotesBar, NotesList, type NoteAsked, type NoteTold } from '../shared/notes';
 import { clock, seconds, signed } from '../shared/time';
 import { say } from '../shared/toasts';
+import { Dial } from './Dial';
+import { Words } from './Words';
 import type { Cut, Framing, Piece } from './types';
+
+const CAPTIONS: Record<string, string> = { pop: 'Pop', lines: 'Lines', card: 'Card', chip: 'Chip', off: 'None' };
+
+export type NameAsked = { title?: string; subtitle?: string; for?: number; remove?: true };
+
+/** The name card shown as a piece starts: who is talking, and who they are. */
+function NameCard({ piece, onName }: { piece: Piece; onName(asked: NameAsked): void }) {
+  const [open, setOpen] = useState(false);
+  const [title, setTitle] = useState('');
+  const [subtitle, setSubtitle] = useState('');
+  const [seconds, setSeconds] = useState(3);
+  useEffect(() => {
+    setTitle(piece.name?.title ?? '');
+    setSubtitle(piece.name?.subtitle ?? '');
+    setSeconds(piece.name?.for ?? 3);
+  }, [piece.name, open]);
+  const save = () => {
+    if (!title.trim()) return void say.info({ message: 'A name card says a name' });
+    setOpen(false);
+    if (title.trim() !== (piece.name?.title ?? '') || subtitle.trim() !== (piece.name?.subtitle ?? '') || seconds !== (piece.name?.for ?? 3) || !piece.name) onName({ title: title.trim(), subtitle: subtitle.trim(), for: seconds });
+  };
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <Button variant="outline" size="sm" className="min-w-0 justify-start" data-slot="name-card">
+          <IdCard />
+          <span className="truncate">{piece.name ? piece.name.title : 'Name card'}</span>
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent align="start" className="flex w-80 flex-col gap-2.5 p-3" data-slot="name-popover">
+        <div className="text-xs font-medium text-muted-foreground">A name card, shown as this piece starts</div>
+        <Input size="sm" autoFocus aria-label="The name" placeholder="Jo Example" value={title} onChange={(event) => setTitle(event.target.value)} onKeyDown={(event) => event.key === 'Enter' && save()} data-slot="name-title" />
+        <Input size="sm" aria-label="Who they are" placeholder="Host, Example Studio" value={subtitle} onChange={(event) => setSubtitle(event.target.value)} onKeyDown={(event) => event.key === 'Enter' && save()} data-slot="name-subtitle" />
+        <Dial label="It shows for" unit=" s" min={1} max={8} step={0.5} value={seconds} onSet={setSeconds} />
+        <div className="flex items-center gap-1.5">
+          <Button size="xs" onClick={save} data-slot="name-save">
+            {piece.name ? 'Save' : 'Add it'}
+          </Button>
+          <span className="grow" />
+          {piece.name && (
+            <Button
+              size="xs"
+              variant="ghost"
+              className="text-muted-foreground hover:text-destructive"
+              onClick={() => {
+                setOpen(false);
+                onName({ remove: true });
+              }}
+              data-slot="name-remove"
+            >
+              <Trash2 />
+              Take it away
+            </Button>
+          )}
+        </div>
+      </PopoverContent>
+    </Popover>
+  );
+}
 
 // Whether the numbers are open is remembered from piece to piece: someone who works in numbers keeps them.
 let fineOpen = false;
@@ -53,9 +116,17 @@ export function Selected({
   piece,
   place,
   end,
+  chosenKey,
   about,
   stretch,
   scopes,
+  onSeek,
+  onShow,
+  onKey,
+  onSplit,
+  onDuplicate,
+  onSays,
+  onName,
   onPlay,
   onTrim,
   onHere,
@@ -72,9 +143,18 @@ export function Selected({
   /** Its place among the pieces that play, and how many there are. */
   place: [number, number];
   end: boolean;
+  /** The key at a word that is being framed. */
+  chosenKey: number | null;
   about: string;
   stretch: { said: string; marked: boolean };
   scopes: Record<string, string>;
+  onSeek(into: number): void;
+  onShow(first: number, last: number, shown: string): Promise<unknown>;
+  onKey(n: number | null): void;
+  onSplit(): void;
+  onDuplicate(): void;
+  onSays(asked: { who?: string; caption?: string | null }): void;
+  onName(asked: NameAsked): void;
   onPlay(tail: boolean): void;
   onTrim(change: { a?: number; b?: number }): Promise<unknown> | void;
   /** Where the player is in this piece, in its recording's time; null when it is elsewhere. */
@@ -129,7 +209,20 @@ export function Selected({
   return (
     <aside data-slot="selected" aria-label="The piece chosen" className="flex max-w-full shrink-0 flex-col overflow-hidden rounded-lg border bg-card text-card-foreground lg:w-[22rem]">
       <div className="flex items-center gap-2 border-b py-2 ps-4 pe-2">
-        <h2 className="min-w-0 flex-1 truncate text-sm font-semibold">{piece.who}</h2>
+        <div className="flex min-w-0 flex-1">
+          <Select value={piece.who} onValueChange={(value) => value !== piece.who && onSays({ who: value as string })}>
+            <SelectTrigger size="sm" className="-ms-2 h-7 w-auto max-w-full min-w-0 gap-1 border-transparent bg-transparent px-2 text-sm font-semibold shadow-none hover:bg-muted" aria-label="Who says it" data-slot="who">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {cut.speakers.map((one) => (
+                <SelectItem key={one} value={one}>
+                  {one}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
         <span className="tabular shrink-0 text-xs text-muted-foreground">
           {clock(piece.a)} – {clock(piece.b)} · {(piece.b - piece.a).toFixed(2)} s
         </span>
@@ -140,8 +233,8 @@ export function Selected({
         </Tip>
       </div>
       <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4">
-        <div className="flex flex-col gap-1">
-          <p className="text-sm">{piece.words}</p>
+        <div className="flex flex-col gap-1.5">
+          <Words piece={piece} chosen={chosenKey} onSeek={onSeek} onShow={onShow} onKey={onKey} />
           <p className="text-xs break-words text-muted-foreground">
             {piece.shown ?? piece.source ?? 'no recording'}
             {piece.camera && piece.camera !== 'auto' ? `, camera ${piece.camera}` : ''} · line {piece.line}
@@ -153,10 +246,19 @@ export function Selected({
             <Play />
             Play it
           </Button>
-          <Tip text="Its last two seconds">
-            <Button variant="outline" size="sm" onClick={() => onPlay(true)}>
+          <Tip text="Play its last two seconds">
+            <Button variant="outline" size="icon-sm" aria-label="Play its last two seconds" onClick={() => onPlay(true)}>
               <SkipForward />
-              Its end
+            </Button>
+          </Tip>
+          <Tip text="Split it in two where the player is" keys="S">
+            <Button variant="outline" size="icon-sm" aria-label="Split it in two where the player is" onClick={onSplit} data-slot="split-piece">
+              <Scissors />
+            </Button>
+          </Tip>
+          <Tip text="Write it again after itself">
+            <Button variant="outline" size="icon-sm" aria-label="Write it again after itself" onClick={onDuplicate} data-slot="duplicate-piece">
+              <Copy />
             </Button>
           </Tip>
           <span className="grow" />
@@ -166,6 +268,22 @@ export function Selected({
               Drop
             </Button>
           </Tip>
+        </div>
+        <div className="flex flex-wrap items-center gap-2 border-t pt-4">
+          <Select value={piece.says.caption ?? 'short'} onValueChange={(value) => onSays({ caption: value === 'short' ? null : (value as string) })}>
+            <SelectTrigger size="sm" className="w-auto min-w-0 gap-1.5" aria-label="This piece's captions" data-slot="caption-here">
+              <SelectValue>{(value: string) => (value === 'short' ? `Captions: as the short’s` : `Captions: ${CAPTIONS[value]?.toLowerCase() ?? value}`)}</SelectValue>
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="short">As the short’s ({(CAPTIONS[cut.look.captions.style] ?? cut.look.captions.style).toLowerCase()})</SelectItem>
+              {Object.entries(CAPTIONS).map(([value, said]) => (
+                <SelectItem key={value} value={value}>
+                  {said}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <NameCard piece={piece} onName={onName} />
         </div>
         <div className="flex flex-col gap-2 border-t pt-4">
           <NotesBar
