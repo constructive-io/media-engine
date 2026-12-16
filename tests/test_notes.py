@@ -984,6 +984,72 @@ class ViewerTest(unittest.TestCase):
         self.assertEqual([(one["name"], one["floor"]) for one in listed], [("trip/harbour.jpg", False), ("talk.mov", True)])
         self.assertIn("shown/talk.mov", json.loads((floor / ".floor.json").read_text())["files"])
 
+    def flags(self):
+        return {one["name"]: (one["floor"], one.get("flag")) for one in json.loads(self.ask("/api/files")[1])["files"]}
+
+    def number(self, name):
+        return next(one["i"] for one in json.loads(self.ask("/api/files")[1])["files"] if one["name"] == name)
+
+    def test_undo_takes_back_what_the_move_said_and_nothing_else(self):
+        self.said("/api/flag", {"i": 1, "flag": "pick"})                                      # a pick, before
+        done = self.said("/api/sweep", {"only": [1], "reject": True})
+        self.assertEqual((done["out"], done["notes"]), (1, []))
+        self.assertEqual(self.flags()["trip/harbour.jpg"], (True, "reject"))
+        self.said("/api/comment", {"i": self.number("trip/harbour.jpg"), "text": "said since"})
+        back = self.said("/api/undo", {"id": done["undo"]})
+        self.assertEqual((back["back"], back["notes"]), (1, []))
+        self.assertEqual(self.flags()["trip/harbour.jpg"], (False, "pick"))                   # a pick again
+        written = notes.read(notes.beside(self.photo)).notes
+        self.assertEqual([one.kind for one in written], ["moment", "moment", "comment", "withdraw"])
+        self.assertEqual(list(written[3].withdraws), [written[1].id])                               # only the one it wrote
+        self.said("/api/flag", {"i": 0, "flag": "pick"})
+        done = self.said("/api/sweep", {"only": [0], "reject": True})
+        self.said("/api/flag", {"i": self.number("talk.mov"), "flag": "pick"})               # picked on the floor, since
+        self.said("/api/undo", {"id": done["undo"]})
+        self.assertEqual(self.flags()["talk.mov"], (False, "pick"))                           # and that is left alone
+        self.said("/api/flag", {"i": 0, "flag": "reject"})                                    # rejected, then brought back
+        self.said("/api/sweep", {"way": "out"})
+        came = self.said("/api/sweep", {"only": [self.number("talk.mov")], "back": True, "unreject": True})
+        self.assertEqual(self.flags()["talk.mov"], (False, None))
+        self.said("/api/undo", {"id": came["undo"]})
+        self.assertEqual(self.flags()["talk.mov"], (True, "reject"))                          # rejected, as it was
+        came = self.said("/api/sweep", {"only": [self.number("talk.mov")], "back": True, "unreject": True})
+        self.said("/api/flag", {"i": self.number("talk.mov"), "flag": "pick"})               # picked since it came back
+        self.said("/api/undo", {"id": came["undo"]})
+        self.assertEqual(self.flags()["talk.mov"], (True, "pick"))                            # the pick is not overruled
+
+    def test_a_move_that_happened_is_finished_whatever_its_notes_do(self):
+        floor = self.server.folder.parent / "Cutting Room Floor"
+        self.said("/api/flag", {"i": 0, "flag": "reject"})
+        self.said("/api/sweep", {"way": "out"})
+        notes.beside(floor / "shown" / "talk.mov").write_text("{ not json")                   # its notes are broken
+        came = self.said("/api/sweep", {"only": [self.number("talk.mov")], "back": True, "unreject": True})
+        self.assertEqual((came["back"], len(came["notes"])), (1, 1))                          # moved, and said apart
+        self.assertIn("talk.mov: brought back, but still rejected", came["notes"][0])
+        self.assertTrue(came["undo"])
+        self.assertTrue(self.clip.exists())
+        self.assertFalse(self.flags()["talk.mov"][0])                                         # the list was made again
+        with mock.patch.object(self.server, "_add", side_effect=OSError(13, "Permission denied")):
+            back = self.said("/api/undo", {"id": came["undo"]})
+        self.assertEqual((back["back"], back["notes"]), (1, []))                              # nothing to say of it
+        self.assertTrue(self.flags()["talk.mov"][0])
+        done = self.said("/api/sweep", {"only": [self.number("trip/harbour.jpg")], "reject": True})
+        with mock.patch.object(self.server, "_add", side_effect=OSError(13, "Permission denied")):
+            back = self.said("/api/undo", {"id": done["undo"]})
+        self.assertEqual(back["back"], 1)                                                     # put back all the same
+        self.assertIn("harbour.jpg: put back, but still rejected: Permission denied", back["notes"][0])
+        self.assertEqual(self.flags()["trip/harbour.jpg"], (False, "reject"))
+        with mock.patch.object(self.server, "_add", side_effect=OSError(13, "Permission denied")):
+            told = self.said("/api/sweep", {"only": [self.number("trip/harbour.jpg")], "reject": True, "below": None})
+            self.assertEqual(told["out"], 1)                                                  # rejected already: it goes
+        self.said("/api/undo", {"id": told["undo"]})
+        self.said("/api/flag", {"i": self.number("trip/harbour.jpg"), "flag": None})
+        with mock.patch.object(self.server, "_add", side_effect=OSError(13, "Permission denied")):
+            told = self.said("/api/sweep", {"only": [self.number("trip/harbour.jpg")], "reject": True})
+        self.assertEqual((told["out"], told["undo"]), (0, None))                              # not rejected: it stays
+        self.assertIn("could not be rejected, so it stays", told["notes"][0])
+        self.assertTrue(self.photo.exists())
+
     def test_what_is_at_a_path_typed_in(self):
         base = self.server.folder.parent
         (base / "there").mkdir()
@@ -1480,6 +1546,7 @@ class MovesTest(unittest.TestCase):
         two = self.moves.move(self.shoot, [self.pier, write_bytes(self.shoot / "b-roll" / "Pier.JPG", 4)],
                               self.folder / "flat", dry=True, settings=self.settings)
         self.assertEqual(([one.media for one in two.moved], len(two.left)), ([self.pier], 1))  # one name, one place
+        self.assertEqual(two.left[0][1], "pier.jpg was chosen too and has the same name: that one goes and this one stays")
         inside = self.moves.move(self.shoot, [self.pier], self.shoot / "keepers", settings=self.settings)
         self.assertEqual([one.to for one in inside.moved], [self.shoot / "keepers" / "pier.jpg"])   # a folder of its own
         same = self.moves.move(self.shoot, [self.shoot / "keepers" / "pier.jpg"], self.shoot / "keepers",

@@ -65,7 +65,7 @@ def move(folder: str | Path, files: Iterable[str | Path], to: str | Path, *, dry
     except floors.FloorError:
         floor = None
     told = Moved(to=to, dry=dry)
-    going: set[str] = set()
+    going: dict[str, str] = {}
     planned: list[floors.Move] = []
     for named in files:
         media = Path(named).expanduser()
@@ -78,10 +78,17 @@ def move(folder: str | Path, files: Iterable[str | Path], to: str | Path, *, dry
             told.left.append((media, "not a file of this folder"))
         elif media.parent.resolve() == to:
             told.left.append((media, "already in that folder"))
-        elif floors.taken(media, target) or target.name.lower() in going:
+        elif floors.taken(media, target):
             told.left.append((media, f"a file of that name is there already ({target})"))
+        elif target.name.lower() in going:
+            # every file goes into the one folder, so of two with a name only the first chosen can go
+            told.left.append((media, f"{going[target.name.lower()]} was chosen too and has the same name: that one "
+                                     f"goes and this one stays"))
         else:
-            going.add(target.name.lower())
+            try:
+                going[target.name.lower()] = media.relative_to(folder).as_posix()
+            except ValueError:
+                going[target.name.lower()] = media.name
             planned.append(floors.Move(media, target, "moved"))
     if dry:
         told.moved = planned

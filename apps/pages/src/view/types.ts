@@ -123,6 +123,8 @@ export type Swept = {
   going: { name: string; to: string; why: string }[];
   coming: { name: string; to: string; why: string }[];
   left: string[];
+  /** What could not be written in a file's notes, though the files moved. */
+  notes: string[];
   undo: string | null;
 };
 

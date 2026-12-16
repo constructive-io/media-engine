@@ -33,7 +33,7 @@ export function resultToast({
             {description && <p className="text-sm break-words text-muted-foreground">{description}</p>}
             {problems && problems.length > 0 && (
               <p className="text-sm break-words text-warning">
-                {problems.length === 1 ? problems[0] : `${problems.length} were left where they are. The first: ${problems[0]}`}
+                {problems.length === 1 ? problems[0] : `${problems[0]} (and ${problems.length - 1} more)`}
               </p>
             )}
             {(reveal || undo) && (

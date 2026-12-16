@@ -36,7 +36,7 @@ const KEYS = [
       { keys: ['Space'], does: 'Play or pause' },
       { keys: ['G'], does: 'The grid, or back to one file' },
       { keys: ['Enter'], does: 'Open the file chosen in the grid' },
-      { keys: ['Esc'], does: 'Let go of a mark; then, the other view' },
+      { keys: ['Esc'], does: 'Let go of a mark, or close what is open' },
       { keys: ['F'], does: 'Filters' },
     ],
   },
@@ -168,6 +168,14 @@ export function App() {
     const next = visible[Math.min(place.current, visible.length - 1)] ?? null;
     setCurrent(next ? keyOf(next) : null);
   }, [listing, visible, at]);
+
+  // A mark is of the file it was made on, and of no other: however another file comes to be shown (a step, a
+  // click, or the file shown no longer passing the filters), nothing marked is carried to it.
+  useEffect(() => {
+    setSpan(null);
+    setBox(null);
+    setMarking(false);
+  }, [current]);
 
   // A file that is gone (moved, or the list made again) is no longer selected.
   useEffect(() => {
@@ -381,6 +389,10 @@ export function App() {
   );
   const toGrid = () => {
     media.current?.pause();
+    // the grid says things of whole files: no stretch or place marked on one file is kept under it
+    setSpan(null);
+    setBox(null);
+    setMarking(false);
     if (file) {
       setSelected((was) => (was.size > 1 && was.has(keyOf(file)) ? was : new Set([keyOf(file)])));
       anchor.current = keyOf(file);
@@ -419,9 +431,10 @@ export function App() {
 
   const undo = async (id: string) => {
     try {
-      const told = await post<{ back: number; left: string[] }>('/api/undo', { id });
+      const told = await post<{ back: number; left: string[]; notes: string[] }>('/api/undo', { id });
       await load();
       if (told.left.length) say.warning({ message: `Put back ${count(told.back, 'file')}; ${told.left.length} could not be`, description: told.left[0] });
+      else if (told.notes.length) say.warning({ message: `Put back ${count(told.back, 'file')}, but a note could not be written`, description: told.notes[0] });
       else say.success({ message: `Undone: ${count(told.back, 'file')} put back where ${told.back === 1 ? 'it was' : 'they were'}` });
     } catch (error) {
       refused(error);
@@ -459,9 +472,8 @@ export function App() {
           setBox(null);
           setMarking(false);
         } else if (on.view === 'grid' && on.selected.size > 1) setSelected(new Set(on.file ? [keyOf(on.file)] : []));
-        else if (on.view === 'grid') on.file && h.open(on.file);
-        else h.toGrid();
-        return;
+        else if (on.panel) setPanel(false);
+        return; // Esc never leaves the view: G does
       }
       const player = media.current;
       if (key.startsWith('Arrow')) {

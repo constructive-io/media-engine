@@ -182,31 +182,61 @@ class Viewer:
             only = [media for media in self.files if self.swept(media) == (body["way"] == "back")]
         reject = bool(body.get("reject")) and only is not None and not back
         by = store.person(self.settings)
-        turned: list[Path] = []
+        rejects: dict[Path, str] = {}   # each file this sweep turned down, and the id of the note that did
+        unsaid: list[str] = []           # what could not be written in a file's notes, said apart from the moves
+        if reject and not dry:
+            for media in only or []:
+                try:
+                    if self.swept(media) or floors.said_of(media).flag == "reject":
+                        continue
+                    made = store.note(by, "moment", value={"label": PICK}, sign=-1)
+                    self._add(media, made)
+                    rejects[media] = made["id"]
+                except (NotesError, OSError) as error:
+                    unsaid.append(f"{self.name(media)}: could not be rejected, so it stays: {_why(error)}")
         try:
-            if reject and not dry:
-                for media in only or []:
-                    if not self.swept(media) and floors.said_of(media).flag != "reject":
-                        self._add(media, store.note(by, "moment", value={"label": PICK}, sign=-1))
-                        turned.append(media)
             told = floors.sweep(self.folder, below=int(below) if below else None, back=back, dry=dry, only=only,
                                 whatever=reject and dry, floor=self.floor, settings=self.settings)
         except floors.FloorError as error:
+            self._unsay(by, rejects, unsaid)
             raise ViewError(str(error)) from None
         out: dict[str, Any] = {
             "dry": told.dry, "floor": str(told.floor), "out": len(told.out), "back": len(told.back),
             "going": [{"name": self.name(one.media), "to": str(one.to), "why": one.why} for one in told.out],
             "coming": [{"name": self.name(one.media), "to": str(one.to), "why": one.why} for one in told.back],
-            "left": [f"{self.name(media)}: {why}" for media, why in told.left], "undo": None}
-        if not told.dry:
+            "left": [f"{self.name(media)}: {why}" for media, why in told.left], "notes": unsaid, "undo": None}
+        if told.dry:
+            return out
+        # What moved has moved: from here on nothing may stop the list being made again, or the undo being kept.
+        try:
+            went = {one.media: one.to for one in told.out}
+            self._unsay(by, {media: note for media, note in rejects.items() if media not in went}, unsaid)
+            unrejected: list[Path] = []     # each file brought back that was turned down, and is not now
             if back and only is not None and body.get("unreject"):
                 for one in told.back:
-                    self._withdraw(one.to, by, self._picks(one.to))
-            floors.tell_database(told)
+                    try:
+                        was = floors.said_of(one.to).flag
+                        self._withdraw(one.to, by, self._picks(one.to))
+                        if was == "reject":
+                            unrejected.append(one.to)
+                    except (NotesError, OSError) as error:
+                        unsaid.append(f"{self.name(one.to)}: brought back, but still rejected: {_why(error)}")
             if told.out or told.back:
-                out["undo"] = self._undoable("sweep", told, [one.to for one in told.out if one.media in turned])
+                out["undo"] = self._undoable("sweep", told, {
+                    "rejects": {went[media]: note for media, note in rejects.items() if media in went},
+                    "unrejected": unrejected})
+            floors.tell_database(told)
+        finally:
             self.list_files()
         return out
+
+    def _unsay(self, by: str, rejects: dict[Path, str], unsaid: list[str]) -> None:
+        """Take back the rejections a sweep wrote for files that did not move after all: just those notes."""
+        for media, note in rejects.items():
+            try:
+                self._add(media, store.note(by, "withdraw", withdraws=[note]))
+            except (NotesError, OSError) as error:
+                unsaid.append(f"{self.name(media)}: stays here, but is rejected now: {_why(error)}")
 
     # Copies and moves ------------------------------------------------------------------------------
 
@@ -294,40 +324,57 @@ class Viewer:
             "moved": [{"name": self.name(one.media), "to": str(one.to)} for one in told.moved],
             "left": [f"{self.name(media)}: {why}" for media, why in told.left], "undo": None}
         if not told.dry and told.moved:
-            moves.tell_database(told)
-            self.places.add(told.to)
-            out["undo"] = self._undoable("move", told, [])
-            self.list_files()
+            try:
+                self.places.add(told.to)
+                out["undo"] = self._undoable("move", told, {})
+                moves.tell_database(told)
+            finally:
+                self.list_files()
         return out
 
-    def _undoable(self, kind: str, told: Any, turned: list[Path]) -> str:
+    def _undoable(self, kind: str, told: Any, said: dict[str, Any]) -> str:
         name = secrets.token_hex(6)
-        self.undos[name] = (kind, told, turned)
+        self.undos[name] = (kind, told, said)
         for old in list(self.undos)[:-UNDOS]:
             del self.undos[old]
         return name
 
     def undo(self, body: dict[str, Any]) -> dict[str, Any]:
-        """Put back what one move from the page moved: every file where it was, with its notes. A file the page
-        turned down in order to move it is no longer turned down."""
+        """Put back what one move from the page moved: every file where it was, with its notes, and what the
+        move itself said of a file is taken back: that and nothing else. A rejection the move wrote is withdrawn
+        by its id, so a pick that stood before stands again and a note added since is left alone; a file whose
+        rejection was taken off to bring it back is rejected again, unless something was said of it since."""
         found = self.undos.pop(str(body.get("id") or ""), None)
         if found is None:
             raise ViewError("that can no longer be undone from here")
-        kind, told, turned = found
-        if kind == "sweep":
-            back = floors.undo(told)
-            floors.tell_database(back)
-            done = [*back.out, *back.back]
-            by = store.person(self.settings)
-            for one in done:
-                if one.media in turned:
-                    self._withdraw(one.to, by, self._picks(one.to))
-        else:
-            back = moves.undo(told)
-            moves.tell_database(back)
-            done = back.moved
-        self.list_files()
-        return {"back": len(done), "left": [f"{media.name}: {why}" for media, why in back.left]}
+        kind, told, said = found
+        unsaid: list[str] = []
+        try:
+            if kind == "sweep":
+                back = floors.undo(told)
+                done = [*back.out, *back.back]
+                by = store.person(self.settings)
+                for one in back.back:                          # home again: the rejection it went by is taken back
+                    note = said.get("rejects", {}).get(one.media)
+                    try:
+                        if note:
+                            self._add(one.to, store.note(by, "withdraw", withdraws=[note]))
+                    except (NotesError, OSError) as error:
+                        unsaid.append(f"{one.to.name}: put back, but still rejected: {_why(error)}")
+                for one in back.out:                           # on the floor again: rejected, as it was
+                    try:
+                        if one.media in said.get("unrejected", []) and floors.said_of(one.to).flag is None:
+                            self._add(one.to, store.note(by, "moment", value={"label": PICK}, sign=-1))
+                    except (NotesError, OSError) as error:
+                        unsaid.append(f"{one.to.name}: on the floor again, but not rejected: {_why(error)}")
+                floors.tell_database(back)
+            else:
+                back = moves.undo(told)
+                done = back.moved
+                moves.tell_database(back)
+        finally:
+            self.list_files()
+        return {"back": len(done), "left": [f"{media.name}: {why}" for media, why in back.left], "notes": unsaid}
 
     def reveal(self, body: dict[str, Any]) -> dict[str, Any]:
         """Show a file of the folder, the folder, the floor, or a folder the page put files in, in the system's
@@ -544,6 +591,12 @@ class Viewer:
     def _withdraw(self, media: Path, by: str, standing: list[Note]) -> None:
         if standing:
             self._add(media, store.note(by, "withdraw", withdraws=[note.id for note in standing]))
+
+
+def _why(error: Exception) -> str:
+    if isinstance(error, NotesError):
+        return error.problems[0]
+    return getattr(error, "strerror", None) or str(error)
 
 
 def _words(said: Any) -> str | None:

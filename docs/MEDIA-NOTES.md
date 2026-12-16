@@ -533,7 +533,7 @@ can read; the tables are where the bulk and the numbers stay.
   `5` give stars and `0` takes them back, `P` picks and `X` rejects (a `moment` `pick`, `sign` 1 or -1). `G`
   shows the folder as a grid instead, where a click, Shift and a click, Cmd or Ctrl and a click and Cmd-A choose
   many files, and stars, a pick, a reject or a tag are given to all of them at once; Enter or a double click
-  goes back to one file. `T` and `C` add a `tag` and a `comment`, and `D` opens the side panel with them, with
+  goes back to one file. Only `G` changes the view: Esc lets go of a mark or closes what is open. `T` and `C` add a `tag` and a `comment`, and `D` opens the side panel with them, with
   everything said of the file and with what the file says of itself. In a video a drag on the timeline marks a
   stretch (its ends drag too; `I` and `O` mark at the playhead), and Shift and a drag mark a place in the
   picture: what is said next is said of that. `F` narrows what is shown by stars, picks, kind and tag, and `?`
@@ -545,7 +545,8 @@ can read; the tables are where the bulk and the numbers stay.
   move what is selected to another folder with its notes, move what was rejected to the cutting room floor
   (`media sweep`), and bring it back. Each first shows exactly which files would go where, what will not
   happen and how to undo it, and does nothing until confirmed; afterwards it says what happened, shows the
-  place in the file manager and, for a move, offers to undo it. The page never deletes a file: the floor is
+  place in the file manager and, for a move, offers to undo it: the files go back, and what the move itself
+  said of a file (a reject written to send it to the floor) is taken back, and nothing else. The page never deletes a file: the floor is
   where a file not wanted goes. A rejected file stays in the folder until it is moved there, and what is on the
   floor is still listed, under `On the floor`, as it was named before it went. A folder is typed as a whole
   path or chosen in the system's own dialog where there is one (macOS; `zenity` or `kdialog` on Linux).

@@ -430,6 +430,11 @@ function MoveCard({ action, listing, onDone, onClose }: Doing & { action: Extrac
       <FolderField purpose="move" value={to} onChange={setTo} listing={listing} onWhere={setWhere} />
       <FromTo from={listing.folder} to={ready ? where!.path : null} />
       <FileList title={`To be moved (${going.length.toLocaleString()})`} rows={going} empty="None of them can move there." />
+      {told?.left.some((line) => line.includes('has the same name')) && (
+        <p className="text-sm text-warning" data-slot="same-name">
+          Some of the files chosen have the same name. They all go straight into the one folder, so of each such name only the first goes; the others stay here, as listed below.
+        </p>
+      )}
       {told && <Left left={told.left} />}
       <Assurances
         wont={['Nothing is deleted.', 'Nothing is written over: a file whose name is taken there stays here.', 'A file and its notes are never parted: both move, or neither.']}
@@ -458,7 +463,7 @@ function FloorCard({ action, listing, onDone, onClose }: Doing & { action: Extra
     onDone({
       message: `Moved ${count(done.out, 'file')} to the cutting room floor`,
       description: done.floor,
-      problems: done.left,
+      problems: [...done.left, ...done.notes],
       reveal: { what: 'floor' },
       undo: done.undo,
       moved: true,
@@ -534,7 +539,7 @@ function BackCard({ action, listing, onDone, onClose, all }: Doing & { action: E
     onDone({
       message: `Brought ${count(done.back, 'file')} back from the floor`,
       description: listing.folder,
-      problems: done.left,
+      problems: [...done.left, ...done.notes],
       reveal: { what: 'folder' },
       undo: done.undo,
       moved: true,
