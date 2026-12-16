@@ -1,0 +1,9 @@
+@import "@constructive-io/ui/globals.css";
+@source "../../node_modules/@constructive-io/ui/dist";
+/* Every page of the app, and what they share: a page is built from its own folder, which is all that is looked through unless said. */
+@source "..";
+
+/* Numbers that change while something is dragged keep their width. */
+.tabular {
+  font-variant-numeric: tabular-nums;
+}

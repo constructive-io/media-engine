@@ -454,41 +454,84 @@ media shorts edit out/short-01-postgres.conv --no-open    # prints its address a
 media shorts edit out/short-01-postgres.conv --port 9001
 ```
 
+At first the page is the picture, the strip of pieces, how long the cut is, Play, Undo and Render preview. A
+piece's own controls appear when it is chosen, and the rest of a note's form once a note is started. `?` lists the
+keys.
+
 - **The pieces.** Each placed line is a piece: who says it, its words, the recording it is cut from, where it
   starts and ends, and the `[cut]` or `[join]` written before it. They are shown in order as a strip, each as
-  wide as it is long, with the length of the whole cut, and as a list under it.
+  wide as it is long. The script line by line is folded away under it.
 - **Play.** The cut plays in the browser straight from the recordings, each piece from where it starts to where
-  it ends and then the next, with nothing made first. A click on a piece in the strip plays from it. The pause
-  between two lines that follow each other in one recording is played, as the render plays it. It is a rough
-  look at what is said and when: captions, grades, dissolves, J-cuts, fillers taken out and framing that follows
-  a face are the render's, and are not shown. The window of the output's shape is drawn over the picture where
-  the script's own numbers put it (`follow:centre` with `zoom:` and `offset:`, as a line starts), roughly; when
-  the render chooses the framing (`follow:faces`, a person) it is drawn dashed in the middle of the picture.
-  The sound is the recording's own, so a line of a take is heard through its camera, not its microphone.
+  it ends and then the next, with nothing made first (Space). The pause between two lines that follow each other
+  in one recording is played, as the render plays it. Captions, grades, dissolves, J-cuts and fillers taken out
+  are the render's, and are not shown. The sound is the recording's own, so a line of a take is heard through its
+  camera, not its microphone.
 - **A recording that is not there.** A piece whose recording cannot be found, or that the browser cannot play, is
   still shown, with why, and the player holds for its length. A short cut from a take (`[source take:NAME]`) is
   played from each line's camera when the engine's database knows the take; when it does not, the pieces are
   listed and none is played.
-- **Trim.** A piece's start and end are typed (seconds or `m:ss.xx`), nudged by 0.1 s or 0.5 s, or set to where
-  the player is. Inside the line's `start:` and `end:` the trim is written as `in:` and `out:`; past them,
-  `start:` or `end:` moves, and the line's words are then timed over the longer stretch.
-- **Drop, and bring back.** A dropped piece's line becomes a comment, `# dropped: LINE`. The page lists it, and
-  brings it back as it was; so does deleting `# dropped: ` by hand.
-- **Move.** A piece changes places with the one before or after it: the two lines are written in each other's
-  place, and every mark stays where it is, so a join, a name card or a `[frame]` written between them is still
-  between them. A `[source]` between them is kept true by writing `source:FILE` on each line. A `[camera]`,
-  `[sound]`, `[grade]` or `[look]` between them is refused, since a line moved past one is seen, heard or coloured
-  another way: move that one in the file.
+- **The window.** The part of the picture the short shows is drawn over the recording: where the render puts it,
+  read from the render's own function, not worked out again on the page. On the piece chosen it is moved by hand:
+  dragged to move it (`offset:`), a corner dragged or the wheel to zoom (`zoom:`; a pinch on a trackpad is a
+  wheel to the browser, two fingers on a touch screen are not read), or with the arrow
+  keys and `+` `-` once it has the focus. A small readout beside it shows the numbers while it moves
+  (`zoom 1.3x, offset -0.6, 0`). Let go, it is written on the line as `follow:centre, zoom:Z, offset:X/Y`, to three
+  decimal places, which on a recording 1920 wide is within half a pixel of where it was left. A double click
+  gives the line back to the render.
+  - **Who it follows.** The tag in the window's corner opens the choices: let the render choose (`follow:faces`),
+    everyone in the shot (`group`), a window set by hand (`centre`), the whole picture (`fit`), or a character of
+    the script (`follow:NAME`). Anything but the window set by hand takes the line's `zoom:` and `offset:` off,
+    since numbers written for the middle mean something else on a face.
+  - **A line the render frames itself** (the faces, a group, a person) has no window until the short is made:
+    it is drawn as a dashed outline in the middle that says so. Dragging it sets the window by hand. "Work out the
+    framing" does what `media shorts frame` does, beside the page: it looks through the recordings and writes each
+    shot's window into the script as plain numbers (splitting a line where the recording cuts), as one change that
+    Undo takes back. The windows are then real, and moved like any other.
+  - **A move.** `zoom:1->1.3` and `offset:-0.2/0->0.2/0` move the window from the line's start to its end, and the
+    window is drawn moving as the piece plays. "Where it starts" and "Where it ends" say which end a drag sets;
+    "Take the move away" keeps the start.
+  - **Keys at words and at times.** A `<key zoom:1.3>` or `<frame ...>` among a line's words is shown as it plays
+    and is never touched: the page writes only inside the line's `[...]`. A line whose framing is keys at times of
+    their own (`zoom:1@0 1.3@2.5`, `offset:0/0@0 0.2/0@3`) is shown as it plays and not changed by a drag: change
+    those in the file, or reset the line first.
+  - **The lines after it.** A key holds until the next, so a zoom written on one line would be the next line's
+    too. The page keeps every other piece framed as it was: the first line that would begin another way is given
+    what it had, in its own keys and to the number (so a drag on one line may write `follow:faces, zoom:1,
+    offset:0/0` on the next). The same is done when a piece is dropped, brought back or moved.
+  - **A line that moves from the one before it.** A line with a key at a time of its own and none at its start
+    (`zoom:2@2`) eases from what the line before it left, and so does each line under a `[frame]` that moves over
+    several (`[frame zoom:1->1.4]`). Nothing the page may write keeps such a line as it was, so a change that
+    would start its framing from somewhere else (to the line before it, or dropping, bringing back or moving a
+    piece) is refused, and the page names the line: make that change in the file, or give the line a framing of
+    its own first. Where a move ends can be set on a line that begins inside such a `[frame]`: its start is
+    written as where the render had the window then. How long an ease that runs over several lines takes is not
+    held: a piece dropped or moved before it changes that whatever is written.
+- **Trim.** A piece's left or right edge is dragged in the strip; the readout shows where it would start and end
+  and how long it would be, and the picture shows the frame under the edge. Inside the line's `start:` and `end:`
+  the trim is written as `in:` and `out:`; past them, `start:` or `end:` moves, and the line's words are then timed
+  over the longer stretch. Under "Fine tune" the same is typed (seconds or `m:ss.xx`), nudged by 0.1 s, or set to
+  where the player is; so are the window's numbers, and the piece's place.
+- **Drop, and bring back.** The small cross on a piece, or Delete with it chosen, drops it: its line becomes a
+  comment, `# dropped: LINE`. Dropped pieces wait in a row under the strip, and one click brings one back as it
+  was; so does deleting `# dropped: ` by hand.
+- **Move.** A piece is dragged along the strip to its new place (or Alt with an arrow key). It changes places
+  with each piece on the way: the lines are written in each other's place, and every mark stays where it is, so a
+  join, a name card or a `[frame]` written between them is still between them. A `[source]` between them is kept
+  true by writing `source:FILE` on each line. A `[camera]`, `[sound]`, `[grade]` or `[look]` between them is
+  refused, and the page says which line it is on, since a line moved past one is seen, heard or coloured another
+  way: move that one in the file.
 - **What is written.** Only the lines changed: every other line, comment, mark and key is as it was. What a
   change leaves is read by the format's reader before the file is replaced (through a file beside it, renamed
-  over it); one the reader refuses is not written, and the page says why. Undo takes back the changes made on
-  the page, newest first, while the file is as the page left it. A script changed in an editor is read again
-  within a moment, and a change asked of a script that has changed since is refused.
-- **Say why.** A piece, or a stretch marked inside it (`i` and `o`), takes a thumb up or down, a comment, or
-  both, about one choice of the edit (the span by default; the opening, ending, camera, frame, sound, caption,
-  order, length, …), in one of two places:
-  - **this cut only**: a note in `SHORT.conv.media-notes.json`, beside the script. It goes no further.
-  - **the footage in general**: a note in the recording's own notes, over the stretch of it the piece uses,
+  over it); one the reader refuses is not written, and the page says why. "saved" shows on the piece for a moment
+  after a change. Undo (Cmd or Ctrl with Z) takes back the changes made on the page, newest first, while the file
+  is as the page left it. A script changed in an editor is read again within a moment, and a change asked of a
+  script that has changed since is refused.
+- **Say why.** The piece chosen has a thumb up, a thumb down and a comment. Once one is started the page asks the
+  rest: where the note is kept, which choice of the edit it is about (the frame when the window was just changed,
+  the span after a trim, the order after a move; or the opening, ending, camera, sound, caption, length, ...), and
+  of which stretch (the whole piece, or one marked with `i` and `o`). It is kept in one of two places:
+  - **This cut only**: a note in `SHORT.conv.media-notes.json`, beside the script. It goes no further.
+  - **This footage, always**: a note in the recording's own notes, over the stretch of it the piece uses,
     where the next cut from that footage reads it (a thumb is a `moment`, weighed up or down: "What a cut is made
     from, and what its footage's notes say to the next one", below). With
     "turn the whole recording down" the recording gets the note `media view` writes for a file turned down.
@@ -498,10 +541,23 @@ media shorts edit out/short-01-postgres.conv --port 9001
   work folder, and plays its small copy on the page; a short beside the script is left alone. The page prints
   the command that makes the short itself.
 
+**Still changed in the file, not on the page:** keys at times (`zoom:1@0 1.3@2.5`) and at words (`<key ...>`,
+`<frame ...>`); a move's `ease:`; `hold:` and `fit:` (where the whole picture sits); `x:` and `y:` written apart
+(a drag writes them as one `offset:`); the marks (`[frame]`, `[cut]`, `[join]`, `[camera]`, `[sound]`, `[grade]`,
+`[look]`, `[captions]`, `[name]`, `[overlay]`, `[output]`); a line's `camera:`, `sound:`, `grade:` and `caption:`;
+and its words. A window with `fit:content` is drawn as the whole picture.
+
 The page is for a short's script. A reel (`.reel`) is edited in its file.
 
 Only this machine can reach the page, by `127.0.0.1` or `localhost`; a change is taken only from the page the
 server gave (it carries a token); and only the recordings the script names are sent.
+
+The page is built from `apps/pages` (React, on Constructive's own components, `@constructive-io/ui`) and kept,
+built, in the package (`shorts/cutpage/`), so nothing but Python is needed to serve it and nothing is fetched from
+anywhere. `pnpm --filter pages build` builds it again. To work on it, start the engine first
+(`media shorts edit SHORT.conv --no-open`), then `pnpm --filter pages dev` and open the address Vite prints: the
+Vite page takes its token from the engine's page as it is loaded, so one opened before the engine was up is
+refused every change (403) until it is loaded again.
 
 ### Words written one way and said another
 

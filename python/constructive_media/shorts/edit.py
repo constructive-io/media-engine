@@ -135,7 +135,7 @@ def plan(script: str | Path, *, video: str | Path | None = None,
          words: Sequence[dict[str, Any]] | Callable[[Path], Sequence[dict[str, Any]] | None] | None = None,
          font: str | Path | None = None, shoot: Any = None,
          fillers: Callable[[Path, float, float], Sequence[dict[str, Any]]] | Sequence[dict[str, Any]] | None = None,
-         progress: Callable[[str], None] | None = None) -> dict[str, Any]:
+         progress: Callable[[str], None] | None = None, text: str | None = None) -> dict[str, Any]:
     """What a script asks for: the recording, the lines (clips) in order, how each joins the last, the keys
     on the short's timeline, the captions, the name cards and what is made. Times are worked out; nothing is
     made. `words` are the recording's words, with when each was said (`captions.words_of`): a line's words are
@@ -150,12 +150,15 @@ def plan(script: str | Path, *, video: str | Path | None = None,
     `fillers(file, start, end)` gives what to take out of the lines heard through `file`, `start` to `end` in its own
     seconds (`fillers.pipeline.holes`): each line is then cut into the pieces left (`shorts.fillers`), and what was
     taken out is told in `fillers`. Given what a render took out (its `fillers`), the short is laid out as it was
-    made. The script is not changed."""
+    made. The script is not changed.
+
+    `text` is the script as it was read already: it is planned in place of what the file says now, and the path
+    then only says where the recordings and looks it names are looked for."""
     from ..conv import ConvError, parse
 
     path = Path(script).expanduser()
     try:
-        scene = parse(path.read_text(encoding="utf-8"), source=str(path))
+        scene = parse(path.read_text(encoding="utf-8") if text is None else text, source=str(path))
     except ConvError as error:
         raise EditError(str(error)) from None
     except OSError as error:
