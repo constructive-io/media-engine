@@ -7,7 +7,7 @@ answer is said a sentence at a time, so the first sentence is heard while the
 rest is still being written.
 
 ```sh
-media talk                      # prints an address; open it, press Microphone, and speak
+media talk                      # prints an address; open it, turn the microphone on, and speak
 media talk --voice ada          # answer in a persona's voice, as `media voice` stored it
 media talk --profile NAME       # answer in a voice the speech adapter knows by name, with no database
 media talk --voice ada --quick af_heart   # said in a quick voice, and again in a cloned one: needs a plugin
@@ -17,8 +17,52 @@ media talk --measure            # serve nothing: time each model, and the wait t
 ```
 
 It uses the three models you have already set. Nothing else is installed: the
-server, the page and the WebSocket between them are the engine's own, written
-on Python's standard library.
+server and the WebSocket are the engine's own, written on Python's standard
+library, and [the page](#the-page) comes built with it.
+
+## The page
+
+One thing is always on show: what it is doing. **Listening**, **Hearing you**
+(the moment you are heard to start speaking), **Thinking**, **Speaking**; and
+**Microphone off**, **Typed turns** (nothing is set to write speech down),
+**Connecting** or **Disconnected** when it is none of those. Beside it a row
+of bars shows how loud the microphone has just been, or the answer while it
+is being said.
+
+Above that is the conversation. Each sentence of an answer is written as it
+comes, grey until it has been said and marked while it is being said, so what
+you read is what you have heard. An answer that was stopped says so, and what
+was never said stays grey.
+
+- **Mic on / Mic off** (`M`) opens the microphone and lets it go again: off
+  is off, and the browser's own sign that a page is listening goes out. The
+  arrow beside it chooses which microphone, once the browser has been allowed
+  one, and what the browser does to its sound: taking the answer back out,
+  quietening the room, evening out how loud you are.
+- **Stop** (`Esc`) is there while it is thinking or speaking.
+- **A turn can be typed** at any time (`/` puts the cursor there).
+- **The speaker at the top** (`S`) has answers said aloud, or only written.
+- **The menu at the top** starts a new conversation, with nothing remembered,
+  copies the conversation as words, shows or hides how long each turn waited,
+  and says which models are on the other end. `?` lists the keys.
+
+What is chosen there (the microphone, what is done to its sound, answers
+aloud or not, the times) is kept by the browser for the next visit. Nothing
+of a conversation is.
+
+When the browser is not allowed the microphone, or there is none, or
+something else holds it, the page says which and what to do about it, and
+turns can still be typed. When the engine stops answering the page says so
+and tries again every few seconds: start `media talk` again and it carries
+on, as a new conversation, since the engine remembers nothing of the last.
+
+The page is built from `apps/pages` (`src/talk`: React, on Constructive's own
+components, `@constructive-io/ui`) and kept, built, in the package
+(`talk/page/`), so nothing but Python is needed to serve it and nothing is
+fetched from anywhere. `pnpm --filter pages build:page talk` builds it again.
+To work on it, start `media talk` first, then `pnpm --filter pages dev:page
+talk` and open the address Vite prints: the conversation's socket is handed
+on to the engine as its own page's.
 
 ## What you need
 
@@ -56,12 +100,14 @@ answered once, at the end.
 
 Speak while it is answering and it stops: what was being said is cut off,
 what was still being written is let go, and what you said is answered. The
-Stop button does the same, and so does typing a turn. The conversation
+Stop button does the same (and `Esc`), and so does typing a turn. The conversation
 remembers what it got as far as saying, not what it would have said.
 
 The microphone hears the answer as well as you. The page asks the browser to
 take the answer back out of what the microphone hears, and browsers mostly do.
-Where one does not, the answer interrupts itself: wear headphones.
+Where one does not, the answer interrupts itself: wear headphones. (The arrow
+beside the microphone's button can turn that off, for a microphone that is
+better without it; then headphones are needed.)
 
 ## The wait
 
@@ -109,7 +155,8 @@ voice alone ([in a conversation](./VOICES.md#in-a-conversation)).
 When it is served, `media talk` says a word and listens to it before it prints
 the address. A voice that cannot speak or a model that cannot listen is found
 out then, and the slow first use of each is not your first sentence. The page
-shows the same times under each turn.
+shows a turn's times under its answer: how long until the first sound, how
+long the writing down took, and how long until the model's first word.
 
 ## Who can reach it
 
@@ -138,8 +185,9 @@ message holding a WAV file:
 
 | Message | When |
 | --- | --- |
-| `{"type": "ready", "hears": true, "text": …, "speech": …, "transcription": …}` | once, first |
+| `{"type": "ready", "hears": true, "text": …, "speech": …, "transcription": …, "ears": …}` | once, first: whether a microphone is listened to, and what is on the other end |
 | `{"type": "state", "value": "listening"}` | it changes: `listening`, `thinking`, `speaking` |
+| `{"type": "hearing"}` | someone was heard to start speaking into the microphone; it holds until the next `state` |
 | `{"type": "heard", "text": …}` | a turn was written down, or typed |
 | `{"type": "said", "text": …}` | a sentence of the answer, just before its sound |
 | `{"type": "hush"}` | the answer was stopped: drop any sound not yet played |

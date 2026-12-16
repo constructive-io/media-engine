@@ -1,0 +1,8 @@
+{
+  "cut": { "out": "../../python/constructive_media/shorts/cutpage", "engine": "http://127.0.0.1:8794", "serves": "media shorts edit" },
+  "view": { "out": "../../python/constructive_media/notes/viewpage", "engine": "http://127.0.0.1:8791", "serves": "media view" },
+  "review": { "out": "../../python/constructive_media/shorts/reviewpage", "engine": "http://127.0.0.1:8793", "serves": "media shorts review" },
+  "photos": { "out": "../../python/constructive_media/photos/page", "engine": "http://127.0.0.1:8790", "serves": "media photos" },
+  "talk": { "out": "../../python/constructive_media/talk/page", "engine": "http://127.0.0.1:8850", "serves": "media talk" },
+  "settle": { "out": "../../python/constructive_media/reading/settlepage", "engine": "http://127.0.0.1:8792", "serves": "media read --settle" }
+}

@@ -16,6 +16,15 @@ the other end:
 
     {"type": "ready", "hears": true, ...}
 
+and, the moment someone is heard to start speaking into the microphone:
+
+    {"type": "hearing"}
+
+The page is built from `apps/pages` (`src/talk`) and kept in `page/`: its
+`index.html`, the microphone's worklet beside it and the files it names in
+`assets/`, which are sent by their exact names and nothing else of the
+package is.
+
 It listens on this machine only, and it answers only a page it served
 itself: a microphone and a model are not for any page that happens to be
 open in the same browser.
@@ -38,12 +47,16 @@ from . import Conversation, Parts, TalkError
 from .hearing import Ears, Utterances
 from .websocket import Closed, Socket, accepting
 
+#: The page, as `apps/pages` builds it (`pnpm build:page talk` there).
 PAGE = Path(__file__).resolve().parent / "page"
 FILES = {
     "/": ("index.html", "text/html; charset=utf-8"),
     "/index.html": ("index.html", "text/html; charset=utf-8"),
     "/microphone.js": ("microphone.js", "text/javascript"),
 }
+ASSETS = "/assets/"
+TYPES = {".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml",
+         ".woff2": "font/woff2", ".png": "image/png", ".map": "application/json"}
 WHERE = "/talk"
 
 
@@ -143,6 +156,8 @@ class Talk:
                     for heard in said.push(message) if said is not None else ():
                         if heard is None:
                             conversation.hush()
+                            # After the hush, which says "listening": a page can show that it is being spoken to.
+                            tell({"type": "hearing"})
                         else:
                             conversation.heard(heard)
                     continue
@@ -180,15 +195,25 @@ class _Handler(BaseHTTPRequestHandler):
         if path == WHERE and body:
             self._converse()
             return
-        if path not in FILES:
+        if path in FILES:
+            name, kind = FILES[path]
+            file = PAGE / name
+        elif path.startswith(ASSETS):
+            # One of the page's own files, by the exact name it has in the folder: nothing is found by a path.
+            kept = {one.name: one for one in (PAGE / "assets").iterdir() if one.is_file()}
+            file = kept.get(path[len(ASSETS):])
+            kind = TYPES.get(file.suffix, "application/octet-stream") if file is not None else ""
+        else:
+            file = None
+        if file is None:
             self.send_error(HTTPStatus.NOT_FOUND)
             return
-        name, kind = FILES[path]
-        held = (PAGE / name).read_bytes()
+        held = file.read_bytes()
         self.send_response(HTTPStatus.OK)
         self.send_header("Content-Type", kind)
         self.send_header("Content-Length", str(len(held)))
         self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
         self.end_headers()
         if body:
             self.wfile.write(held)

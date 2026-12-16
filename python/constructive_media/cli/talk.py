@@ -112,9 +112,11 @@ def _serve(parts: Any, settings: Any, arguments: argparse.Namespace) -> int | No
     about = {"text": _named(parts.writer), "speech": _named(parts.synthesizer)}
     if parts.transcriber is not None:
         about["transcription"] = _named(parts.transcriber)
+    if ears is not None:
+        about["ears"] = ears().name
     with serve.Talk(parts, ears=ears, port=arguments.port, about=about) as served:
         print(served.address, flush=True)
-        heard = f"speech is told from the room by {ears().name}" if ears else "turns are typed"
+        heard = f"speech is told from the room by {about['ears']}" if ears else "turns are typed"
         print(f"{heard}; stop with Ctrl-C", flush=True)
         try:
             while True:
