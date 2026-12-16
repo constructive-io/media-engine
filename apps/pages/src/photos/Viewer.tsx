@@ -1,7 +1,8 @@
 import { Popover, PopoverContent, PopoverTrigger } from '@constructive-io/ui/popover';
 import { ImageOff } from 'lucide-react';
-import { type PointerEvent as ReactPointerEvent, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { type PointerEvent as ReactPointerEvent, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
+import { Backdrop } from '../shared/Backdrop';
 import { Hud } from '../shared/Hud';
 import { cn } from '../shared/cn';
 import { NamePicker } from './bits';
@@ -67,6 +68,7 @@ export function Viewer({
   onLit,
   onChanged,
   onDrawn,
+  over,
 }: {
   id: string;
   /** Everything known of it, or null while it is asked for. */
@@ -82,6 +84,8 @@ export function Viewer({
   onChanged(): void;
   /** A face was drawn and named: `who` is a person's id, or with `isNew` a name. */
   onDrawn(box: Box, who: string, isNew: boolean): void;
+  /** What lies over the photograph for a moment: what was just said of it. */
+  over?: ReactNode;
 }) {
   const page = usePage();
   const stage = useRef<HTMLDivElement>(null);
@@ -159,13 +163,14 @@ export function Viewer({
   const faces = (photo?.faces ?? []).filter((face) => ignored || !face.ignored);
   const marking = drawing || shift;
   return (
-    <div ref={stage} data-slot="viewer" className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden rounded-lg bg-black select-none">
+    <div ref={stage} data-slot="viewer" className="stage relative flex min-h-0 flex-1 items-center justify-center overflow-hidden rounded-lg select-none">
+      {!failed && <Backdrop key={id} src={thumb(id)} />}
       {failed ? (
-        <div className="flex flex-col items-center gap-3 px-8 text-center text-sm text-white/75" data-slot="viewer-missing">
+        <div className="flex flex-col items-center gap-3 px-8 text-center text-sm" data-slot="viewer-missing">
           <ImageOff className="size-8" />
           <span>
             This photograph’s file could not be read. It may have been moved or removed since it was added.
-            {photo && <span className="mt-1 block font-mono text-xs break-all text-white/55">{photo.path}</span>}
+            {photo && <span className="mt-1 block font-mono text-xs break-all opacity-60">{photo.path}</span>}
           </span>
         </div>
       ) : (
@@ -207,6 +212,7 @@ export function Viewer({
           )}
         </div>
       )}
+      {over}
       {drawing && !pending && !failed && <Hud className="top-3 left-1/2 -translate-x-1/2">Drag over the face it missed · Esc to stop</Hud>}
     </div>
   );

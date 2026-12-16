@@ -92,7 +92,21 @@ export function FileItems({ files, listing, asks, where = true }: { files: FileR
 /** Everything that copies or moves files, in one place in the header. */
 const Count = ({ children }: { children: ReactNode }) => <span className="ms-auto shrink-0 ps-3 text-xs whitespace-nowrap text-muted-foreground">{children}</span>;
 
-export function ExportMenu({ listing, files, selection, loupe, asks }: { listing: Listing; files: FileRow[]; selection: FileRow[]; /** One file is shown, and is what "selected" means. */ loupe: boolean; asks: Asks }) {
+export function ExportMenu({
+  listing,
+  files,
+  selection,
+  loupe,
+  asks,
+  primary = false,
+}: {
+  listing: Listing;
+  files: FileRow[];
+  selection: FileRow[];
+  /** One file is shown, and is what "selected" means. */ loupe: boolean;
+  asks: Asks;
+  /** Everything is rated: this is what comes next, and looks it. */ primary?: boolean;
+}) {
   const here = files.filter((file) => !file.floor);
   const picks = here.filter((file) => file.flag === 'pick').length;
   const rejected = here.filter((file) => file.flag === 'reject').length;
@@ -100,7 +114,7 @@ export function ExportMenu({ listing, files, selection, loupe, asks }: { listing
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button variant="outline" size="sm" data-slot="export-menu" aria-label="Export and move">
+        <Button variant={primary ? 'default' : 'outline'} size="sm" data-slot="export-menu" data-primary={primary ? '' : undefined} aria-label="Export and move">
           <FolderOutput />
           <span className="max-sm:hidden">Export &amp; move</span>
           <ChevronDown className="opacity-60" />

@@ -15,20 +15,23 @@ import { Input } from '@constructive-io/ui/input';
 import { Popover, PopoverContent, PopoverTrigger } from '@constructive-io/ui/popover';
 import { Slider } from '@constructive-io/ui/slider';
 import { ToggleGroup, ToggleGroupItem } from '@constructive-io/ui/toggle-group';
-import { ArrowDownUp, Ellipsis, FolderSearch, Grid3x3, Image, Info, ListFilter, MessageSquare, PanelRight, PartyPopper, ScanLine, Tag, X } from 'lucide-react';
+import { ArrowDownUp, Check, Ellipsis, FolderSearch, Grid3x3, Image, ListFilter, MessageSquare, PanelRight, PartyPopper, ScanLine, Star, Tag, X } from 'lucide-react';
 import { type MouseEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { Blank } from '../shared/Blank';
 import { Filmstrip, STRIP_TALL } from '../shared/Filmstrip';
 import { Failed, Frame, Loading } from '../shared/Frame';
-import { Keys } from '../shared/Keys';
+import { Coach, useCoach } from '../shared/Coach';
+import { type KeyGroup, Keys } from '../shared/Keys';
+import { useStamp } from '../shared/Stamp';
+import { preloadOnly } from '../shared/preload';
 import { ProgressLine } from '../shared/ProgressLine';
 import { Stars } from '../shared/Stars';
 import { Tip } from '../shared/Tip';
 import { dismissToasts, refused, resultToast, say, useUndoKey } from '../shared/toasts';
 import { count } from '../shared/words';
 import { get, post, said } from '../shared/api';
-import { held } from '../shared/pressed';
+import { held, overlaid, typing } from '../shared/pressed';
 import { cn } from '../shared/cn';
 import { Details } from './Details';
 import { ActionCard } from './Dialogs';
@@ -40,23 +43,38 @@ import { stretchSaid } from './Timeline';
 import { Flags, Thumb } from './bits';
 import { type Action, type Detail, type FileRow, type Filters, type Flag, type Listing, NO_FILTERS, type Note, type Sort, type Span, type Whole, base, keyOf, passes, rated, sorted } from './types';
 
-const KEYS = [
+const KEYS: KeyGroup[] = [
   {
     title: 'Going through the files',
     keys: [
-      { keys: ['←', '→'], does: 'The file before, the file after' },
-      { keys: ['Home', 'End'], does: 'The first file, the last' },
+      {
+        keys: ['←', '→'],
+        does: 'The file before, the file after',
+        each: [
+          { keys: ['←'], does: 'The file before' },
+          { keys: ['→'], does: 'The file after' },
+        ],
+      },
+      { keys: ['N'], does: 'The next file with nothing said of it yet' },
+      {
+        keys: ['Home', 'End'],
+        does: 'The first file, the last',
+        each: [
+          { keys: ['Home'], does: 'The first file' },
+          { keys: ['End'], does: 'The last file' },
+        ],
+      },
       { keys: ['Space'], does: 'Play or pause' },
       { keys: ['G'], does: 'The grid, or back to one file' },
       { keys: ['Enter'], does: 'Open the file chosen in the grid' },
-      { keys: ['Esc'], does: 'Let go of a mark, or close what is open' },
+      { keys: ['Esc'], does: 'Let go of a mark, or close what is open', quiet: true },
       { keys: ['F'], does: 'Filters' },
     ],
   },
   {
     title: 'Rating',
     keys: [
-      { keys: ['1', '–', '5'], does: 'Stars' },
+      { keys: ['1', '–', '5'], does: 'Stars', each: [1, 2, 3, 4, 5].map((n) => ({ keys: [String(n)], does: `${n} star${n > 1 ? 's' : ''}` })) },
       { keys: ['0'], does: 'No stars' },
       { keys: ['P'], does: 'Pick' },
       { keys: ['X'], does: 'Reject' },
@@ -119,7 +137,10 @@ export function App() {
   const [sort, setSort] = useState<Sort>(() => kept('sort', 'name'));
   const [size, setSize] = useState<number>(() => kept('size', 180));
   const [advance, setAdvance] = useState<boolean>(() => kept('advance', false));
-  const [hinted, setHinted] = useState<boolean>(() => kept('hinted', false));
+  // The first reject on this browser is explained where it was made; after that it is known.
+  const [coach, dismissCoach] = useCoach('view-reject');
+  const [rejectedHere, setRejectedHere] = useState(false);
+  const [mark, stamp] = useStamp();
   const [current, setCurrent] = useState<string | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [stay, setStay] = useState<Set<string>>(new Set()); // changed so the filters no longer show them: shown until left
@@ -253,6 +274,20 @@ export function App() {
     [files],
   );
 
+  /**
+   * What was just said of a file is shown at once, before the engine has answered: the key is felt when it is
+   * pressed. The file is kept in sight whatever the filters say, as when the engine's answer is taken.
+   */
+  const showNow = useCallback((of: FileRow, change: Partial<Whole>) => {
+    setListing((was) => {
+      if (!was || !was.files[of.i]) return was;
+      const next = [...was.files];
+      next[of.i] = { ...next[of.i], ...change };
+      return { ...was, files: next };
+    });
+    setStay((was) => new Set(was).add(keyOf(of)));
+  }, []);
+
   /** Say something of one file. What the engine refuses is said, and nothing changes. */
   const sayOf = useCallback(
     async (path: string, body: object, of: FileRow | null = file): Promise<Detail | null> => {
@@ -316,7 +351,13 @@ export function App() {
       const standing = onSpan('rating');
       return void (!stars && standing ? sayOf('/api/withdraw', { id: standing.id }) : sayOf('/api/rate', { stars, when: span }));
     }
-    if ((await sayOf('/api/rate', { stars })) && stars && advance && keyOf(on) === current) step(1);
+    // Shown at once, and stamped on the picture; taken back if the engine refuses it.
+    const before = on.stars ?? 0;
+    showNow(on, { stars });
+    stamp('plain', stars ? <span className="flex gap-0.5">{Array.from({ length: stars }, (_, n) => <Star key={n} className="fill-warning text-warning" />)}</span> : 'No stars');
+    const told = await sayOf('/api/rate', { stars }, on);
+    if (!told) return showNow(on, { stars: before });
+    if (stars && advance && keyOf(on) === current) step(1);
   };
   const flag = async (what: Flag) => {
     if (view === 'grid') return sayOfAll({ flag: what }, chosen, what === 'pick' ? 'picked' : what === 'reject' ? 'rejected' : 'neither picked nor rejected');
@@ -326,7 +367,24 @@ export function App() {
       const standing = onSpan('moment');
       return void (!what && standing ? sayOf('/api/withdraw', { id: standing.id }) : sayOf('/api/flag', { flag: what, when: span }));
     }
-    if ((await sayOf('/api/flag', { flag: what })) && what && advance && keyOf(on) === current) step(1);
+    const before = on.flag ?? null;
+    showNow(on, { flag: what });
+    if (what === 'pick') stamp('good', 'Picked', <Check strokeWidth={3} />);
+    else if (what === 'reject') stamp('bad', 'Rejected', <X strokeWidth={3} />);
+    else stamp('plain', before === 'reject' ? 'Not rejected' : 'Not picked');
+    if (what === 'reject') setRejectedHere(true);
+    const told = await sayOf('/api/flag', { flag: what }, on);
+    if (!told) return showNow(on, { flag: before });
+    if (what && advance && keyOf(on) === current) step(1);
+  };
+
+  /** On to the next file nothing is said of yet, from the one shown, and round to the start. */
+  const nextToDo = () => {
+    const from = at < 0 ? -1 : at;
+    const todo = (one: FileRow) => !rated(one) && !one.floor;
+    const found = visible.slice(from + 1).find(todo) ?? visible.slice(0, Math.max(from, 0)).find(todo);
+    if (found) show(found);
+    else say.info({ message: file && todo(file) ? 'This is the last one with nothing said of it' : 'Everything shown has a rating' });
   };
   /** Pick or reject from a key: the same key again takes it back. */
   const toggleFlag = (what: 'pick' | 'reject') => {
@@ -365,7 +423,7 @@ export function App() {
     if (focus) window.setTimeout(() => (focus === 'tag' ? tagInput.current : commentInput.current)?.focus(), 30);
   };
 
-  const mark = (which: 'in' | 'out') => {
+  const markAt = (which: 'in' | 'out') => {
     const player = media.current;
     if (!player || !Number.isFinite(player.duration)) return;
     const now = Math.round(player.currentTime * 100) / 100;
@@ -446,6 +504,9 @@ export function App() {
     [listing?.folder],
   );
 
+  const asksNow = useRef<Asks | null>(null);
+  asksNow.current = asks;
+
   const undo = async (id: string) => {
     try {
       const told = await post<{ back: number; left: string[]; notes: string[] }>('/api/undo', { id });
@@ -458,21 +519,43 @@ export function App() {
     }
   };
 
-  const dismissHint = () => {
-    setHinted(true);
-    keep('hinted', true);
-  };
+  // The pictures either side of the one shown are made ready, so an arrow key shows them at once.
+  useEffect(() => {
+    if (view !== 'loupe' || at < 0) return;
+    const wanted = [visible[at + 1], visible[at + 2], visible[at - 1]]
+      .filter((one): one is FileRow => !!one && (one.shown === 'image' || one.shown === 'preview'))
+      .map((one) => (one.shown === 'image' ? `/media?i=${one.i}&v=${made}` : `/preview?i=${one.i}&v=${made}`));
+    const timer = window.setTimeout(() => preloadOnly(wanted), 60); // not for every file flown past with the key held
+    return () => window.clearTimeout(timer);
+  }, [view, at, visible, made]);
+
+  // The last file rated: said once, with what comes next.
+  const wasToGo = useRef<number | null>(null);
+  useEffect(() => {
+    if (!listing) return;
+    if (wasToGo.current != null && wasToGo.current > 0 && togo === 0 && here.length > 0) {
+      const picked = here.filter((one) => one.flag === 'pick').length;
+      const rejected = here.filter((one) => one.flag === 'reject').length;
+      say.success({
+        message: 'Everything here is rated',
+        description: `${count(picked, 'pick')}, ${rejected.toLocaleString()} rejected. Export & move copies the picks to hand over and moves what is rejected to the cutting room floor.`,
+        action: picked ? { label: 'Copy picks…', onClick: () => asksNow.current?.act({ kind: 'copy', what: 'picks', files: [] }) } : undefined,
+      });
+    }
+    wasToGo.current = togo;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [togo, listing]);
 
   // The keys. What is typed into a field is the field's; while a card or a menu is open, the keys are its.
-  const handlers = useRef({ step, show, rate, flag, toggleFlag, mark, toGrid, open, openPanel, choose });
-  handlers.current = { step, show, rate, flag, toggleFlag, mark, toGrid, open, openPanel, choose };
-  const now = useRef({ view, visible, at, span, box, marking, selected, file, panel });
-  now.current = { view, visible, at, span, box, marking, selected, file, panel };
+  const coaching = coach && rejectedHere;
+  const handlers = useRef({ step, show, rate, flag, toggleFlag, mark: markAt, toGrid, open, openPanel, choose, nextToDo, dismissCoach });
+  handlers.current = { step, show, rate, flag, toggleFlag, mark: markAt, toGrid, open, openPanel, choose, nextToDo, dismissCoach };
+  const now = useRef({ view, visible, at, span, box, marking, selected, file, panel, coaching });
+  now.current = { view, visible, at, span, box, marking, selected, file, panel, coaching };
   useEffect(() => {
     const pressed = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement;
-      if (/INPUT|TEXTAREA|SELECT/.test(target.tagName) || target.isContentEditable) return;
-      if (document.querySelector('[role="dialog"], [role="alertdialog"], [role="menu"]')) return;
+      if (typing(target) || overlaid()) return;
       const h = handlers.current;
       const on = now.current;
       const key = event.key.length === 1 ? event.key.toLowerCase() : event.key;
@@ -488,7 +571,8 @@ export function App() {
           setSpan(null);
           setBox(null);
           setMarking(false);
-        } else if (on.view === 'grid' && on.selected.size > 1) setSelected(new Set(on.file ? [keyOf(on.file)] : []));
+        } else if (on.coaching) h.dismissCoach();
+        else if (on.view === 'grid' && on.selected.size > 1) setSelected(new Set(on.file ? [keyOf(on.file)] : []));
         else if (on.panel) setPanel(false);
         return; // Esc never leaves the view: G does
       }
@@ -510,6 +594,7 @@ export function App() {
       else if (key === 'p') void h.toggleFlag('pick');
       else if (key === 'x') void h.toggleFlag('reject');
       else if (key === 'u') void h.flag(null);
+      else if (key === 'n' && on.view === 'loupe') h.nextToDo();
       else if (key === 'g') on.view === 'grid' ? on.file && h.open(on.file) : h.toGrid();
       else if (key === 'Enter' && on.view === 'grid' && on.file && !held(event)) h.open(on.file);
       else if (key === 'f') setFiltering(true);
@@ -529,7 +614,12 @@ export function App() {
   // A button clicked with the pointer does not keep the keys (the shared frame sees to it): Space plays.
   useUndoKey();
 
-  if (!listing) return <Frame title="Media view">{problem ? <Failed>{problem}</Failed> : <Loading>Reading the folder</Loading>}</Frame>;
+  if (!listing)
+    return (
+      <Frame title="Media view" serves="media view">
+        {problem ? <Failed onRetry={() => void load()}>{problem}</Failed> : <Loading>Reading the folder</Loading>}
+      </Frame>
+    );
 
   const onFloor = files.length - here.length;
   const allRated = here.length > 0 && togo === 0;
@@ -545,8 +635,10 @@ export function App() {
         </Badge>
       ) : (
         <Tip text="Show only what has no stars and no pick or reject yet" side="bottom">
-          <Button variant="link" size="sm" className="h-auto px-0 max-md:hidden" data-slot="to-go" onClick={() => setFilters({ ...NO_FILTERS, rated: 'todo' })}>
-            {togo.toLocaleString()} to go
+          <Button variant="link" size="sm" className="tabular h-auto px-0 max-md:hidden" data-slot="to-go" onClick={() => setFilters({ ...NO_FILTERS, rated: 'todo' })}>
+            <span key={togo} className="tick">
+              {togo.toLocaleString()} to go
+            </span>
           </Button>
         </Tip>
       )}
@@ -554,7 +646,7 @@ export function App() {
         <Tip text="Files of this folder that were moved to the cutting room floor. Click to see them" side="bottom">
           <button
             type="button"
-            className="whitespace-nowrap text-xs text-muted-foreground underline-offset-2 outline-none hover:underline focus-visible:underline max-lg:hidden"
+            className="whitespace-nowrap text-xs text-muted-foreground underline-offset-2 rounded-sm outline-none hover:underline focus-visible:underline focus-visible:ring-2 focus-visible:ring-ring max-lg:hidden"
             onClick={() => setFilters({ ...NO_FILTERS, place: 'floor' })}
           >
             {onFloor.toLocaleString()} on the floor
@@ -629,9 +721,56 @@ export function App() {
           </ToggleGroupItem>
         </Tip>
       </ToggleGroup>
-      <ExportMenu listing={listing} files={files} selection={subject} loupe={view === 'loupe'} asks={asks} />
+      <ExportMenu listing={listing} files={files} selection={subject} loupe={view === 'loupe'} asks={asks} primary={allRated} />
     </>
   );
+
+  // Everything the page can do, for ⌘K: its keys, and what is otherwise in the header's menus.
+  const commands: KeyGroup[] = [
+    ...KEYS,
+    {
+      title: 'Show',
+      keys: [
+        { keys: [], does: `Only what is still to go (${togo.toLocaleString()})`, run: () => setFilters({ ...NO_FILTERS, rated: 'todo' }) },
+        { keys: [], does: 'Only picks', run: () => setFilters({ ...NO_FILTERS, flag: 'pick' }) },
+        { keys: [], does: 'Only what is rejected', run: () => setFilters({ ...NO_FILTERS, flag: 'reject' }) },
+        { keys: [], does: 'What is on the cutting room floor', run: () => setFilters({ ...NO_FILTERS, place: 'floor' }) },
+        { keys: [], does: 'Everything: clear the filters', run: () => setFilters(NO_FILTERS) },
+        ...(Object.keys(SORTS) as Sort[]).map((one) => ({
+          keys: [],
+          does: `Sort by ${SORTS[one].toLowerCase()}`,
+          run: () => {
+            setSort(one);
+            keep('sort', one);
+          },
+        })),
+        {
+          keys: [],
+          does: advance ? 'Stay on a file after rating it' : 'Go to the next file after rating',
+          run: () => {
+            setAdvance(!advance);
+            keep('advance', !advance);
+          },
+        },
+      ],
+    },
+    {
+      title: 'Export and move',
+      keys: [
+        { keys: [], does: 'Copy picks to a folder…', run: () => asks.act({ kind: 'copy', what: picks ? 'picks' : 'stars', files: subject.filter((one) => !one.floor) }) },
+        ...(subject.some((one) => !one.floor)
+          ? [
+              { keys: [], does: view === 'loupe' ? 'Move this file to a folder…' : 'Move the selected files to a folder…', run: () => asks.act({ kind: 'move', files: subject.filter((one) => !one.floor) }) },
+              { keys: [], does: view === 'loupe' ? 'Move this file to the cutting room floor…' : 'Move the selected files to the cutting room floor…', run: () => asks.act({ kind: 'floor', files: subject.filter((one) => !one.floor) }) },
+            ]
+          : []),
+        { keys: [], does: 'Move everything rejected to the cutting room floor…', run: () => asks.act({ kind: 'floor', files: null }) },
+        { keys: [], does: 'Bring files back from the cutting room floor…', run: () => asks.act({ kind: 'back', files: null }) },
+        { keys: [], does: `Show this folder in ${listing.manager}`, run: () => asks.reveal({ what: 'folder' }) },
+        { keys: [], does: 'Copy the folder’s path', run: () => void asks.copyPath(null) },
+      ],
+    },
+  ];
 
   const nothing = !files.length ? (
     <Blank slot="empty-folder" icon={<FolderSearch />} title="No pictures, recordings or videos here">
@@ -694,21 +833,9 @@ export function App() {
       progress={progress}
       actions={actions}
       onKeys={() => setKeys(true)}
+      commands={commands}
+      serves="media view"
     >
-      {!hinted && files.length > 0 && (
-        <div data-slot="hint" role="note" className="flex shrink-0 items-center gap-2.5 rounded-lg border border-info/30 bg-info/8 px-3 py-1.5 text-sm">
-          <Info className="size-4 shrink-0 text-info" />
-          <p className="min-w-0 flex-1 text-pretty">
-            <span className="font-medium">Reject (X) only marks a file: it stays in this folder.</span>{' '}
-            <span className="text-muted-foreground">
-              <strong className="font-medium">Export &amp; move</strong> moves what is rejected to the cutting room floor and copies your picks to hand over. Nothing is ever deleted.
-            </span>
-          </p>
-          <Button size="xs" variant="outline" onClick={dismissHint} data-slot="hint-dismiss" className="shrink-0">
-            Got it
-          </Button>
-        </div>
-      )}
       <FilterChips filters={filters} onChange={setFilters} shown={visible.length} of={files.length} />
       <div className="relative flex min-h-0 flex-1 gap-3">
         <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-2">
@@ -733,6 +860,7 @@ export function App() {
                   }
                 }}
                 onMedia={(element) => (media.current = element)}
+                over={mark}
               />
             )
           ) : (
@@ -816,7 +944,19 @@ export function App() {
           </div>
           <div className="flex items-center gap-3">
             <Stars stars={shownStars} onRate={(stars) => void rate(stars)} />
-            <Flags flag={shownFlag} onFlag={(what) => void flag(what)} />
+            <Coach
+              show={coaching}
+              onDismiss={dismissCoach}
+              align="end"
+              title="Rejected only marks it: the file is still in this folder"
+              text={
+                <>
+                  <strong className="font-medium text-foreground">Export &amp; move</strong> sends what is rejected to the cutting room floor, and it can be brought back. Nothing is ever deleted. X again takes the reject off.
+                </>
+              }
+            >
+              <Flags flag={shownFlag} onFlag={(what) => void flag(what)} />
+            </Coach>
             <span className={cn('w-10 text-xs text-success transition-opacity', saved ? 'opacity-100' : 'opacity-0')} role="status" data-slot="saved">
               {saved ? 'Saved' : ''}
             </span>

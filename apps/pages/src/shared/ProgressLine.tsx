@@ -22,7 +22,9 @@ export function ProgressLine({
     <div className="flex min-w-0 items-center gap-2.5 text-sm" data-slot="progress">
       <Progress value={value} max={Math.max(max, 1)} className="w-28 shrink-0 max-lg:w-16 max-sm:hidden" aria-label={label} />
       <span className="tabular truncate whitespace-nowrap text-muted-foreground" data-slot="progress-said">
-        {said}
+        <span key={value} className="tick">
+          {said}
+        </span>
       </span>
       {children}
     </div>

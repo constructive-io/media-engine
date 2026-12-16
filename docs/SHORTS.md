@@ -455,7 +455,7 @@ media shorts edit out/short-01-postgres.conv --port 9001
 ```
 
 At first the page is the picture, filling the window, with Play under it and the strip of pieces along the
-bottom; the top line says how long the cut is and holds Undo, Look, Script, Render preview and the keys (`?`). A
+bottom; the top line says how long the cut is and holds Undo, Look, Script, Render preview, the list of everything the page can do (`⌘K`) and the keys (`?`). A
 piece's own controls appear when it is chosen (Esc lets go of it): a panel beside the picture with its words, and
 a bar under the picture with the piece from its start to its end. The rest of a note's form appears once a note
 is started. The arrows go from piece to piece, Home and End to the first and the last.
@@ -1272,7 +1272,8 @@ media shorts review out/ --report           # the numbers, and nothing served (-
   `j`/`←` goes back and `l`/`→` on, Home and End to the first and the last; space plays and pauses, `r` starts it
   again, Shift with an arrow moves two seconds. A cut that has its answer shows it over the picture; stars, the
   reason or the note changed on it are kept at once, and answering again counts the new answer. In pairs, `a`
-  or `b` is the better one, `s` the same; A plays, then B. `?` lists the keys. Whether the page goes on after
+  or `b` is the better one, `s` the same; A plays, then B. `u` goes to the next one not answered yet. `?` lists
+  the keys, and `⌘K` (Ctrl-K) lists everything the page can do, to search and choose. Whether the page goes on after
   an answer, and whether each cut plays as it is shown, are in the options menu.
 - **What is gone through.** The menu at the top right changes it without starting the command again: a sample
   (as below), every cut not judged, pairs, or what was judged already, the last answered first, to look at

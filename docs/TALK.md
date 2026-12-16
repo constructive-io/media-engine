@@ -44,7 +44,8 @@ was never said stays grey.
 - **The speaker at the top** (`S`) has answers said aloud, or only written.
 - **The menu at the top** starts a new conversation, with nothing remembered,
   copies the conversation as words, shows or hides how long each turn waited,
-  and says which models are on the other end. `?` lists the keys.
+  and says which models are on the other end. `?` lists the keys, and `⌘K`
+  (Ctrl-K) everything the page can do.
 
 What is chosen there (the microphone, what is done to its sound, answers
 aloud or not, the times) is kept by the browser for the next visit. Nothing

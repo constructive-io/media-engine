@@ -165,7 +165,7 @@ export function Details({
                       </div>
                       <div className="flex flex-wrap gap-x-2 text-xs text-muted-foreground">
                         {first && (
-                          <button type="button" className="tabular text-primary underline-offset-2 outline-none hover:underline focus-visible:underline" title="Go there" onClick={() => onSeek(first)}>
+                          <button type="button" className="tabular text-primary underline-offset-2 rounded-sm outline-none hover:underline focus-visible:underline focus-visible:ring-2 focus-visible:ring-ring" title="Go there" onClick={() => onSeek(first)}>
                             {when(first)}
                           </button>
                         )}

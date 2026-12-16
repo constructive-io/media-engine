@@ -7,3 +7,112 @@
 .tabular {
   font-variant-numeric: tabular-nums;
 }
+
+/*
+ * Where a picture or a video is shown. Not black: a quiet tone of the page's own, a little deeper than the page,
+ * so the bars beside a picture that does not fill it are part of the page and not holes in it. A picture's own
+ * colours, blurred, lie over it (`Backdrop`).
+ */
+:root {
+  --stage: oklch(0.93 0.003 260);
+  --stage-foreground: oklch(0.3 0.01 260);
+}
+.dark {
+  --stage: oklch(0.155 0.004 260);
+  --stage-foreground: oklch(0.86 0.005 260);
+}
+.stage {
+  background: var(--stage);
+  color: var(--stage-foreground);
+  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--foreground) 7%, transparent);
+}
+
+/*
+ * Motion. Short, and only where something changed: a mark landing, a thing arriving. Each has an end state that
+ * is the resting look, so with reduced motion it is simply there.
+ */
+@keyframes pop-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px) scale(0.98);
+  }
+}
+@keyframes stamp {
+  0% {
+    opacity: 0;
+    transform: scale(1.35);
+  }
+  18% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  70% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(0.98);
+  }
+}
+@keyframes mark-pop {
+  0% {
+    transform: scale(0.2);
+    opacity: 0;
+  }
+  60% {
+    transform: scale(1.25);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+@keyframes tick {
+  0% {
+    transform: translateY(0.35em);
+    opacity: 0.2;
+  }
+}
+@keyframes sharpen {
+  from {
+    opacity: 0;
+  }
+}
+.pop-in {
+  animation: pop-in var(--duration-slow) var(--ease-out) both;
+}
+.stamp {
+  animation: stamp 900ms var(--ease-out) both;
+}
+.mark-pop {
+  animation: mark-pop 280ms var(--ease-out) both;
+}
+.tick {
+  display: inline-block;
+  animation: tick var(--duration-slow) var(--ease-out) both;
+}
+.sharpen {
+  animation: sharpen 180ms ease-out both;
+}
+@media (prefers-reduced-motion: reduce) {
+  .pop-in,
+  .mark-pop,
+  .tick,
+  .sharpen {
+    animation: none;
+  }
+  /* Still said, without the movement: there, then gone. */
+  .stamp {
+    animation: stamp-still 900ms linear both;
+  }
+}
+@keyframes stamp-still {
+  0%,
+  70% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}

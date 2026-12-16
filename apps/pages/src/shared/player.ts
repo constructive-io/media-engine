@@ -77,7 +77,7 @@ export class SequencePlayer {
       video.preload = 'metadata';
       video.playsInline = true;
       video.src = this.source(file);
-      video.className = 'absolute inset-0 hidden h-full w-full bg-black object-contain';
+      video.className = 'absolute inset-0 hidden h-full w-full object-contain';
       video.style.filter = this.filter;
       video.addEventListener('error', () => {
         this.bad[file] = 'this browser cannot play this recording as it is';

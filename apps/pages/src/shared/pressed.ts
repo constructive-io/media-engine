@@ -7,7 +7,7 @@ export const typing = (target: EventTarget | null): boolean => {
 };
 
 /** Whether a card, a menu or the list of keys is open over the page, and not on its way out: the keys are its own. */
-export const overlaid = (): boolean => !!document.querySelector(['dialog', 'alertdialog', 'menu'].map((role) => `[role="${role}"]:not([data-ending-style]):not([data-closed])`).join(', '));
+export const overlaid = (): boolean => !!document.querySelector(['dialog', 'alertdialog', 'menu'].map((role) => `[role="${role}"]:not([data-ending-style]):not([data-closed]):not([data-state="closed"])`).join(', '));
 
 /** A key as the pages compare it: a letter in lower case, anything else by its name (`ArrowLeft`, `Escape`). */
 export const keyName = (event: KeyboardEvent): string => (event.key.length === 1 ? event.key.toLowerCase() : event.key);

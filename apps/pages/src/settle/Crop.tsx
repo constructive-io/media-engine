@@ -152,7 +152,7 @@ export const Crop = forwardRef<CropHandle, { src: string | null; label: number; 
       onPointerUp={up}
       onPointerCancel={up}
       onDoubleClick={twice}
-      className={cn('group/crop relative min-h-44 flex-1 touch-none overflow-hidden rounded-lg bg-black select-none', shown && (dragging ? 'cursor-grabbing' : 'cursor-grab'))}
+      className={cn('stage group/crop relative min-h-44 flex-1 touch-none overflow-hidden rounded-lg select-none', shown && (dragging ? 'cursor-grabbing' : 'cursor-grab'))}
     >
       {shown ? (
         <div
@@ -170,10 +170,10 @@ export const Crop = forwardRef<CropHandle, { src: string | null; label: number; 
           />
         </div>
       ) : (
-        <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 p-6 text-center text-white/75" data-slot="no-crop">
-          <ImageOff className="size-7 text-white/50" />
-          <p className="text-sm font-medium text-white/90">{failed ? 'The crop could not be shown' : 'No crop of this place'}</p>
-          <p className="max-w-md text-sm">{none}</p>
+        <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 p-6 text-center" data-slot="no-crop">
+          <ImageOff className="size-7 opacity-50" />
+          <p className="text-sm font-medium">{failed ? 'The crop could not be shown' : 'No crop of this place'}</p>
+          <p className="max-w-md text-sm opacity-75">{none}</p>
         </div>
       )}
       <span className="tabular pointer-events-none absolute top-2 left-2 rounded-md bg-black/65 px-2 py-1 text-xs font-medium text-white backdrop-blur" data-slot="crop-page">

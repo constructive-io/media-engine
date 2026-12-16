@@ -7,7 +7,7 @@ import { Clapperboard, ClipboardCopy, ListOrdered, MonitorPlay, Pause, Play, Plu
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 
 import { Failed, Frame, Loading } from '../shared/Frame';
-import { Keys } from '../shared/Keys';
+import { type KeyGroup, Keys } from '../shared/Keys';
 import { Stage } from '../shared/Stage';
 import { Strip, type StripHandle } from '../shared/Strip';
 import { Tip } from '../shared/Tip';
@@ -27,14 +27,28 @@ import { PieceBar, type PieceBarHandle } from './PieceBar';
 import { type NameAsked, Selected } from './Selected';
 import type { Cut, Framing, Job, KeyAsked, Piece } from './types';
 
-const KEYS = [
+const KEYS: KeyGroup[] = [
   {
     title: 'Playing',
     keys: [
       { keys: ['Space'], does: 'Play or pause' },
-      { keys: ['←', '→'], does: 'The piece before, the piece after' },
-      { keys: ['Home', 'End'], does: 'The first piece, the last' },
-      { keys: ['Esc'], does: 'Let go of the piece, or of the change of framing chosen in it' },
+      {
+        keys: ['←', '→'],
+        does: 'The piece before, the piece after',
+        each: [
+          { keys: ['←'], does: 'The piece before' },
+          { keys: ['→'], does: 'The piece after' },
+        ],
+      },
+      {
+        keys: ['Home', 'End'],
+        does: 'The first piece, the last',
+        each: [
+          { keys: ['Home'], does: 'The first piece' },
+          { keys: ['End'], does: 'The last piece' },
+        ],
+      },
+      { keys: ['Esc'], does: 'Let go of the piece, or of the change of framing chosen in it', quiet: true },
     ],
   },
   {
@@ -43,8 +57,8 @@ const KEYS = [
       { keys: ['Delete'], does: 'Drop it (it can be brought back)' },
       { keys: ['S'], does: 'Split it in two where the player is' },
       { keys: ['K'], does: 'Change the framing from the word said here' },
-      { keys: ['Alt', '←'], does: 'Move it earlier' },
-      { keys: ['Alt', '→'], does: 'Move it later' },
+      { keys: ['Alt', '←'], does: 'Move it earlier', press: 'Alt+ArrowLeft' },
+      { keys: ['Alt', '→'], does: 'Move it later', press: 'Alt+ArrowRight' },
       { keys: ['I'], does: 'A note’s stretch starts here' },
       { keys: ['O'], does: 'A note’s stretch ends here' },
     ],
@@ -60,7 +74,7 @@ const KEYS = [
   {
     title: 'Everything',
     keys: [
-      { keys: ['⌘ / Ctrl', 'Z'], does: 'Undo the last change' },
+      { keys: ['⌘ / Ctrl', 'Z'], does: 'Undo the last change', press: 'Meta+z' },
       { keys: ['?'], does: 'These keys' },
     ],
   },
@@ -456,7 +470,12 @@ export function App() {
       });
   }, [madeState]);
 
-  if (!cut) return <Frame title="Cut">{problem ? <Failed>{problem}</Failed> : <Loading>Reading the script</Loading>}</Frame>;
+  if (!cut)
+    return (
+      <Frame title="Cut" serves="media shorts edit">
+        {problem ? <Failed>{problem}</Failed> : <Loading>Reading the script</Loading>}
+      </Frame>
+    );
 
   const summary = [count(live.length, 'piece'), short(cut.seconds), cut.aspect, dropped.length ? `${dropped.length} dropped` : null].filter(Boolean).join(' · ');
   const stretch =
@@ -556,6 +575,27 @@ export function App() {
     </>
   );
 
+  // Everything the page can do, for ⌘K: its keys, and what the header holds.
+  const commands: KeyGroup[] = [
+    ...KEYS,
+    {
+      title: 'The short',
+      keys: [
+        { keys: [], does: 'Render a preview', run: render },
+        ...(making.state === 'done' ? [{ keys: [], does: 'Watch the preview that was made', run: () => setWatching(true) }] : []),
+        { keys: [], does: 'The script, line by line', run: () => setScript(true) },
+        {
+          keys: [],
+          does: 'Add a piece from the recording…',
+          run: () => {
+            player.pause();
+            setAdding(true);
+          },
+        },
+      ],
+    },
+  ];
+
   return (
     <Frame
       title={cut.script}
@@ -567,6 +607,8 @@ export function App() {
       }
       actions={actions}
       onKeys={() => setKeys(true)}
+      commands={commands}
+      serves="media shorts edit"
     >
       {cut.problems.length > 0 && (
         <Alert variant="warning" className="shrink-0" data-slot="problems">

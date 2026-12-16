@@ -537,8 +537,11 @@ can read; the tables are where the bulk and the numbers stay.
   goes back to one file. Only `G` changes the view: Esc lets go of a mark or closes what is open. `T` and `C` add a `tag` and a `comment`, and `D` opens the side panel with them, with
   everything said of the file and with what the file says of itself. In a video a drag on the timeline marks a
   stretch (its ends drag too; `I` and `O` mark at the playhead), and Shift and a drag mark a place in the
-  picture: what is said next is said of that. `F` narrows what is shown by stars, picks, kind and tag, and `?`
-  lists every key. Everything is a note beside the file, written as `CONSTRUCTIVE_MEDIA_PERSON`; the page keeps
+  picture: what is said next is said of that. `F` narrows what is shown by stars, picks, kind and tag, `N` goes
+  to the next file nothing is said of yet, `?` lists every key, and `⌘K` (Ctrl-K) lists everything the page can
+  do, to search and choose. Stars, a pick or a reject are stamped on the picture as they are given, and shown
+  at once (taken back, with the reason, if the engine refuses). The first reject is explained at its button:
+  it only marks the file. When the last file is rated the page says so, and `Export & move` is what comes next. Everything is a note beside the file, written as `CONSTRUCTIVE_MEDIA_PERSON`; the page keeps
   nothing else and needs no database.
   The header says how many files are rated (stars, a pick or a reject) and how many are to go, and shows only
   those when asked. Its `Export & move` menu is where files are copied and moved, and the same is offered for

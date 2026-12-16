@@ -4,7 +4,7 @@ import { CircleCheck, FolderOpen, Undo2, X } from 'lucide-react';
 import { useEffect } from 'react';
 import { toast } from 'sonner';
 
-import { Refused, said } from './api';
+import { Refused, Unreached, said } from './api';
 import { keyName, overlaid, typing } from './pressed';
 
 // What was done that can be undone, the latest last: Undo in its message takes one back, and so does ⌘Z.
@@ -113,9 +113,14 @@ export const dismissToasts = (): void => void toast.dismiss();
 /** A small word that something was saved, or not. */
 export const say = shown;
 
-/** What the engine refused, or that it did not answer, said in the one manner. */
-export const refused = (error: unknown, message = 'That was not done'): void =>
-  void shown.error({
+/**
+ * What the engine refused, or that it did not answer, said in the one manner. An engine that is not there at all
+ * is not said here: the frame says it once, over the page, and tries again by itself.
+ */
+export const refused = (error: unknown, message = 'That was not done'): void => {
+  if (error instanceof Unreached) return;
+  shown.error({
     message: error instanceof Refused ? message : 'The engine did not answer',
     description: said(error),
   });
+};

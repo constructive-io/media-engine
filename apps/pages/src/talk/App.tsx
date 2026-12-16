@@ -26,9 +26,9 @@ const KEYS: { title: string; keys: KeyLine[] }[] = [
     title: 'The conversation',
     keys: [
       { keys: ['M'], does: 'Microphone on or off' },
-      { keys: ['Esc'], does: 'Stop the answer' },
+      { keys: ['Esc'], does: 'Stop the answer', press: 'Escape' },
       { keys: ['/'], does: 'Type a turn' },
-      { keys: ['Enter'], does: 'Send what is typed' },
+      { keys: ['Enter'], does: 'Send what is typed', quiet: true },
     ],
   },
   {
@@ -382,6 +382,7 @@ export function App() {
       hint={summary ? `Talk\n${summary}` : undefined}
       flush
       onKeys={() => setKeys(true)}
+      commands={KEYS}
       progress={
         summary && (
           <span className="min-w-0 truncate text-sm text-muted-foreground" data-slot="with">
