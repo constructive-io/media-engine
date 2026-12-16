@@ -1491,6 +1491,13 @@ media talk --voice ada --quick af_heart   # with a voice conversion plugin: a qu
   address it prints (port 8850 unless `--port` says; `--port 0` for a free
   one), give the address to the person, and stop it when they are done. Never
   wait on it in the foreground.
+- **What the person sees.** One line always says what it is doing
+  (Listening, Hearing you, Thinking, Speaking, Microphone off, Disconnected).
+  They turn the microphone on with its button or `M`, stop an answer with
+  Stop or `Esc`, and can type a turn at any time; which microphone, and the
+  rest, is in the menus ([docs/TALK.md](../../../docs/TALK.md#the-page)). If
+  you stop and start `media talk` on the same port, their page reconnects by
+  itself, as a new conversation.
 - **Measure first.** `--measure` proves all three models work and says what
   the wait is, with nothing served; status 1 and the reason when one fails.
   Report the wait it prints. Over two seconds, try a smaller transcription

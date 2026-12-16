@@ -10,6 +10,7 @@ import array
 import http.client
 import io
 import json
+import re
 import socket
 import struct
 import sys
@@ -766,10 +767,16 @@ class ServeTest(ServedTalk):
         answer = connection.getresponse()
         return answer.status, dict(answer.getheaders()), answer.read()
 
+    def named(self):
+        """The built page, and the files it names."""
+        page = (serve.PAGE / "index.html").read_text(encoding="utf-8")
+        return page, re.findall(r'(?:src|href)="([^"]+)"', page)
+
     def test_the_page_and_its_microphone_are_served(self):
         served = self.serve(Answers())
         status, headers, page = self.get(served, "/")
         self.assertEqual((status, headers["Content-Type"]), (200, "text/html; charset=utf-8"))
+        self.assertEqual((headers["Cache-Control"], headers["X-Content-Type-Options"]), ("no-store", "nosniff"))
         self.assertIn(b"<title>Talk</title>", page)
         self.assertEqual(self.get(served, "/index.html")[2], page)
         status, headers, script = self.get(served, "/microphone.js?v=2")
@@ -778,11 +785,48 @@ class ServeTest(ServedTalk):
         self.assertEqual(self.get(served, "/pyproject.toml")[0], 404)
         self.assertEqual(self.get(served, "/../serve.py")[0], 404)
 
+    def test_the_page_names_only_files_that_are_kept_with_it(self):
+        _, named = self.named()
+        self.assertTrue(named)
+        for name in named:
+            self.assertTrue(name.startswith("./assets/"), name)
+            self.assertTrue((serve.PAGE / name).is_file(), name)
+        kept = sorted(file.name for file in (serve.PAGE / "assets").iterdir())
+        self.assertEqual(sorted(name.rsplit("/", 1)[1] for name in named), kept)   # and nothing is kept that it does not name
+        # Beside the page, only the microphone's worklet, which the page's script asks for by name.
+        self.assertEqual(sorted(file.name for file in serve.PAGE.iterdir()), ["assets", "index.html", "microphone.js"])
+        self.assertTrue(any("microphone.js" in (serve.PAGE / name).read_text(encoding="utf-8") for name in named))
+
+    def test_its_files_are_sent_by_their_exact_names_and_nothing_else_is(self):
+        served = self.serve(Answers())
+        _, named = self.named()
+        kinds = {".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8"}
+        for name in named:
+            status, headers, body = self.get(served, name[1:])
+            self.assertEqual((status, headers["Content-Type"]), (200, kinds[name[name.rindex("."):]]), name)
+            self.assertEqual(body, (serve.PAGE / name).read_bytes())
+            self.assertEqual(self.get(served, name[1:], Host="made-up.example")[0], 403)
+        for nothing in ("/assets/", "/assets/nothing.js", "/assets/../index.html", "/assets/%2e%2e/index.html",
+                        "/assets/..%2Fserve.py", "/serve.py", "/assets//etc/hosts", "/assets"):
+            self.assertEqual(self.get(served, nothing)[0], 404, nothing)
+
     def test_the_page_asks_for_nothing_from_anywhere_else(self):
-        for name in ("index.html", "microphone.js"):
-            page = (serve.PAGE / name).read_text()
-            self.assertNotRegex(page, r"https?://")
-            self.assertNotIn("@import", page)
+        page, _ = self.named()
+        self.assertNotRegex(page, r"https?://")
+        self.assertNotRegex((serve.PAGE / "microphone.js").read_text(), r"https?://|@import")
+        for file in (serve.PAGE / "assets").iterdir():
+            text = file.read_text(encoding="utf-8")
+            if file.suffix == ".css":
+                self.assertEqual(re.findall(r"url\((?!['\"]?data:)[^)]*\)", text), [], file.name)
+                self.assertNotIn("@import", text)
+            self.assertEqual(re.findall(r"""(?:src|href)=["']https?://""", text), [], file.name)
+
+    def test_the_page_opens_its_conversation_where_it_was_served(self):
+        # The socket is asked for at the page's own address, so only this server is ever spoken to.
+        _, named = self.named()
+        script = next((serve.PAGE / name).read_text(encoding="utf-8") for name in named if name.endswith(".js"))
+        self.assertRegex(script, r"location\.host\}/talk`")
+        self.assertNotRegex(script, r"wss?://[a-z0-9]")
 
     def test_it_listens_on_this_machine_only(self):
         served = self.serve(Answers())
@@ -855,7 +899,8 @@ class ServeTest(ServedTalk):
             line.send(sound_[at:at + 4096])
         told = self.until(line, "done")
         # Someone starting to speak is told at once; what they said, when they have stopped.
-        self.assertEqual(told[0], {"type": "state", "value": "listening"})
+        self.assertEqual(told[:2], [{"type": "state", "value": "listening"}, {"type": "hearing"}])
+        self.assertEqual(told[2], {"type": "state", "value": "thinking"})
         self.assertEqual([one for one in told if isinstance(one, dict) and one["type"] == "heard"],
                          [{"type": "heard", "text": "What is the tide doing?"}])
         self.assertIn("Out.", told)
@@ -870,7 +915,8 @@ class ServeTest(ServedTalk):
         while not isinstance(line.receive(), bytes):
             pass
         line.send(frames(0, 8))
-        self.assertEqual(self.until(line, "state")[-2:], [{"type": "hush"}, {"type": "state", "value": "listening"}])
+        self.assertEqual(self.until(line, "hearing")[-3:],
+                         [{"type": "hush"}, {"type": "state", "value": "listening"}, {"type": "hearing"}])
 
     def test_the_stop_button_stops_it_too(self):
         rest = threading.Event()
@@ -1046,10 +1092,15 @@ class CommandTest(unittest.TestCase):
 
     def test_serving_with_a_microphone_says_what_tells_speech_from_the_room(self):
         with mock.patch("time.sleep", side_effect=KeyboardInterrupt), \
-                mock.patch("constructive_media.talk.hearing.ears", return_value=hearing.Loudness):
+                mock.patch("constructive_media.talk.hearing.ears", return_value=hearing.Loudness), \
+                mock.patch.object(serve, "Talk", wraps=serve.Talk) as served:
             hears = Hears("Ready.")
             status, out, _ = self.run_with(self.models(Answers(), hears=hears), "--port", "0", "--language", "cy")
         self.assertEqual(status, 0)
+        # The page is told what it is talking to, to show whoever asks.
+        self.assertEqual(served.call_args.kwargs["about"], {
+            "text": "stand-in made-up-writer", "speech": "stand-in made-up-voice",
+            "transcription": "stand-in made-up-ears", "ears": "loudness"})
         self.assertRegex(out, r"the voice is ready, in \d+\.\d s\nthe listening is ready, in \d+\.\d s\nhttp://127")
         self.assertIn("speech is told from the room by loudness; stop with Ctrl-C", out)
         # What the voice said first is what was listened to first: both are warm before anyone speaks.
