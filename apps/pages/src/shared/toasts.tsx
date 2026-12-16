@@ -3,6 +3,11 @@ import { toast as shown } from '@constructive-io/ui/toast';
 import { CircleCheck, FolderOpen, Undo2, X } from 'lucide-react';
 import { toast } from 'sonner';
 
+import { Refused, said } from './api';
+
+// What a page says of what it did, in one place and one manner on every page: a small word (`say`), the engine's
+// refusal (`refused`), and what was done to files or to the work, with a way to undo it (`resultToast`).
+
 /**
  * What was just done to files on disk, said where the page's other messages are: what happened, where the
  * files are now, a way to see them in the file manager, and a way to undo it when it can be undone.
@@ -19,7 +24,8 @@ export function resultToast({
   description?: string;
   /** Show where the files went in the file manager. */
   reveal?: () => void;
-  manager: string;
+  /** What the machine calls its file manager; needed with `reveal`. */
+  manager?: string;
   undo?: () => void;
   problems?: string[];
 }): void {
@@ -31,11 +37,7 @@ export function resultToast({
           <div className="flex min-w-0 grow flex-col gap-1">
             <p className="text-sm font-medium">{message}</p>
             {description && <p className="text-sm break-words text-muted-foreground">{description}</p>}
-            {problems && problems.length > 0 && (
-              <p className="text-sm break-words text-warning">
-                {problems.length === 1 ? problems[0] : `${problems[0]} (and ${problems.length - 1} more)`}
-              </p>
-            )}
+            {problems && problems.length > 0 && <p className="text-sm break-words text-warning">{problems.length === 1 ? problems[0] : `${problems[0]} (and ${problems.length - 1} more)`}</p>}
             {(reveal || undo) && (
               <div className="mt-1.5 flex flex-wrap gap-2">
                 {undo && (
@@ -55,7 +57,7 @@ export function resultToast({
                 {reveal && (
                   <Button size="xs" variant="ghost" data-slot="result-reveal" onClick={reveal}>
                     <FolderOpen />
-                    Show in {manager}
+                    Show in {manager ?? 'the file manager'}
                   </Button>
                 )}
               </div>
@@ -76,3 +78,10 @@ export const dismissToasts = (): void => void toast.dismiss();
 
 /** A small word that something was saved, or not. */
 export const say = shown;
+
+/** What the engine refused, or that it did not answer, said in the one manner. */
+export const refused = (error: unknown, message = 'That was not done'): void =>
+  void shown.error({
+    message: error instanceof Refused ? message : 'The engine did not answer',
+    description: said(error),
+  });

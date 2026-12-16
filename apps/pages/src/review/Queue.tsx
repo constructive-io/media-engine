@@ -1,11 +1,11 @@
 import { Check, CircleHelp, Equal, Film, Star, X } from 'lucide-react';
-import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback } from 'react';
 
+import { CURRENT_RING, Filmstrip, STRIP_TALL } from '../shared/Filmstrip';
 import { cn } from '../shared/cn';
 import { type Cut, type Item, type Verdict, isPair, shape } from './types';
 
-const TALL = 72;
-const GAP = 6;
+const TALL = STRIP_TALL;
 
 const widthOf = (cut: Cut): number => Math.round(Math.min(Math.max(TALL * shape(cut.aspect), 40), 128));
 
@@ -35,7 +35,7 @@ const Tile = memo(function Tile({ item, n, current }: { item: Item; n: number; c
   const said = pair ? null : item.said;
   const chose = pair ? item.said?.chose : null;
   return (
-    <div className={cn('relative h-full w-full overflow-hidden rounded-md bg-black', current ? 'ring-2 ring-primary ring-offset-2 ring-offset-background' : 'opacity-90 hover:opacity-100')}>
+    <div className={cn('relative h-full w-full overflow-hidden rounded-md bg-black', current ? CURRENT_RING : 'opacity-90 hover:opacity-100')}>
       {pair ? (
         <div className="flex h-full w-full gap-px">
           <div className="min-w-0 flex-1">
@@ -70,72 +70,33 @@ const Tile = memo(function Tile({ item, n, current }: { item: Item; n: number; c
 });
 
 /**
- * What is being gone through, in a row under the one shown: each cut small, with what was said of it. Only
- * the ones in sight are drawn, so a run of thousands is as quick as one of ten.
+ * What is being gone through, in the row under the one shown: each cut small, as wide as its shape, with what
+ * was said of it.
  */
 export function Queue({ items, at, onShow }: { items: Item[]; at: number; onShow(n: number): void }) {
-  const row = useRef<HTMLDivElement>(null);
-  const [sight, setSight] = useState<[number, number]>([0, 0]);
-  // Where each one starts, and how wide it is: cuts are as wide as their shape, pairs as wide as two.
-  const places = useMemo(() => {
-    let left = 0;
-    return items.map((item) => {
-      const width = isPair(item) ? Math.min(widthOf(item.a) + widthOf(item.b) + 1, 200) : widthOf(item);
-      const place = { left, width };
-      left += width + GAP;
-      return place;
-    });
-  }, [items]);
-  const total = places.length ? places[places.length - 1].left + places[places.length - 1].width : 0;
-
-  useLayoutEffect(() => {
-    const element = row.current!;
-    const read = () => setSight([element.scrollLeft, element.clientWidth]);
-    read();
-    element.addEventListener('scroll', read, { passive: true });
-    const watching = new ResizeObserver(read);
-    watching.observe(element);
-    return () => {
-      element.removeEventListener('scroll', read);
-      watching.disconnect();
-    };
-  }, []);
-
-  // The one shown is kept in sight, in the middle when there is room either side.
-  useEffect(() => {
-    const element = row.current;
-    const place = places[at];
-    if (!element || !place) return;
-    element.scrollTo({ left: Math.max(0, place.left + place.width / 2 - element.clientWidth / 2), behavior: Math.abs(element.scrollLeft - place.left) < element.clientWidth * 2 ? 'smooth' : 'auto' });
-  }, [at, places]);
-
-  const [from, to] = [sight[0] - 400, sight[0] + sight[1] + 400];
+  const width = useCallback(
+    (n: number) => {
+      const item = items[n];
+      return isPair(item) ? Math.min(widthOf(item.a) + widthOf(item.b) + 1, 200) : widthOf(item);
+    },
+    [items],
+  );
+  const name = (n: number) => {
+    const item = items[n];
+    return isPair(item) ? `${item.a.title} or ${item.b.title}` : item.title;
+  };
   return (
-    <nav ref={row} aria-label="The cuts being gone through" data-slot="queue" className="shrink-0 overflow-x-auto overflow-y-hidden py-2" style={{ height: TALL + 16 + 8 }}>
-      <div className="relative mx-auto" style={{ width: total, height: TALL }}>
-        {places.map((place, n) => {
-          if (place.left + place.width < from || place.left > to) return null;
-          const item = items[n];
-          const name = isPair(item) ? `${item.a.title} or ${item.b.title}` : item.title;
-          return (
-            <button
-              key={n}
-              type="button"
-              tabIndex={-1}
-              data-item={n}
-              data-current={n === at ? '' : undefined}
-              aria-current={n === at}
-              aria-label={`${n + 1}: ${name}`}
-              title={name}
-              onClick={() => onShow(n)}
-              className="absolute top-0 cursor-pointer rounded-md outline-none"
-              style={{ left: place.left, width: place.width, height: TALL }}
-            >
-              <Tile item={item} n={n} current={n === at} />
-            </button>
-          );
-        })}
-      </div>
-    </nav>
+    <Filmstrip
+      label="The cuts being gone through"
+      slot="queue"
+      count={items.length}
+      current={at}
+      width={width}
+      onShow={onShow}
+      name={(n) => `${n + 1}: ${name(n)}`}
+      title={name}
+      attrs={(n) => ({ 'data-item': n })}
+      tile={(n, current) => <Tile item={items[n]} n={n} current={current} />}
+    />
   );
 }

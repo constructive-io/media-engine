@@ -8,6 +8,7 @@ import { ToggleGroup, ToggleGroupItem } from '@constructive-io/ui/toggle-group';
 import { ThumbsDown, ThumbsUp, Undo2 } from 'lucide-react';
 import { useId, useState } from 'react';
 
+import { Tip } from './Tip';
 import { clock } from './time';
 
 // What is said of something the engine made is a media note (docs/MEDIA-NOTES.md): a thumb, a comment, or
@@ -89,26 +90,30 @@ export function NotesBar({
   return (
     <div className="flex flex-col gap-3" data-slot="notes-bar">
       <div className="flex items-center gap-2">
-        <Button
-          variant={thumb === 1 ? 'default' : 'outline'}
-          size="icon-sm"
-          aria-label="Thumb up"
-          aria-pressed={thumb === 1}
-          title="Thumb up"
-          onClick={() => setThumb(thumb === 1 ? 0 : 1)}
-        >
-          <ThumbsUp />
-        </Button>
-        <Button
-          variant={thumb === -1 ? 'destructive' : 'outline'}
-          size="icon-sm"
-          aria-label="Thumb down"
-          aria-pressed={thumb === -1}
-          title="Thumb down"
-          onClick={() => setThumb(thumb === -1 ? 0 : -1)}
-        >
-          <ThumbsDown />
-        </Button>
+        <Tip text="Thumb up">
+          <Button
+            variant={thumb === 1 ? 'default' : 'outline'}
+            size="icon-sm"
+            aria-label="Thumb up"
+            aria-pressed={thumb === 1}
+
+            onClick={() => setThumb(thumb === 1 ? 0 : 1)}
+          >
+            <ThumbsUp />
+          </Button>
+        </Tip>
+        <Tip text="Thumb down">
+          <Button
+            variant={thumb === -1 ? 'destructive' : 'outline'}
+            size="icon-sm"
+            aria-label="Thumb down"
+            aria-pressed={thumb === -1}
+
+            onClick={() => setThumb(thumb === -1 ? 0 : -1)}
+          >
+            <ThumbsDown />
+          </Button>
+        </Tip>
         <Input
           className="min-w-0 flex-1"
           placeholder="Say why…"
@@ -159,12 +164,16 @@ export function NotesBar({
           <div className="flex flex-wrap items-center gap-2 text-xs">
             <span className="text-muted-foreground">Of {stretch.said}</span>
             <span className="grow" />
-            <Button variant="ghost" size="xs" onClick={() => onMark('in')} title="The stretch starts where the player is (I)">
-              Mark in
-            </Button>
-            <Button variant="ghost" size="xs" onClick={() => onMark('out')} title="The stretch ends where the player is (O)">
-              Mark out
-            </Button>
+            <Tip text="The stretch starts where the player is" keys="I">
+              <Button variant="ghost" size="xs" onClick={() => onMark('in')}>
+                Mark in
+              </Button>
+            </Tip>
+            <Tip text="The stretch ends where the player is" keys="O">
+              <Button variant="ghost" size="xs" onClick={() => onMark('out')}>
+                Mark out
+              </Button>
+            </Tip>
             {stretch.marked && (
               <Button variant="ghost" size="xs" onClick={() => onMark('clear')}>
                 Clear
@@ -222,9 +231,11 @@ export function NotesList({ notes, scopes, onTakeBack }: { notes: NoteTold[]; sc
               <div className="break-words">{text || <span className="text-muted-foreground">(no comment)</span>}</div>
               <div className="text-xs break-words text-muted-foreground">{about.filter(Boolean).join(' · ')}</div>
             </div>
-            <Button variant="ghost" size="icon-xs" aria-label="Take this note back" title="Take this note back" onClick={() => onTakeBack(note)}>
-              <Undo2 />
-            </Button>
+            <Tip text="Take this note back">
+              <Button variant="ghost" size="icon-xs" aria-label="Take this note back" onClick={() => onTakeBack(note)}>
+                <Undo2 />
+              </Button>
+            </Tip>
           </li>
         );
       })}

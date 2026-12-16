@@ -454,13 +454,14 @@ media shorts edit out/short-01-postgres.conv --no-open    # prints its address a
 media shorts edit out/short-01-postgres.conv --port 9001
 ```
 
-At first the page is the picture, the strip of pieces, how long the cut is, Play, Undo and Render preview. A
-piece's own controls appear when it is chosen, and the rest of a note's form once a note is started. `?` lists the
-keys.
+At first the page is the picture, filling the window, with Play under it and the strip of pieces along the
+bottom; the top line says how long the cut is and holds Undo, Script, Render preview and the keys (`?`). A piece's
+own controls appear in a panel beside the picture when it is chosen (Esc lets go of it), and the rest of a
+note's form once a note is started. The arrows go from piece to piece, Home and End to the first and the last.
 
 - **The pieces.** Each placed line is a piece: who says it, its words, the recording it is cut from, where it
   starts and ends, and the `[cut]` or `[join]` written before it. They are shown in order as a strip, each as
-  wide as it is long. The script line by line is folded away under it.
+  wide as it is long. The script line by line is behind *Script*, at the top: a click on a line chooses its piece.
 - **Play.** The cut plays in the browser straight from the recordings, each piece from where it starts to where
   it ends and then the next, with nothing made first (Space). The pause between two lines that follow each other
   in one recording is played, as the render plays it. Captions, grades, dissolves, J-cuts and fillers taken out
@@ -512,8 +513,8 @@ keys.
   over the longer stretch. Under "Fine tune" the same is typed (seconds or `m:ss.xx`), nudged by 0.1 s, or set to
   where the player is; so are the window's numbers, and the piece's place.
 - **Drop, and bring back.** The small cross on a piece, or Delete with it chosen, drops it: its line becomes a
-  comment, `# dropped: LINE`. Dropped pieces wait in a row under the strip, and one click brings one back as it
-  was; so does deleting `# dropped: ` by hand.
+  comment, `# dropped: LINE`. A message says so, with Undo. Dropped pieces wait in a row above the strip, and one
+  click brings one back as it was; so does deleting `# dropped: ` by hand.
 - **Move.** A piece is dragged along the strip to its new place (or Alt with an arrow key). It changes places
   with each piece on the way: the lines are written in each other's place, and every mark stays where it is, so a
   join, a name card or a `[frame]` written between them is still between them. A `[source]` between them is kept
@@ -538,8 +539,8 @@ keys.
   Each piece shows the notes standing on it, the cut's own and those people put on the stretch of the recording
   it uses, and each can be taken back. [Media notes](./MEDIA-NOTES.md) says how they are written.
 - **Made for real.** "Render preview" makes the short as `media shorts render --preview` does, into the engine's
-  work folder, and plays its small copy on the page; a short beside the script is left alone. The page prints
-  the command that makes the short itself.
+  work folder, and shows its small copy in a card when it is made (and again from the button beside Render
+  preview); a short beside the script is left alone. The card gives the command that makes the short itself.
 
 **Still changed in the file, not on the page:** keys at times (`zoom:1@0 1.3@2.5`) and at words (`<key ...>`,
 `<frame ...>`); a move's `ease:`; `hold:` and `fit:` (where the whole picture sits); `x:` and `y:` written apart
@@ -1193,7 +1194,7 @@ media shorts review out/ --report           # the numbers, and nothing served (-
   (as below), every cut not judged, pairs, or what was judged already, the last answered first, to look at
   again or answer again. A sample and pairs can be drawn again from what is not answered yet. The command's
   flags say which the page opens on.
-- **The cut's script.** *Edit cut* (`o`) opens the cut's script in the cut editor (`media shorts edit`, above)
+- **The cut's script.** *Edit cut* (`e`) opens the cut's script in the cut editor (`media shorts edit`, above)
   in another tab: this server starts one beside itself, for a page open on the machine the review runs on.
   The menu beside it copies the script's path, and the commands that edit it and make it again
   (`media shorts render SCRIPT --preview` writes the small copy the review plays).
@@ -1213,7 +1214,7 @@ media shorts review out/ --report           # the numbers, and nothing served (-
   the sample it was shown from, its source, the recording and its fingerprint (as `media heard` keys it, when the
   file is on this disk), its spans and the stretch read, its length, shape and look, and its variations from
   jobs.json (with the editor and its rating). A cut counts by its last answer.
-- **What was wrong, at the moment playing.** *Wrong here* (`f`) pauses the cut and offers: wrong person framed
+- **What was wrong, at the moment playing.** *Wrong here* (`h`) pauses the cut and offers: wrong person framed
   (then who should have been, by default the one talking), wrong camera, bad sound, start later, end earlier;
   and look here / not here, then a click on the picture (a right click on the picture offers those two for the
   place clicked). The correction is kept for that moment, marked on the line under the picture and listed

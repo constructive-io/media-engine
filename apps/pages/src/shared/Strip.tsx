@@ -106,7 +106,7 @@ export const Strip = forwardRef<StripHandle, Props>(function Strip({ pieces, sel
   );
 
   return (
-    <div ref={row} className="relative flex h-14 touch-none gap-0.5" data-slot="strip">
+    <div ref={row} className="relative flex h-[52px] touch-none gap-1" data-slot="strip">
       {pieces.map((piece) => {
         const mine = dragging?.id === piece.id ? dragging : null;
         const edge = (which: 'start' | 'end') => {
@@ -161,7 +161,7 @@ export const Strip = forwardRef<StripHandle, Props>(function Strip({ pieces, sel
                 className={cn(
                   'h-full cursor-pointer touch-none overflow-hidden rounded-md border bg-muted/60 px-2 py-1.5 text-left outline-none transition-colors',
                   'hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring',
-                  'group-data-[selected]:border-primary group-data-[selected]:bg-primary/10',
+                  'group-data-[selected]:border-primary group-data-[selected]:bg-primary/10 group-data-[selected]:ring-1 group-data-[selected]:ring-primary',
                   piece.missing && 'bg-[repeating-linear-gradient(45deg,transparent_0_6px,var(--border)_6px_12px)]',
                   mine?.kind === 'move' && 'shadow-lg',
                 )}
@@ -179,7 +179,7 @@ export const Strip = forwardRef<StripHandle, Props>(function Strip({ pieces, sel
                 <button
                   type="button"
                   aria-label={`Drop ${piece.title}: ${piece.text}`}
-                  title="Drop this piece (Delete)"
+                  title="Drop this piece (Delete). It can be brought back"
                   onClick={() => onRemove(piece.id)}
                   className="absolute -top-2 -right-2 z-20 hidden size-5 items-center justify-center rounded-full border bg-background text-muted-foreground shadow-sm group-hover:flex hover:text-destructive focus-visible:flex"
                 >

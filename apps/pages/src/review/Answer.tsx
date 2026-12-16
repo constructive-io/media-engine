@@ -21,7 +21,8 @@ import { type ReactNode, useEffect, useState } from 'react';
 
 import { cn } from '../shared/cn';
 import { short } from '../shared/time';
-import { Stars, Tip } from '../view/bits';
+import { Stars } from '../shared/Stars';
+import { Tip } from '../shared/Tip';
 import type { Aim } from './Player';
 import { type Chose, type Cut, type Draft, type Fix, VERDICTS, type Verdict, person } from './types';
 
@@ -251,7 +252,7 @@ export function Wrong({
   const said = cut.corrections.length;
   return (
     <DropdownMenu open={open} onOpenChange={onOpenChange}>
-      <Tip text="Say what is wrong at this moment of the cut" keys="F">
+      <Tip text="Say what is wrong at this moment of the cut" keys="H">
         <DropdownMenuTrigger asChild>
           <Button variant="outline" size="sm" disabled={disabled} data-slot="wrong-button" aria-label="What is wrong here">
             <CircleAlert />

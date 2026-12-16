@@ -12,9 +12,10 @@ import { type ReactNode, useEffect, useRef, useState } from 'react';
 
 import { get, post, said } from '../shared/api';
 import { cn } from '../shared/cn';
+import { count } from '../shared/words';
 import { Assurances, Card, type Done, FileList, FromTo, Left, MovesFiles, Path, PathField, usable, usePreview } from './cardkit';
 import { asideOf, besideSorted, usePage } from './state';
-import { type Action, type Batch, type Emptied, type Kept, type OrganizePlan, type SortPlan, type Sorted, type Undone, type Where, count, thumb } from './types';
+import { type Action, type Batch, type Emptied, type Kept, type OrganizePlan, type SortPlan, type Sorted, type Undone, type Where, thumb } from './types';
 
 type Doing = { onDone(done: Done): void; onClose(): void };
 
@@ -557,7 +558,7 @@ function FoldersCard({ onClose }: Doing) {
         <span className="text-sm">
           Sort each photograph as soon as it is marked Done
           <span className="block text-xs text-muted-foreground">
-            With this on, Done (D) moves the photograph into the sorted folder at once, without a card. Each move is said in a message, with Undo. With it off, Done only marks, and nothing moves until you sort.
+            With this on, Done (Enter) moves the photograph into the sorted folder at once, without a card. Each move is said in a message, with Undo. With it off, Done only marks, and nothing moves until you sort.
           </span>
         </span>
         <Switch checked={auto} onCheckedChange={setAuto} className="mt-0.5" disabled={!into.trim()} />

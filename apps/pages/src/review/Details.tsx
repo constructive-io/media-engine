@@ -5,7 +5,7 @@ import type { ReactNode } from 'react';
 
 import { cn } from '../shared/cn';
 import { short } from '../shared/time';
-import { Tip } from '../view/bits';
+import { Tip } from '../shared/Tip';
 import { type Correction, type Cut, person } from './types';
 
 const KINDS: Record<string, string> = { file: 'a recording', take: 'a take', conv: 'a script', reel: 'a reel' };

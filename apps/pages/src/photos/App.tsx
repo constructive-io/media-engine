@@ -1,7 +1,5 @@
-import { Alert, AlertDescription, AlertTitle } from '@constructive-io/ui/alert';
 import { Button } from '@constructive-io/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@constructive-io/ui/dropdown-menu';
-import { Progress } from '@constructive-io/ui/progress';
 import { Spinner } from '@constructive-io/ui/spinner';
 import { Tabs, TabsList, TabsTrigger } from '@constructive-io/ui/tabs';
 import {
@@ -11,7 +9,6 @@ import {
   ChevronDown,
   CircleAlert,
   CircleCheck,
-  CircleHelp,
   Copy,
   FileDown,
   FileUp,
@@ -30,32 +27,35 @@ import {
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
+import { Failed, Frame, Loading } from '../shared/Frame';
 import { Keys } from '../shared/Keys';
+import { ProgressLine } from '../shared/ProgressLine';
 import { get, post, said } from '../shared/api';
-import { Tip } from '../view/bits';
-import { dismissToasts, resultToast, say } from '../view/result';
+import { Tip } from '../shared/Tip';
+import { dismissToasts, resultToast, say } from '../shared/toasts';
+import { count } from '../shared/words';
 import { AlikeSection } from './AlikeSection';
 import { ActionCard } from './Cards';
 import { FacesSection } from './FacesSection';
 import { Library } from './Library';
 import { PeopleSection } from './PeopleSection';
 import { PhotoPane } from './PhotoPane';
-import { Shell } from './Shell';
 import { SortSection } from './SortSection';
 import { Count } from './bits';
 import { PhotoStrip } from './lists';
 import { type Page, PageContext, type Prefs, type Section, ToolsContext, letGo, keepPrefs, keptPrefs, refused, useKeys, usePage } from './state';
-import { type Action, type AlikeSet, type Filters, type Job, NO_FILTERS, type Name, type Summary, type Undone, count } from './types';
+import { type Action, type AlikeSet, type Filters, type Job, NO_FILTERS, type Name, type Summary, type Undone } from './types';
 
 const KEYS = [
   {
     title: 'Going through photographs',
     keys: [
       { keys: ['←', '→'], does: 'The photograph before, the one after' },
+      { keys: ['Home', 'End'], does: 'The first photograph, the last' },
       { keys: ['G'], does: 'The grid, or back to one photograph' },
-      { keys: ['D'], does: 'Done: gone through' },
+      { keys: ['Enter'], does: 'Done: gone through' },
       { keys: ['T'], does: 'Say when it was taken' },
-      { keys: ['I'], does: 'About the photograph' },
+      { keys: ['D'], does: 'About the photograph' },
       { keys: ['F'], does: 'Filters' },
       { keys: ['Esc'], does: 'Close what is open' },
     ],
@@ -103,10 +103,12 @@ function Lightbox({ ids, at, onAt, onClose }: { ids: string[]; at: number; onAt(
   return (
     <div className="fixed inset-0 z-40 flex flex-col gap-2 bg-background px-3 py-2 sm:px-4" data-slot="lightbox" role="region" aria-label="A photograph, over the page">
       <div className="flex shrink-0 items-center gap-3">
-        <Button variant="ghost" size="sm" onClick={onClose} data-slot="lightbox-close" title="Back (Esc)">
-          <ArrowLeft />
-          Back
-        </Button>
+        <Tip text="Back" keys="Esc" side="bottom">
+          <Button variant="ghost" size="sm" onClick={onClose} data-slot="lightbox-close">
+            <ArrowLeft />
+            Back
+          </Button>
+        </Tip>
         <span className="text-sm text-muted-foreground">{ids.length > 1 ? `${count(ids.length, 'photograph')} to go through` : 'One photograph'}</span>
       </div>
       <PhotoPane id={ids[at]} position={ids.length > 1 ? `${at + 1} of ${ids.length}` : 'on its own'} onStep={step} onDone={() => step(1)} onEscape={onClose} />
@@ -412,37 +414,27 @@ export function App() {
     return true;
   });
 
-  if (!summary || !page)
-    return (
-      <Shell title="Photographs">
-        {problem ? (
-          <Alert variant="destructive" data-slot="problem">
-            <AlertTitle>The collection could not be read</AlertTitle>
-            <AlertDescription>{problem}</AlertDescription>
-          </Alert>
-        ) : (
-          <div className="flex items-center gap-2 text-sm text-muted-foreground">
-            <Spinner decorative /> Reading the collection
-          </div>
-        )}
-      </Shell>
-    );
+  if (!summary || !page) return <Frame title="Photographs">{problem ? <Failed title="The collection could not be read">{problem}</Failed> : <Loading>Reading the collection</Loading>}</Frame>;
 
   const sorting = summary.sorting;
   const toName = summary.groups + summary.suggested;
   const progress = summary.photos > 0 && (
-    <div className="flex min-w-0 items-center gap-2.5 text-sm" data-slot="progress">
-      <Progress value={sorting.sorted} max={Math.max(sorting.photos, 1)} className="w-24 max-sm:w-16" aria-label="How much of the collection is sorted" />
-      <Tip text="How far the collection is: what is sorted, done and still in the way" side="bottom">
-        <button type="button" className="tabular whitespace-nowrap text-muted-foreground max-md:hidden underline-offset-2 outline-none hover:underline focus-visible:underline" data-slot="progress-said" onClick={() => go('sort')}>
-          {sorting.sorted.toLocaleString()} of {summary.photos.toLocaleString()} sorted
-        </button>
-      </Tip>
-    </div>
+    <ProgressLine
+      value={sorting.sorted}
+      max={sorting.photos}
+      label="How much of the collection is sorted"
+      said={
+        <Tip text="How far the collection is: what is sorted, done and still in the way" side="bottom">
+          <button type="button" className="underline-offset-2 outline-none hover:underline focus-visible:underline max-md:hidden" data-slot="progress-go" onClick={() => go('sort')}>
+            {sorting.sorted.toLocaleString()} of {summary.photos.toLocaleString()} sorted
+          </button>
+        </Tip>
+      }
+    />
   );
 
   const tab = (value: Section, label: string, n?: number) => (
-    <TabsTrigger value={value} data-section={value} className="gap-1.5">
+    <TabsTrigger value={value} data-section={value} className="min-h-8 gap-1.5">
       {label}
       {n ? <span className="tabular text-xs text-muted-foreground">{n.toLocaleString()}</span> : null}
     </TabsTrigger>
@@ -460,25 +452,21 @@ export function App() {
   );
   const actions = (
     <>
-      <div ref={setTools} className="flex flex-wrap items-center gap-2" data-slot="section-tools" />
+      <div ref={setTools} className="flex items-center gap-1.5" data-slot="section-tools" />
       <FilesMenu />
-      <Tip text="Keys" keys="?" side="bottom">
-        <Button variant="ghost" size="icon-sm" aria-label="Keys" onClick={() => setKeys(true)}>
-          <CircleHelp />
-        </Button>
-      </Tip>
     </>
   );
 
   return (
     <PageContext.Provider value={page}>
       <ToolsContext.Provider value={tools}>
-        <Shell
+        <Frame
           title="Photographs"
           hint={`${count(summary.photos, 'photograph')} · ${count(summary.faces, 'face')}, ${summary.named.toLocaleString()} named`}
           progress={progress}
           tabs={tabs}
           actions={actions}
+          onKeys={() => setKeys(true)}
         >
           {summary.unlooked > 0 && summary.photos > 0 && (
             <div role="status" className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-info/40 bg-info/10 px-3 py-1.5 text-sm" data-slot="unlooked">
@@ -519,7 +507,7 @@ export function App() {
               }}
             />
           )}
-        </Shell>
+        </Frame>
       </ToolsContext.Provider>
     </PageContext.Provider>
   );

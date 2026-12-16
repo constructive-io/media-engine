@@ -1,4 +1,3 @@
-import { Alert, AlertDescription, AlertTitle } from '@constructive-io/ui/alert';
 import { Button } from '@constructive-io/ui/button';
 import {
   DropdownMenu,
@@ -12,16 +11,13 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@constructive-io/ui/dropdown-menu';
-import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@constructive-io/ui/empty';
 import { Spinner } from '@constructive-io/ui/spinner';
-import { toast } from '@constructive-io/ui/toast';
 import { ToggleGroup, ToggleGroupItem } from '@constructive-io/ui/toggle-group';
 import {
   ChartNoAxesColumn,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
-  CircleHelp,
   ClipboardCopy,
   Columns2,
   Ellipsis,
@@ -35,22 +31,26 @@ import {
   Shuffle,
   SquareTerminal,
   Star,
-  TriangleAlert,
 } from 'lucide-react';
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
+import { Blank } from '../shared/Blank';
+import { Failed, Frame, Loading } from '../shared/Frame';
 import { Keys } from '../shared/Keys';
-import { Refused, get, post, said as words } from '../shared/api';
+import { ProgressLine } from '../shared/ProgressLine';
+import { Tip } from '../shared/Tip';
+import { get, post, said as words } from '../shared/api';
+import { held } from '../shared/pressed';
 import { cn } from '../shared/cn';
-import { Tip } from '../view/bits';
+import { refused, say as toast } from '../shared/toasts';
+import { count } from '../shared/words';
 import { Choices, Verdicts, With, Wrong } from './Answer';
 import { Details, Headline } from './Details';
-import { Frame } from './Frame';
 import { Numbers } from './Numbers';
 import { type Aim, Player, type PlayerHandle } from './Player';
 import { Queue } from './Queue';
 import { Reasons } from './Reasons';
-import { type Chose, type Correction, type Cut, type Draft, type Fix, type Item, MODES, type Mode, type Review, VERDICTS, type Verdict, isPair, plural } from './types';
+import { type Chose, type Correction, type Cut, type Draft, type Fix, type Item, MODES, type Mode, type Review, VERDICTS, type Verdict, isPair } from './types';
 
 const KEYS = (pairs: boolean) => [
   {
@@ -93,8 +93,8 @@ const KEYS = (pairs: boolean) => [
   {
     title: 'Everything else',
     keys: [
-      ...(pairs ? [] : [{ keys: ['F'], does: 'What is wrong at this moment' }]),
-      { keys: ['O'], does: 'Open the cut in the cut editor' },
+      ...(pairs ? [] : [{ keys: ['H'], does: 'Wrong here, at this moment' }]),
+      { keys: ['E'], does: 'Edit the cut in the cut editor' },
       { keys: ['D'], does: 'Show or hide the details' },
       { keys: ['Esc'], does: 'Leave what is open' },
       { keys: ['?'], does: 'These keys' },
@@ -246,8 +246,6 @@ export function App() {
     };
   }, [mode]);
 
-  const refused = (error: unknown, message: string) => toast.error({ message: error instanceof Refused ? message : 'The engine did not answer', description: words(error) });
-
   const show = async (mode: Mode, again = false) => {
     setSwitching(true);
     try {
@@ -343,8 +341,11 @@ export function App() {
       patch(id, (was) => ({ ...was, corrections: told.corrections }));
       toast.success({
         message: `Noted: ${told.said}`,
-        description: told.copies ? `On this cut, and carried back to its footage (${plural(told.copies, 'note')}).` : 'On this cut.',
-        action: { label: 'Take it back', onClick: () => void takeBack(id, { id: told.id, said: told.said }) },
+        description: told.copies ? `On this cut, and carried back to its footage (${count(told.copies, 'note')}).` : 'On this cut.',
+        action: {
+          label: 'Take it back',
+          onClick: () => void takeBack(id, { id: told.id, said: told.said }),
+        },
       });
     } catch (error) {
       refused(error, 'That was not noted');
@@ -405,12 +406,12 @@ export function App() {
       else if (key === 'l') h.go(now.at + 1);
       else if (key === 'Home') h.go(0);
       else if (key === 'End') h.go(now.items.length - 1);
-      else if (key === ' ' && target.tagName !== 'BUTTON') {
+      else if (key === ' ' && !held(event)) {
         event.preventDefault();
         on?.toggle();
       } else if (key === 'r') player.current?.restart();
       else if (key === 'd') setPanel(!now.panel);
-      else if (key === 'o') void h.edit(now.focus);
+      else if (key === 'e') void h.edit(now.focus);
       else if (!now.cut && !now.pair) return;
       else if (key === 'n') {
         event.preventDefault();
@@ -422,7 +423,7 @@ export function App() {
         else if (key === 'x') void h.answer('kill');
         else if (/^[1-5]$/.test(key)) h.change({ stars: now.draft.stars === Number(key) ? null : Number(key) });
         else if (key === '0') h.change({ stars: null });
-        else if (key === 'f' && now.cut.video) {
+        else if (key === 'h' && now.cut.video) {
           player.current?.pause();
           setWrong({ t: player.current?.now() ?? null });
         }
@@ -435,26 +436,11 @@ export function App() {
     return () => window.removeEventListener('keydown', pressed);
   }, [setPanel]);
 
-  if (!review)
-    return (
-      <Frame title="Review">
-        {problem ? (
-          <Alert variant="destructive" className="m-auto max-w-lg" data-slot="problem">
-            <TriangleAlert />
-            <AlertTitle>The run could not be read</AlertTitle>
-            <AlertDescription>{problem}</AlertDescription>
-          </Alert>
-        ) : (
-          <div className="m-auto flex items-center gap-2 text-sm text-muted-foreground" data-slot="loading">
-            <Spinner /> Reading the run
-          </div>
-        )}
-      </Frame>
-    );
+  if (!review) return <Frame title="Review">{problem ? <Failed title="The run could not be read">{problem}</Failed> : <Loading>Reading the run</Loading>}</Frame>;
 
   const over = at >= items.length;
   const progress = (
-    <div className="flex flex-1 items-center gap-3 sm:min-w-0" data-slot="progress">
+    <div className="flex min-w-0 items-center gap-3" data-slot="place-and-progress">
       <div className="flex shrink-0 items-center">
         <Tip text="The one before" keys="←" side="bottom">
           <Button variant="ghost" size="icon-sm" aria-label="The one before" disabled={at <= 0} onClick={() => go(at - 1)} data-slot="back">
@@ -477,14 +463,12 @@ export function App() {
           </Button>
         </Tip>
       </div>
-      <Tip text={`${done} of these ${items.length} answered. In the whole run: ${review.judged} of ${plural(review.cuts, 'cut')} judged${review.pairs_judged ? `, ${plural(review.pairs_judged, 'pair')}` : ''}`} side="bottom">
-        <div className="flex min-w-0 flex-1 items-center gap-3 max-sm:hidden">
-          <div className="h-1.5 max-w-64 min-w-12 flex-1 overflow-hidden rounded-full bg-muted" role="progressbar" aria-label="Answered" aria-valuemin={0} aria-valuemax={items.length} aria-valuenow={done}>
-            <div className="h-full rounded-full bg-primary transition-[width]" style={{ width: `${items.length ? (100 * done) / items.length : 0}%` }} />
-          </div>
-          <span className="tabular truncate text-xs text-muted-foreground" data-slot="judged">
-            {review.judged.toLocaleString()} of {review.cuts.toLocaleString()} judged
-          </span>
+      <Tip
+        text={`${done} of these ${items.length} answered. In the whole run: ${review.judged} of ${count(review.cuts, 'cut')} judged${review.pairs_judged ? `, ${count(review.pairs_judged, 'pair')}` : ''}`}
+        side="bottom"
+      >
+        <div className="min-w-0 max-sm:hidden" data-slot="judged">
+          <ProgressLine value={done} max={items.length} label="Answered" said={`${review.judged.toLocaleString()} of ${review.cuts.toLocaleString()} judged`} />
         </div>
       </Tip>
     </div>
@@ -562,11 +546,6 @@ export function App() {
           </div>
         </DropdownMenuContent>
       </DropdownMenu>
-      <Tip text="Keys" keys="?" side="bottom">
-        <Button variant="ghost" size="icon-sm" aria-label="Keys" onClick={() => setKeys(true)} data-slot="keys-button" className="max-sm:hidden">
-          <CircleHelp />
-        </Button>
-      </Tip>
     </>
   );
 
@@ -576,7 +555,7 @@ export function App() {
     const can = review.here && !!which.script;
     return (
       <div className="flex shrink-0 items-center">
-        <Tip text={can ? 'Open its script in the cut editor: trim, drop and move its pieces, set its window' : review.here ? 'Its script is not in the run’s folder' : 'The cut editor opens on the machine the review runs on'} keys={can ? 'O' : undefined}>
+        <Tip text={can ? 'Open its script in the cut editor: trim, drop and move its pieces, set its window' : review.here ? 'Its script is not in the run’s folder' : 'The cut editor opens on the machine the review runs on'} keys={can ? 'E' : undefined}>
           <Button variant="ghost" size="sm" disabled={!can} onClick={() => void edit(which)} data-slot="edit-cut" className="rounded-e-none">
             <Scissors />
             <span className="max-sm:hidden">Edit cut</span>
@@ -618,100 +597,91 @@ export function App() {
 
   const empty = !items.length ? (
     review.mode === 'pairs' ? (
-      <Empty data-slot="empty-pairs">
-        <EmptyHeader>
-          <EmptyMedia variant="icon">
-            <Columns2 />
-          </EmptyMedia>
-          <EmptyTitle>No pairs to ask about</EmptyTitle>
-          <EmptyDescription>A pair is two cuts of one recording, not asked before. {review.pairs_judged ? `${plural(review.pairs_judged, 'pair')} answered already.` : 'This run has no two cuts of the same recording.'}</EmptyDescription>
-        </EmptyHeader>
-        <EmptyContent className="flex-row flex-wrap justify-center gap-2">
-          <Button size="sm" onClick={() => void show('sample')}>
-            Go through a sample
-          </Button>
-          <Button size="sm" variant="outline" onClick={() => setNumbers(true)}>
-            The numbers
-          </Button>
-        </EmptyContent>
-      </Empty>
+      <Blank
+        slot="empty-pairs"
+        icon={<Columns2 />}
+        title="No pairs to ask about"
+        actions={
+          <>
+            <Button size="sm" onClick={() => void show('sample')}>
+              Go through a sample
+            </Button>
+            <Button size="sm" variant="outline" onClick={() => setNumbers(true)}>
+              The numbers
+            </Button>
+          </>
+        }
+      >
+        A pair is two cuts of one recording, not asked before. {review.pairs_judged ? `${count(review.pairs_judged, 'pair')} answered already.` : 'This run has no two cuts of the same recording.'}
+      </Blank>
     ) : review.mode === 'judged' ? (
-      <Empty data-slot="empty-judged">
-        <EmptyHeader>
-          <EmptyMedia variant="icon">
-            <History />
-          </EmptyMedia>
-          <EmptyTitle>Nothing is judged yet</EmptyTitle>
-          <EmptyDescription>What is answered is listed here, the last first, to look at again or answer again.</EmptyDescription>
-        </EmptyHeader>
-        <EmptyContent>
-          <Button size="sm" onClick={() => void show('sample')}>
-            Go through a sample
-          </Button>
-        </EmptyContent>
-      </Empty>
+      <Blank
+        slot="empty-judged"
+        icon={<History />}
+        title="Nothing is judged yet"
+        actions={
+          <>
+            <Button size="sm" onClick={() => void show('sample')}>
+              Go through a sample
+            </Button>
+          </>
+        }
+      >
+        What is answered is listed here, the last first, to look at again or answer again.
+      </Blank>
     ) : review.cuts === 0 ? (
-      <Empty data-slot="empty-run">
-        <EmptyHeader>
-          <EmptyMedia variant="icon">
-            <Scissors />
-          </EmptyMedia>
-          <EmptyTitle>This run has made no cuts yet</EmptyTitle>
-          <EmptyDescription>
-            <code>media shorts run</code> writes them into this folder. Start the review again once it has made some.
-          </EmptyDescription>
-        </EmptyHeader>
-      </Empty>
+      <Blank slot="empty-run" icon={<Scissors />} title="This run has made no cuts yet">
+        <code>media shorts run</code> writes them into this folder. Start the review again once it has made some.
+      </Blank>
     ) : (
-      <Empty data-slot="empty-all-judged">
-        <EmptyHeader>
-          <EmptyMedia variant="icon">
-            <PartyPopper />
-          </EmptyMedia>
-          <EmptyTitle>Every cut is judged</EmptyTitle>
-          <EmptyDescription>All {plural(review.cuts, 'cut')} of this run have an answer.</EmptyDescription>
-        </EmptyHeader>
-        <EmptyContent className="flex-row flex-wrap justify-center gap-2">
-          <Button size="sm" onClick={() => setNumbers(true)}>
-            The numbers
-          </Button>
-          <Button size="sm" variant="outline" onClick={() => void show('judged')}>
-            Look at what was judged
-          </Button>
-          <Button size="sm" variant="outline" onClick={() => void show('pairs')}>
-            Pairs
-          </Button>
-        </EmptyContent>
-      </Empty>
+      <Blank
+        slot="empty-all-judged"
+        icon={<PartyPopper />}
+        title="Every cut is judged"
+        actions={
+          <>
+            <Button size="sm" onClick={() => setNumbers(true)}>
+              The numbers
+            </Button>
+            <Button size="sm" variant="outline" onClick={() => void show('judged')}>
+              Look at what was judged
+            </Button>
+            <Button size="sm" variant="outline" onClick={() => void show('pairs')}>
+              Pairs
+            </Button>
+          </>
+        }
+      >
+        All {count(review.cuts, 'cut')} of this run have an answer.
+      </Blank>
     )
   ) : over ? (
-    <Empty data-slot="done">
-      <EmptyHeader>
-        <EmptyMedia variant="icon">
-          <PartyPopper />
-        </EmptyMedia>
-        <EmptyTitle>That is all of them</EmptyTitle>
-        <EmptyDescription>
-          {done} of these {items.length} answered{here.size ? `, ${here.size} of them now` : ''}. In the whole run, {review.judged.toLocaleString()} of {plural(review.cuts, 'cut')} {review.judged === 1 ? 'is' : 'are'} judged.
-        </EmptyDescription>
-      </EmptyHeader>
-      <EmptyContent className="flex-row flex-wrap justify-center gap-2">
-        <Button size="sm" onClick={() => setNumbers(true)} data-slot="done-numbers">
-          <ChartNoAxesColumn />
-          The numbers
-        </Button>
-        {(review.mode === 'sample' || review.mode === 'pairs') && (
-          <Button size="sm" variant="outline" onClick={() => void show(review.mode, true)} data-slot="done-again">
-            <Shuffle />
-            {review.mode === 'pairs' ? 'Other pairs' : 'Another sample'}
+    <Blank
+      slot="done"
+      icon={<PartyPopper />}
+      title="That is all of them"
+      actions={
+        <>
+          <Button size="sm" onClick={() => setNumbers(true)} data-slot="done-numbers">
+            <ChartNoAxesColumn />
+            The numbers
           </Button>
-        )}
-        <Button size="sm" variant="ghost" onClick={() => go(items.length - 1)} data-slot="done-back">
-          <ChevronLeft />
-          Go back
-        </Button>
-      </EmptyContent>
-    </Empty>
+          {(review.mode === 'sample' || review.mode === 'pairs') && (
+            <Button size="sm" variant="outline" onClick={() => void show(review.mode, true)} data-slot="done-again">
+              <Shuffle />
+              {review.mode === 'pairs' ? 'Other pairs' : 'Another sample'}
+            </Button>
+          )}
+          <Button size="sm" variant="ghost" onClick={() => go(items.length - 1)} data-slot="done-back">
+            <ChevronLeft />
+            Go back
+          </Button>
+        </>
+      }
+    >
+      {done} of these {items.length} answered
+      {here.size ? `, ${here.size} of them now` : ''}. In the whole run, {review.judged.toLocaleString()} of {count(review.cuts, 'cut')} {review.judged === 1 ? 'is' : 'are'} judged.
+    </Blank>
   ) : null;
 
   const next = items[at + 1];
@@ -719,9 +689,9 @@ export function App() {
   const shared = { speed, muted };
 
   return (
-    <Frame title={review.run} hint={`${review.run}: ${plural(review.cuts, 'cut')}, ${review.judged} judged`} progress={progress} actions={actions}>
+    <Frame title={review.run} hint={`${review.run}: ${count(review.cuts, 'cut')}, ${review.judged} judged`} progress={progress} actions={actions} onKeys={() => setKeys(true)}>
       {empty ? (
-        <div className="flex min-h-0 flex-1 items-center justify-center overflow-y-auto rounded-xl border border-dashed">{empty}</div>
+        empty
       ) : (
         <div ref={work} className="flex min-h-0 flex-1 gap-3 max-lg:flex-col max-lg:overflow-y-auto" data-slot="work">
           {cut && (
@@ -757,7 +727,10 @@ export function App() {
                     key={`${pair[which].id}:${which}`}
                     data-side={which}
                     data-chosen={pair.said?.chose === which ? '' : undefined}
-                    className={cn('flex min-h-0 min-w-0 flex-col gap-2 rounded-xl border p-2 transition-colors', pair.said?.chose === which ? 'border-primary bg-primary/5' : side === which ? 'border-foreground/25' : 'border-transparent')}
+                    className={cn(
+                      'flex min-h-0 min-w-0 flex-col gap-2 rounded-lg border p-2 transition-colors',
+                      pair.said?.chose === which ? 'border-primary bg-primary/5' : side === which ? 'border-foreground/25' : 'border-transparent',
+                    )}
                     onPointerDown={() => setSide(which)}
                   >
                     <div className="flex items-start gap-2">
@@ -791,7 +764,11 @@ export function App() {
             </div>
           )}
           {focus && (
-            <aside key={`details:${focus.id}`} className={cn('shrink-0 overflow-y-auto rounded-xl border bg-card p-4 lg:w-[22rem] max-lg:overflow-visible', !panel && 'lg:hidden')} data-slot="details-panel">
+            <aside
+              key={`details:${focus.id}`}
+              className={cn('shrink-0 overflow-y-auto rounded-lg border bg-card p-4 lg:w-[22rem] max-lg:overflow-visible', !panel && 'lg:hidden')}
+              data-slot="details-panel"
+            >
               <Details
                 cut={focus}
                 onGo={(t) => (pair ? (side === 'a' ? player : second) : player).current?.stand(t)}
@@ -816,8 +793,12 @@ export function App() {
       )}
 
       {!empty && item && (
-        <div className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border bg-card px-3 py-2" data-slot="answer-bar">
-          {cut ? <Verdicts said={cut.said?.verdict ?? null} busy={busy} onAnswer={(verdict) => void answer(verdict)} /> : <Choices said={pair?.said?.chose ?? null} busy={busy} onAnswer={(chose) => void choose(chose)} />}
+        <div className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2 rounded-lg border bg-card px-3 py-2" data-slot="answer-bar">
+          {cut ? (
+            <Verdicts said={cut.said?.verdict ?? null} busy={busy} onAnswer={(verdict) => void answer(verdict)} />
+          ) : (
+            <Choices said={pair?.said?.chose ?? null} busy={busy} onAnswer={(chose) => void choose(chose)} />
+          )}
           <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-2">
             <With draft={draft} chips={review.chips} stars={!!cut} open={open} onOpen={setOpen} onDraft={change} onEditReasons={() => setReasons(true)} />
             <span className={cn('text-xs transition-opacity', busy ? 'text-muted-foreground opacity-100' : 'opacity-0')} role="status">

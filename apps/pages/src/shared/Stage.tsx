@@ -1,5 +1,6 @@
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 
+import { cn } from './cn';
 import type { SequencePlayer } from './player';
 
 /** Where a picture sits in the stage, in the stage's own pixels. */
@@ -15,9 +16,12 @@ export type Rect = { left: number; top: number; width: number; height: number };
 export function Stage({
   player,
   picture,
+  className = 'h-[46vh] min-h-56',
   children,
 }: {
   player: SequencePlayer;
+  /** How much room it takes: as tall as nearly half the window, unless the page says. */
+  className?: string;
   picture: [number, number] | null;
   children?: (rect: Rect) => ReactNode;
 }) {
@@ -44,7 +48,7 @@ export function Stage({
     rect = { left: (w - width) / 2, top: (h - width / shape) / 2, width, height: width / shape };
   }
   return (
-    <div ref={stage} className="relative h-[46vh] min-h-56 overflow-hidden rounded-xl bg-black select-none" data-slot="stage">
+    <div ref={stage} className={cn('relative overflow-hidden rounded-lg bg-black select-none', className)} data-slot="stage">
       {unplayed && (
         <div className="absolute inset-0 flex items-center justify-center p-8 text-center text-sm text-white/80">
           {unplayed}. Played, it is held for its {(clip.to - clip.from).toFixed(1)} s.

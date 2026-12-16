@@ -5,7 +5,7 @@ import { type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPoi
 import { Hud } from '../shared/Hud';
 import { cn } from '../shared/cn';
 import { short } from '../shared/time';
-import { Tip } from './bits';
+import { Tip } from '../shared/Tip';
 import type { Note } from './types';
 
 const round = (t: number): number => Math.round(t * 100) / 100;

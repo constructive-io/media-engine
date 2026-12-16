@@ -1,19 +1,20 @@
 import { Alert, AlertAction, AlertDescription, AlertTitle } from '@constructive-io/ui/alert';
 import { Button } from '@constructive-io/ui/button';
 import { ButtonGroup } from '@constructive-io/ui/button-group';
-import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@constructive-io/ui/empty';
 import { Input } from '@constructive-io/ui/input';
 import { Kbd } from '@constructive-io/ui/kbd';
 import { Spinner } from '@constructive-io/ui/spinner';
-import { toast } from '@constructive-io/ui/toast';
-import { AudioLines, CircleHelp, Mic as MicIcon, MicOff, SendHorizontal, Square, TriangleAlert, Unplug, Volume2, VolumeX } from 'lucide-react';
+import { AudioLines, Mic as MicIcon, MicOff, SendHorizontal, Square, TriangleAlert, Unplug, Volume2, VolumeX } from 'lucide-react';
 import { type FormEvent, useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 
 import { cn } from '../shared/cn';
+import { Blank } from '../shared/Blank';
+import { Frame } from '../shared/Frame';
 import { type KeyLine, Keys } from '../shared/Keys';
-import { Frame } from './Frame';
+import { Tip } from '../shared/Tip';
+import { say as toast } from '../shared/toasts';
 import { Line } from './line';
-import { MicMenu, MoreMenu, Tip } from './Menus';
+import { MicMenu, MoreMenu } from './Menus';
 import { Meter } from './Meter';
 import { Presence } from './Presence';
 import { type Device, Mic, Player, type Trouble, audio, microphones, whyNot } from './sound';
@@ -378,17 +379,21 @@ export function App() {
   return (
     <Frame
       title="Talk"
-      summary={summary && <span data-slot="with">{summary}</span>}
+      hint={summary ? `Talk\n${summary}` : undefined}
+      flush
+      onKeys={() => setKeys(true)}
+      progress={
+        summary && (
+          <span className="min-w-0 truncate text-sm text-muted-foreground" data-slot="with">
+            {summary}
+          </span>
+        )
+      }
       actions={
         <>
           <Tip text={aloud ? 'Answers are said aloud. Click to have them only written' : 'Answers are only written. Click to have them said aloud'} keys="S" side="bottom">
             <Button variant="ghost" size="icon-sm" aria-label="Say answers aloud" aria-pressed={aloud} data-slot="aloud" onClick={toggleAloud}>
               {aloud ? <Volume2 /> : <VolumeX className="text-muted-foreground" />}
-            </Button>
-          </Tip>
-          <Tip text="Keys" keys="?" side="bottom">
-            <Button variant="ghost" size="icon-sm" aria-label="Keys" data-slot="keys-button" onClick={() => setKeys(true)}>
-              <CircleHelp />
             </Button>
           </Tip>
           <MoreMenu
@@ -409,30 +414,28 @@ export function App() {
         entries={talk.entries}
         timings={timings}
         empty={
-          <Empty data-slot="empty" className="border-0">
-            <EmptyHeader>
-              <EmptyMedia variant="icon">
-                <AudioLines />
-              </EmptyMedia>
-              <EmptyTitle>{hears || !about ? 'Say something' : 'Type something'}</EmptyTitle>
-              <EmptyDescription>
-                {mic === 'on'
-                  ? 'The microphone is on: speak whenever you like, or type a turn below. The answer is said back a sentence at a time, and stops when you speak over it.'
-                  : hears || !about
-                  ? 'Turn the microphone on and speak, or type a turn below. The answer is said back a sentence at a time, and stops when you speak over it.'
-                  : 'Nothing here is set to write down what is said, so turns are typed below. Each answer is still said aloud, a sentence at a time.'}
-              </EmptyDescription>
-            </EmptyHeader>
-            {hears && mic !== 'on' && (
-              <EmptyContent>
+          <Blank
+            slot="empty"
+            className="border-0"
+            icon={<AudioLines />}
+            title={hears || !about ? 'Say something' : 'Type something'}
+            actions={
+              hears &&
+              mic !== 'on' && (
                 <Button onClick={toggleMic} disabled={mic === 'opening'} data-slot="empty-mic">
                   {mic === 'opening' ? <Spinner decorative /> : <MicIcon />}
                   Turn the microphone on
                   <Kbd className="bg-primary-foreground/15 text-primary-foreground">M</Kbd>
                 </Button>
-              </EmptyContent>
-            )}
-          </Empty>
+              )
+            }
+          >
+            {mic === 'on'
+              ? 'The microphone is on: speak whenever you like, or type a turn below. The answer is said back a sentence at a time, and stops when you speak over it.'
+              : hears || !about
+                ? 'Turn the microphone on and speak, or type a turn below. The answer is said back a sentence at a time, and stops when you speak over it.'
+                : 'Nothing here is set to write down what is said, so turns are typed below. Each answer is still said aloud, a sentence at a time.'}
+          </Blank>
         }
       />
 
@@ -470,7 +473,7 @@ export function App() {
             </Alert>
           )}
 
-          <section aria-label="Talking" data-slot="dock" className="flex flex-col gap-3 rounded-xl border bg-card p-3 shadow-sm">
+          <section aria-label="Talking" data-slot="dock" className="flex flex-col gap-3 rounded-lg border bg-card p-3 shadow-sm">
             <div className="flex items-center gap-3">
               <Presence showing={showing} aloud={aloud} mic={mic === 'on'} />
               <Meter

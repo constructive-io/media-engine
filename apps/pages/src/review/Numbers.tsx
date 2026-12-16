@@ -6,7 +6,8 @@ import { type ReactNode, useEffect, useState } from 'react';
 
 import { get, said } from '../shared/api';
 import { cn } from '../shared/cn';
-import { type Group, type Report, plural } from './types';
+import { count } from '../shared/words';
+import type { Group, Report } from './types';
 
 const percent = (rate: number | null): string => (rate == null ? '–' : `${Math.round(rate * 100)}%`);
 
@@ -88,7 +89,7 @@ export function Numbers({ open, onOpenChange, run }: { open: boolean; onOpenChan
           ) : (
             <>
               <div className="grid grid-cols-2 gap-3 md:grid-cols-4" data-slot="figures">
-                <Figure label="Judged" value={told.judged.toLocaleString()} sub={`of ${plural(told.cuts, 'cut')}`}>
+                <Figure label="Judged" value={told.judged.toLocaleString()} sub={`of ${count(told.cuts, 'cut')}`}>
                   <div className="mt-1 h-2 overflow-hidden rounded-full bg-muted">
                     <div className="h-full rounded-full bg-primary" style={{ width: `${told.cuts ? (100 * told.judged) / told.cuts : 0}%` }} />
                   </div>
@@ -147,7 +148,7 @@ export function Numbers({ open, onOpenChange, run }: { open: boolean; onOpenChan
                       <div className="text-muted-foreground">
                         {told.pairs.judged ? (
                           <>
-                            <span className="text-foreground">{plural(told.pairs.judged, 'pair')}</span> answered
+                            <span className="text-foreground">{count(told.pairs.judged, 'pair')}</span> answered
                             {told.pairs.of > 0 && (
                               <>
                                 : the higher score won {told.pairs.higher_score_won} of {told.pairs.of}

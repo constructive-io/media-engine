@@ -3,6 +3,7 @@ import { Skeleton } from '@constructive-io/ui/skeleton';
 import { Check, CheckCheck, ImageOff, Pencil, UserPlus, UserRound } from 'lucide-react';
 import { type ReactNode, memo, useEffect, useMemo, useRef, useState } from 'react';
 
+import { CURRENT_RING, SELECTED_RING } from '../shared/Filmstrip';
 import { cn } from '../shared/cn';
 import { type Name, type Row, faceOf, guessed, thumb } from './types';
 
@@ -12,12 +13,7 @@ export const Tile = memo(function Tile({ row, current, selected, label = true }:
   const [failed, setFailed] = useState(false);
   useEffect(() => setFailed(false), [row?.id]);
   return (
-    <div
-      className={cn(
-        'relative h-full w-full overflow-hidden rounded-md bg-muted',
-        selected ? 'ring-3 ring-primary ring-offset-1 ring-offset-background' : current && 'ring-2 ring-primary ring-offset-2 ring-offset-background',
-      )}
-    >
+    <div className={cn('relative h-full w-full overflow-hidden rounded-md bg-muted', selected ? SELECTED_RING : current && CURRENT_RING)}>
       {!row ? (
         <Skeleton className="h-full w-full rounded-none" />
       ) : failed ? (

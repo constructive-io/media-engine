@@ -6,6 +6,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '@constructive-io/ui/pop
 import { ToggleGroup, ToggleGroupItem } from '@constructive-io/ui/toggle-group';
 import { ListFilter, X } from 'lucide-react';
 
+import { Tip } from '../shared/Tip';
 import { type Filters, NO_FILTERS } from './types';
 
 const PLACE = { folder: 'In the folder', floor: 'On the floor', all: 'Both' } as const;
@@ -56,17 +57,19 @@ export function FilterButton({ filters, onChange, open, onOpenChange }: { filter
   const set = <K extends keyof Filters>(key: K, value: Filters[K]) => onChange({ ...filters, [key]: value });
   return (
     <Popover open={open} onOpenChange={onOpenChange}>
-      <PopoverTrigger asChild>
-        <Button variant="outline" size="sm" data-slot="filter-button" title="Filter what is shown (F)">
-          <ListFilter />
-          Filter
-          {on > 0 && (
-            <Badge variant="default" size="sm" className="-me-1">
-              {on}
-            </Badge>
-          )}
-        </Button>
-      </PopoverTrigger>
+      <Tip text="Filter what is shown" keys="F" side="bottom">
+        <PopoverTrigger asChild>
+          <Button variant="outline" size="sm" data-slot="filter-button" aria-label="Filter">
+            <ListFilter />
+            <span className="max-sm:hidden">Filter</span>
+            {on > 0 && (
+              <Badge variant="default" size="sm" className="-me-1">
+                {on}
+              </Badge>
+            )}
+          </Button>
+        </PopoverTrigger>
+      </Tip>
       <PopoverContent align="end" className="flex w-[26rem] max-w-[calc(100vw-1.5rem)] flex-col gap-3.5" data-slot="filters">
         <Choice label="Progress" options={RATED} value={filters.rated} onChange={(value) => set('rated', value)} />
         <Choice label="Stars" options={STARS} value={filters.stars} onChange={(value) => set('stars', value)} />
