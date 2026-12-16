@@ -97,7 +97,9 @@ Beside `OUT.md`, the folder `OUT.checks/` holds:
   to look at and why, and for each such page every disagreement to look at,
   with what each reader read, which the witnesses sided with, and a crop of
   the page; the sums; the lines read unsurely.
-- `report.json`: the same as data, for an agent to settle disagreements by.
+- `report.json`: the same as data, for an agent to settle disagreements by. Each
+  page lists its `crops` and, beside them, where the line is in each (`boxes`:
+  left, top, width and height as shares of the crop under its label).
 - `crops/`: a strip of the page around each disagreement and each unsure line,
   the line boxed.
 
@@ -107,15 +109,43 @@ Beside `OUT.md`, the folder `OUT.checks/` holds:
 media read scan.pdf scan.md --settle     # read, then serve the page at http://127.0.0.1:8792/
 ```
 
-The page shows each disagreement still to look at, with its crop of the page,
-what the main and the second reader read, and a box for what the page says
-when neither is right. Your name is asked once and kept with every choice.
-A choice is kept (in `media_image.reading_choices`, or the work folder) and
-put into `scan.md` at once, and again each time the document is read, for as
-long as the readers read that place the same way. The report then lists it as
-settled by that person. A choice that cannot be placed (the words around it
-are not found once and once only) is kept and said, for you to put in by hand.
-The page listens on `127.0.0.1` only.
+The page shows one disagreement at a time: the crop of the page, opened on
+the line it is in, and under it what the main and the second reader read, each
+where it stands in the sentence with the letters that differ marked, and which
+of them the witnesses read. Settle it with a key or a click, and the page goes
+on to the next one still to settle:
+
+| Key | What |
+| --- | --- |
+| `1`, `2` | As the main reader read it, as the second did |
+| `E` | Type what the page says when neither is right (`Enter` keeps it; kept empty, nothing is there) |
+| `U` | Take a choice back: the main reader's words stand again |
+| `⌘Z` / `Ctrl-Z` | Undo the last thing done |
+| `←` `→`, `N`, `Home`, `End` | The one before or after, the next still to settle, the first, the end |
+| `+` `-` `0`, pinch or `⌘`/`Ctrl`-scroll, drag, double-click | Look closer at the crop, move about it, go back to the line |
+| `?` | The keys |
+
+A row along the bottom has every disagreement with what was read and whether
+it is settled, and the header counts them (`7 of 23 settled`). The end of the
+row says what is left, or, when all are settled, how each was and which
+choices could not be placed. Disagreements a person had settled before the
+document was last read are in the row too, without a crop, to change or take
+back.
+
+Your name is asked once and kept with every choice (it starts as
+`CONSTRUCTIVE_MEDIA_PERSON` when that is set). A choice is kept (in
+`media_image.reading_choices`, or the work folder) and put into `scan.md` at
+once, and again each time the document is read, for as long as the readers
+read that place the same way. The report then lists it as settled by that
+person. Picking another reading changes it where the first was put; taking it
+back puts the main reader's words back and forgets the choice. A choice that
+cannot be placed (the words around it are not found once and once only) is
+kept and said, for you to put in by hand.
+
+The page is served on `127.0.0.1` only, to a browser that asks for it by that
+name, and changes nothing without the token it was served with. It sends only
+its own files and the crops of the document's report. It is built from
+`apps/pages` (`src/settle`).
 
 ## Checking a reader
 

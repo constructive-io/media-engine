@@ -802,8 +802,11 @@ media segment block.png --find "grass lawn, trees, paved sidewalk, sand, road" -
   do not add up and lines read unsurely.
 - With only the built-in reader, nothing is compared: say so, and suggest a
   served model as main reader (`docs/READING.md`).
-- A person settles what you cannot: `--settle` serves a page where each
-  choice is kept with their name. Never settle one in their name.
+- A person settles what you cannot: `--settle` serves a page that shows one
+  disagreement at a time with its crop (`1` the main reader's words, `2` the
+  second's, `E` to type the page's own, `U` to take a choice back, arrows to
+  move, `?` for the keys). Each choice is kept with their name and put into
+  `OUT.md` at once. Never settle one in their name.
 
 - The built-in reader (`onnx`) fetches its models once, then runs on the CPU
   with no network. It never loops, and counts any line it left out as too

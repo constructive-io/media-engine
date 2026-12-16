@@ -39,6 +39,10 @@ class Store(Protocol):
         """Keep what a person settled a disagreement as (`told`: its main, second, before and after)."""
         ...
 
+    def forget(self, page: str, told: dict[str, str]) -> None:
+        """Take back what a person settled a disagreement as: it is to look at again."""
+        ...
+
 
 class DatabaseStore:
     """Readings in the engine's database."""
@@ -94,6 +98,12 @@ class DatabaseStore:
             "DO UPDATE SET chosen = EXCLUDED.chosen, chosen_by = EXCLUDED.chosen_by, chosen_at = now()",
             (page, told["main"], told["second"], told["before"], told["after"], chosen, by))
 
+    def forget(self, page: str, told: dict[str, str]) -> None:
+        self._db.cursor().execute(
+            "DELETE FROM media_image.reading_choices WHERE page = %s AND main = %s AND second = %s "
+            "AND before = %s AND after = %s",
+            (page, told["main"], told["second"], told["before"], told["after"]))
+
 
 class FileStore:
     """Readings in a folder, a JSON file a reading."""
@@ -140,6 +150,12 @@ class FileStore:
         path = self._chosen(page)
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps(kept, ensure_ascii=False), encoding="utf-8")
+
+    def forget(self, page: str, told: dict[str, str]) -> None:
+        kept = [c for c in self.choices(page) if any(c[k] != told[k] for k in ("main", "second", "before", "after"))]
+        path = self._chosen(page)
+        if path.is_file():
+            path.write_text(json.dumps(kept, ensure_ascii=False), encoding="utf-8")
 
 
 def store(work: Path, *, database: bool = True) -> Any:

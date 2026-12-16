@@ -385,6 +385,27 @@ def place(difference: Difference, lines: Sequence[Line]) -> Line | None:
     return best if size >= 4 else None
 
 
+#: How tall the label above a crop is, in its pixels.
+LABEL = 30
+
+
+def _strip(box: tuple[float, float, float, float], height: int) -> tuple[int, int]:
+    """The rows of a page a crop of `box` takes: the box, and as much again above and below it."""
+    _, top, _, tall = box
+    pad = max(int(tall * height), 20)
+    y0 = max(0, int(top * height) - pad)
+    return y0, max(min(height, int((top + tall) * height) + pad), y0 + 1)
+
+
+def boxed(box: tuple[float, float, float, float], height: int) -> tuple[float, float, float, float]:
+    """Where a box of a page `height` pixels tall is in the crop made of it, under the crop's label: left, top,
+    width and height as shares of the strip, for a page that shows the crop to start on the place."""
+    left, top, wide, tall = box
+    y0, y1 = _strip(box, height)
+    return (round(left, 4), round((top * height - y0) / (y1 - y0), 4), round(wide, 4),
+            round(tall * height / (y1 - y0), 4))
+
+
 def crop(picture: Path, box: tuple[float, float, float, float], target: Path, label: str) -> Path:
     """The strip of a page a box is in, the page's whole width, with a label above it."""
     from PIL import Image, ImageDraw
@@ -393,16 +414,15 @@ def crop(picture: Path, box: tuple[float, float, float, float], target: Path, la
         page = opened.convert("RGB")
     width, height = page.size
     left, top, wide, tall = box
-    pad = max(int(tall * height), 20)
-    y0, y1 = max(0, int(top * height) - pad), min(height, int((top + tall) * height) + pad)
-    strip = page.crop((0, y0, width, max(y1, y0 + 1)))
+    y0, y1 = _strip(box, height)
+    strip = page.crop((0, y0, width, y1))
     draw = ImageDraw.Draw(strip)
     draw.rectangle((max(0, int(left * width) - 4), int(top * height) - y0 - 4,
                     min(width - 1, int((left + wide) * width) + 4), int((top + tall) * height) - y0 + 4),
                    outline=(220, 40, 40), width=2)
-    out = Image.new("RGB", (width, strip.size[1] + 30), "white")
+    out = Image.new("RGB", (width, strip.size[1] + LABEL), "white")
     ImageDraw.Draw(out).text((10, 8), label, fill=(200, 0, 0))
-    out.paste(strip, (0, 30))
+    out.paste(strip, (0, LABEL))
     target.parent.mkdir(parents=True, exist_ok=True)
     out.save(target)
     return target
@@ -410,8 +430,9 @@ def crop(picture: Path, box: tuple[float, float, float, float], target: Path, la
 
 def settle(text: str, difference: Difference, chosen: str) -> str | None:
     """The main reader's text, as it wrote it, with a disagreement put as a person settled it: the main reader's
-    words there replaced by `chosen`. Found by the words either side, up to three before and two after; None when
-    they are not found once and once only, so nothing is put in the wrong place."""
+    words there replaced by `chosen`, or taken out with the space beside them when it is nothing. Found by the
+    words either side, up to three before and two after; None when they are not found once and once only, so
+    nothing is put in the wrong place."""
     raw = list(re.finditer(r"\S+", text))
     keys = [key(m.group()) for m in raw]
     before = [key(w) for w in difference.before.split()][-3:]
@@ -427,6 +448,13 @@ def settle(text: str, difference: Difference, chosen: str) -> str | None:
     at = places[0]
     if main:
         start, end = raw[at].start(), raw[at + len(main) - 1].end()
+        if not chosen:
+            # Nothing is there: the space that set the words apart goes with them, and the line is left a line.
+            after_it = re.match(r"[ \t]+", text[end:])
+            if after_it:
+                end += after_it.end()
+            else:
+                start -= len(text[:start]) - len(text[:start].rstrip(" \t"))
         return text[:start] + chosen + text[end:]
     if not chosen:
         return text
