@@ -115,10 +115,9 @@ def _quote(text: str) -> str:
 # What the page asks for ----------------------------------------------------------------------------
 
 
-def browse(*, offset: int = 0, limit: int = 200, who: str | None = None, folder: str | None = None,
-           undated: bool = False, unnamed: bool = False, year: int | None = None,
-           unsorted: bool = False) -> dict[str, Any]:
-    """A page of photographs in the order they were taken, and how many there are in all."""
+def _asked(*, who: str | None = None, folder: str | None = None, undated: bool = False, unnamed: bool = False,
+           year: int | None = None, unsorted: bool = False) -> tuple[str, list[Any]]:
+    """The photographs asked for, as what a query says after WHERE, and what it is given."""
     where = ["a.medium = 'image'"]
     params: list[Any] = []
     if who:
@@ -137,7 +136,21 @@ def browse(*, offset: int = 0, limit: int = 200, who: str | None = None, folder:
     if year:
         where.append("extract(year FROM p.taken_at) = %s AND p.taken_source <> 'file'")
         params.append(year)
-    clause = " AND ".join(f"({part})" for part in where)
+    return " AND ".join(f"({part})" for part in where), params
+
+
+def ids(**asked: Any) -> list[str]:
+    """Every photograph asked for, by its id, in the order they were taken: what `browse` gives a page of."""
+    clause, params = _asked(**asked)
+    cur = db.cursor()
+    cur.execute(f"SELECT a.id FROM media.assets a LEFT JOIN media_image.photos p ON p.asset_id = a.id "
+                f"WHERE {clause} ORDER BY p.taken_at NULLS LAST, a.path", tuple(params))
+    return [str(row[0]) for row in cur.fetchall()]
+
+
+def browse(*, offset: int = 0, limit: int = 200, **asked: Any) -> dict[str, Any]:
+    """A page of photographs in the order they were taken, and how many there are in all."""
+    clause, params = _asked(**asked)
     cur = db.cursor()
     cur.execute(f"SELECT count(*) FROM media.assets a LEFT JOIN media_image.photos p ON p.asset_id = a.id "
                 f"WHERE {clause}", tuple(params))
@@ -146,6 +159,8 @@ def browse(*, offset: int = 0, limit: int = 200, who: str | None = None, folder:
         f"""SELECT a.id, a.path, p.width, p.height, p.taken_at, p.taken_precision, p.taken_source,
                    p.done_at IS NOT NULL, p.sorted_into IS NOT NULL,
                    (SELECT count(*) FROM media_image.faces f WHERE f.asset_id = a.id AND NOT f.ignored),
+                   (SELECT count(*) FROM media_image.faces f WHERE f.asset_id = a.id AND NOT f.ignored
+                       AND f.persona_id IS NULL AND f.clear),
                    coalesce((SELECT array_agg(DISTINCT pe.name) FROM media_image.faces f
                               JOIN media.personas pe ON pe.id = f.persona_id WHERE f.asset_id = a.id), '{{}}')
               FROM media.assets a LEFT JOIN media_image.photos p ON p.asset_id = a.id
@@ -158,8 +173,10 @@ def browse(*, offset: int = 0, limit: int = 200, who: str | None = None, folder:
     photos = [{
         "id": str(asset_id), "name": Path(path).name, "folder": str(Path(path).parent),
         "width": width, "height": height, "date": label(at, precision) if at else None,
-        "source": source, "faces": faces, "people": sorted(people), "done": done, "sorted": is_sorted,
-    } for asset_id, path, width, height, at, precision, source, done, is_sorted, faces, people in cur.fetchall()]
+        "source": source, "faces": faces, "unnamed": unnamed, "people": sorted(people), "done": done,
+        "sorted": is_sorted,
+    } for asset_id, path, width, height, at, precision, source, done, is_sorted, faces, unnamed, people
+        in cur.fetchall()]
     return {"total": total, "offset": offset, "photos": photos}
 
 

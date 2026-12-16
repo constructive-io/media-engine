@@ -18,6 +18,24 @@ class ConnectionChoiceTest(unittest.TestCase):
                 self.assertIs(db.connection(), inner)
             self.assertIs(db.connection(), outer)
 
+    def test_apart_is_a_connection_of_its_own_for_as_long_as_the_block(self):
+        outer, own = object(), mock.Mock()
+        with db.use(outer), mock.patch.object(db, "connect", return_value=own) as connect:
+            with db.apart() as given:
+                self.assertIs(given, own)
+                self.assertIs(db.connection(), own)       # not the one in use around it
+                with db.use(outer):
+                    self.assertIs(db.connection(), outer)  # and `use` inside it is still obeyed
+                own.close.assert_not_called()
+            own.close.assert_called_once()
+            self.assertIs(db.connection(), outer)
+            with self.assertRaises(RuntimeError):
+                with db.apart():
+                    raise RuntimeError("made-up failure")
+            self.assertEqual(own.close.call_count, 2)       # closed however the block ends
+            self.assertIs(db.connection(), outer)
+        self.assertEqual(connect.call_count, 2)
+
     def test_the_driver_is_an_adapter(self):
         described = adapters.registry().describe("database")
         self.assertEqual((described.name, described.license), ("pg8000", "BSD-3-Clause"))
