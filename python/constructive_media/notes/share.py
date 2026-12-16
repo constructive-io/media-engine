@@ -21,6 +21,7 @@ import hashlib
 import json
 import os
 import shutil
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -54,12 +55,16 @@ class Shared:
 
 
 def chosen(folder: Path, *, stars: int = STARS, picks_only: bool = False, tag: str | None = None,
-           settings: Settings | None = None) -> tuple[list[Path], int]:
-    """The files of a folder to share, and how many of its files nobody has rated yet."""
+           files: Iterable[Path] | None = None, settings: Settings | None = None) -> tuple[list[Path], int]:
+    """The files of a folder to share, and how many of its files nobody has rated yet.
+
+    With `files`, the ones to share are named (a selection made on the page) and their stars are not asked: every
+    one of them that is a file of the folder and was not turned down, and that has the tag when one is asked for."""
     try:
         floor = floors.floor_for(folder, settings=settings)
     except floors.FloorError:
         floor = None
+    named = None if files is None else {Path(one) for one in files}
     out, unrated = [], 0
     for media in media_files(folder):
         if floor is not None and floors.on_floor(media, floor):
@@ -69,7 +74,10 @@ def chosen(folder: Path, *, stars: int = STARS, picks_only: bool = False, tag: s
             unrated += 1
         if said.flag == "reject":
             continue
-        if not (said.flag == "pick" or (not picks_only and said.stars >= stars)):
+        if named is not None:
+            if media not in named:
+                continue
+        elif not (said.flag == "pick" or (not picks_only and said.stars >= stars)):
             continue
         if tag and tag.lower() not in _tags(media):
             continue
@@ -113,23 +121,42 @@ def _stamp(path: Path) -> list[int]:
     return [stat.st_size, stat.st_mtime_ns]
 
 
-def share(folder: str | Path, to: str | Path, *, stars: int = STARS, picks_only: bool = False,
-          tag: str | None = None, prune: bool = False, dry: bool = False,
-          settings: Settings | None = None) -> Shared:
-    """Copy what was chosen in a folder into another, without its notes."""
-    settings = settings or Settings.from_env()
+def destination(folder: str | Path, to: str | Path) -> Path:
+    """The folder a share of `folder` would be put in, or a `ShareError` saying why it cannot be that one: never
+    the folder itself or a place in it, never a folder that holds it, and never a file."""
     folder = Path(folder).expanduser().resolve()
     to = Path(to).expanduser().resolve()
-    if not folder.is_dir():
-        raise ShareError(f"{folder}: not a folder")
-    if not 1 <= stars <= 5:
-        raise ShareError("--stars is 1 to 5")
     if to == folder or folder in to.parents:
         raise ShareError(f"{to} is inside the folder it would be a share of: what is shared goes somewhere else")
     if to in folder.parents:
         raise ShareError(f"{to} holds the folder itself: sharing it would share everything")
-    files, unrated = chosen(folder, stars=stars, picks_only=picks_only, tag=tag, settings=settings)
+    if to.exists() and not to.is_dir():
+        raise ShareError(f"{to} is a file, not a folder")
+    return to
+
+
+def share(folder: str | Path, to: str | Path, *, stars: int = STARS, picks_only: bool = False,
+          tag: str | None = None, files: Iterable[str | Path] | None = None, prune: bool = False,
+          dry: bool = False, settings: Settings | None = None) -> Shared:
+    """Copy what was chosen in a folder into another, without its notes. `files` names the ones to copy, in place
+    of asking for picks and stars: those of them that were turned down, or are not files of the folder, are left
+    and said."""
+    settings = settings or Settings.from_env()
+    folder = Path(folder).expanduser().resolve()
+    if not folder.is_dir():
+        raise ShareError(f"{folder}: not a folder")
+    if not 1 <= stars <= 5:
+        raise ShareError("--stars is 1 to 5")
+    to = destination(folder, to)
+    named = None if files is None else [Path(one).expanduser() for one in files]
+    files, unrated = chosen(folder, stars=stars, picks_only=picks_only, tag=tag, files=named, settings=settings)
     told = Shared(to=to, chosen=len(files), unrated=unrated, dry=dry)
+    if named is not None and not tag:
+        found = set(files)
+        for one in named:
+            if one not in found:
+                told.left.append((one, "turned down, so not shared" if floors.said_of(one).flag == "reject"
+                                  and one.is_file() and folder in one.parents else "not a file of this folder"))
     record = _record(to, folder, settings)
     known = _known(record)
     wanted: dict[str, Path] = {media.relative_to(folder).as_posix(): media for media in files}

@@ -7,8 +7,10 @@
   "license": "MIT",
   "scripts": {
     "dev": "vite --mode cut",
-    "build": "tsc --noEmit && vite build --mode cut",
-    "lint": "tsc --noEmit"
+    "build": "tsc --noEmit && vite build --mode cut && vite build --mode view",
+    "lint": "tsc --noEmit",
+    "dev:view": "vite --mode view",
+    "build:view": "tsc --noEmit && vite build --mode view"
   },
   "dependencies": {
     "@base-ui/react": "^1.0.0",

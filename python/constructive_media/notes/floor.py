@@ -25,6 +25,7 @@ from __future__ import annotations
 import json
 import os
 import shutil
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -75,6 +76,8 @@ class Swept:
     back: list[Move] = field(default_factory=list)
     left: list[tuple[Path, str]] = field(default_factory=list)
     dry: bool = False
+    #: What the floor's record said of each file that came back, by its place there: `undo` says it again.
+    was: dict[str, Any] = field(default_factory=dict)
 
 
 def said_of(media: Path) -> Said:
@@ -175,9 +178,13 @@ def _keep(floor: Path, files: dict[str, Any]) -> None:
 
 
 def plan(folder: str | Path, *, below: int | None = None, back: bool = False, floor: str | Path | None = None,
-         settings: Settings | None = None) -> Swept:
-    """What a sweep of a folder would move, each way, and what it would leave and why. Nothing is moved."""
+         only: Iterable[Path] | None = None, whatever: bool = False, settings: Settings | None = None) -> Swept:
+    """What a sweep of a folder would move, each way, and what it would leave and why. Nothing is moved.
+
+    With `only`, nothing but those files is looked at: the ones chosen on the page. `whatever` sends those of
+    them still in the folder to the floor whatever is said of them, for a file that is about to be turned down."""
     folder = Path(folder).expanduser().resolve()
+    chosen = None if only is None else {Path(one) for one in only}
     if not folder.is_dir():
         raise FloorError(f"{folder}: not a folder")
     if below is not None and not 2 <= below <= 5:
@@ -187,9 +194,9 @@ def plan(folder: str | Path, *, below: int | None = None, back: bool = False, fl
     if not back and not on_floor(folder, where):
         place(folder, where)   # said now, not a file at a time
         for media in media_files(folder):
-            if on_floor(media, where):
+            if on_floor(media, where) or (chosen is not None and media not in chosen):
                 continue
-            why = why_swept(said_of(media), below)
+            why = "turned down" if whatever and chosen is not None else why_swept(said_of(media), below)
             if why is None:
                 continue
             to = place(media, where)
@@ -201,6 +208,8 @@ def plan(folder: str | Path, *, below: int | None = None, back: bool = False, fl
     for media in swept_files(folder, where):
         key = media.relative_to(where).as_posix()
         entry = known.get(key)
+        if chosen is not None and media not in chosen:
+            continue
         if not back:
             if not isinstance(entry, dict):
                 continue   # put there by hand: it comes back only when asked for
@@ -233,6 +242,19 @@ def _taken(media: Path, to: Path) -> bool:
     """Whether anything is already where a file, its notes or a conflicted copy of them would go."""
     names = [to, paths.beside(to), *(to.parent / extra.name for extra in _beside(media))]
     return any(os.path.lexists(one) for one in names)
+
+
+def taken(media: Path, to: Path) -> bool:
+    """Whether a file cannot be moved to a place without writing over something: the place itself, or where its
+    notes would go."""
+    return _taken(media, to)
+
+
+def move_with_notes(media: Path, to: Path) -> None:
+    """Move a file to a place nothing is in, with its notes file and any conflicted copy of it: all of them, or
+    none. Never over a file (`FileExistsError`); when the notes cannot follow, the file is put back and the error
+    raised."""
+    _move(Move(Path(media), Path(to), "moved"))
 
 
 def _put(one: Path, to: Path) -> None:
@@ -284,9 +306,10 @@ def _emptied(folder: Path, stop: Path) -> None:
 
 
 def sweep(folder: str | Path, *, below: int | None = None, back: bool = False, floor: str | Path | None = None,
-          dry: bool = False, settings: Settings | None = None) -> Swept:
+          dry: bool = False, only: Iterable[Path] | None = None, whatever: bool = False,
+          settings: Settings | None = None) -> Swept:
     """Move what was turned down in a folder to the floor, and bring back what no longer belongs there."""
-    told = plan(folder, below=below, back=back, floor=floor, settings=settings)
+    told = plan(folder, below=below, back=back, floor=floor, only=only, whatever=whatever, settings=settings)
     told.dry = dry
     if dry or not (told.out or told.back):
         return told
@@ -307,7 +330,11 @@ def sweep(folder: str | Path, *, below: int | None = None, back: bool = False, f
             if going:
                 _note(where, one.to.relative_to(where).as_posix(), {"at": store.now(), "why": one.why, "below": below})
             else:
-                _note(where, one.media.relative_to(where).as_posix(), None)
+                key = one.media.relative_to(where).as_posix()
+                entry = record(where).get(key)
+                if isinstance(entry, dict):
+                    told.was[key] = entry
+                _note(where, key, None)
                 _emptied(one.media.parent, where)
         except (OSError, NotesError):
             unsaid += 1
@@ -317,19 +344,61 @@ def sweep(folder: str | Path, *, below: int | None = None, back: bool = False, f
     return told
 
 
+def undo(told: Swept) -> Swept:
+    """Put every file a sweep moved back where it was, with its notes: what went to the floor comes home, and what
+    came home goes to the floor again, said in its record as it was. Nothing said of a file is changed, and nothing
+    is written over: a file whose old place is taken since stays where it is, and is said."""
+    where = told.floor
+    back = Swept(floor=where)
+    if told.dry:
+        return back
+    for one, going in [*((one, True) for one in told.out), *((one, False) for one in told.back)]:
+        again = Move(one.to, one.media, "undone")
+        if not one.to.exists():
+            back.left.append((one.to, "is no longer where it was moved to"))
+            continue
+        if _taken(one.to, one.media):
+            back.left.append((one.to, f"a file of that name is where it was ({one.media})"))
+            continue
+        try:
+            _move(again)
+        except OSError as error:
+            back.left.append((one.to, f"could not be moved: {error.strerror or error}"))
+            continue
+        (back.back if going else back.out).append(again)
+        try:
+            if going:
+                _note(where, one.to.relative_to(where).as_posix(), None)
+                _emptied(one.to.parent, where)
+            else:
+                key = one.media.relative_to(where).as_posix()
+                _note(where, key, told.was.get(key) or {"at": store.now(), "why": "put back on the floor",
+                                                       "below": None})
+        except (OSError, NotesError):
+            pass
+    return back
+
+
 def tell_database(told: Swept) -> int:
     """Say where each moved file is now in the engine's database, when there is one: how many it knew. The
     database is never needed: a file is known by its content as well, and found again by it."""
-    moves = [*told.out, *told.back]
-    if told.dry or not moves:
+    if told.dry:
+        return 0
+    return tell_moved([(one.media, one.to) for one in (*told.out, *told.back)])
+
+
+def tell_moved(moves: Iterable[tuple[Path, Path]]) -> int:
+    """Say in the engine's database, when there is one, that each file moved from one path to another."""
+    moves = list(moves)
+    if not moves:
         return 0
     try:
         from .. import db
 
         cur = db.cursor()
         known = 0
-        for one in moves:
-            cur.execute("UPDATE media.assets SET path = %s WHERE path = %s", (str(one.to), str(one.media)))
+        for was, now in moves:
+            cur.execute("UPDATE media.assets SET path = %s WHERE path = %s", (str(now), str(was)))
             known += max(0, cur.rowcount)
         return known
     except Exception:  # noqa: BLE001 - no database, or a row that cannot change: the files have moved all the same
