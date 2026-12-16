@@ -11,6 +11,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@constructive-io/ui/dropdown-menu';
+import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@constructive-io/ui/sheet';
 import { Spinner } from '@constructive-io/ui/spinner';
 import { ToggleGroup, ToggleGroupItem } from '@constructive-io/ui/toggle-group';
 import {
@@ -40,6 +41,7 @@ import { Keys } from '../shared/Keys';
 import { ProgressLine } from '../shared/ProgressLine';
 import { Tip } from '../shared/Tip';
 import { get, post, said as words } from '../shared/api';
+import { useNarrow } from '../shared/narrow';
 import { held } from '../shared/pressed';
 import { cn } from '../shared/cn';
 import { refused, say as toast } from '../shared/toasts';
@@ -179,6 +181,9 @@ export function App() {
   const [reasons, setReasons] = useState(false);
   const [side, setSide] = useState<'a' | 'b'>('a');
   const [panel, setPanel] = useKept<boolean>('details', true);
+  // On a phone the details are a sheet over the cut, closed until asked for.
+  const narrow = useNarrow();
+  const [sheet, setSheet] = useState(false);
   const [advance, setAdvance] = useKept<boolean>('advance', true);
   const [autoplay, setAutoplay] = useKept<boolean>('autoplay', true);
   const [speed, setSpeed] = useKept<number>('speed', 1);
@@ -384,8 +389,8 @@ export function App() {
   // The keys. What is typed into a field is the field's.
   const handlers = useRef({ answer, choose, change, go, edit });
   handlers.current = { answer, choose, change, go, edit };
-  const state = useRef({ at, cut, pair, draft, focus, items, panel, wrong });
-  state.current = { at, cut, pair, draft, focus, items, panel, wrong };
+  const state = useRef({ at, cut, pair, draft, focus, items, panel, wrong, narrow });
+  state.current = { at, cut, pair, draft, focus, items, panel, wrong, narrow };
   useEffect(() => {
     const pressed = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement;
@@ -410,7 +415,7 @@ export function App() {
         event.preventDefault();
         on?.toggle();
       } else if (key === 'r') player.current?.restart();
-      else if (key === 'd') setPanel(!now.panel);
+      else if (key === 'd') now.narrow ? setSheet(true) : setPanel(!now.panel);
       else if (key === 'e') void h.edit(now.focus);
       else if (!now.cut && !now.pair) return;
       else if (key === 'n') {
@@ -588,8 +593,16 @@ export function App() {
     );
   };
   const detailsToggle = (
-    <Tip text={panel ? 'Hide the details' : 'Where it came from, why it was picked, what it says'} keys="D">
-      <Button variant={panel ? 'secondary' : 'ghost'} size="icon-sm" aria-label="Details" aria-pressed={panel} onClick={() => setPanel(!panel)} data-slot="details-button" className="max-lg:hidden">
+    <Tip text={!narrow && panel ? 'Hide the details' : 'Where it came from, why it was picked, what it says'} keys="D">
+      <Button
+        variant={!narrow && panel ? 'secondary' : 'ghost'}
+        size="icon-sm"
+        aria-label="Details"
+        aria-pressed={narrow ? sheet : panel}
+        onClick={() => (narrow ? setSheet(true) : setPanel(!panel))}
+        data-slot="details-button"
+        className="sm:max-lg:hidden"
+      >
         <PanelRight />
       </Button>
     </Tip>
@@ -716,11 +729,11 @@ export function App() {
                   {detailsToggle}
                 </>
               }
-              className="flex-1 max-lg:h-[calc(100%-3rem)] max-lg:min-h-64 max-lg:flex-none"
+              className="flex-1 max-lg:h-[calc(100%-3rem)] max-lg:min-h-64 max-lg:flex-none max-sm:h-full"
             />
           )}
           {pair && (
-            <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-2 max-lg:h-[calc(100%-3rem)] max-lg:min-h-72 max-lg:flex-none" data-slot="pair">
+            <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-2 max-lg:h-[calc(100%-3rem)] max-lg:min-h-72 max-lg:flex-none max-sm:h-full" data-slot="pair">
               <div className="grid min-h-0 flex-1 grid-cols-2 gap-3">
                 {(['a', 'b'] as const).map((which) => (
                   <div
@@ -757,13 +770,13 @@ export function App() {
                   </div>
                 ))}
               </div>
-              <div className="flex items-center justify-between gap-3 text-xs text-muted-foreground max-lg:hidden">
+              <div className="flex items-center justify-between gap-3 text-xs text-muted-foreground sm:max-lg:hidden">
                 <span>A plays, then B. Click either to play it.</span>
                 {detailsToggle}
               </div>
             </div>
           )}
-          {focus && (
+          {focus && !narrow && (
             <aside
               key={`details:${focus.id}`}
               className={cn('shrink-0 overflow-y-auto rounded-lg border bg-card p-4 lg:w-[22rem] max-lg:overflow-visible', !panel && 'lg:hidden')}
@@ -789,6 +802,33 @@ export function App() {
               />
             </aside>
           )}
+          {/* On a phone the details come up over the cut as a sheet, when they are asked for. */}
+          {focus && narrow && (
+            <Sheet open={sheet} onOpenChange={setSheet}>
+              <SheetContent side="bottom" className="max-h-[82dvh] gap-0 overflow-y-auto rounded-t-xl p-4 pt-5" data-slot="details-sheet">
+                <SheetTitle className="sr-only">Details</SheetTitle>
+                <SheetDescription className="sr-only">Where the cut came from, why it was picked, and what it says.</SheetDescription>
+                <Details
+                  cut={focus}
+                  onGo={(t) => (pair ? (side === 'a' ? player : second) : player).current?.stand(t)}
+                  onTakeBack={(one) => void takeBack(focus.id, one)}
+                  
+                  head={
+                    pair && (
+                      <ToggleGroup variant="outline" size="sm" value={[side]} aria-label="Whose details" className="mb-3" onValueChange={(values: string[]) => values[0] && setSide(values[0] as 'a' | 'b')}>
+                        <ToggleGroupItem value="a" aria-label="A">
+                          A
+                        </ToggleGroupItem>
+                        <ToggleGroupItem value="b" aria-label="B">
+                          B
+                        </ToggleGroupItem>
+                      </ToggleGroup>
+                    )
+                  }
+                />
+              </SheetContent>
+            </Sheet>
+          )}
         </div>
       )}
 
@@ -799,12 +839,12 @@ export function App() {
           ) : (
             <Choices said={pair?.said?.chose ?? null} busy={busy} onAnswer={(chose) => void choose(chose)} />
           )}
-          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-2">
+          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-2 max-sm:gap-x-1">
             <With draft={draft} chips={review.chips} stars={!!cut} open={open} onOpen={setOpen} onDraft={change} onEditReasons={() => setReasons(true)} />
-            <span className={cn('text-xs transition-opacity', busy ? 'text-muted-foreground opacity-100' : 'opacity-0')} role="status">
+            <span className={cn('text-xs transition-opacity', busy ? 'text-muted-foreground opacity-100' : 'opacity-0 max-sm:hidden')} role="status">
               Keeping…
             </span>
-            <span className="grow" />
+            <span className="grow max-sm:hidden" />
             {cut && (
               <Wrong
                 cut={cut}

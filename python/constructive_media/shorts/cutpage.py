@@ -75,7 +75,8 @@ from ..notes import paths, store
 from ..notes.model import Note, NotesError
 from ..notes.view import view
 from ..settings import Settings
-from . import ShortsError
+from . import cutlines
+from .cutlines import CutError
 from .edit import BRIDGE, SIZES
 
 #: The page, as it is built from apps/pages (`pnpm --filter pages build`): `index.html`, and beside it the files it
@@ -109,12 +110,10 @@ ZOOMS = (1.0, 8.0)
 PLACES = 3
 #: How often a window that moves through a piece is read for the page, in seconds.
 WINDOW_EVERY = 0.1
+#: How much closer than the picture is there a key added on the page starts: a push-in to be seen, and then set.
+PUSH = 1.25
 
 _PLACED = re.compile(r"(\s*[A-Z][A-Z0-9_]*)\[([^\]]*)\]")
-
-
-class CutError(ShortsError):
-    """Something the page asked for that cannot be done, in words."""
 
 
 # ------------------------------------------------------------------------------------------------ the script, read
@@ -160,6 +159,7 @@ def _pieces(items: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], dict[str
     the lines that are not placed."""
     source = take = camera = sound = None
     join: dict[str, Any] | None = None
+    name: dict[str, Any] | None = None
     framing: dict[str, Any] = {"follow": None, "zoom": 1.0, "x": 0.0, "y": 0.0}
     output: dict[str, Any] = {}
     out: list[dict[str, Any]] = []
@@ -175,7 +175,10 @@ def _pieces(items: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], dict[str
                 sound = data.get("sound")
             elif kind in ("cut", "join"):
                 join = {"kind": data.get("kind", "cut"), "line": item["line"],
-                        **{key: data[key] for key in ("way", "for", "lead", "trail") if key in data}}
+                        **{key: data[key] for key in ("way", "for", "lead", "trail", "settle") if key in data}}
+            elif kind == "name":
+                name = {"line": item["line"], **{key: data[key] for key in ("title", "subtitle", "for", "at")
+                                                 if key in data}}
             elif kind == "frame":
                 for key in framing:
                     if isinstance(data.get(key), (int, float, str)):
@@ -201,8 +204,9 @@ def _pieces(items: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], dict[str
                     "source": own if own is not None else (f"take:{take}" if take is not None else source),
                     "own": own is not None, "take": None if own is not None else take,
                     "camera": o.get("camera", camera), "sound": None if own is not None else o.get("sound", sound),
-                    "join": join, "framing": dict(framing), "dropped": False})
-        join = None
+                    "join": join, "framing": dict(framing), "dropped": False, "name": name,
+                    "says": {key: o[key] for key in ("caption", "fit", "settle", "grade") if key in o}})
+        join = name = None
     return out, output, unplaced
 
 
@@ -720,6 +724,7 @@ class Editor:
         pieces = []
         wheres = {piece["line"]: self._where(piece, text) for piece in told["pieces"]}
         frames = self._framing(text, told, wheres)
+        worded = self._worded(text, told)
         for piece in told["pieces"]:
             where = wheres[piece["line"]]
             offset = where.get("offset", 0.0)
@@ -746,18 +751,107 @@ class Editor:
                                            spans=[[None if math.isinf(s) else round(s + shift, 3),
                                                    None if math.isinf(e) else round(e + shift, 3)] for s, e in spans]))
             pieces.append({key: piece[key] for key in ("line", "who", "words", "start", "end", "a", "b", "plays_to",
-                                                       "source", "camera", "join", "framing", "dropped", "at")}
+                                                       "source", "camera", "join", "framing", "dropped", "at",
+                                                       "name", "says")}
                           | {"file": where["file"], "offset": offset, "shown": where.get("shown"),
-                             "why_not": where["why_not"], "notes": notes, "frame": frames.get(piece["line"])})
+                             "why_not": where["why_not"], "notes": notes, "frame": frames.get(piece["line"]),
+                             "text": worded.get(piece["line"])})
         loose = [_told(one.note, "cut") for one in mine if one.note.id not in used]
         return {"script": self.script.name, "path": str(self.script), "rev": _rev(text), "aspect": told["aspect"],
                 "window": told.get("window"), "seconds": told["seconds"], "pieces": pieces,
                 "problems": told["problems"] + broken, "loose": loose, "by": store.person(self.settings),
                 "notes_file": paths.beside(self.script).name, "decisions": list(DECISIONS),
                 "cast": told.get("cast", []), "follows": ["faces", "group", "centre", "fit"],
+                "speakers": list(dict.fromkeys([*told.get("cast", []), *(piece["who"] for piece in told["pieces"])])),
+                "look": self._look(text, told), "sources": self._sources(told, wheres), "joins": _joins(),
+                "take": any(piece["take"] is not None for piece in told["pieces"]),
                 "zooms": list(ZOOMS), "working": dict(self.working),
                 "undo": self.undo[-1][2] if self.undo else None, "render": self._render_said(),
                 "command": f"media shorts render {_quoted(self.script)} --preview"}
+
+    # The words, and the look ---------------------------------------------------------------------
+
+    def _worded(self, text: str, told: dict[str, Any]) -> dict[int, dict[str, Any]]:
+        """For each piece that plays, its words one at a time, as they are shown and as they are said, with when
+        each is said (seconds into the piece, by the recording's words when they are kept beside it, else by the
+        line's letters: as the render times them); the keys among them, with when each falls; and the captions as
+        the render would cut them, a few words at a time."""
+        from . import edit
+
+        made = self._planned(text)
+        clips: dict[int, dict[str, Any]] = {}
+        if not isinstance(made, str):
+            for clip in made["clips"]:
+                clips.setdefault(clip["line"], clip)
+        lines = rows(text)
+        items = {item["line"]: item for item in told["items"] if item["type"] == "line"}
+        out: dict[int, dict[str, Any]] = {}
+        for piece in told["pieces"]:
+            line = piece["line"]
+            if piece["dropped"] or line not in items:
+                continue
+            one = cutlines.told(lines[line - 1][0], items[line])
+            clip = clips.get(line)
+            times = (clip or {}).get("timed") or edit.timed(cutlines.said_of(items[line]), piece["start"], piece["end"])
+            for word in one["words"]:
+                first, last = word["word"], word["word"] + max(word["count"], 1) - 1
+                word["at"] = round(times[first][0] - piece["a"], 3) if first < len(times) else None
+                word["to"] = round(times[min(last, len(times) - 1)][1] - piece["a"], 3) if times else None
+            for key in one["keys"]:
+                when = times[key["word"]][0] if key["word"] < len(times) else piece["end"]
+                key["at"] = _after(min(max(when - piece["a"], 0.0), piece["b"] - piece["a"]))
+            one["captions"], one["style"] = [], piece["says"].get("caption")
+            if clip is not None and not isinstance(made, str):
+                style = edit.caption_style(made, clip)
+                one["style"] = style
+                if style != "off":
+                    one["captions"] = [[round(a - clip["at"], 3), round(b - clip["at"], 3), said]
+                                       for a, b, said in edit.caption_pieces(made, [clip], style)]
+            one["says"] = _said_values(lines[line - 1][0])
+            out[line] = one
+        return out
+
+    def _look(self, text: str, told: dict[str, Any]) -> dict[str, Any]:
+        """How the whole short looks, as the render reads it: its captions (the script's and its look's together),
+        its shape and loudness, and its grade."""
+        made = self._planned(text)
+        captions: dict[str, Any] = {"style": "pop"}
+        output: dict[str, Any] = {}
+        grade: dict[str, Any] = {}
+        for item in told["items"]:
+            if item["type"] != "mark":
+                continue
+            if item["kind"] == "captions":
+                captions.update(item["data"])
+            elif item["kind"] == "output":
+                output.update(item["data"])
+            elif item["kind"] == "grade" and "camera" not in item["data"]:
+                grade = {} if item["data"].get("off") else {**grade, **item["data"]}
+        if not isinstance(made, str):
+            captions = dict(made["captions"])                   # with what a `[look]` says
+        style = captions.get("style", "pop")
+        from .. import captions as drawn
+
+        at = captions.get("at")
+        place = drawn.place(at) if at is not None else (drawn.LOWER_THIRD if style in ("card", "chip")
+                                                        else drawn.PLACES["lower"])
+        return {"captions": {**captions, "style": style, "place": place,
+                             "upper": bool(captions.get("upper", style == "card"))},
+                "aspect": told["aspect"], "loud": float(output.get("loud", -14.0)), "grade": grade,
+                "aspects": list(SIZES), "styles": list(cutlines_captions())}
+
+    def _sources(self, told: dict[str, Any], wheres: dict[int, dict[str, Any]]) -> list[dict[str, Any]]:
+        """The recordings the script cuts from, each as the page asks for it: a piece can be added from one."""
+        from . import edit
+
+        out: dict[str, dict[str, Any]] = {}
+        for piece in told["pieces"]:
+            where = wheres[piece["line"]]
+            if piece["take"] is None and piece["source"] is not None and where.get("file") is not None \
+                    and piece["source"] not in out:
+                out[piece["source"]] = {"file": where["file"], "name": piece["source"], "shown": where.get("shown"),
+                                        "words": edit.words_file(self.files[where["file"]]).is_file()}
+        return list(out.values())
 
     # Where the window is -------------------------------------------------------------------------
 
@@ -824,7 +918,8 @@ class Editor:
                     return edit.frame_boxes({"at": clip["at"] + t, "seconds": 0.0}, keys, [(0.0, 0.0, who)], {},
                                             picture, edit._window(picture[0], picture[1], size))[0][1]
 
-                inside = sorted({round(k["at"] - clip["at"], 3) for k in keys
+                # Read at the first thousandth at or after each key, so a key that jumps is read where it has landed.
+                inside = sorted({_after(k["at"] - clip["at"]) for k in keys
                                  if 0 < k["at"] - clip["at"] <= seconds + 1e-6}
                                 | {round(a, 3) for a, _, _ in spans if a > 0})
                 # A move that began before the piece or ends after it has no key in it, and moves through it still.
@@ -936,11 +1031,7 @@ class Editor:
 
         if body.get("reset"):
             # What an earlier line left in force here is not the render's choice: the script's own framing is said.
-            want, have = state["marks"], state["before"]
-            numbers_differ = any(want[prop] != have[prop] for prop in ("zoom", "x", "y"))
-            after = framed(raw, str(want["follow"]) if want["follow"] != have["follow"] else None,
-                           {prop: want[prop] for prop in ("zoom", "x", "y")}
-                           if numbers_differ and _plain(want["zoom"], want["x"], want["y"]) else None)
+            after = _as_marks(raw, state)
             what = f"line {line}'s framing given back to the render"
         elif "follow" in body:
             who = body["follow"]
@@ -1208,6 +1299,647 @@ class Editor:
         write_atomic(self.script, before)
         self.undo.pop()
 
+    # The words, and the keys among them -----------------------------------------------------------
+
+    def _item(self, told: dict[str, Any], line: int) -> dict[str, Any]:
+        return next(item for item in told["items"] if item["type"] == "line" and item["line"] == line)
+
+    def _times(self, text: str, piece: dict[str, Any], item: dict[str, Any]) -> list[tuple[float, float]]:
+        """When each of a line's said words is said, in its recording's time, as the render times them."""
+        from . import edit
+
+        made = self._planned(text)
+        if not isinstance(made, str):
+            clip = next((clip for clip in made["clips"] if clip["line"] == piece["line"]), None)
+            if clip is not None and clip.get("timed"):
+                return list(clip["timed"])
+        return edit.timed(cutlines.said_of(item), piece["start"], piece["end"])
+
+    def _value_at(self, text: str, line: int, into: float, prop: str, default: float) -> float:
+        """A zoom or an offset as the render has it `into` seconds into a line."""
+        from . import edit
+
+        made = self._planned(text)
+        clip = None if isinstance(made, str) else next((c for c in made["clips"] if c["line"] == line), None)
+        if clip is None:
+            return default
+        return float(edit.value_at(made["keys"], prop, clip["at"] + min(max(into, 0.0), clip["seconds"])))
+
+    def _checked(self, text: str, after: str, line: int, *, shown: bool = False, marks: bool = False) -> dict[str, Any]:
+        """Refuses a change to a line's words that the reader takes another way than it was meant: the words said
+        are the words they were. Gives the line as it is read then."""
+        from ..conv import parse
+
+        was = self._item(parse(text, source=str(self.script), strict=False), line)
+        read_now = parse(after, source=str(self.script), strict=False)
+        if read_now["problems"]:
+            first = read_now["problems"][0]
+            raise CutError(f"that would leave a script that cannot be made (line {first['line']}: "
+                           f"{first['message'].splitlines()[0]}); nothing was changed")
+        now = next((item for item in read_now["items"] if item["type"] == "line" and item["line"] == line), None)
+        why = "the line would not be read as a line" if now is None else cutlines.same_but(was, now, shown=shown, marks=marks)
+        if why:
+            raise CutError(f"that cannot be written as it was asked: {why}. Nothing was changed")
+        return now
+
+    def words(self, body: dict[str, Any]) -> dict[str, Any]:
+        """How some of a line's words are shown in the captions: word `first` (to `last`), counted among the line's
+        words as the page lists them, shown as `shown`. What is said, which is what times the words, is kept:
+        `{shown|said}`. Shown as nothing, the words have no caption."""
+        text, told = self._based(body)
+        piece = self._piece(told, body.get("line"))
+        line = piece["line"]
+        lines = rows(text)
+        first, last = body.get("first"), body.get("last", body.get("first"))
+        asked = body.get("shown")
+        was = cutlines.told(lines[line - 1][0], self._item(told, line))["words"]
+        lines[line - 1][0] = cutlines.respelt(lines[line - 1][0], first, last, asked)
+        after = _joined(lines)
+        if after == text:
+            raise CutError("that is what it shows already")
+        now = self._checked(text, after, line, shown=True)
+        wanted = [*(word["shown"] for word in was[:first]), str(asked), *(word["shown"] for word in was[last + 1:])]
+        if cutlines.told(lines[line - 1][0], now)["why_not"] or cutlines.shown_of(now) != " ".join(wanted).split():
+            raise CutError("the format reads those words another way than as a caption (a word and a colon inside "
+                           "braces is a setting); nothing was changed")
+        self._write(text, after, f"line {line}: a caption's words")
+        return {"line": line}
+
+    def key(self, body: dict[str, Any]) -> dict[str, Any]:
+        """A key at a word of a line (`<key zoom:1.3>`: the framing changes as that word is said). One of:
+
+        - `add` true, with `at` (seconds into the piece): a key before the word said nearest then, a little closer
+          than the picture is there (or with `zoom`);
+        - `n` (which of the line's keys, from 0) with `at` or `word`: the key moved to the word said nearest then;
+        - `n` with `box` (a window dragged on the picture), or `zoom`, `x`, `y`; `ease` (how it is reached: `hold`
+          jumps to it); `follow` (who it cuts to, None for nobody new);
+        - `n` with `remove` true.
+
+        The lines after it are framed as they were (`pinned`). Says which key it is now (`key`)."""
+        from ..conv.edit import EASES
+
+        text, told = self._based(body)
+        piece = self._piece(told, body.get("line"))
+        line = piece["line"]
+        lines = rows(text)
+        raw = lines[line - 1][0]
+        item = self._item(told, line)
+        have = cutlines.told(raw, item)
+        if have["why_not"]:
+            raise CutError(f"line {line}: {have['why_not']}; change its keys in the file")
+        times = self._times(text, piece, item)
+
+        def word_at(seconds: Any) -> int:
+            into = _number(seconds)
+            if into is None or not math.isfinite(into):
+                raise CutError("a key falls at a time in its piece, in seconds")
+            when = piece["a"] + into
+            starts = [a for a, _ in times] + [piece["end"]]
+            return min(range(len(starts)), key=lambda k: abs(starts[k] - when))
+
+        n = body.get("n")
+        if body.get("add"):
+            word = word_at(body.get("at"))
+            zoom = _number(body.get("zoom"))
+            if zoom is None:
+                into = (times[word][0] if word < len(times) else piece["end"]) - piece["a"]
+                zoom = min(round(self._value_at(text, line, into, "zoom", 1.0) * PUSH, 2), ZOOMS[1])
+            if not ZOOMS[0] <= zoom <= ZOOMS[1]:
+                raise CutError(f"`zoom` is a number from {ZOOMS[0]:g} to {ZOOMS[1]:g}")
+            new, n = cutlines.key_added(raw, word, cutlines.key_given({"zoom": zoom}))
+            what = f"line {line}: a key added"
+        elif body.get("remove"):
+            new, n, what = cutlines.key_removed(raw, n), None, f"line {line}: a key taken away"
+        elif body.get("word") is not None or body.get("at") is not None:
+            word = body["word"] if isinstance(body.get("word"), int) and not isinstance(body["word"], bool) \
+                else word_at(body.get("at"))
+            new, n = cutlines.key_moved(raw, n, word)
+            what = f"line {line}: a key moved"
+        else:
+            if not isinstance(n, int) or isinstance(n, bool) or not 0 <= n < len(have["keys"]):
+                raise CutError(f"line {line} has {len(have['keys'])} keys at its words, counted from 0")
+            key = have["keys"][n]
+            if not key["plain"]:
+                raise CutError("this `<frame …>` says more than a key says (a move, a size or a hold of its own): "
+                               "change it in the file, or take it away and add a key")
+            changes: dict[str, str | None] = {}
+            if body.get("box") is not None:
+                frame = self._framing(text, told, {one["line"]: self._where(one, text) for one in told["pieces"]}).get(line) or {}
+                if not frame.get("boxes") or frame.get("follows") != ["centre"]:
+                    raise CutError("the render frames this line itself, so a key's window cannot be set by hand on it: "
+                                   "set the key's zoom, or set the line's own window by hand first")
+                numbers = framing_of(body["box"], *self._geometry(line, text, told))
+                changes["zoom"] = _n(numbers["zoom"])
+                changes["offset"] = f"{_n(numbers['x'])}/{_n(numbers['y'])}"
+            else:
+                said: dict[str, float] = {}
+                for prop, low, high in (("zoom", *ZOOMS), ("x", -1.0, 1.0), ("y", -1.0, 1.0)):
+                    if body.get(prop) is not None:
+                        value = _number(body[prop])
+                        if value is None or not math.isfinite(value) or not low <= value <= high:
+                            raise CutError(f"`{prop}` is a number from {low:g} to {high:g}")
+                        said[prop] = value
+                if "zoom" in said:
+                    changes["zoom"] = _n(said["zoom"])
+                if "x" in said or "y" in said:
+                    both = {prop: said[prop] if prop in said else float(key[prop]) if _plain(key.get(prop))
+                            else self._value_at(text, line, key["at"] if "at" in key else 0.0, prop, 0.0)
+                            for prop in ("x", "y")}
+                    changes["offset"] = f"{_n(both['x'])}/{_n(both['y'])}"
+            if "ease" in body:
+                if key["kind"] != "key":
+                    raise CutError("a `<frame …>` jumps to its framing: it has no ease. Take it away and add a key")
+                if body["ease"] not in EASES:
+                    raise CutError(f"a key is reached by one of: {', '.join(EASES)}")
+                changes["ease"] = None if body["ease"] == "in-out" else body["ease"]
+            if "follow" in body:
+                who = body["follow"]
+                if who is not None and (not isinstance(who, str)
+                                        or who not in ("faces", "group", "centre", "fit", "wide", *told["cast"])):
+                    raise CutError("a key cuts to `faces`, `group`, `centre`, `fit`, or a character of the script "
+                                   f"({', '.join(told['cast']) or 'none is written'})")
+                changes["follow"] = who
+            if not changes:
+                raise CutError("a key is given a window (`box`), numbers (`zoom`, `x`, `y`), an `ease`, or who to `follow`")
+            new, what = cutlines.key_set(raw, n, changes), f"line {line}: a key changed"
+        if new == raw:
+            raise CutError("it is so already")
+        if not body.get("remove"):
+            new = _anchored(new, held(told["items"])[line]["begins"])
+        lines[line - 1][0] = new
+        after = _joined(lines)
+        self._checked(text, after, line, marks=True)
+        after = pinned(text, after, str(self.script), skip={line})
+        self._kept(text, after, skip={line})
+        self._write(text, after, what)
+        return {"line": line, "key": n}
+
+    # The pieces themselves -----------------------------------------------------------------------
+
+    def split(self, body: dict[str, Any]) -> dict[str, Any]:
+        """A piece cut in two at `at` (a time in its recording): two lines, the words said before then on the first
+        and the rest on the second, each with the keys written before its words. The second begins framed as the
+        first leaves it, as it did when they were one. Says the line the second is on."""
+        from . import edit
+
+        text, told = self._based(body)
+        piece = self._piece(told, body.get("line"))
+        line = piece["line"]
+        at = _number(body.get("at"))
+        if at is None or not math.isfinite(at) or not piece["a"] + SHORTEST <= at <= piece["b"] - SHORTEST:
+            raise CutError("a piece is split at a moment inside it: stand the player where it is to be cut")
+        at = round(at, 3)
+        item = self._item(told, line)
+        own = own_framing(item)
+        if own["timed"] or (own["end"] and own["inline"]):
+            raise CutError(f"line {line}'s framing is written as keys at times of their own, or as a move with keys at "
+                           "its words, which would not fall where they did in two pieces: split it in the file")
+        lines = rows(text)
+        raw = lines[line - 1][0]
+        if cutlines.told(raw, item)["why_not"]:
+            raise CutError(f"line {line}'s words are written in a way this page leaves as it is: split it in the file")
+        word = sum(1 for a, _ in self._times(text, piece, item) if a < at - 1e-6)
+        head, _ = cutlines.parts(raw)
+        first, second = cutlines.split(raw, word)
+        for words, where in ((first, "before"), (second, "after")):
+            if not any(token["mark"] is None and token["said"] for token in cutlines.tokens(words)[0]):
+                raise CutError(f"none of the line's words is said {where} that moment, and a piece says something: "
+                               "trim it instead")
+        one = set_keys(head + first, {"end": clock(at), "out": None})
+        two = set_keys(head + second, {"start": clock(at), "in": None, "settle": None})
+        if own["end"]:
+            begins = held(told["items"])[line]["begins"]
+            made = self._planned(text)
+            clip = None if isinstance(made, str) else next((c for c in made["clips"] if c["line"] == line), None)
+            if clip is None or not _plain(begins["zoom"], begins["x"], begins["y"]):
+                raise CutError(f"line {line} moves its window, and where the move is at that moment could not be "
+                               "read here: split it in the file")
+            start = {prop: float(begins[prop]) for prop in ("zoom", "x", "y")}
+            middle = {prop: round(float(edit.value_at(made["keys"], prop, clip["at"] + at - clip["a"])), 3)
+                      for prop in start}
+            end = {prop: float(own["end"].get(prop, start[prop])) for prop in start}
+            one = framed(one, own["follow"], start, middle)
+            two = framed(two, None, middle, end)
+        else:
+            two = set_keys(two, dict.fromkeys(("zoom", "offset", "x", "y", "follow", "ease")))
+        lines[line - 1][0] = one
+        put_row(lines, line, two)
+        came_from = came(len(lines), line + 1, 1)
+        after = pinned(text, _joined(lines), str(self.script), skip={line, line + 1}, came_from=came_from)
+        self._kept(text, after, skip={line, line + 1}, came_from=came_from)
+        self._write(text, after, f"line {line} split at {clock(at)}")
+        return {"line": line + 1}
+
+    def duplicate(self, body: dict[str, Any]) -> dict[str, Any]:
+        """A piece written again after itself, as it is. Says the line the copy is on."""
+        text, told = self._based(body)
+        piece = self._piece(told, body.get("line"))
+        line = piece["line"]
+        lines = rows(text)
+        put_row(lines, line, lines[line - 1][0])
+        came_from = {**came(len(lines), line + 1, 1), line + 1: line}
+        after = pinned(text, _joined(lines), str(self.script), came_from=came_from)
+        self._kept(text, after, skip={line + 1}, came_from=came_from)
+        self._write(text, after, f"line {line} written again after itself")
+        return {"line": line + 1}
+
+    def forget(self, body: dict[str, Any]) -> dict[str, Any]:
+        """A dropped piece taken out of the script for good: its comment goes. (Undo brings it back.) Says the line
+        the piece chosen (`selected`) is on then."""
+        text, told = self._based(body)
+        piece = self._piece(told, body.get("line"), dropped=True)
+        lines = rows(text)
+        del lines[piece["line"] - 1]
+        self._write(text, _joined(lines), f"the dropped line {piece['line']} taken out for good")
+        chosen = body.get("selected")
+        return {"line": chosen - 1 if isinstance(chosen, int) and chosen > piece["line"] else chosen}
+
+    def heard(self, query: dict[str, str]) -> dict[str, Any]:
+        """The words kept beside a recording that are said in a stretch of it, for a piece to be added from there;
+        `known` false when no words are kept beside it."""
+        from . import edit
+
+        file = self.file(query.get("i"))
+        try:
+            a, b = float(query.get("a", "")), float(query.get("b", ""))
+        except ValueError:
+            raise CutError("a stretch is asked for by where it starts and ends, in seconds") from None
+        if not edit.words_file(file).is_file():
+            return {"known": False, "words": ""}
+        try:
+            words = edit._heard(file, None, False, None, self.settings, None, []) or []
+        except Exception:  # noqa: BLE001 - words that cannot be read are no words
+            return {"known": False, "words": ""}
+        return {"known": True, "words": _spoken(words, a, b)}
+
+    def insert(self, body: dict[str, Any]) -> dict[str, Any]:
+        """A new piece, cut from one of the script's recordings: `file` (its number), from `a` to `b` in it, said by
+        `who`, written after the piece at line `after` (or after the last). Its words are those kept beside the
+        recording for that stretch, or `words` as given; with neither, it has no caption (`caption:off`). It is
+        framed as the script's own `[frame]` says, whatever the line before it left. Says the line it is on."""
+        from . import edit
+
+        text, told = self._based(body)
+        live = [one for one in told["pieces"] if not one["dropped"]]
+        if any(one["take"] is not None for one in told["pieces"]):
+            raise CutError("this short is cut from a take, whose lines are placed on the take's own clock and seen "
+                           "through its cameras: add a line to it in the file")
+        before = self._piece(told, body["after"]) if body.get("after") is not None else live[-1]
+        file = self.file(body.get("file"))
+        named = next((one["source"] for one in told["pieces"]
+                      if one["take"] is None and self._where(one, text).get("file") == self.files.index(file)), None)
+        if named is None:
+            raise CutError("a piece is cut from one of the recordings the script names")
+        a, b = _number(body.get("a")), _number(body.get("b"))
+        if a is None or b is None or not (math.isfinite(a) and math.isfinite(b)) or a < 0 or b - a < SHORTEST:
+            raise CutError("a piece says where it starts and where it ends in its recording, in seconds")
+        a, b = round(a, 3), round(b, 3)
+        who = body.get("who") or before["who"]
+        if not isinstance(who, str) or who not in {*told["cast"], *(one["who"] for one in told["pieces"])}:
+            raise CutError("a piece is said by one of the script's speakers")
+        words = _words(body.get("words"))
+        if words is None and edit.words_file(file).is_file():
+            try:
+                words = _spoken(edit._heard(file, None, False, None, self.settings, None, []) or [], a, b) or None
+            except Exception:  # noqa: BLE001
+                words = None
+        if words is not None and cutlines._NOT_WORDS.search(words):
+            raise CutError("a line's words take no `{`, `}`, `|`, `<` or `>`")
+        # The recording in force where it is written: the last `[source]` before it.
+        at = before["line"]
+        in_force = None
+        for item in told["items"]:
+            if item["type"] == "mark" and item["kind"] == "source" and item["line"] <= at:
+                in_force = item["data"].get("file")
+        says = [f"start:{clock(a)}", f"end:{clock(b)}"]
+        if named != in_force:
+            if re.search(r"[,\]\[]", str(named)):
+                raise CutError(f"{named} has a comma or a bracket in its name, so a line cannot say it is cut from "
+                               "it: add the line in the file, after a `[source]` of its own")
+            says.append(f"source:{named}")
+        if words is None:
+            says.append("caption:off")
+        lines = rows(text)
+        put_row(lines, at, f"{who}[{', '.join(says)}]: {words or '…'}")
+        new = at + 1
+        came_from = came(len(lines), new, 1)
+        after = _joined(lines)
+        from ..conv import parse
+
+        read_now = parse(after, source=str(self.script), strict=False)
+        if not read_now["problems"]:
+            # What the line before it left in force is not this line's: it is framed as the script's marks say.
+            state = held(read_now["items"]).get(new)
+            if state is not None:
+                lines = rows(after)
+                lines[new - 1][0] = _as_marks(lines[new - 1][0], state)
+                after = _joined(lines)
+        after = pinned(text, after, str(self.script), skip={new}, came_from=came_from)
+        self._kept(text, after, skip={new}, came_from=came_from)
+        self._write(text, after, f"a piece added at line {new}")
+        return {"line": new}
+
+    # A line's own settings, and the marks between lines ------------------------------------------
+
+    def says(self, body: dict[str, Any]) -> dict[str, Any]:
+        """What a line says of itself beside its times and its window: `who` says it (a speaker of the script);
+        its own `caption` style (or `off`); `fit` (where the whole picture sits); `ease` (how its move goes);
+        `settle` (its first frame held: `auto`, `no`); `grade` (`off`, `log`). None takes one off the line."""
+        from ..conv.edit import CAPTIONS, EASES, FITS
+
+        text, told = self._based(body)
+        piece = self._piece(told, body.get("line"))
+        line = piece["line"]
+        lines = rows(text)
+        raw = lines[line - 1][0]
+        changes: dict[str, str | None] = {}
+        for key, among in (("caption", CAPTIONS), ("fit", FITS), ("ease", EASES), ("settle", ("auto", "no")),
+                           ("grade", ("off", "log"))):
+            if key in body:
+                if body[key] is not None and body[key] not in among:
+                    raise CutError(f"a line's `{key}:` is one of: {', '.join(among)}")
+                changes[key] = body[key]
+        if changes:
+            raw = set_keys(raw, changes)
+        if "who" in body:
+            who = body["who"]
+            if not isinstance(who, str) or who not in {*told["cast"], *(one["who"] for one in told["pieces"])}:
+                raise CutError("a line is said by one of the script's speakers: "
+                               + ", ".join(dict.fromkeys([*told["cast"], *(one["who"] for one in told["pieces"])])))
+            found = _PLACED.match(raw)
+            if found:
+                raw = raw[:found.start(1)] + found[1].replace(found[1].strip(), who) + raw[found.end(1):]
+        if raw == lines[line - 1][0]:
+            raise CutError("it says so already")
+        lines[line - 1][0] = raw
+        self._write(text, _joined(lines), f"line {line}: " + ", ".join(["who says it"] * ("who" in body) + list(changes)))
+        return {"line": line}
+
+    def join(self, body: dict[str, Any]) -> dict[str, Any]:
+        """How a piece follows the one before it: the `[cut]` or `[join …]` written before its line. `kind` is
+        `cut`, one of the format's joins (`dissolve`, `dip`, `whip`, …, with `way` where it has ways), or None for
+        nothing written (two lines that follow each other in one recording then play through the pause between
+        them). `for` is how long a join takes; `lead` and `trail` let the sound come first or stay on (0 takes one
+        off); `settle` true holds the piece's first frame until its picture settles. What is not said is kept.
+        Says the line the piece is on then."""
+        from ..conv.edit import JOINS
+
+        text, told = self._based(body)
+        piece = self._piece(told, body.get("line"))
+        line = piece["line"]
+        live = [one for one in told["pieces"] if not one["dropped"]]
+        if live.index(piece) == 0:
+            raise CutError("the first piece has nothing before it to join")
+        have = piece["join"]
+        lines = rows(text)
+        kind = body.get("kind", (have or {}).get("kind"))
+        if kind is None:
+            if have is None:
+                raise CutError("nothing is written between them already")
+            del lines[have["line"] - 1]
+            self._write(text, _joined(lines), f"line {line}: the join before it taken away")
+            return {"line": line - 1}
+        if kind not in JOINS:
+            raise CutError(f"a join is one of: {', '.join(JOINS)}")
+        was = dict(have or {})
+        ways = JOINS[kind]
+        way = body.get("way", was.get("way") if was.get("kind") == kind else None)
+        if ways and way is None:
+            way = ways[0]
+        if way is not None and way not in ways:
+            raise CutError(f"a {kind} goes {', '.join(ways)}" if ways else f"a {kind} has no way to go")
+        words = [kind if kind == "cut" else f"{kind}:{way}" if way else kind]
+        options: list[str] = []
+        length = _number(body["for"]) if "for" in body else was.get("for")
+        if kind != "cut":
+            length = 0.5 if length is None else length
+            if not 0 < length <= 10:
+                raise CutError("a join takes some time: `for` is seconds, above 0 and up to 10")
+            options.append(f"for:{_n(length)}")
+        for key in ("lead", "trail"):
+            value = _number(body[key]) if key in body and body[key] is not None else (None if key in body else was.get(key))
+            if value is not None and not 0 <= value <= 5:
+                raise CutError(f"`{key}` is seconds, up to 5")
+            if value:
+                options.append(f"{key}:{_n(value)}")
+        settle = body["settle"] if "settle" in body else was.get("settle")
+        if settle is True or settle == "auto":
+            words.append("settle")
+        elif _number(settle) is not None and settle:
+            options.append(f"settle:{_n(float(settle))}")
+        mark = "cut" if kind == "cut" else "join"
+        written = f"[{' '.join([mark, *(words if mark == 'join' else words[1:]), *options])}]"
+        if have is not None:
+            old = lines[have["line"] - 1][0]
+            lines[have["line"] - 1][0] = old[:len(old) - len(old.lstrip())] + written
+            now = line
+        else:
+            put_row(lines, line - 1, written)
+            now = line + 1
+        after = _joined(lines)
+        if after == text:
+            raise CutError("it is joined so already")
+        self._write(text, after, f"line {line}: how it follows the piece before it")
+        return {"line": now}
+
+    def _mark_row(self, told: dict[str, Any], kind: str, *, last: bool = True, plain: bool = False) -> int | None:
+        """The line a mark of this kind is written on in the script itself: the last of them (or the first)."""
+        found = [item["line"] for item in told["items"] if item["type"] == "mark" and item["kind"] == kind
+                 and not (plain and "camera" in item["data"])]
+        return (found[-1] if last else found[0]) if found else None
+
+    def _first_line(self, told: dict[str, Any]) -> int:
+        """The script's first placed line, dropped or not: a mark for the whole short is written before it."""
+        return min(piece["line"] for piece in told["pieces"])
+
+    def _remarked(self, text: str, told: dict[str, Any], kind: str, write: Callable[[str | None], str | None], *,
+                  last: bool = True, plain: bool = False, what: str) -> None:
+        lines = rows(text)
+        at = self._mark_row(told, kind, last=last, plain=plain)
+        new = write(lines[at - 1][0] if at is not None else None)
+        if at is not None and new is None:
+            del lines[at - 1]
+        elif at is not None:
+            lines[at - 1][0] = new                             # type: ignore[assignment]
+        elif new is not None:
+            put_row(lines, self._first_line(told) - 1, new)
+        after = _joined(lines)
+        if after == text:
+            raise CutError("it is so already")
+        self._write(text, after, what)
+
+    def captions(self, body: dict[str, Any]) -> dict[str, Any]:
+        """How the short's captions look: the script's `[captions …]`, written again (the last of them, which wins
+        over a look's; a new one is written before the first line). `style` (`pop`, `lines`, `card`, `chip`, `off`);
+        `colour`, `accent`, `box` (six hex digits); `upper` (capitals); `at` (`upper`, `middle`, `lower`, or a share
+        of the height from the top); `size` (pixels); `shade` (true, false, or 0 to 1); `font` (a name or a file).
+        None takes an option off, so the render's own choice stands. Says the line the piece chosen is on then."""
+        from ..conv.edit import CAPTIONS, PLACES
+
+        text, told = self._based(body)
+        keys: dict[str, str | None] = {}
+        for key in ("colour", "accent", "box"):
+            if key in body:
+                value = body[key]
+                if value is not None and not (isinstance(value, str) and re.match(r"#?[0-9a-fA-F]{6}\Z", value)):
+                    raise CutError(f"`{key}` is a colour: six hex digits, as in #01a1ff")
+                keys[key] = None if value is None else "#" + value.lstrip("#").lower()
+        if "at" in body:
+            at = body["at"]
+            if at is not None and at not in PLACES and not (_number(at) is not None and 0 <= at <= 1):
+                raise CutError(f"captions sit {', '.join(PLACES)}, or at a share of the height from the top, 0 to 1")
+            keys["at"] = None if at is None else at if isinstance(at, str) else _n(at)
+        if "size" in body:
+            size = body["size"]
+            if size is not None and not (_number(size) is not None and 8 <= size <= 400):
+                raise CutError("`size` is the captions' height in pixels, 8 to 400")
+            keys["size"] = None if size is None else _n(size)
+        if "shade" in body:
+            shade = body["shade"]
+            if shade is not None and not isinstance(shade, bool) and not (_number(shade) is not None and 0 <= shade <= 1):
+                raise CutError("`shade` is on, off, or how dark the bottom is made, 0 to 1")
+            keys["shade"] = None if shade is None else ("yes" if shade else "no") if isinstance(shade, bool) else _n(shade)
+        if "font" in body:
+            font = body["font"]
+            if font is not None and (not isinstance(font, str) or not font.strip() or len(font) > 200):
+                raise CutError("`font` is a font's name, or a font file")
+            keys["font"] = None if font is None else cutlines.quoted(font.strip())
+        if "upper" in body:
+            if body["upper"] is not None and not isinstance(body["upper"], bool):
+                raise CutError("`upper` is on or off")
+            keys["upper"] = None if body["upper"] is None else "yes" if body["upper"] else "no"
+        style = body.get("style")
+        if style is not None and style not in CAPTIONS:
+            raise CutError(f"a caption style is one of: {', '.join(CAPTIONS)}")
+        if style is None and not keys:
+            raise CutError("captions are given a `style`, a colour, a place, a size, a shade, a font or capitals")
+
+        def write(row: str | None) -> str:
+            bare = None
+            if row is None:
+                bare = [style or "pop"]
+            elif style is not None or "upper" in keys:
+                have = cutlines.given_words(cutlines.row(row)[2])  # type: ignore[index]
+                was = next((word.lower() for word in have if word.lower() in CAPTIONS), None)
+                capitals = [] if "upper" in keys else [word for word in have if word.lower() == "upper"]
+                bare = [*([style or was] if (style or was) else []), *capitals]
+            return cutlines.marked(row, "captions", keys=keys, bare=bare, known=(*CAPTIONS, "upper"),
+                                   same={"highlight": "accent", "color": "colour"})
+
+        before = len(rows(text))
+        self._remarked(text, told, "captions", write, what="the captions' look")
+        return {"line": self._chosen(body, told, len(rows(self.text())) - before)}
+
+    def _chosen(self, body: dict[str, Any], told: dict[str, Any], by: int) -> Any:
+        """The line the piece chosen on the page is on, once `by` lines were put in before the first line."""
+        chosen = body.get("selected")
+        return chosen + by if isinstance(chosen, int) and not isinstance(chosen, bool) and by \
+            and chosen >= self._first_line(told) else chosen
+
+    def output(self, body: dict[str, Any]) -> dict[str, Any]:
+        """What is made: the short's shape (`aspect`: 9:16, 1:1, 4:5, 16:9) and how loud it is (`loud`, LUFS, -40 to
+        -5), in the script's `[output …]`. A size written there in pixels is written again for the new shape."""
+        text, told = self._based(body)
+        keys: dict[str, str | None] = {}
+        aspect = body.get("aspect")
+        if aspect is not None and aspect not in SIZES:
+            raise CutError(f"a short's shape is one of: {', '.join(SIZES)}")
+        if "loud" in body:
+            loud = _number(body["loud"])
+            if loud is None or not -40 <= loud <= -5:
+                raise CutError("`loud` is how loud the short is made, in LUFS: -40 to -5")
+            keys["loud"] = _n(loud)
+        if aspect is None and not keys:
+            raise CutError("what is made is given a shape (`aspect`) or a loudness (`loud`)")
+
+        def write(row: str | None) -> str:
+            mine = dict(keys)
+            if aspect is not None and row is not None and re.search(r"\bsize:", row):
+                mine["size"] = "{}x{}".format(*SIZES[aspect])
+            return cutlines.marked(row, "output", keys=mine, bare=None if aspect is None else [aspect],
+                                   known=("9:16", "1:1", "4:5", "16:9", "original"))
+
+        before = len(rows(text))
+        self._remarked(text, told, "output", write, last=False, what="what is made: its shape or its loudness")
+        return {"line": self._chosen(body, told, len(rows(self.text())) - before)}
+
+    def grade(self, body: dict[str, Any]) -> dict[str, Any]:
+        """The short's colour: the script's first `[grade …]` for every camera. `log` (footage shot flat brought
+        back), and `contrast`, `saturation` (0 to 3, 1 leaves them), `brightness`, `warmth` (-1 to 1, 0 leaves
+        them); None, or the number that leaves it, takes one off. With nothing left, the mark goes."""
+        from ..conv.edit import GRADE_KNOBS
+
+        text, told = self._based(body)
+        keys: dict[str, str | None] = {}
+        for knob, (low, high) in GRADE_KNOBS.items():
+            if knob in body:
+                value = _number(body[knob]) if body[knob] is not None else None
+                if body[knob] is not None and (value is None or not low <= value <= high):
+                    raise CutError(f"`{knob}` is a number from {low:g} to {high:g}")
+                rest = 1.0 if knob in ("contrast", "saturation") else 0.0
+                keys[knob] = None if value is None or abs(value - rest) < 1e-9 else _n(value)
+        if "log" in body and not isinstance(body["log"], bool):
+            raise CutError("`log` is on or off")
+        if not keys and "log" not in body:
+            raise CutError("a grade is given `log`, or a number for contrast, saturation, brightness or warmth")
+
+        def write(row: str | None) -> str | None:
+            bare = None
+            if "log" in body or row is None:
+                have = cutlines.given_words(cutlines.row(row)[2]) if row is not None else []  # type: ignore[index]
+                log = body["log"] if "log" in body else any(word.lower() == "log" for word in have)
+                bare = ["log"] if log else []
+            new = cutlines.marked(row, "grade", keys=keys, bare=bare, known=("log", "off"))
+            return None if cutlines.row(new)[2] == "" else new   # type: ignore[index]
+
+        before = len(rows(text))
+        self._remarked(text, told, "grade", write, last=False, plain=True, what="the short's colour")
+        return {"line": self._chosen(body, told, len(rows(self.text())) - before)}
+
+    def name(self, body: dict[str, Any]) -> dict[str, Any]:
+        """A name card shown from where a piece starts: the `[name TITLE | SUBTITLE for:S]` before its line, written
+        (`title`, and `subtitle`, `for` seconds, `at` where on the picture) or, with `remove` true, taken away. Says
+        the line the piece is on then."""
+        from ..conv.edit import PLACES
+
+        text, told = self._based(body)
+        piece = self._piece(told, body.get("line"))
+        line = piece["line"]
+        have = piece["name"]
+        lines = rows(text)
+        if body.get("remove"):
+            if have is None:
+                raise CutError("no name card is written before it")
+            del lines[have["line"] - 1]
+            self._write(text, _joined(lines), f"line {line}: its name card taken away")
+            return {"line": line - 1}
+        keys: dict[str, str | None] = {}
+        if "for" in body:
+            length = _number(body["for"]) if body["for"] is not None else None
+            if body["for"] is not None and (length is None or not 0 < length <= 60):
+                raise CutError("a name card shows for some seconds, up to 60")
+            keys["for"] = None if length is None else _n(length)
+        if "at" in body:
+            if body["at"] is not None and body["at"] not in PLACES:
+                raise CutError(f"a name card sits {', '.join(PLACES)}")
+            keys["at"] = body["at"]
+        title = body.get("title", (have or {}).get("title"))
+        subtitle = body.get("subtitle", (have or {}).get("subtitle"))
+        if not isinstance(title, str) or not title.strip() or len(title) > 120 or len(str(subtitle or "")) > 160:
+            raise CutError("a name card says a name, and under it, if it is wanted, who that is")
+        written = cutlines.name_written(lines[have["line"] - 1][0] if have else None, title, subtitle, keys)
+        if have is not None:
+            lines[have["line"] - 1][0] = written
+            now = line
+        else:
+            put_row(lines, line - 1, written)
+            now = line + 1
+        after = _joined(lines)
+        if after == text:
+            raise CutError("it says so already")
+        self._write(text, after, f"line {line}: its name card")
+        return {"line": now}
+
     # Saying why ----------------------------------------------------------------------------------
 
     def _cut_notes(self) -> tuple[list[Any], list[str]]:
@@ -1342,11 +2074,96 @@ class Editor:
         doing = {"/api/trim": self.trim, "/api/drop": self.drop, "/api/restore": self.restore, "/api/move": self.move,
                  "/api/frame": self.frame, "/api/work-out": self.work_out,
                  "/api/undo": self.undo_last, "/api/note": self.note, "/api/withdraw": self.withdraw,
-                 "/api/render": self.render}.get(path)
+                 "/api/render": self.render, "/api/words": self.words, "/api/key": self.key, "/api/split": self.split,
+                 "/api/duplicate": self.duplicate, "/api/forget": self.forget, "/api/insert": self.insert,
+                 "/api/says": self.says, "/api/join": self.join, "/api/captions": self.captions,
+                 "/api/output": self.output, "/api/grade": self.grade, "/api/name": self.name}.get(path)
         if doing is None:
             return None
         told = doing(body)
         return {**self.state(), **(told or {})}
+
+
+def _joins() -> dict[str, list[str]]:
+    """Every way one piece may follow another, each with the ways it may go."""
+    from ..conv.edit import JOINS
+
+    return {kind: list(ways) for kind, ways in JOINS.items()}
+
+
+def cutlines_captions() -> tuple[str, ...]:
+    from ..conv.edit import CAPTIONS
+
+    return CAPTIONS
+
+
+def _said_values(body: str) -> dict[str, str]:
+    """What a placed line says of itself, as written: each key of its `[…]` with its value."""
+    found = _PLACED.match(body)
+    out: dict[str, str] = {}
+    for part in (found[2].split(",") if found else []):
+        key, colon, value = part.partition(":")
+        if colon:
+            out[key.strip().lower()] = value.strip()
+    return out
+
+
+def put_row(lines: list[list[str]], at: int, body: str) -> None:
+    """A line put into a script's lines before the one at `at` (counted from 0), ended as the script's lines are."""
+    ends = Counter(end for _, end in lines if end)
+    usual = ends.most_common(1)[0][0] if ends else "\n"
+    if at >= len(lines) and lines and not lines[-1][1]:
+        if lines[-1][0] == "":
+            lines.insert(len(lines) - 1, [body, usual])       # after the last line's end
+        else:
+            lines[-1][1] = usual
+            lines.append([body, ""])
+        return
+    lines.insert(min(at, len(lines)), [body, usual])
+
+
+def came(total: int, at: int, by: int) -> dict[int, int]:
+    """Which line each line was, once `by` lines were put in (or, below zero, taken out) at line `at`: for the
+    lines after it, which are numbered otherwise now."""
+    return {line: line - by for line in range(at + max(by, 0), total + abs(by) + 2)}
+
+
+def _after(seconds: float) -> float:
+    """A time to the thousandth, never before it: a key is looked at where it has fallen."""
+    return math.ceil(round(float(seconds), 4) * 1000 - 1e-6) / 1000
+
+
+def _spoken(words: Any, a: float, b: float) -> str:
+    """The words heard in a stretch of a recording, as a line's words: those whose middle is in it, with nothing
+    in them the format reads as something else."""
+    said = " ".join(str(word.get("text", "")).strip() for word in words
+                    if a <= (float(word["start"]) + float(word["end"])) / 2 <= b)
+    return " ".join(cutlines._NOT_WORDS.sub("", said).split())
+
+
+def _anchored(raw: str, begins: dict[str, Any]) -> str:
+    """A line with keys at its words, saying itself what it begins with of whatever those keys set. A key is reached
+    from the key before it, however far back that is: with none on its own line, a push-in at a word would begin in
+    an earlier line and change how that one ends. What the line begins with is not changed, only said."""
+    found, _ = cutlines.tokens(cutlines.parts(raw)[1])
+    sets = {word.partition(":")[0].lower() for token in found if token["mark"] in cutlines.KEYS
+            for word in token["given"].split()}
+    said = _said_keys(raw)
+    changes: dict[str, str | None] = {}
+    if sets & {"offset", "x", "y"} and not said & {"offset", "x", "y"} and _plain(begins["x"], begins["y"]):
+        changes["offset"] = f"{_exact(begins['x'])}/{_exact(begins['y'])}"
+    if "zoom" in sets and "zoom" not in said and _plain(begins["zoom"]):
+        changes["zoom"] = _exact(begins["zoom"])
+    return set_keys(raw, changes) if changes else raw
+
+
+def _as_marks(raw: str, state: dict[str, dict[str, Any]]) -> str:
+    """A line framed as the script's `[frame]` marks say where it is, whatever an earlier line left in force."""
+    want, have = state["marks"], state["before"]
+    numbers_differ = any(want[prop] != have[prop] for prop in ("zoom", "x", "y"))
+    return framed(raw, str(want["follow"]) if want["follow"] != have["follow"] else None,
+                  {prop: want[prop] for prop in ("zoom", "x", "y")}
+                  if numbers_differ and _plain(want["zoom"], want["x"], want["y"]) else None)
 
 
 def _what(piece: dict[str, Any]) -> tuple[Any, ...]:
@@ -1434,6 +2251,9 @@ class _Handler(BaseHTTPRequestHandler):
             if parts.path == "/api/window":
                 with editor.lock:
                     return self._json(editor.window(query))
+            if parts.path == "/api/heard":
+                with editor.lock:
+                    return self._json(editor.heard(query))
             if parts.path == "/media":
                 return self._file(editor.file(query.get("i")))
             if parts.path == "/rendered":

@@ -589,7 +589,7 @@ can read; the tables are where the bulk and the numbers stay.
   those to the store by the old hash, and the new names it `previous`. `media shorts notes RUN` writes the notes
   of a run's cuts made before this, from the origin a render kept, or from the script (`"approximate"`).
 - **`media shorts edit SHORT.conv`** serves a page for a script before it is made: its pieces played from the
-  recordings, and framed, trimmed, dropped and moved there by hand. What is said of a piece is a `moment` `pick` (a thumb) or a
+  recordings, and changed there by hand (its pieces, framing, caption words, joins and look). What is said of a piece is a `moment` `pick` (a thumb) or a
   `comment`, with `context`, kept beside the script (this cut only) or written on the recording over the stretch
   the piece uses (this footage, always): [a script that is not made yet](#a-script-that-is-not-made-yet).
 - **The review page** (`media shorts review`) writes `verdict` and `pair` notes, and corrections said at the moment

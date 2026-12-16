@@ -16,6 +16,7 @@ import { count } from '../shared/words';
 import { type Box, Viewer } from './Viewer';
 import { FaceThumb } from './bits';
 import { FaceMenu, faceSaid, useFaceActions } from './faces';
+import { asking } from './Cards';
 import { refused, useKeys, usePage } from './state';
 import { type Face, type Photo, SOURCES, type Sorted, guessed } from './types';
 
@@ -188,6 +189,8 @@ export function PhotoPane({
   const done = useCallback(async () => {
     if (!here || here.sorted || !here.willBe) return;
     if (here.done && !auto) return onDone(false);
+    // Sorting at once moves a file: the first time while the page is open, it is shown on a card and asked.
+    if (auto && asking.done) return page.act({ kind: 'sort', photos: [here.id], first: true, then: () => shown.current === here.id && onDone(true) });
     try {
       const told = await post<Partial<Sorted> & { done: number }>('/api/done', { photos: [here.id], ...(auto ? { into: prefs.into.trim() } : {}) });
       const failed = told.failed ?? [];

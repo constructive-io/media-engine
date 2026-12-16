@@ -32,7 +32,7 @@ import { Keys } from '../shared/Keys';
 import { ProgressLine } from '../shared/ProgressLine';
 import { get, post, said } from '../shared/api';
 import { Tip } from '../shared/Tip';
-import { dismissToasts, resultToast, say } from '../shared/toasts';
+import { dismissToasts, resultToast, say, useUndoKey } from '../shared/toasts';
 import { count } from '../shared/words';
 import { AlikeSection } from './AlikeSection';
 import { ActionCard } from './Cards';
@@ -43,7 +43,7 @@ import { PhotoPane } from './PhotoPane';
 import { SortSection } from './SortSection';
 import { Count } from './bits';
 import { PhotoStrip } from './lists';
-import { type Page, PageContext, type Prefs, type Section, ToolsContext, letGo, keepPrefs, keptPrefs, refused, useKeys, usePage } from './state';
+import { type Page, PageContext, type Prefs, type Section, ToolsContext, keepPrefs, keptPrefs, refused, useKeys, usePage } from './state';
 import { type Action, type AlikeSet, type Filters, type Job, NO_FILTERS, type Name, type Summary, type Undone } from './types';
 
 const KEYS = [
@@ -88,6 +88,12 @@ const KEYS = [
       { keys: ['K'], does: 'Not the same photograph' },
       { keys: ['Shift', 'arrow'], does: 'Select more, in the grid' },
       { keys: ['⌘ / Ctrl', 'A'], does: 'Select everything shown' },
+    ],
+  },
+  {
+    title: 'Everything',
+    keys: [
+      { keys: ['⌘ / Ctrl', 'Z'], does: 'Undo the last move of files' },
       { keys: ['?'], does: 'These keys' },
     ],
   },
@@ -355,6 +361,7 @@ export function App() {
     return () => window.clearTimeout(timer);
   }, [over, jobShown, job?.id]);
 
+  useUndoKey();
   const manager = summary?.manager ?? 'the file manager';
   const page: Page | null = useMemo(() => {
     if (!summary) return null;
@@ -441,7 +448,7 @@ export function App() {
   );
   const tabs = (
     <Tabs value={section} onValueChange={(value) => go(value as Section)}>
-      <TabsList aria-label="The parts of the page" onClick={letGo}>
+      <TabsList aria-label="The parts of the page">
         {tab('photos', 'Photos')}
         {tab('faces', 'Faces', toName)}
         {tab('people', 'People')}

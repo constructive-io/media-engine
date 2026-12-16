@@ -4,10 +4,11 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from '@constructive-io/ui/popover';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@constructive-io/ui/select';
 import { Spinner } from '@constructive-io/ui/spinner';
 import { ToggleGroup, ToggleGroupItem } from '@constructive-io/ui/toggle-group';
 import { useDrag } from '@use-gesture/react';
-import { Check, ChevronDown, RotateCcw, ScanSearch } from 'lucide-react';
+import { Check, ChevronDown, RotateCcw, ScanSearch, Trash2 } from 'lucide-react';
 import {
   forwardRef,
   useEffect,
@@ -21,12 +22,34 @@ import type { Rect } from '../shared/Stage';
 import { get } from '../shared/api';
 import { cn } from '../shared/cn';
 import { signed } from '../shared/time';
-import type { Box, Frame, Framing, Job, Piece } from './types';
+import { Dial } from './Dial';
+import type { Box, Frame, Framing, Job, Key, KeyAsked, Look, Piece } from './types';
 
 export type FrameBoxHandle = {
   /** Draw the window where it is `into` seconds into the piece. */
   at(into: number): void;
 };
+
+/** How a move gets from one framing to the next, in the page's words. */
+const EASES: [string, string][] = [
+  ['in-out', 'Gentle both ends'],
+  ['linear', 'At one speed'],
+  ['in', 'Slow to start'],
+  ['out', 'Slow to stop'],
+];
+
+/** Where the whole picture sits in the short, in the page's words. */
+const FITS: [string, string][] = [
+  ['middle', 'In the middle'],
+  ['top', 'At the top'],
+  ['bottom', 'At the bottom'],
+  ['content', 'Its content, as big as fits'],
+  ['content-top', 'Its content, at the top'],
+  ['content-bottom', 'Its content, at the bottom'],
+];
+
+/** The words the captions show `into` seconds into a piece. */
+const captionAt = (captions: [number, number, string][], into: number): string => captions.find(([from, to]) => into >= from && into < to)?.[2] ?? '';
 
 type Corner = 'nw' | 'ne' | 'sw' | 'se';
 type Live = { box: Box; zoom: number; x: number; y: number };
@@ -96,6 +119,15 @@ export const FrameBox = forwardRef<
     /** Where the piece's move ends is being set, not where it starts. */
     end: boolean;
     onEnd(end: boolean): void;
+    /** The key at a word that is being framed, when one is chosen: the window is then that key's. */
+    stop: Key | null;
+    onKey(asked: KeyAsked): Promise<unknown>;
+    /** How the short's captions look: they are drawn in the window, roughly, where the render puts them. */
+    look: Look;
+    /** The captions dragged up or down: where their middle is, as a share of the short's height. */
+    onCaptions(at: number): Promise<unknown>;
+    /** What the line says of itself beside its window: how its move goes, where the whole picture sits. */
+    onSays(asked: { ease?: string | null; fit?: string | null }): Promise<unknown>;
     working: Job;
     onWorkOut(): void;
     /** Before the window is moved: stand at the moment being framed. */
@@ -113,6 +145,11 @@ export const FrameBox = forwardRef<
     editing,
     end,
     onEnd,
+    stop,
+    onKey,
+    look,
+    onCaptions,
+    onSays,
     working,
     onWorkOut,
     onGrab,
@@ -142,12 +179,19 @@ export const FrameBox = forwardRef<
   const rest = frame.rest!;
   const known = !!frame.boxes && !frame.whole;
   const fixed = !!frame.timed;
-  const can = editing && !fixed;
+  // A key's window is dragged where the line's own window is set by hand; elsewhere the render finds it.
+  const keyed = !!stop && stop.plain && known && (frame.follows ?? []).every((who) => who === 'centre');
+  const can = editing && (stop ? keyed : !fixed);
+  const caption = useRef<HTMLDivElement>(null);
+  const [placing, setPlacing] = useState<number | null>(null);
+  const captions = piece.text?.captions ?? [];
+  const style = piece.text?.style ?? look.captions.style;
 
   /** The window as it stands, with nothing being dragged. */
   const standing = (): Box => {
     if (frame.whole) return [0, 0, 1, 1];
     if (!frame.boxes) return rest;
+    if (editing && stop) return boxAt(frame.boxes, stop.at);
     if (editing && end && frame.ends) return frame.ends.box;
     return boxAt(frame.boxes, into.current);
   };
@@ -158,6 +202,8 @@ export const FrameBox = forwardRef<
     style.top = `${rect.top + box[1] * rect.height}px`;
     style.width = `${box[2] * rect.width}px`;
     style.height = `${box[3] * rect.height}px`;
+    // The captions are sized by the short's width, which is the window's.
+    style.setProperty('--short', `${box[2] * rect.width}px`);
     // Its tag sits in its corner, and is no part of it: what is pressed there does not move the window.
     if (label.current) {
       const wide = label.current.offsetWidth;
@@ -169,6 +215,14 @@ export const FrameBox = forwardRef<
     at(seconds) {
       into.current = seconds;
       if (!live) draw(standing());
+      if (caption.current) {
+        const said = captionAt(captions, seconds);
+        if (caption.current.dataset.said !== said) {
+          caption.current.dataset.said = said;
+          caption.current.firstElementChild!.textContent = said;
+          caption.current.style.visibility = said ? 'visible' : 'hidden';
+        }
+      }
     },
   }));
   useEffect(() => draw(live ? live.box : standing()));
@@ -225,7 +279,7 @@ export const FrameBox = forwardRef<
       return;
     }
     writing.current = box;
-    void onFrame({ box, end: end && known }).finally(() => {
+    void (stop ? onKey({ box }) : onFrame({ box, end: end && known })).finally(() => {
       writing.current = null;
       if (candidate.current === box || !candidate.current) {
         candidate.current = null;
@@ -320,7 +374,22 @@ export const FrameBox = forwardRef<
   });
   useEffect(() => () => window.clearTimeout(settle.current), []);
 
-  const tag = frame.chooses
+  const placed = useDrag(
+    ({ movement: [, dy], first, last, memo, event }) => {
+      event.stopPropagation();
+      const tall = element.current?.offsetHeight ?? 0;
+      if (!tall) return memo;
+      const from = (first ? look.captions.place : (memo as number)) ?? look.captions.place;
+      const at = Math.round(clamp(from + dy / tall, 0.05, 0.95) * 100) / 100;
+      setPlacing(last ? null : at);
+      if (last && at !== look.captions.place) void onCaptions(at);
+      return from;
+    },
+    { axis: 'y', pointer: { keys: false } },
+  );
+  const tag = stop
+    ? `At “${piece.text?.words.find((word) => word.word >= stop.word && word.count > 0)?.shown || 'the end'}” · ${signed(stop.zoom ?? frame.zoom?.[0] ?? 1)}×`
+    : frame.chooses
     ? `The render will choose (${frame.chooses === 'faces' ? 'faces' : frame.chooses === 'group' ? 'everyone' : frame.chooses})`
     : frame.whole
       ? 'The whole picture'
@@ -337,7 +406,7 @@ export const FrameBox = forwardRef<
         aria-label={`The short's window on line ${piece.line}: ${tag}. Arrow keys move it, plus and minus zoom it.`}
         data-slot="frame-box"
         data-known={known ? '' : undefined}
-        onDoubleClick={() => can && frame.said && void onFrame({ reset: true })}
+        onDoubleClick={() => can && !stop && frame.said && void onFrame({ reset: true })}
         onKeyDown={(event) => {
           if (!can || event.target !== event.currentTarget) return;
           const by = event.shiftKey ? 0.05 : 0.01;
@@ -400,8 +469,41 @@ export const FrameBox = forwardRef<
           >
             zoom {signed(live.zoom)}× · offset {signed(live.x)},{' '}
             {signed(live.y)}
-            {end && known ? ' · where it ends' : ''}
+            {stop ? ' · from this word' : end && known ? ' · where it ends' : ''}
           </Hud>
+        )}
+        {style !== 'off' && captions.length > 0 && !frame.whole && (
+          <div
+            ref={caption}
+            {...(editing ? placed() : {})}
+            onPointerDown={(event) => {
+              if (!editing) return;
+              event.stopPropagation();
+              placed().onPointerDown?.(event);
+            }}
+            data-slot="caption-ghost"
+            data-style={style}
+            className={cn('absolute inset-x-0 z-10 flex -translate-y-1/2 touch-none justify-center px-[4%] text-center', editing ? 'pointer-events-auto cursor-ns-resize' : 'pointer-events-none')}
+            style={{ top: `${(placing ?? look.captions.place) * 100}%`, visibility: captionAt(captions, into.current) ? 'visible' : 'hidden' }}
+          >
+            <span
+              className={cn(
+                'max-w-full leading-tight font-extrabold break-words',
+                look.captions.upper && 'uppercase',
+                style === 'card' && 'rounded-[0.15em] px-[0.35em] py-[0.12em]',
+                style !== 'card' && '[text-shadow:0_0_0.12em_#000,0_0.06em_0.18em_#000]',
+              )}
+              style={{
+                fontSize: `max(9px, calc(var(--short) * ${(look.captions.size ? look.captions.size / (frame.size?.[0] ?? 1080) : { pop: 0.075, lines: 0.048, card: 0.1, chip: 0.093 }[style] ?? 0.075).toFixed(4)}))`,
+                color: look.captions.colour ?? (style === 'card' ? '#111111' : '#ffffff'),
+                background: style === 'card' ? (look.captions.box ?? '#ffffff') : undefined,
+                boxShadow: style === 'card' ? `0.18em 0.18em 0 ${look.captions.highlight ?? '#ffd400'}` : undefined,
+              }}
+            >
+              {captionAt(captions, into.current)}
+            </span>
+            {placing != null && <Hud className="top-full left-1/2 mt-1 -translate-x-1/2">captions {Math.round(placing * 100)}% down</Hud>}
+          </div>
         )}
       </div>
       {editing && !live && (
@@ -424,6 +526,55 @@ export const FrameBox = forwardRef<
               className="flex w-80 flex-col gap-3 p-3"
               data-slot="frame-popover"
             >
+              {stop && (
+                <div className="flex flex-col gap-3" data-slot="key-panel">
+                  <div className="text-xs font-medium text-muted-foreground">The framing changes as this word is said</div>
+                  {stop.plain ? (
+                    <>
+                      <Dial label="Zoom" wide="w-12" unit="×" min={zooms[0]} max={Math.max(4, Math.ceil(stop.zoom ?? 1))} step={0.05} value={stop.zoom ?? frame.zoom?.[0] ?? 1} slot="key-zoom" onSet={(zoom) => void onKey({ zoom })} />
+                      {stop.kind === 'key' && (
+                        <ToggleGroup variant="outline" size="sm" value={[stop.ease === 'hold' ? 'hold' : 'glide']} onValueChange={(values: string[]) => values[0] && void onKey({ ease: values[0] === 'hold' ? 'hold' : 'in-out' })}>
+                          <ToggleGroupItem value="glide" className="flex-1">
+                            Glide to it
+                          </ToggleGroupItem>
+                          <ToggleGroupItem value="hold" className="flex-1">
+                            Jump to it
+                          </ToggleGroupItem>
+                        </ToggleGroup>
+                      )}
+                      <label className="flex items-center gap-3 text-sm">
+                        <span className="w-12 shrink-0">Cut to</span>
+                        <Select value={stop.follow ?? 'same'} onValueChange={(value) => void onKey({ follow: value === 'same' ? null : (value as string) })}>
+                          <SelectTrigger size="sm" className="min-w-0 flex-1" aria-label="Who the window cuts to at this word">
+                            <SelectValue>{(value: string) => (value === 'same' ? 'Nobody new' : followed(value))}</SelectValue>
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="same">Nobody new</SelectItem>
+                            {[...follows, ...cast].map((who) => (
+                              <SelectItem key={who} value={who}>
+                                {followed(who)}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </label>
+                      <p className="text-xs text-muted-foreground">
+                        {keyed
+                          ? 'Drag the window, or a corner of it, to where the picture should be from this word on. Drag its mark along the words to move it.'
+                          : 'The render frames this line itself, so the zoom is on top of what it finds. To place the window by hand here, set the line’s own window by hand first.'}
+                      </p>
+                    </>
+                  ) : (
+                    <p className="text-xs text-muted-foreground">This one is written as a frame with a move or a size of its own. It plays as shown; it can be moved along the words or taken away here, and changed in the script.</p>
+                  )}
+                  <Button variant="ghost" size="sm" className="self-start text-muted-foreground hover:text-destructive" onClick={() => { setOpen(false); void onKey({ remove: true }); }} data-slot="key-remove">
+                    <Trash2 />
+                    Take this change away
+                  </Button>
+                </div>
+              )}
+              {!stop && (
+              <>
               <div className="flex flex-col gap-0.5">
                 <div className="px-2 text-xs font-medium text-muted-foreground">
                   What the window follows
@@ -485,20 +636,51 @@ export const FrameBox = forwardRef<
                     other while the piece plays.
                   </p>
                   {frame.pan && (
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      className="self-start"
-                      onClick={() => {
-                        setOpen(false);
-                        onEnd(false);
-                        void onFrame({ pan: false });
-                      }}
-                    >
-                      Take the move away
-                    </Button>
+                    <div className="flex items-center gap-2">
+                      <Select value={piece.text?.says.ease ?? 'in-out'} onValueChange={(value) => void onSays({ ease: value === 'in-out' ? null : (value as string) })}>
+                        <SelectTrigger size="sm" className="min-w-0 flex-1" aria-label="How the move goes" data-slot="ease">
+                          <SelectValue>{(value: string) => EASES.find((one) => one[0] === value)?.[1] ?? value}</SelectValue>
+                        </SelectTrigger>
+                        <SelectContent>
+                          {EASES.map(([value, said]) => (
+                            <SelectItem key={value} value={value}>
+                              {said}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => {
+                          setOpen(false);
+                          onEnd(false);
+                          void onFrame({ pan: false });
+                        }}
+                      >
+                        Take the move away
+                      </Button>
+                    </div>
                   )}
                 </div>
+              )}
+              {frame.whole && (
+                <label className="flex items-center gap-2 border-t pt-3 text-sm">
+                  <span className="shrink-0 text-xs font-medium text-muted-foreground">Where it sits</span>
+                  <Select value={piece.says.fit ?? 'default'} onValueChange={(value) => void onSays({ fit: value === 'default' ? null : (value as string) })}>
+                    <SelectTrigger size="sm" className="min-w-0 flex-1" aria-label="Where the whole picture sits" data-slot="fit">
+                      <SelectValue>{(value: string) => (value === 'default' ? 'As the short says' : (FITS.find((one) => one[0] === value)?.[1] ?? value))}</SelectValue>
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="default">As the short says</SelectItem>
+                      {FITS.map(([value, said]) => (
+                        <SelectItem key={value} value={value}>
+                          {said}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </label>
               )}
               {frame.chooses && frame.chooses !== 'group' && (
                 <div className="flex flex-col gap-1.5 border-t pt-3">
@@ -522,7 +704,7 @@ export const FrameBox = forwardRef<
                 <p className="border-t pt-3 text-xs text-muted-foreground">
                   {fixed
                     ? 'This line’s framing is written as keys at times of their own. The window shows them as it plays; change them in the script, or reset the line first.'
-                    : 'This line also has keys at its words (<key …>). They are kept as written and play as shown.'}
+                    : 'The framing also changes at some of this line’s words: the marks on the bar under the picture. Click one to set it.'}
                 </p>
               )}
               {frame.said && frame.chooses !== 'faces' && (
@@ -539,6 +721,8 @@ export const FrameBox = forwardRef<
                   <RotateCcw />
                   Reset to the render’s choice
                 </Button>
+              )}
+              </>
               )}
             </PopoverContent>
           </Popover>

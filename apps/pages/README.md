@@ -36,7 +36,8 @@ The built files are committed. A fresh build must leave `git status` clean: buil
 | `Tip.tsx` | What a control does and the key that does the same, on hover and on focus |
 | `Keys.tsx` | The list of keys, opened with `?` |
 | `pressed.ts` | What every key handler asks first: is something being typed, is a card or a menu open |
-| `toasts.tsx` | `say` (a small message), `refused` (what was not done, and why), `resultToast` (what was done, with Undo and "Show in the file manager") |
+| `toasts.tsx` | `say` (a small message), `refused` (what was not done, and why), `resultToast` (what was done, with Undo and "Show in the file manager"), `useUndoKey` (⌘Z for the last of them) |
+| `narrow.ts` | `useNarrow`: whether the window is a phone's, where a side panel becomes a sheet |
 | `card.tsx` | The card every destructive action is confirmed on: `ActionCard`, `PathField`, `FileList`, `FromTo`, `Assurances` |
 | `Blank.tsx` | An empty state: an icon, what there is not, and what to do next |
 | `Filmstrip.tsx` | The strip along the bottom: every item, only those on screen drawn, the one shown ringed |
@@ -58,7 +59,15 @@ icons, and the progress bar goes before its words do.
 **The work** fills the window under the header and does not scroll as a whole: the content is as large as the
 window lets it be, details are a panel beside it that can be put away (and lies over the content on a narrow
 window), and the strip is along the bottom. Options that are not needed all the time live in a menu, a popover
-or a panel, not on the page.
+or a panel, not on the page. On a phone's window (`useNarrow`, under 640 px) a details panel is not squeezed
+under the content: it comes up from the bottom as a sheet when its button or `D` asks for it.
+
+**Changing things.** What is seen is changed where it is seen, not typed as text: something with a place or a
+time is dragged (a window on the picture, an edge or a mark along a bar, captions up and down), with a small
+readout beside it (`Hud`) while it moves; a value is chosen in a popover opened from the thing itself (a slider, a
+few choices, a swatch). A slider writes once, when it is let go, not at every step. A text field is for words a
+person writes (a caption's spelling, a name, a comment), never for the script's syntax. Whatever a page writes
+goes through the engine's own writer and can be undone.
 
 **Keys.** The same key means the same thing on every page that has the thing:
 
@@ -83,7 +92,13 @@ Other letters are a page's own verbs (`K` keep, `P` pick, `X` reject or kill, `M
 is typed, and never while a card or a menu is open: use `typing` and `overlaid` from `pressed.ts`. Every key a
 page takes is in its `KEYS` list and on the tooltip of the control that does the same. A button pressed with the
 pointer gives the focus back (`letGo`, in the frame), and Space or Enter belong to a focused button only when
-it was reached with Tab (`held`), so after a click or a closed menu they are still the page's.
+it was reached with Tab (`held`), so after a click or a closed menu they are still the page's. No page keeps a
+focus helper of its own.
+
+`⌘/Ctrl Z` works anywhere on a page, not only from a message. Where the engine keeps the changes (the cut page)
+it takes back the last one. Where the page moves files (`view`, `photos`) `useUndoKey` takes back the last move
+a toast offered Undo for, whether the toast is still up or not, and the one before it when pressed again; with
+nothing to undo it says so. In a field it is the field's own undo.
 
 **Tooltips** are `Tip`, with the key as a chip; a native `title` is only for text that is cut short.
 
@@ -95,7 +110,9 @@ Small confirmations use `say`.
 **Cards.** Anything that moves, renames or removes files is asked on a card first (`ActionCard`): one sentence
 saying what will happen, which files, where they go, what is left alone and how it is undone; Cancel, and the
 confirm button last, red when the action takes something away. Nothing destructive happens from a key or a
-single click without either a card or an Undo.
+single click without either a card or an Undo. A key that would move a file at once (Enter for Done, with
+"sort as soon as it is marked Done" on; Keep on a set of look-alikes) shows its card the first time on a page,
+with a tick, "Do not ask again", that holds only while the page is open: the next page asks again.
 
 **Empty and loading.** `Loading` while the first answer is on its way, `Failed` when it did not come, `Blank`
 when there is nothing: each says what to do next. Nothing jumps when the content arrives.

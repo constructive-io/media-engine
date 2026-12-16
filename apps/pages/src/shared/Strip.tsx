@@ -36,6 +36,8 @@ type Props = {
   /** A piece dragged to another place, counted from 0. */
   onMove?(id: number, to: number): void;
   onRemove?(id: number): void;
+  /** What stands between a piece and the one before it, in place of the plain mark: something to press. */
+  between?(id: number): ReactNode;
 };
 
 type Dragging =
@@ -46,7 +48,7 @@ type Dragging =
  * Pieces in a row, to scale, changed by hand: an edge dragged to trim, a piece dragged along the row to
  * move it, a small cross to take it out. The page says what each of those does to what it shows.
  */
-export const Strip = forwardRef<StripHandle, Props>(function Strip({ pieces, selected, onSelect, onTrim, onMove, onRemove }, ref) {
+export const Strip = forwardRef<StripHandle, Props>(function Strip({ pieces, selected, onSelect, onTrim, onMove, onRemove, between }, ref) {
   const row = useRef<HTMLDivElement>(null);
   const head = useRef<HTMLDivElement>(null);
   const boxes = useRef(new Map<number, HTMLDivElement>());
@@ -107,7 +109,7 @@ export const Strip = forwardRef<StripHandle, Props>(function Strip({ pieces, sel
 
   return (
     <div ref={row} className="relative flex h-[52px] touch-none gap-1" data-slot="strip">
-      {pieces.map((piece) => {
+      {pieces.map((piece, place) => {
         const mine = dragging?.id === piece.id ? dragging : null;
         const edge = (which: 'start' | 'end') => {
           if (!onTrim) return null;
@@ -132,7 +134,7 @@ export const Strip = forwardRef<StripHandle, Props>(function Strip({ pieces, sel
         };
         return (
           <div key={piece.id} className="contents">
-            {piece.join && <div className={cn('w-0.5 shrink-0 self-stretch rounded-full', piece.join === 'cut' ? 'bg-muted-foreground/60' : 'bg-primary')} />}
+            {between && place > 0 ? between(piece.id) : piece.join && <div className={cn('w-0.5 shrink-0 self-stretch rounded-full', piece.join === 'cut' ? 'bg-muted-foreground/60' : 'bg-primary')} />}
             {/* The piece, and on it what is pressed apart from it: its edges and its cross are beside the part that is dragged,
                 not inside it, so pressing one never starts a move. However short it is, it is wide enough to have a
                 middle to move it by between its two edges. */}

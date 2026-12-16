@@ -29,6 +29,7 @@ export class SequencePlayer {
   private frame = 0;
   private listeners = new Set<() => void>();
   private version = 0;
+  private filter = '';
 
   constructor(private readonly source: (file: number) => string) {}
 
@@ -77,6 +78,7 @@ export class SequencePlayer {
       video.playsInline = true;
       video.src = this.source(file);
       video.className = 'absolute inset-0 hidden h-full w-full bg-black object-contain';
+      video.style.filter = this.filter;
       video.addEventListener('error', () => {
         this.bad[file] = 'this browser cannot play this recording as it is';
         this.changed();
@@ -86,6 +88,12 @@ export class SequencePlayer {
       this.stage?.prepend(video);
     }
     return video;
+  }
+
+  /** How the pictures are tinted, as CSS reads it (`contrast(1.1) saturate(1.2)`); empty for as they are. */
+  tint(filter: string): void {
+    this.filter = filter;
+    for (const video of this.videos.values()) video.style.filter = filter;
   }
 
   /** How long a recording is, once the browser has read it. */

@@ -29,12 +29,14 @@ function SortCard({ action, onDone, onClose }: Doing & { action: Extract<Action,
   const [into, setInto] = useState(prefs.into);
   const [where, setWhere] = useState<Where | null>(null);
   const ready = usable(where, into);
+  const [again, setAgain] = useState(true);
   const asked = { into: into.trim(), ...(action.photos ? { photos: action.photos } : {}) };
   const { told, problem, busy } = usePreview<SortPlan>(ready ? () => post<SortPlan>('/api/sort/plan', asked) : null, ready ? JSON.stringify(asked) : '');
   const going = told?.sort ?? 0;
   const confirm = async () => {
     const done = action.photos ? await post<Sorted>('/api/done', asked) : await post<Sorted>('/api/sort/apply', asked);
     setPrefs({ into: asked.into });
+    if (action.first) asking.done = again;
     onDone({
       message: `Sorted ${count(done.sorted, 'photograph')}`,
       description: [told?.into ?? asked.into, done.aside ? `${count(done.aside, 'other file')} set aside in Duplicates` : '', done.renamed ? `${done.renamed} renamed` : ''].filter(Boolean).join(' · '),
@@ -42,6 +44,7 @@ function SortCard({ action, onDone, onClose }: Doing & { action: Extract<Action,
       reveal: { path: told?.into ?? asked.into },
       undo: done.sorted || done.aside ? done.batch : null,
     });
+    action.then?.();
   };
   return (
     <Card
@@ -68,6 +71,15 @@ function SortCard({ action, onDone, onClose }: Doing & { action: Extract<Action,
         more={told ? Math.max(0, told.sort + told.aside - told.steps.length) : 0}
         empty={busy ? 'Looking…' : !ready ? 'Name the sorted folder to see where each would go.' : action.photos ? 'These are sorted already.' : 'Nothing is marked done and waiting. Mark photographs done first (D on a photograph).'}
       />
+      {action.first && (
+        <label className="flex items-start gap-2 text-sm" data-slot="done-ask">
+          <Checkbox checked={!again} onCheckedChange={(checked) => setAgain(checked !== true)} className="mt-0.5" />
+          <span>
+            Do not ask again for each photograph
+            <span className="block text-xs text-muted-foreground">While this page is open, Done (Enter) then sorts a photograph at once, into this folder. Each can still be undone, from its message or with ⌘Z.</span>
+          </span>
+        </label>
+      )}
       <Assurances
         wont={['Nothing is deleted.', 'Nothing is written over: a name that is taken gets a number.', 'Other files of the same photograph go into Duplicates beside the sorted folder, to be looked over by you.']}
         undo="To undo, use Undo in the message that follows, or History and undo in the Sort &amp; move menu."
@@ -292,8 +304,11 @@ function keptDone(done: Kept, trash: boolean, aside: string | undefined): Done {
   };
 }
 
-/** Whether keeping one copy of a set is asked about each time, while this page is open. */
-export const asking = { keep: true };
+/**
+ * What is asked about each time, while this page is open: keeping one copy of a set, and Done when it sorts the
+ * photograph at once. Each moves files, so the first of them is shown on a card, which can be told not to ask again.
+ */
+export const asking = { keep: true, done: true };
 
 function KeepCard({ action, onDone, onClose }: Doing & { action: Extract<Action, { kind: 'keep' }> }) {
   const aside = useAside();
@@ -558,7 +573,7 @@ function FoldersCard({ onClose }: Doing) {
         <span className="text-sm">
           Sort each photograph as soon as it is marked Done
           <span className="block text-xs text-muted-foreground">
-            With this on, Done (Enter) moves the photograph into the sorted folder at once, without a card. Each move is said in a message, with Undo. With it off, Done only marks, and nothing moves until you sort.
+            With this on, Done (Enter) moves the photograph into the sorted folder. The first time while the page is open, a card shows the move and asks; tick “Do not ask again” there and Done then moves each at once. Each move is said in a message, with Undo. With it off, Done only marks, and nothing moves until you sort.
           </span>
         </span>
         <Switch checked={auto} onCheckedChange={setAuto} className="mt-0.5" disabled={!into.trim()} />
