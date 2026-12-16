@@ -5,6 +5,7 @@ import { Textarea } from '@constructive-io/ui/textarea';
 import { Clock, ScanLine, Undo2, X } from 'lucide-react';
 import { type ReactNode, type RefObject, useState } from 'react';
 
+import { Tip } from '../shared/Tip';
 import { short } from '../shared/time';
 import { told } from './Loupe';
 import type { Detail, Note, Span } from './types';
@@ -69,9 +70,11 @@ export function Details({
     <aside data-slot="details" aria-label="Tags, comments and details" className="flex w-80 max-w-full shrink-0 flex-col overflow-hidden rounded-lg border bg-card text-card-foreground max-lg:absolute max-lg:inset-y-0 max-lg:right-0 max-lg:z-20 max-lg:shadow-xl">
       <div className="flex items-center justify-between gap-2 border-b px-4 py-2.5">
         <h2 className="text-sm font-semibold">Tags, comments and details</h2>
-        <Button variant="ghost" size="icon-xs" aria-label="Close" title="Close (D)" onClick={onClose}>
-          <X />
-        </Button>
+        <Tip text="Close" keys="D">
+          <Button variant="ghost" size="icon-xs" aria-label="Close" onClick={onClose}>
+            <X />
+          </Button>
+        </Tip>
       </div>
       <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto px-4 py-4">
         {scope && (
@@ -87,15 +90,17 @@ export function Details({
                   {note.value.label}
                   {note.box && <ScanLine className="size-3 opacity-70" aria-label="on a place in the picture" />}
                   {note.spans[0] && <Clock className="size-3 opacity-70" aria-label="on a stretch" />}
-                  <button
-                    type="button"
-                    aria-label={`Remove the tag ${note.value.label}`}
-                    title="Remove this tag"
-                    onClick={() => onTakeBack(note)}
-                    className="rounded-full p-0.5 outline-none hover:bg-foreground/10 focus-visible:ring-2 focus-visible:ring-ring"
-                  >
-                    <X className="size-3" />
-                  </button>
+                  <Tip text="Remove this tag">
+                    <button
+                      type="button"
+                      aria-label={`Remove the tag ${note.value.label}`}
+
+                      onClick={() => onTakeBack(note)}
+                      className="rounded-full p-0.5 outline-none hover:bg-foreground/10 focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                      <X className="size-3" />
+                    </button>
+                  </Tip>
                 </Badge>
               ))}
             </div>
@@ -167,9 +172,11 @@ export function Details({
                         <span>{note.by}</span>
                       </div>
                     </div>
-                    <Button variant="ghost" size="icon-xs" aria-label="Take this back" title="Take this back" onClick={() => onTakeBack(note)}>
-                      <Undo2 />
-                    </Button>
+                    <Tip text="Take this back">
+                      <Button variant="ghost" size="icon-xs" aria-label="Take this back" onClick={() => onTakeBack(note)}>
+                        <Undo2 />
+                      </Button>
+                    </Tip>
                   </li>
                 );
               })}
@@ -181,9 +188,11 @@ export function Details({
         <Section
           title="From the file"
           action={
-            <Button variant="ghost" size="xs" onClick={onReadFile} disabled={!detail} title="Copy the camera, lens, exposure, date and length into the notes" data-slot="read-file">
-              Read
-            </Button>
+            <Tip text="Copy the camera, lens, exposure, date and length into the notes">
+              <Button variant="ghost" size="xs" onClick={onReadFile} disabled={!detail} data-slot="read-file">
+                Read
+              </Button>
+            </Tip>
           }
         >
           {facts.length ? (

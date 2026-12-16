@@ -9,13 +9,15 @@ import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react'
 
 import { get, post } from '../shared/api';
 import { cn } from '../shared/cn';
-import { Tip } from '../view/bits';
-import { resultToast, say } from '../view/result';
+import { Tip } from '../shared/Tip';
+import { held } from '../shared/pressed';
+import { resultToast, say } from '../shared/toasts';
+import { count } from '../shared/words';
 import { type Box, Viewer } from './Viewer';
 import { FaceThumb } from './bits';
 import { FaceMenu, faceSaid, useFaceActions } from './faces';
 import { refused, useKeys, usePage } from './state';
-import { type Face, type Photo, SOURCES, type Sorted, count, guessed } from './types';
+import { type Face, type Photo, SOURCES, type Sorted, guessed } from './types';
 
 /** When photographs were taken, said by a person as finely as it is known; or what a person said, taken back. */
 export function DateEditor({ ids, date, source, onDone }: { ids: string[]; date?: string | null; source?: string | null; onDone(): void }) {
@@ -218,8 +220,13 @@ export function PhotoPane({
   useKeys((key, event) => {
     if (event.metaKey || event.ctrlKey) return;
     if (key === 'ArrowRight' || key === 'ArrowLeft') onStep(key === 'ArrowRight' ? 1 : -1);
-    else if (key === 'd') void done();
-    else if (key === 'i') setPrefs({ panel: !prefs.panel });
+    else if (key === 'Home' || key === 'End') onStep(key === 'Home' ? -Infinity : Infinity);
+    // Enter on a control reached with Tab is the control's; anywhere else it is Done.
+    else if (key === 'Enter') {
+      if (held(event)) return;
+      void done();
+    }
+    else if (key === 'd') setPrefs({ panel: !prefs.panel });
     else if (key === 'b') setPrefs({ boxes: !prefs.boxes });
     else if (key === 'm') setDrawing((was) => !was);
     else if (key === 't') setDating(true);
@@ -260,9 +267,11 @@ export function PhotoPane({
           <aside data-slot="details" aria-label="About this photograph" className="flex w-80 max-w-full shrink-0 flex-col overflow-hidden rounded-lg border bg-card text-card-foreground max-lg:absolute max-lg:inset-y-0 max-lg:right-0 max-lg:z-20 max-lg:shadow-xl">
             <div className="flex items-center justify-between gap-2 border-b px-4 py-2.5">
               <h2 className="text-sm font-semibold">About this photograph</h2>
-              <Button variant="ghost" size="icon-xs" aria-label="Close" title="Close (I)" onClick={() => setPrefs({ panel: false })}>
-                <X />
-              </Button>
+              <Tip text="Close" keys="D">
+                <Button variant="ghost" size="icon-xs" aria-label="Close" onClick={() => setPrefs({ panel: false })}>
+                  <X />
+                </Button>
+              </Tip>
             </div>
             <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto px-4 py-4">
               <Section
@@ -484,7 +493,7 @@ export function PhotoPane({
               <ScanFace />
             </Button>
           </Tip>
-          <Tip text="The people in it, how it will be sorted, and the file" keys="I">
+          <Tip text="The people in it, how it will be sorted, and the file" keys="D">
             <Button variant={prefs.panel ? 'secondary' : 'ghost'} size="icon-sm" aria-label="About this photograph" aria-pressed={prefs.panel} data-slot="details-button" onClick={() => setPrefs({ panel: !prefs.panel })}>
               <PanelRight />
             </Button>
@@ -507,7 +516,7 @@ export function PhotoPane({
                       ? `Gone through: sort it now as ${here.willBe}`
                       : `Gone through: its faces named or set aside. Sorted, it will be ${here.willBe}`
               }
-              keys="D"
+              keys="Enter"
             >
               <Button variant={here?.done ? 'secondary' : 'default'} size="sm" className="ms-1" data-slot="photo-done" data-done={here?.done ? '' : undefined} disabled={!here?.willBe} onClick={() => void (here?.done && !auto ? undone() : done())}>
                 <Check />

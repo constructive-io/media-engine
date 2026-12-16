@@ -1,15 +1,16 @@
 import { Button } from '@constructive-io/ui/button';
-import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@constructive-io/ui/empty';
 import { Input } from '@constructive-io/ui/input';
-import { Spinner } from '@constructive-io/ui/spinner';
 import { ArrowLeft, CheckCheck, Images, Search, Users } from 'lucide-react';
 import { useEffect, useState } from 'react';
 
+import { Blank } from '../shared/Blank';
+import { Failed, Loading } from '../shared/Frame';
 import { get, post, said } from '../shared/api';
-import { say } from '../view/result';
+import { say } from '../shared/toasts';
+import { count } from '../shared/words';
 import { Editable, FaceThumb } from './bits';
 import { refused, useKeys, usePage } from './state';
-import { type FaceOf, type Person, count } from './types';
+import type { FaceOf, Person } from './types';
 
 function FaceWall({ faces, slot }: { faces: FaceOf[]; slot: string }) {
   const page = usePage();
@@ -86,11 +87,9 @@ function PersonView({ person, onBack }: { person: Person; onBack(): void }) {
           Their photographs
         </Button>
       </div>
-      {problem && <p className="text-sm text-destructive">{problem}</p>}
+      {problem && <Failed>{problem}</Failed>}
       {!named && !problem ? (
-        <div className="flex items-center gap-2 text-sm text-muted-foreground">
-          <Spinner decorative /> Reading their faces
-        </div>
+        <Loading>Reading their faces</Loading>
       ) : (
         <>
           {suggested.length > 0 && (
@@ -137,33 +136,26 @@ export function PeopleSection() {
     };
   }, [page.version]);
 
-  if (problem) return <p className="text-sm text-destructive">{problem}</p>;
-  if (!people)
-    return (
-      <div className="flex items-center gap-2 text-sm text-muted-foreground">
-        <Spinner decorative /> Reading who is named
-      </div>
-    );
+  if (problem) return <Failed>{problem}</Failed>;
+  if (!people) return <Loading>Reading who is named</Loading>;
   const person = people.find((one) => one.id === open);
   if (person) return <PersonView person={person} onBack={() => setOpen(null)} />;
   if (!people.length)
     return (
-      <div className="flex min-h-0 flex-1 items-center justify-center rounded-lg border border-dashed">
-        <Empty data-slot="empty-people">
-          <EmptyHeader>
-            <EmptyMedia variant="icon">
-              <Users />
-            </EmptyMedia>
-            <EmptyTitle>Nobody is named yet</EmptyTitle>
-            <EmptyDescription>Name a group of faces at once, or a face on its photograph. Everyone named is listed here.</EmptyDescription>
-          </EmptyHeader>
-          <EmptyContent>
+      <Blank
+        slot="empty-people"
+        icon={<Users />}
+        title="Nobody is named yet"
+        actions={
+          <>
             <Button size="sm" onClick={() => page.go('faces', undefined, 'groups')}>
               Name faces
             </Button>
-          </EmptyContent>
-        </Empty>
-      </div>
+          </>
+        }
+      >
+        Name a group of faces at once, or a face on its photograph. Everyone named is listed here.
+      </Blank>
     );
   const word = text.trim().toLowerCase();
   const shown = people.filter((one) => !word || one.name.toLowerCase().includes(word));

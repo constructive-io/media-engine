@@ -1197,10 +1197,10 @@ media shorts report out/                              # a run's numbers: made, n
   answer is a line in `verdicts.jsonl` in the run's folder, with the cut's
   source, fingerprint, spans and variations. `--report` (and Numbers on the
   page) gives the keep rate of the top 30, by sample, source, aspect and look,
-  the reasons, and whether the higher score won pairs. Wrong here (`f`): wrong
+  the reasons, and whether the higher score won pairs. Wrong here (`h`): wrong
   person framed, wrong camera, start later, end earlier, bad sound, and look
   here / not here with a click on the picture; each can be taken back. Edit cut
-  (`o`) opens the cut's script in `media shorts edit`. Every answer and
+  (`e`) opens the cut's script in `media shorts edit`. Every answer and
   correction is also a note on the cut, carried back to its footage, and the
   next cut from that footage follows it (`# notes:` lines at the head of its
   script say which). Hand the person the review; never answer for them.

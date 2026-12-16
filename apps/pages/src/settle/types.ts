@@ -45,10 +45,7 @@ export type Listing = {
 export type Choice = { ok: true; placed: boolean; item: Item };
 
 /** Which reading a choice is: one reader's, or the person's own words. */
-export const kindOf = (item: Item): 'main' | 'second' | 'own' | null =>
-  item.chosen == null ? null : item.chosen === item.main ? 'main' : item.chosen === item.second ? 'second' : 'own';
-
-export const count = (n: number, thing: string): string => `${n.toLocaleString()} ${thing}${n === 1 ? '' : 's'}`;
+export const kindOf = (item: Item): 'main' | 'second' | 'own' | null => (item.chosen == null ? null : item.chosen === item.main ? 'main' : item.chosen === item.second ? 'second' : 'own');
 
 /** Two readings apart: what each starts with and ends with alike, and the middle where they differ. */
 export function apart(one: string, other: string): [string, string, string] {

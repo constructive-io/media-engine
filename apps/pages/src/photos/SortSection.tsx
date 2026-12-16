@@ -1,19 +1,20 @@
 import { Button } from '@constructive-io/ui/button';
 import { Checkbox } from '@constructive-io/ui/checkbox';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@constructive-io/ui/dropdown-menu';
-import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@constructive-io/ui/empty';
-import { Spinner } from '@constructive-io/ui/spinner';
 import { ToggleGroup, ToggleGroupItem } from '@constructive-io/ui/toggle-group';
 import { ArrowRight, Check, ChevronDown, FolderCog, FolderInput, FolderOpen, ListChecks, PartyPopper, Undo2 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 
+import { Blank } from '../shared/Blank';
+import { Failed, Loading } from '../shared/Frame';
 import { get, post, said } from '../shared/api';
 import { cn } from '../shared/cn';
-import { Tip } from '../view/bits';
-import { say } from '../view/result';
+import { Tip } from '../shared/Tip';
+import { say } from '../shared/toasts';
+import { count } from '../shared/words';
 import { Count } from './bits';
 import { SectionTools, letGo, refused, useKeys, usePage } from './state';
-import { type SortKind, type SortState, count, thumb } from './types';
+import { type SortKind, type SortState, thumb } from './types';
 
 const LISTS: { kind: SortKind; label: string; hint: string; empty: string }[] = [
   { kind: 'ready', label: 'Ready', hint: 'Every clear face named or set aside, and at least one named: ready to mark done', empty: 'Nothing is ready and waiting. A photograph is ready once every clear face in it is named or set aside.' },
@@ -160,37 +161,39 @@ export function SortSection() {
       </div>
 
       {problem ? (
-        <p className="text-sm text-destructive">{problem}</p>
+        <Failed>{problem}</Failed>
       ) : !state ? (
-        <div className="flex items-center gap-2 text-sm text-muted-foreground">
-          <Spinner decorative /> Reading how far the collection is
-        </div>
+        <Loading>Reading how far the collection is</Loading>
       ) : !rows.length ? (
-        <div className="flex min-h-0 flex-1 items-center justify-center rounded-lg border border-dashed">
-          <Empty data-slot="empty-sort">
-            <EmptyHeader>
-              <EmptyMedia variant="icon">{allSorted ? <PartyPopper /> : <ListChecks />}</EmptyMedia>
-              <EmptyTitle>{allSorted ? 'Everything is sorted' : counts.photos ? 'Nothing here' : 'No photographs yet'}</EmptyTitle>
-              <EmptyDescription>
-                {allSorted ? `All ${count(counts.photos, 'photograph')} are in the sorted folder.` : counts.photos ? list.empty : 'Add a folder of photographs, name who is in them, and this is where they are sorted from.'}
-              </EmptyDescription>
-            </EmptyHeader>
-            {!allSorted && kind === 'ready' && counts.done > 0 ? (
-              <EmptyContent>
-                <Button size="sm" onClick={() => page.act({ kind: 'sort', photos: null })}>
-                  Sort the {counts.done.toLocaleString()} done…
-                </Button>
-              </EmptyContent>
+        <Blank
+          slot="empty-sort"
+          icon={allSorted ? <PartyPopper /> : <ListChecks />}
+          title={allSorted ? 'Everything is sorted' : counts.photos ? 'Nothing here' : 'No photographs yet'}
+          more={
+            !allSorted && (kind === 'ready' || kind === 'done') && counts.facesLeft > 0 && !(kind === 'ready' && counts.done > 0) ? (
+              <span className="text-sm text-muted-foreground">
+                {count(counts.facesLeft, 'photograph')} still {counts.facesLeft === 1 ? 'has' : 'have'} a face to name or set aside.
+              </span>
+            ) : undefined
+          }
+          actions={
+            !allSorted && kind === 'ready' && counts.done > 0 ? (
+              <Button size="sm" onClick={() => page.act({ kind: 'sort', photos: null })}>
+                Sort the {counts.done.toLocaleString()} done…
+              </Button>
             ) : !allSorted && (kind === 'ready' || kind === 'done') && counts.facesLeft > 0 ? (
-              <EmptyContent>
-                <span className="text-sm text-muted-foreground">{count(counts.facesLeft, 'photograph')} still {counts.facesLeft === 1 ? 'has' : 'have'} a face to name or set aside.</span>
-                <Button size="sm" variant="outline" onClick={() => page.go('faces', undefined, 'groups')} data-slot="empty-name-faces">
-                  Name faces
-                </Button>
-              </EmptyContent>
-            ) : null}
-          </Empty>
-        </div>
+              <Button size="sm" variant="outline" onClick={() => page.go('faces', undefined, 'groups')} data-slot="empty-name-faces">
+                Name faces
+              </Button>
+            ) : undefined
+          }
+        >
+          {allSorted
+            ? `All ${count(counts.photos, 'photograph')} are in the sorted folder.`
+            : counts.photos
+              ? list.empty
+              : 'Add a folder of photographs, name who is in them, and this is where they are sorted from.'}
+        </Blank>
       ) : (
         <div className="min-h-0 flex-1 overflow-y-auto rounded-lg border" data-slot="sort-list">
           <div className="sticky top-0 z-10 flex h-10 items-center gap-3 border-b bg-card px-3 text-xs text-muted-foreground">

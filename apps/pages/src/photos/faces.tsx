@@ -4,10 +4,11 @@ import { Check, EyeOff, Undo2, UserRoundX, X } from 'lucide-react';
 import { type ReactElement, useState } from 'react';
 
 import { post } from '../shared/api';
-import { say } from '../view/result';
+import { say } from '../shared/toasts';
+import { count } from '../shared/words';
 import { FaceThumb, NamePicker } from './bits';
 import { refused, usePage } from './state';
-import { type Face, count } from './types';
+import type { Face } from './types';
 
 type Named = { named?: number; suggested?: number; renamed?: number };
 

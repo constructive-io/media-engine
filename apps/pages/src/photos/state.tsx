@@ -1,8 +1,8 @@
 import { type ReactNode, createContext, useContext, useEffect, useMemo, useReducer, useRef } from 'react';
 import { createPortal } from 'react-dom';
 
-import { Refused, get, said } from '../shared/api';
-import { say } from '../view/result';
+import { get, said } from '../shared/api';
+import { refused } from '../shared/toasts';
 import type { Action, Filters, Job, Name, Row, Summary } from './types';
 
 /** What the page keeps between visits, in the browser: where sorted photographs go, and the like. */
@@ -51,7 +51,7 @@ export const besideSorted = (into: string): string => {
 };
 export const asideOf = (prefs: Prefs): string => prefs.aside.trim() || besideSorted(prefs.into);
 
-export const refused = (error: unknown) => say.error({ message: error instanceof Refused ? 'That was not done' : 'The engine did not answer', description: said(error) });
+export { refused };
 
 export type Section = 'photos' | 'faces' | 'people' | 'sort' | 'alike';
 

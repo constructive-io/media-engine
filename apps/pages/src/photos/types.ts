@@ -148,8 +148,6 @@ export type Action =
   | { kind: 'undo'; batch: Batch | null }
   | { kind: 'yes-all'; faces: FaceOf[]; who: string | null };
 
-export const count = (n: number, one: string, many = `${one}s`): string => `${n.toLocaleString()} ${n === 1 ? one : many}`;
-
 export const size = (bytes: number): string => (bytes > 1e6 ? `${(bytes / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1e3))} KB`);
 
 /** A date the engine only guessed at: from the file itself, or from the folder it is in. */

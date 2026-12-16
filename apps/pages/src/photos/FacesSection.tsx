@@ -1,6 +1,5 @@
 import { Button } from '@constructive-io/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@constructive-io/ui/dropdown-menu';
-import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@constructive-io/ui/empty';
 import { Kbd } from '@constructive-io/ui/kbd';
 import { Popover, PopoverContent, PopoverTrigger } from '@constructive-io/ui/popover';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@constructive-io/ui/select';
@@ -9,14 +8,17 @@ import { ToggleGroup, ToggleGroupItem } from '@constructive-io/ui/toggle-group';
 import { Check, CheckCheck, Ellipsis, EyeOff, Image, PartyPopper, RefreshCw, UserRoundSearch, Users, X } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
+import { Blank } from '../shared/Blank';
+import { Failed, Loading } from '../shared/Frame';
 import { get, post, said } from '../shared/api';
 import { cn } from '../shared/cn';
-import { Tip } from '../view/bits';
-import { say } from '../view/result';
+import { Tip } from '../shared/Tip';
+import { say } from '../shared/toasts';
+import { count } from '../shared/words';
 import { FaceThumb, NamePicker } from './bits';
 import { useFaceActions } from './faces';
 import { SectionTools, letGo, enterIsFree, refused, useKeys, usePage } from './state';
-import { type FaceOf, type Group, type Person, count } from './types';
+import type { FaceOf, Group, Person } from './types';
 
 /** A group of faces that look like one person: named at once, less the faces clicked to leave them out. */
 function GroupCard({ group, onGone }: { group: Group; onGone(): void }) {
@@ -147,13 +149,8 @@ function Groups() {
   };
 
   const shown = (groups ?? []).filter((group) => !gone.has(group.number));
-  if (problem) return <p className="text-sm text-destructive">{problem}</p>;
-  if (!groups)
-    return (
-      <div className="flex items-center gap-2 text-sm text-muted-foreground">
-        <Spinner decorative /> Reading the groups
-      </div>
-    );
+  if (problem) return <Failed>{problem}</Failed>;
+  if (!groups) return <Loading>Reading the groups</Loading>;
   return (
     <>
       <div className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
@@ -182,18 +179,16 @@ function Groups() {
           ))}
         </div>
       ) : (
-        <div className="flex min-h-0 flex-1 items-center justify-center rounded-lg border border-dashed">
-          <Empty data-slot="empty-groups">
-            <EmptyHeader>
-              <EmptyMedia variant="icon">{page.summary.faces ? <PartyPopper /> : <Users />}</EmptyMedia>
-              <EmptyTitle>No groups to name</EmptyTitle>
-              <EmptyDescription>
-                {page.summary.faces ? 'Every clear face is named, suggested to be someone, or alone. Faces that are alone are named on their photographs.' : 'No faces have been found yet. They are looked for when a folder is added.'}
-              </EmptyDescription>
-            </EmptyHeader>
-            {page.summary.suggested > 0 && <EmptyContent className="text-sm text-muted-foreground">{count(page.summary.suggested, 'face')} suggested to confirm: see Suggestions, above.</EmptyContent>}
-          </Empty>
-        </div>
+        <Blank
+          slot="empty-groups"
+          icon={page.summary.faces ? <PartyPopper /> : <Users />}
+          title="No groups to name"
+          footer={page.summary.suggested > 0 ? `${count(page.summary.suggested, 'face')} suggested to confirm: see Suggestions, above.` : undefined}
+        >
+          {page.summary.faces
+            ? 'Every clear face is named, suggested to be someone, or alone. Faces that are alone are named on their photographs.'
+            : 'No faces have been found yet. They are looked for when a folder is added.'}
+        </Blank>
       )}
     </>
   );
@@ -266,13 +261,8 @@ function Suggestions() {
     return true;
   }, !page.covered);
 
-  if (problem) return <p className="text-sm text-destructive">{problem}</p>;
-  if (!faces)
-    return (
-      <div className="flex items-center gap-2 text-sm text-muted-foreground">
-        <Spinner decorative /> Reading the suggestions
-      </div>
-    );
+  if (problem) return <Failed>{problem}</Failed>;
+  if (!faces) return <Loading>Reading the suggestions</Loading>;
   const person = people.find((one) => one.id === who);
   return (
     <>
@@ -353,17 +343,9 @@ function Suggestions() {
           </div>
         </div>
       ) : (
-        <div className="flex min-h-0 flex-1 items-center justify-center rounded-lg border border-dashed">
-          <Empty data-slot="empty-suggestions">
-            <EmptyHeader>
-              <EmptyMedia variant="icon">
-                <UserRoundSearch />
-              </EmptyMedia>
-              <EmptyTitle>Nothing to confirm</EmptyTitle>
-              <EmptyDescription>Each unnamed face is offered the person whose named faces it is most like. Name more faces, in Groups or on a photograph, and the rest are suggested here.</EmptyDescription>
-            </EmptyHeader>
-          </Empty>
-        </div>
+        <Blank slot="empty-suggestions" icon={<UserRoundSearch />} title="Nothing to confirm">
+          Each unnamed face is offered the person whose named faces it is most like. Name more faces, in Groups or on a photograph, and the rest are suggested here.
+        </Blank>
       )}
     </>
   );

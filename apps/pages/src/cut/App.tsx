@@ -1,21 +1,24 @@
 import { Alert, AlertDescription } from '@constructive-io/ui/alert';
-import { Badge } from '@constructive-io/ui/badge';
 import { Button } from '@constructive-io/ui/button';
-import { Card, CardContent } from '@constructive-io/ui/card';
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@constructive-io/ui/collapsible';
+import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogPanel, DialogPopup, DialogTitle } from '@constructive-io/ui/dialog';
+import { Popover, PopoverContent, PopoverTrigger } from '@constructive-io/ui/popover';
 import { Spinner } from '@constructive-io/ui/spinner';
-import { toast } from '@constructive-io/ui/toast';
-import { ChevronRight, CircleHelp, Clapperboard, Pause, Play, Undo2 } from 'lucide-react';
+import { Clapperboard, ClipboardCopy, ListOrdered, MonitorPlay, Pause, Play, TriangleAlert, Undo2 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 
+import { Failed, Frame, Loading } from '../shared/Frame';
 import { Keys } from '../shared/Keys';
-import { Shell } from '../shared/Shell';
 import { Stage } from '../shared/Stage';
 import { Strip, type StripHandle } from '../shared/Strip';
-import { Refused, get, post, said } from '../shared/api';
+import { Tip } from '../shared/Tip';
+import { get, post, said } from '../shared/api';
+import { cn } from '../shared/cn';
+import { held, keyName, overlaid, typing } from '../shared/pressed';
 import { NotesList, type NoteAsked, type NoteTold } from '../shared/notes';
 import { type Clip, SequencePlayer } from '../shared/player';
 import { clock, short } from '../shared/time';
+import { refused, resultToast, say } from '../shared/toasts';
+import { count } from '../shared/words';
 import { FrameBox, type FrameBoxHandle } from './FrameBox';
 import { Selected } from './Selected';
 import type { Cut, Framing, Job, Piece } from './types';
@@ -26,13 +29,14 @@ const KEYS = [
     keys: [
       { keys: ['Space'], does: 'Play or pause' },
       { keys: ['←', '→'], does: 'The piece before, the piece after' },
+      { keys: ['Home', 'End'], does: 'The first piece, the last' },
       { keys: ['Esc'], does: 'Let go of the piece' },
     ],
   },
   {
     title: 'The piece chosen',
     keys: [
-      { keys: ['Delete'], does: 'Drop it' },
+      { keys: ['Delete'], does: 'Drop it (it can be brought back)' },
       { keys: ['Alt', '←'], does: 'Move it earlier' },
       { keys: ['Alt', '→'], does: 'Move it later' },
       { keys: ['I'], does: 'A note’s stretch starts here' },
@@ -72,6 +76,7 @@ export function App() {
   const [saved, setSaved] = useState<number | null>(null);
   const [keys, setKeys] = useState(false);
   const [script, setScript] = useState(false);
+  const [watching, setWatching] = useState(false);
 
   const player = useMemo(() => new SequencePlayer((file) => `/media?i=${file}`), []);
   useSyncExternalStore(player.subscribe, player.snapshot);
@@ -143,7 +148,7 @@ export function App() {
         }
         return answer;
       } catch (error) {
-        toast.error({ message: error instanceof Refused ? 'That was not done' : 'The engine did not answer', description: said(error) });
+        refused(error);
         await load();
         return null;
       }
@@ -162,8 +167,16 @@ export function App() {
         if (stopped) return;
         const finished = have?.working.state === 'running' && told.working.state !== 'running';
         if (finished) {
-          if (told.working.state === 'failed') toast.error({ message: 'The framing could not be worked out', description: told.working.said });
-          else toast.success({ message: 'The framing was worked out', description: told.working.said });
+          if (told.working.state === 'failed')
+            say.error({
+              message: 'The framing could not be worked out',
+              description: told.working.said,
+            });
+          else
+            say.success({
+              message: 'The framing was worked out',
+              description: told.working.said,
+            });
         }
         if (have && (told.rev !== have.rev || finished)) await load();
         else if (have && JSON.stringify([have.render, have.working]) !== JSON.stringify([told.render, told.working])) {
@@ -229,7 +242,20 @@ export function App() {
     return `in ${clock(a)} · out ${clock(b)} · ${(b - a).toFixed(2)} s`;
   };
   const move = (line: number, to: number) => void act('/api/move', { line, to }, { line: (answer) => answer.line, about: 'order' });
-  const drop = (line: number) => void act('/api/drop', { line }, { line: () => null });
+  const restore = (line: number) => void act('/api/restore', { line }, { line: () => line });
+  /** A piece dropped stays in the script as a comment: it is said, with the way back. */
+  const drop = async (line: number) => {
+    const was = live.find((one) => one.line === line);
+    const answer = await act('/api/drop', { line }, { line: () => null });
+    if (!answer || !was) return;
+    // The script's lines keep their numbers when one is commented out: the same line brings it back.
+    const there = answer.pieces.find((one) => one.dropped && one.line === line);
+    resultToast({
+      message: `Dropped ${was.who}`,
+      description: `“${was.words}” is out of the cut, and kept in the script as a comment.`,
+      undo: there ? () => restore(line) : undefined,
+    });
+  };
   const frame = (asked: Framing) => (selected == null ? Promise.resolve(null) : act('/api/frame', { line: selected, ...asked }, { about: 'frame' }));
   const workOut = () => void act('/api/work-out', {}, { quiet: true });
   const undo = () => void act('/api/undo', {}, { quiet: true });
@@ -237,7 +263,7 @@ export function App() {
   const setMarkAt = (which: 'in' | 'out' | 'clear') => {
     if (which === 'clear') return setMark(null);
     const at = player.now();
-    if (!piece || !at || at.clip.id !== piece.line) return void toast.info({ message: 'Play or stop inside this piece first' });
+    if (!piece || !at || at.clip.id !== piece.line) return void say.info({ message: 'Play or stop inside this piece first' });
     const t = Math.round(Math.min(Math.max(piece.a + at.into, piece.a), piece.b) * 1000) / 1000;
     const next = { a: mark?.a ?? null, b: mark?.b ?? null, [which === 'in' ? 'a' : 'b']: t };
     if (next.a != null && next.b != null && next.b < next.a) [next.a, next.b] = [next.b, next.a];
@@ -247,7 +273,11 @@ export function App() {
     if (!piece) return false;
     const body = { line: piece.line, scope: note.scope, thumb: note.thumb, text: note.text, decision: note.about, whole: note.whole };
     const answer = await act('/api/note', mark?.a != null && mark.b != null ? { ...body, when: [mark.a, mark.b] } : body, { quiet: true });
-    if (answer) toast.success({ message: 'Noted', description: `Written in ${(answer.written ?? []).join(', ')}` });
+    if (answer)
+      say.success({
+        message: 'Noted',
+        description: `Written in ${(answer.written ?? []).join(', ')}`,
+      });
     return !!answer;
   };
   const takeBack = (note: NoteTold) => void act('/api/withdraw', { id: note.id, scope: note.scope, file: note.number }, { quiet: true });
@@ -258,36 +288,42 @@ export function App() {
   useEffect(() => {
     const pressed = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement;
-      if (/INPUT|TEXTAREA|SELECT/.test(target.tagName) || target.isContentEditable) return;
+      if (typing(target)) return;
       const on = now.current;
       const playing = on.cut ? on.cut.pieces.filter((one) => !one.dropped) : [];
       const at = playing.findIndex((one) => one.line === on.selected);
       const h = handlers.current;
-      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'z') {
+      const key = keyName(event);
+      if ((event.metaKey || event.ctrlKey) && key === 'z' && !event.shiftKey) {
         event.preventDefault();
         return h.undo();
       }
       if (event.metaKey || event.ctrlKey) return;
-      if (event.key === '?') return setKeys(true);
-      if (document.querySelector('[role="dialog"]')) return;
-      if (event.key === ' ' && target.tagName !== 'BUTTON') {
+      // A card, a menu or the list of keys is open: the keys are its own.
+      if (overlaid()) return;
+      if (key === '?') return setKeys(true);
+      if (key === ' ' && !held(event)) {
         event.preventDefault();
         h.toggle();
-      } else if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {
+      } else if (key === 'ArrowRight' || key === 'ArrowLeft') {
+        // On the window, the arrows are the window's (FrameBox stops them before they get here).
         event.preventDefault();
-        const by = event.key === 'ArrowRight' ? 1 : -1;
+        const by = key === 'ArrowRight' ? 1 : -1;
         if (event.altKey) {
           if (at >= 0 && playing[at + by]) h.move(playing[at].line, at + by);
         } else {
           const to = playing[at < 0 ? (by > 0 ? 0 : playing.length - 1) : at + by];
           if (to) h.select(to.line);
         }
-      } else if ((event.key === 'Delete' || event.key === 'Backspace') && at >= 0) {
+      } else if ((key === 'Home' || key === 'End') && playing.length) {
         event.preventDefault();
-        h.drop(playing[at].line);
-      } else if (event.key === 'Escape' && on.selected != null) choose(null);
-      else if (event.key === 'i') h.setMarkAt('in');
-      else if (event.key === 'o') h.setMarkAt('out');
+        h.select(playing[key === 'Home' ? 0 : playing.length - 1].line);
+      } else if ((key === 'Delete' || key === 'Backspace') && at >= 0) {
+        event.preventDefault();
+        void h.drop(playing[at].line);
+      } else if (key === 'Escape' && on.selected != null) choose(null);
+      else if (key === 'i') h.setMarkAt('in');
+      else if (key === 'o') h.setMarkAt('out');
     };
     window.addEventListener('keydown', pressed);
     return () => window.removeEventListener('keydown', pressed);
@@ -297,28 +333,23 @@ export function App() {
     if (cut) document.title = cut.script;
   }, [cut]);
 
-  if (!cut)
-    return (
-      <Shell title="Cut">
-        {problem ? (
-          <Alert variant="destructive">
-            <AlertDescription>{problem}</AlertDescription>
-          </Alert>
-        ) : (
-          <div className="flex items-center gap-2 text-sm text-muted-foreground">
-            <Spinner /> Reading the script
-          </div>
-        )}
-      </Shell>
-    );
+  // The preview is shown when it is made, to whoever asked for it here.
+  const asked = useRef(false);
+  const madeState = cut?.render.state;
+  useEffect(() => {
+    if (!asked.current || !madeState || madeState === 'running') return;
+    asked.current = false;
+    if (madeState === 'done') setWatching(true);
+    else if (madeState === 'failed')
+      say.error({
+        message: 'The preview could not be made',
+        description: now.current.cut?.render.said,
+      });
+  }, [madeState]);
 
-  const summary = [
-    `${live.length} ${live.length === 1 ? 'piece' : 'pieces'}`,
-    short(cut.seconds),
-    cut.aspect,
-    dropped.length ? `${dropped.length} dropped` : null,
-    `notes as ${cut.by.replace(/^person:/, '')}`,
-  ];
+  if (!cut) return <Frame title="Cut">{problem ? <Failed>{problem}</Failed> : <Loading>Reading the script</Loading>}</Frame>;
+
+  const summary = [count(live.length, 'piece'), short(cut.seconds), cut.aspect, dropped.length ? `${dropped.length} dropped` : null].filter(Boolean).join(' · ');
   const stretch =
     mark?.a != null && mark.b != null
       ? { said: `${clock(mark.a)} – ${clock(mark.b)}`, marked: true }
@@ -326,29 +357,110 @@ export function App() {
         ? { said: `${clock(mark.a ?? mark.b)} on: mark the other end`, marked: true }
         : { said: 'the whole piece', marked: false };
   const making = cut.render;
+  const render = () => {
+    asked.current = true;
+    void act('/api/render', {}, { quiet: true });
+  };
+  const command = cut.command.replace(' --preview', '');
+  const copy = async (text: string, what: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      say.success({ message: `${what}: copied`, description: text });
+    } catch {
+      say.info({ message: what, description: text });
+    }
+  };
+
+  const actions = (
+    <>
+      <Tip text={cut.undo ? `Undo: ${cut.undo}` : 'Nothing to undo'} keys="⌘Z" side="bottom">
+        <Button variant="ghost" size="icon-sm" aria-label={cut.undo ? `Undo: ${cut.undo}` : 'Undo'} disabled={!cut.undo} onClick={undo} data-slot="undo">
+          <Undo2 />
+        </Button>
+      </Tip>
+      <Popover open={script} onOpenChange={setScript}>
+        <Tip text="Every line of the script, in order, with what was dropped" side="bottom">
+          <PopoverTrigger asChild>
+            <Button variant="outline" size="sm" aria-label="The script, line by line" data-slot="script-toggle">
+              <ListOrdered />
+              <span className="max-md:hidden">Script</span>
+            </Button>
+          </PopoverTrigger>
+        </Tip>
+        <PopoverContent align="end" className="flex max-h-[70vh] w-[32rem] max-w-[calc(100vw-1.5rem)] flex-col gap-3 overflow-y-auto p-3">
+          <div className="flex items-baseline justify-between gap-3">
+            <h2 className="text-sm font-semibold">The script, line by line</h2>
+            <span className="truncate text-xs text-muted-foreground">notes as {cut.by.replace(/^person:/, '')}</span>
+          </div>
+          <ul className="flex flex-col divide-y rounded-lg border" data-slot="script">
+            {cut.pieces.map((one) => (
+              <li key={one.line}>
+                <button
+                  type="button"
+                  disabled={one.dropped}
+                  onClick={() => {
+                    select(one.line);
+                    setScript(false);
+                  }}
+                  className={cn(
+                    'flex w-full items-baseline gap-3 px-3 py-2 text-left text-sm outline-none hover:bg-muted/60 focus-visible:bg-muted/60',
+                    one.line === selected && 'bg-primary/10',
+                    one.dropped && 'text-muted-foreground line-through',
+                  )}
+                >
+                  <span className="tabular w-10 shrink-0 text-xs text-muted-foreground">{one.at == null ? '' : short(one.at)}</span>
+                  <span className="w-16 shrink-0 truncate font-medium">{one.who}</span>
+                  <span className="min-w-0 flex-1">{one.words}</span>
+                  <span className="tabular shrink-0 text-xs text-muted-foreground">
+                    {clock(one.a)} – {clock(one.b)}
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+          {cut.loose.length > 0 && (
+            <div data-slot="loose">
+              <div className="text-xs font-medium text-muted-foreground">Notes on this cut that fit no piece of it now</div>
+              <NotesList notes={cut.loose} scopes={SCOPES} onTakeBack={takeBack} />
+            </div>
+          )}
+          <p className="text-xs text-muted-foreground">
+            The page plays the recordings as they are: what is said, when, and where the short’s window sits. Captions, grades, dissolves and framing that follows a face are the render’s;{' '}
+            <em>Render preview</em> shows them.
+          </p>
+        </PopoverContent>
+      </Popover>
+      {making.state === 'done' && (
+        <Tip text={making.rev !== cut.rev ? 'Watch the preview. It was made before the script’s last change' : 'Watch the preview that was made'} side="bottom">
+          <Button variant="outline" size="icon-sm" aria-label="Watch the preview" onClick={() => setWatching(true)} data-slot="watch">
+            <MonitorPlay />
+          </Button>
+        </Tip>
+      )}
+      <Tip text="Make a small copy as the render makes it: captions, grades, dissolves and framing that follows a face" side="bottom">
+        <Button size="sm" disabled={making.state === 'running'} onClick={render} data-slot="render">
+          {making.state === 'running' ? <Spinner decorative /> : <Clapperboard />}
+          <span className="max-sm:hidden">{making.state === 'running' ? 'Rendering' : 'Render preview'}</span>
+        </Button>
+      </Tip>
+    </>
+  );
 
   return (
-    <Shell
+    <Frame
       title={cut.script}
-      summary={summary.filter(Boolean).join(' · ')}
-      actions={
-        <>
-          <Button variant="outline" size="sm" disabled={!cut.undo} onClick={undo} title={cut.undo ? `Undo: ${cut.undo}` : 'Nothing to undo'} data-slot="undo">
-            <Undo2 />
-            Undo
-          </Button>
-          <Button size="sm" disabled={making.state === 'running'} onClick={() => void act('/api/render', {}, { quiet: true })} data-slot="render">
-            {making.state === 'running' ? <Spinner /> : <Clapperboard />}
-            Render preview
-          </Button>
-          <Button variant="ghost" size="icon-sm" aria-label="Keys" title="Keys (?)" onClick={() => setKeys(true)}>
-            <CircleHelp />
-          </Button>
-        </>
+      hint={`${cut.script}\nNotes are written as ${cut.by.replace(/^person:/, '')}`}
+      progress={
+        <span className="tabular min-w-0 truncate text-sm text-muted-foreground" data-slot="summary">
+          {summary}
+        </span>
       }
+      actions={actions}
+      onKeys={() => setKeys(true)}
     >
       {cut.problems.length > 0 && (
-        <Alert variant="warning" className="mb-4">
+        <Alert variant="warning" className="shrink-0" data-slot="problems">
+          <TriangleAlert />
           <AlertDescription>
             {cut.problems.map((one) => (
               <div key={one}>{one}</div>
@@ -356,9 +468,9 @@ export function App() {
           </AlertDescription>
         </Alert>
       )}
-      <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_22rem]">
-        <section className="flex min-w-0 flex-col gap-3">
-          <Stage player={player} picture={shown?.frame?.picture ?? null}>
+      <div className="flex min-h-0 flex-1 gap-3 max-lg:flex-col max-lg:overflow-y-auto" data-slot="work">
+        <section className="flex min-w-0 flex-1 flex-col gap-2 lg:min-h-0">
+          <Stage player={player} picture={shown?.frame?.picture ?? null} className="max-lg:h-[46vh] max-lg:min-h-56 max-lg:shrink-0 lg:min-h-0 lg:flex-1">
             {(rect) =>
               shown?.frame?.picture ? (
                 <FrameBox
@@ -387,21 +499,80 @@ export function App() {
               ) : null
             }
           </Stage>
-          <div className="flex flex-wrap items-center gap-3">
-            <Button onClick={toggle} disabled={!live.length} data-slot="play" className="w-24">
-              {player.playing ? <Pause /> : <Play />}
-              {player.playing ? 'Pause' : 'Play'}
-            </Button>
-            <span ref={time} className="tabular text-sm text-muted-foreground">
+          <div className="flex min-h-8 shrink-0 items-center gap-3" data-slot="transport">
+            <Tip text={player.playing ? 'Pause' : 'Play'} keys="Space">
+              <Button variant="outline" size="icon-sm" aria-label={player.playing ? 'Pause' : 'Play'} onClick={toggle} disabled={!live.length} data-slot="play">
+                {player.playing ? <Pause /> : <Play />}
+              </Button>
+            </Tip>
+            <span ref={time} className="tabular shrink-0 text-xs text-muted-foreground" data-slot="time">
               0:00.0 / {short(cut.seconds)}
             </span>
-            <span className="grow" />
-            {cut.working.state === 'running' && (
+            {cut.working.state === 'running' ? (
               <span className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground" data-slot="working">
-                <Spinner /> <span className="truncate">Working out the framing: {cut.working.said}</span>
+                <Spinner decorative /> <span className="truncate">Working out the framing: {cut.working.said}</span>
               </span>
+            ) : making.state === 'running' ? (
+              <span className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground" data-slot="making">
+                <Spinner decorative /> <span className="truncate">Making the preview: {making.said}</span>
+              </span>
+            ) : !piece ? (
+              <span className="min-w-0 truncate text-xs text-muted-foreground max-sm:hidden" data-slot="nothing-chosen">
+                Click a piece to trim it, set its window, or say what is right or wrong with it. Drag an edge to trim, drag a piece to move it.
+              </span>
+            ) : null}
+            <span className="grow" />
+            {dropped.length > 0 && (
+              <div className="flex min-w-0 items-center gap-1.5 overflow-x-auto text-xs text-muted-foreground" data-slot="dropped">
+                <span className="shrink-0">Dropped</span>
+                {dropped.map((one) => (
+                  <Tip key={one.line} text="Bring it back">
+                    <Button variant="outline" size="xs" onClick={() => void act('/api/restore', { line: one.line }, { line: () => one.line })} className="max-w-48 shrink-0">
+                      <Undo2 />
+                      <span className="truncate">
+                        {one.who}: {one.words}
+                      </span>
+                    </Button>
+                  </Tip>
+                ))}
+              </div>
             )}
           </div>
+        </section>
+        {piece && (
+          <Selected
+            key={piece.line}
+            cut={cut}
+            piece={piece}
+            place={[live.indexOf(piece), live.length]}
+            end={end}
+            about={last?.line === piece.line ? last.about : 'span'}
+            stretch={stretch}
+            scopes={SCOPES}
+            onPlay={(tail) =>
+              player.play({
+                id: piece.line,
+                into: tail ? Math.max(0, length(piece) - 2) : 0,
+                once: true,
+              })
+            }
+            onTrim={(change) => act('/api/trim', { line: piece.line, ...change }, { about: 'span' })}
+            onHere={() => {
+              const at = player.now();
+              return at && at.clip.id === piece.line ? piece.a + at.into : null;
+            }}
+            onMove={(by) => move(piece.line, live.indexOf(piece) + by)}
+            onDrop={() => drop(piece.line)}
+            onFrame={frame}
+            onMark={setMarkAt}
+            onKeep={keep}
+            onTakeBack={takeBack}
+            onClose={() => choose(null)}
+          />
+        )}
+      </div>
+      <div className="shrink-0 border-t pt-2.5 pb-1.5" data-slot="strip-row">
+        {live.length ? (
           <Strip
             ref={strip}
             pieces={live.map((one, n) => ({
@@ -412,7 +583,7 @@ export function App() {
               missing: one.file == null || !!player.bad[one.file],
               join: n > 0 && one.join ? (one.join.kind === 'cut' ? 'cut' : 'soft') : null,
               flag: saved === one.line ? 'saved' : null,
-              marks: one.notes.length ? <span className="size-1.5 rounded-full bg-primary" title={`${one.notes.length} note${one.notes.length === 1 ? '' : 's'}`} /> : null,
+              marks: one.notes.length ? <span className="size-1.5 rounded-full bg-primary" title={count(one.notes.length, 'note')} /> : null,
             }))}
             selected={selected}
             onSelect={select}
@@ -420,128 +591,51 @@ export function App() {
             onMove={move}
             onRemove={drop}
           />
-          {dropped.length > 0 && (
-            <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground" data-slot="dropped">
-              <span>Dropped</span>
-              {dropped.map((one) => (
-                <Button key={one.line} variant="outline" size="xs" title="Bring it back" onClick={() => void act('/api/restore', { line: one.line }, { line: () => one.line })} className="max-w-56">
-                  <Undo2 />
-                  <span className="truncate">
-                    {one.who}: {one.words}
-                  </span>
-                </Button>
-              ))}
-            </div>
-          )}
-          {making.state !== 'idle' && (
-            <Card data-slot="made">
-              <CardContent className="flex flex-col gap-2">
-                <div className="text-sm font-medium">The preview, made as the render makes it</div>
-                {making.state === 'running' && (
-                  <div className="flex items-center gap-2 text-sm text-muted-foreground">
-                    <Spinner /> {making.said}
-                  </div>
-                )}
-                {making.state === 'failed' && (
-                  <Alert variant="destructive">
-                    <AlertDescription>It could not be made: {making.said}</AlertDescription>
-                  </Alert>
-                )}
-                {making.state === 'done' && (
-                  <>
-                    {making.rev !== cut.rev && <div className="text-xs text-muted-foreground">Made before the script’s last change.</div>}
-                    <video controls playsInline className="max-h-[60vh] w-full rounded-lg bg-black" src={`/rendered?r=${encodeURIComponent(`${making.rev}-${making.said}`)}`} />
-                    {(making.notes ?? []).map((note) => (
-                      <div key={note} className="text-xs text-muted-foreground">
-                        {note}
-                      </div>
-                    ))}
-                  </>
-                )}
-                <div className="text-xs text-muted-foreground">
-                  The short itself: <code className="rounded bg-muted px-1 py-0.5 break-all">{cut.command.replace(' --preview', '')}</code>
-                </div>
-              </CardContent>
-            </Card>
-          )}
-          <Collapsible open={script} onOpenChange={setScript}>
-            <CollapsibleTrigger className="flex w-fit items-center justify-start gap-1 text-sm text-muted-foreground hover:text-foreground" data-slot="script-toggle">
-              <ChevronRight className={`size-4 transition-transform ${script ? 'rotate-90' : ''}`} />
-              The script, line by line
-            </CollapsibleTrigger>
-            <CollapsibleContent>
-              <ul className="mt-2 flex flex-col divide-y rounded-lg border" data-slot="script">
-                {cut.pieces.map((one) => (
-                  <li key={one.line}>
-                    <button
-                      type="button"
-                      disabled={one.dropped}
-                      onClick={() => select(one.line)}
-                      className={`flex w-full items-baseline gap-3 px-3 py-2 text-left text-sm outline-none hover:bg-muted/60 focus-visible:bg-muted/60 ${one.line === selected ? 'bg-primary/10' : ''} ${one.dropped ? 'text-muted-foreground line-through' : ''}`}
-                    >
-                      <span className="tabular w-12 shrink-0 text-xs text-muted-foreground">{one.at == null ? '' : short(one.at)}</span>
-                      <span className="w-20 shrink-0 truncate font-medium">{one.who}</span>
-                      <span className="min-w-0 flex-1">{one.words}</span>
-                      <span className="tabular shrink-0 text-xs text-muted-foreground">
-                        {clock(one.a)} – {clock(one.b)}
-                      </span>
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            </CollapsibleContent>
-          </Collapsible>
-          {cut.loose.length > 0 && (
-            <Card>
-              <CardContent>
-                <div className="text-sm font-medium">Notes on this cut that fit no piece of it now</div>
-                <NotesList notes={cut.loose} scopes={SCOPES} onTakeBack={takeBack} />
-              </CardContent>
-            </Card>
-          )}
-          <p className="text-xs text-muted-foreground">
-            Played from the recordings as they are: what is said, when, and where the short’s window sits. Captions, grades, dissolves and
-            framing that follows a face are the render’s; <em>Render preview</em> shows them.
+        ) : (
+          <p className="flex h-[52px] items-center justify-center rounded-md border border-dashed text-sm text-muted-foreground" data-slot="no-pieces">
+            {dropped.length ? 'Every piece is dropped. Bring one back, above.' : 'The script has no lines that play.'}
           </p>
-        </section>
-        <aside className="min-w-0 lg:sticky lg:top-20">
-          {piece ? (
-            <Selected
-              key={piece.line}
-              cut={cut}
-              piece={piece}
-              place={[live.indexOf(piece), live.length]}
-              end={end}
-              about={last?.line === piece.line ? last.about : 'span'}
-              stretch={stretch}
-              scopes={SCOPES}
-              onPlay={(tail) => player.play({ id: piece.line, into: tail ? Math.max(0, length(piece) - 2) : 0, once: true })}
-              onTrim={(change) => act('/api/trim', { line: piece.line, ...change }, { about: 'span' })}
-              onHere={() => {
-                const at = player.now();
-                return at && at.clip.id === piece.line ? piece.a + at.into : null;
-              }}
-              onMove={(by) => move(piece.line, live.indexOf(piece) + by)}
-              onDrop={() => drop(piece.line)}
-              onFrame={frame}
-              onMark={setMarkAt}
-              onKeep={keep}
-              onTakeBack={takeBack}
-            />
-          ) : (
-            <Card variant="flat" data-slot="nothing-chosen">
-              <CardContent className="flex flex-col gap-2 text-sm text-muted-foreground">
-                <div className="font-medium text-foreground">Choose a piece</div>
-                <p>Click a piece in the strip to trim it, set its window, or say what is right or wrong with it.</p>
-                <p>
-                  Drag a piece’s edge to trim it, drag it along the strip to move it. Press <Badge variant="outline" size="sm">?</Badge> for the keys.
-                </p>
-              </CardContent>
-            </Card>
-          )}
-        </aside>
+        )}
       </div>
+
       <Keys open={keys} onOpenChange={setKeys} groups={KEYS} />
-    </Shell>
+      <Dialog open={watching && making.state === 'done'} onOpenChange={setWatching}>
+        <DialogPopup className="sm:max-w-3xl" data-slot="made">
+          <DialogHeader>
+            <DialogTitle>The preview</DialogTitle>
+            <DialogDescription>
+              {making.rev !== cut.rev ? 'Made before the script’s last change: render it again to see the script as it is now.' : 'A small copy, made as the render makes it.'}
+            </DialogDescription>
+          </DialogHeader>
+          <DialogPanel className="flex flex-col gap-3">
+            <video controls playsInline className="max-h-[60vh] w-full rounded-lg bg-black" src={`/rendered?r=${encodeURIComponent(`${making.rev}-${making.said}`)}`} />
+            {(making.notes ?? []).map((note) => (
+              <div key={note} className="text-xs text-muted-foreground">
+                {note}
+              </div>
+            ))}
+            <div className="flex items-center gap-2 text-xs text-muted-foreground">
+              <span className="shrink-0">The short itself:</span>
+              <code className="min-w-0 flex-1 truncate rounded bg-muted px-1.5 py-1" title={command}>
+                {command}
+              </code>
+              <Button variant="ghost" size="xs" onClick={() => void copy(command, 'The command that makes the short')} data-slot="copy-command">
+                <ClipboardCopy />
+                Copy
+              </Button>
+            </div>
+          </DialogPanel>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setWatching(false)}>
+              Close
+            </Button>
+            <Button disabled={making.rev === cut.rev} onClick={render}>
+              <Clapperboard />
+              Render again
+            </Button>
+          </DialogFooter>
+        </DialogPopup>
+      </Dialog>
+    </Frame>
   );
 }

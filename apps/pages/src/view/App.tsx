@@ -1,38 +1,51 @@
-import { Alert, AlertAction, AlertDescription, AlertTitle } from '@constructive-io/ui/alert';
 import { Badge } from '@constructive-io/ui/badge';
 import { Button } from '@constructive-io/ui/button';
-import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuGroup, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@constructive-io/ui/dropdown-menu';
-import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@constructive-io/ui/empty';
+import {
+  DropdownMenu,
+  DropdownMenuCheckboxItem,
+  DropdownMenuContent,
+  DropdownMenuGroup,
+  DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@constructive-io/ui/dropdown-menu';
 import { Input } from '@constructive-io/ui/input';
 import { Popover, PopoverContent, PopoverTrigger } from '@constructive-io/ui/popover';
-import { Progress } from '@constructive-io/ui/progress';
 import { Slider } from '@constructive-io/ui/slider';
-import { Spinner } from '@constructive-io/ui/spinner';
 import { ToggleGroup, ToggleGroupItem } from '@constructive-io/ui/toggle-group';
-import { ArrowDownUp, CircleHelp, Ellipsis, FolderSearch, Grid3x3, Image, Info, ListFilter, MessageSquare, PanelRight, PartyPopper, ScanLine, Tag, X } from 'lucide-react';
+import { ArrowDownUp, Ellipsis, FolderSearch, Grid3x3, Image, Info, ListFilter, MessageSquare, PanelRight, PartyPopper, ScanLine, Tag, X } from 'lucide-react';
 import { type MouseEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
+import { Blank } from '../shared/Blank';
+import { Filmstrip, STRIP_TALL } from '../shared/Filmstrip';
+import { Failed, Frame, Loading } from '../shared/Frame';
 import { Keys } from '../shared/Keys';
-import { Refused, get, post, said } from '../shared/api';
+import { ProgressLine } from '../shared/ProgressLine';
+import { Stars } from '../shared/Stars';
+import { Tip } from '../shared/Tip';
+import { dismissToasts, refused, resultToast, say } from '../shared/toasts';
+import { count } from '../shared/words';
+import { get, post, said } from '../shared/api';
+import { held } from '../shared/pressed';
 import { cn } from '../shared/cn';
 import { Details } from './Details';
 import { ActionCard } from './Dialogs';
 import { FilterButton, FilterChips, active } from './Filters';
-import { Filmstrip } from './Filmstrip';
-import { Frame } from './Frame';
 import { Grid } from './Grid';
 import { type Box, Loupe } from './Loupe';
 import { type Asks, ExportMenu, FileContext, FileItems, FileMenu } from './Menus';
 import { stretchSaid } from './Timeline';
-import { Flags, Stars, Tip } from './bits';
-import { dismissToasts, resultToast, say } from './result';
-import { type Action, type Detail, type FileRow, type Filters, type Flag, type Listing, NO_FILTERS, type Note, type Sort, type Span, type Whole, base, count, keyOf, passes, rated, sorted } from './types';
+import { Flags, Thumb } from './bits';
+import { type Action, type Detail, type FileRow, type Filters, type Flag, type Listing, NO_FILTERS, type Note, type Sort, type Span, type Whole, base, keyOf, passes, rated, sorted } from './types';
 
 const KEYS = [
   {
     title: 'Going through the files',
     keys: [
       { keys: ['←', '→'], does: 'The file before, the file after' },
+      { keys: ['Home', 'End'], does: 'The first file, the last' },
       { keys: ['Space'], does: 'Play or pause' },
       { keys: ['G'], does: 'The grid, or back to one file' },
       { keys: ['Enter'], does: 'Open the file chosen in the grid' },
@@ -91,8 +104,6 @@ function keep(name: string, value: unknown): void {
     /* nowhere to keep it: it is as it was next time */
   }
 }
-
-const refused = (error: unknown) => say.error({ message: error instanceof Refused ? 'That was not done' : 'The engine did not answer', description: said(error) });
 
 export function App() {
   const [listing, setListing] = useState<Listing | null>(null);
@@ -447,8 +458,8 @@ export function App() {
   };
 
   // The keys. What is typed into a field is the field's; while a card or a menu is open, the keys are its.
-  const handlers = useRef({ step, rate, flag, toggleFlag, mark, toGrid, open, openPanel, choose });
-  handlers.current = { step, rate, flag, toggleFlag, mark, toGrid, open, openPanel, choose };
+  const handlers = useRef({ step, show, rate, flag, toggleFlag, mark, toGrid, open, openPanel, choose });
+  handlers.current = { step, show, rate, flag, toggleFlag, mark, toGrid, open, openPanel, choose };
   const now = useRef({ view, visible, at, span, box, marking, selected, file, panel });
   now.current = { view, visible, at, span, box, marking, selected, file, panel };
   useEffect(() => {
@@ -476,7 +487,11 @@ export function App() {
         return; // Esc never leaves the view: G does
       }
       const player = media.current;
-      if (key.startsWith('Arrow')) {
+      if ((key === 'Home' || key === 'End') && on.visible.length) {
+        const to = on.visible[key === 'Home' ? 0 : on.visible.length - 1];
+        if (on.view === 'loupe') h.show(to);
+        else h.choose(to, event.shiftKey ? 'range' : 'one');
+      } else if (key.startsWith('Arrow')) {
         if (on.view === 'loupe') {
           if (key === 'ArrowRight' || key === 'ArrowLeft') h.step(key === 'ArrowRight' ? 1 : -1);
           else return;
@@ -490,12 +505,12 @@ export function App() {
       else if (key === 'x') void h.toggleFlag('reject');
       else if (key === 'u') void h.flag(null);
       else if (key === 'g') on.view === 'grid' ? on.file && h.open(on.file) : h.toGrid();
-      else if (key === 'Enter' && on.view === 'grid' && on.file && target.tagName !== 'BUTTON') h.open(on.file);
+      else if (key === 'Enter' && on.view === 'grid' && on.file && !held(event)) h.open(on.file);
       else if (key === 'f') setFiltering(true);
       else if (key === 'd') setPanel((was) => !was);
       else if (key === 't' && on.view === 'loupe') h.openPanel('tag');
       else if (key === 'c' && on.view === 'loupe') h.openPanel('comment');
-      else if (key === ' ' && player && on.view === 'loupe' && target.tagName !== 'BUTTON') player.paused ? void player.play().catch(() => undefined) : player.pause();
+      else if (key === ' ' && player && on.view === 'loupe' && !held(event)) player.paused ? void player.play().catch(() => undefined) : player.pause();
       else if ((key === 'i' || key === 'o') && on.view === 'loupe') h.mark(key === 'i' ? 'in' : 'out');
       else if (key === 'm' && player) player.muted = !player.muted;
       else return;
@@ -516,53 +531,39 @@ export function App() {
     return () => document.removeEventListener('click', clicked);
   }, []);
 
-  if (!listing)
-    return (
-      <Frame title="Media view">
-        {problem ? (
-          <Alert variant="destructive">
-            <AlertDescription>{problem}</AlertDescription>
-          </Alert>
-        ) : (
-          <div className="flex items-center gap-2 text-sm text-muted-foreground">
-            <Spinner decorative /> Reading the folder
-          </div>
-        )}
-      </Frame>
-    );
+  if (!listing) return <Frame title="Media view">{problem ? <Failed>{problem}</Failed> : <Loading>Reading the folder</Loading>}</Frame>;
 
   const onFloor = files.length - here.length;
-  const filtered = active(filters).length > 0;
   const allRated = here.length > 0 && togo === 0;
   const picks = here.filter((one) => one.flag === 'pick').length;
   const rejects = here.filter((one) => one.flag === 'reject').length;
   const common = <T,>(read: (one: FileRow) => T, none: T): T => (chosen.length && chosen.every((one) => read(one) === read(chosen[0])) ? read(chosen[0]) : none);
 
   const progress = here.length > 0 && (
-    <div className="flex min-w-0 items-center gap-2.5 text-sm" data-slot="progress">
-      <Progress value={done} max={here.length} className="w-28 max-sm:w-20" aria-label="How much of the folder is rated" />
-      <span className="tabular whitespace-nowrap text-muted-foreground" data-slot="progress-said">
-        {done.toLocaleString()} of {here.length.toLocaleString()} rated
-      </span>
+    <ProgressLine value={done} max={here.length} label="How much of the folder is rated" said={`${done.toLocaleString()} of ${here.length.toLocaleString()} rated`}>
       {allRated ? (
         <Badge variant="success" data-slot="all-rated">
           All rated
         </Badge>
       ) : (
         <Tip text="Show only what has no stars and no pick or reject yet" side="bottom">
-          <Button variant="link" size="sm" className="h-auto px-0" data-slot="to-go" onClick={() => setFilters({ ...NO_FILTERS, rated: 'todo' })}>
+          <Button variant="link" size="sm" className="h-auto px-0 max-md:hidden" data-slot="to-go" onClick={() => setFilters({ ...NO_FILTERS, rated: 'todo' })}>
             {togo.toLocaleString()} to go
           </Button>
         </Tip>
       )}
       {onFloor > 0 && (
         <Tip text="Files of this folder that were moved to the cutting room floor. Click to see them" side="bottom">
-          <button type="button" className="whitespace-nowrap text-xs text-muted-foreground underline-offset-2 outline-none hover:underline focus-visible:underline max-md:hidden" onClick={() => setFilters({ ...NO_FILTERS, place: 'floor' })}>
+          <button
+            type="button"
+            className="whitespace-nowrap text-xs text-muted-foreground underline-offset-2 outline-none hover:underline focus-visible:underline max-lg:hidden"
+            onClick={() => setFilters({ ...NO_FILTERS, place: 'floor' })}
+          >
             {onFloor.toLocaleString()} on the floor
           </button>
         </Tip>
       )}
-    </div>
+    </ProgressLine>
   );
 
   const actions = (
@@ -617,103 +618,104 @@ export function App() {
           (document.activeElement as HTMLElement | null)?.blur();
         }}
       >
-        <ToggleGroupItem value="loupe" aria-label="One file at a time" title="One file at a time (G)" data-view="loupe">
-          <Image />
-          <span className="max-md:hidden">One</span>
-        </ToggleGroupItem>
-        <ToggleGroupItem value="grid" aria-label="All of them, in a grid" title="All of them, in a grid (G)" data-view="grid">
-          <Grid3x3 />
-          <span className="max-md:hidden">Grid</span>
-        </ToggleGroupItem>
+        <Tip text="One file at a time" keys="G" side="bottom">
+          <ToggleGroupItem value="loupe" aria-label="One file at a time" data-view="loupe">
+            <Image />
+            <span className="max-md:hidden">One</span>
+          </ToggleGroupItem>
+        </Tip>
+        <Tip text="All of them, in a grid" keys="G" side="bottom">
+          <ToggleGroupItem value="grid" aria-label="All of them, in a grid" data-view="grid">
+            <Grid3x3 />
+            <span className="max-md:hidden">Grid</span>
+          </ToggleGroupItem>
+        </Tip>
       </ToggleGroup>
       <ExportMenu listing={listing} files={files} selection={subject} loupe={view === 'loupe'} asks={asks} />
-      <Tip text="Keys" keys="?" side="bottom">
-        <Button variant="ghost" size="icon-sm" aria-label="Keys" onClick={() => setKeys(true)}>
-          <CircleHelp />
-        </Button>
-      </Tip>
     </>
   );
 
   const nothing = !files.length ? (
-    <Empty data-slot="empty-folder">
-      <EmptyHeader>
-        <EmptyMedia variant="icon">
-          <FolderSearch />
-        </EmptyMedia>
-        <EmptyTitle>No pictures, recordings or videos here</EmptyTitle>
-        <EmptyDescription>
-          <span className="font-mono text-xs break-all">{listing.folder}</span> has none, in it or in its folders. Start <code>media view</code> on a folder that has.
-        </EmptyDescription>
-      </EmptyHeader>
-    </Empty>
+    <Blank slot="empty-folder" icon={<FolderSearch />} title="No pictures, recordings or videos here">
+      <span className="font-mono text-xs break-all">{listing.folder}</span> has none, in it or in its folders. Start <code>media view</code> on a folder that has.
+    </Blank>
   ) : !visible.length && filters.rated === 'todo' && allRated && active(filters).length === 1 ? (
-    <Empty data-slot="empty-all-rated">
-      <EmptyHeader>
-        <EmptyMedia variant="icon">
-          <PartyPopper />
-        </EmptyMedia>
-        <EmptyTitle>Everything here is rated</EmptyTitle>
-        <EmptyDescription>
-          All {count(here.length, 'file')}: {count(picks, 'pick')}, {rejects.toLocaleString()} rejected. What is rejected is still in the folder until it is moved to the cutting room floor.
-        </EmptyDescription>
-      </EmptyHeader>
-      <EmptyContent className="flex-row flex-wrap justify-center gap-2">
-        <Button size="sm" onClick={() => asks.act({ kind: 'copy', what: picks ? 'picks' : 'stars', files: [] })}>
-          Copy picks to a folder…
-        </Button>
-        {rejects > 0 && (
-          <Button size="sm" variant="outline" onClick={() => asks.act({ kind: 'floor', files: null })}>
-            Move rejected to the floor…
+    <Blank
+      slot="empty-all-rated"
+      icon={<PartyPopper />}
+      title="Everything here is rated"
+      actions={
+        <>
+          <Button
+            size="sm"
+            onClick={() =>
+              asks.act({
+                kind: 'copy',
+                what: picks ? 'picks' : 'stars',
+                files: [],
+              })
+            }
+          >
+            Copy picks to a folder…
           </Button>
-        )}
-        <Button size="sm" variant="ghost" onClick={() => setFilters(NO_FILTERS)}>
-          Show everything
-        </Button>
-      </EmptyContent>
-    </Empty>
+          {rejects > 0 && (
+            <Button size="sm" variant="outline" onClick={() => asks.act({ kind: 'floor', files: null })}>
+              Move rejected to the floor…
+            </Button>
+          )}
+          <Button size="sm" variant="ghost" onClick={() => setFilters(NO_FILTERS)}>
+            Show everything
+          </Button>
+        </>
+      }
+    >
+      All {count(here.length, 'file')}: {count(picks, 'pick')}, {rejects.toLocaleString()} rejected. What is rejected is still in the folder until it is moved to the cutting room floor.
+    </Blank>
   ) : !visible.length ? (
-    <Empty data-slot="empty-filtered">
-      <EmptyHeader>
-        <EmptyMedia variant="icon">
-          <ListFilter />
-        </EmptyMedia>
-        <EmptyTitle>Nothing matches these filters</EmptyTitle>
-        <EmptyDescription>{count(files.length, 'file')} in all. Turn a filter off to see more.</EmptyDescription>
-      </EmptyHeader>
-      <EmptyContent>
+    <Blank
+      slot="empty-filtered"
+      icon={<ListFilter />}
+      title="Nothing matches these filters"
+      actions={
         <Button size="sm" variant="outline" onClick={() => setFilters(NO_FILTERS)}>
           Clear filters
         </Button>
-      </EmptyContent>
-    </Empty>
+      }
+    >
+      {count(files.length, 'file')} in all. Turn a filter off to see more.
+    </Blank>
   ) : null;
 
   const shownStars = span ? spanStars : (file?.stars ?? 0);
   const shownFlag = span ? spanFlag : (file?.flag ?? null);
 
   return (
-    <Frame title={base(listing.folder) || listing.folder} hint={`${listing.folder}\nNotes are written as ${listing.by}, beside each file`} progress={progress} actions={actions}>
+    <Frame
+      title={base(listing.folder) || listing.folder}
+      hint={`${listing.folder}\nNotes are written as ${listing.by}, beside each file`}
+      progress={progress}
+      actions={actions}
+      onKeys={() => setKeys(true)}
+    >
       {!hinted && files.length > 0 && (
-        <Alert variant="info" data-slot="hint" className="shrink-0">
-          <Info />
-          <AlertTitle>Rejected files stay in this folder until you move them</AlertTitle>
-          <AlertDescription>
-            Reject (X) only marks a file. <strong>Export &amp; move</strong>, at the top right, moves what is rejected to the cutting room floor, copies your picks to a folder to hand over, and moves files elsewhere with their notes. Nothing
-            is ever deleted.
-          </AlertDescription>
-          <AlertAction>
-            <Button size="xs" variant="outline" onClick={dismissHint} data-slot="hint-dismiss">
-              Got it
-            </Button>
-          </AlertAction>
-        </Alert>
+        <div data-slot="hint" role="note" className="flex shrink-0 items-center gap-2.5 rounded-lg border border-info/30 bg-info/8 px-3 py-1.5 text-sm">
+          <Info className="size-4 shrink-0 text-info" />
+          <p className="min-w-0 flex-1 text-pretty">
+            <span className="font-medium">Reject (X) only marks a file: it stays in this folder.</span>{' '}
+            <span className="text-muted-foreground">
+              <strong className="font-medium">Export &amp; move</strong> moves what is rejected to the cutting room floor and copies your picks to hand over. Nothing is ever deleted.
+            </span>
+          </p>
+          <Button size="xs" variant="outline" onClick={dismissHint} data-slot="hint-dismiss" className="shrink-0">
+            Got it
+          </Button>
+        </div>
       )}
       <FilterChips filters={filters} onChange={setFilters} shown={visible.length} of={files.length} />
       <div className="relative flex min-h-0 flex-1 gap-3">
         <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-2">
           {nothing ? (
-            <div className="flex min-h-0 flex-1 items-center justify-center overflow-y-auto rounded-lg border border-dashed">{nothing}</div>
+            nothing
           ) : view === 'loupe' ? (
             file && (
               <Loupe
@@ -824,18 +826,20 @@ export function App() {
           {scopeSaid ? (
             <Badge variant="warning" className="gap-1 pe-1" data-slot="scope">
               <span className="tabular">Rating {scopeSaid}</span>
-              <button
-                type="button"
-                aria-label="Back to the whole file"
-                title="Back to the whole file (Esc)"
-                className="rounded-full p-0.5 outline-none hover:bg-foreground/10 focus-visible:ring-2 focus-visible:ring-ring"
-                onClick={() => {
-                  setSpan(null);
-                  setBox(null);
-                }}
-              >
-                <X className="size-3" />
-              </button>
+              <Tip text="Back to the whole file" keys="Esc">
+                <button
+                  type="button"
+                  aria-label="Back to the whole file"
+
+                  className="rounded-full p-0.5 outline-none hover:bg-foreground/10 focus-visible:ring-2 focus-visible:ring-ring"
+                  onClick={() => {
+                    setSpan(null);
+                    setBox(null);
+                  }}
+                >
+                  <X className="size-3" />
+                </button>
+              </Tip>
             </Badge>
           ) : (
             file.floor && <span className="text-xs text-muted-foreground">Pick it, or take the Reject off, then bring it back from the floor.</span>
@@ -924,8 +928,19 @@ export function App() {
       )}
 
       {view === 'loupe' && visible.length > 0 && (
-        <FileContext files={menuOn} listing={listing} asks={asks} className="shrink-0 border-t">
-          <Filmstrip files={visible} made={made} current={current} onShow={show} onMenu={menu} />
+        <FileContext files={menuOn} listing={listing} asks={asks} className="shrink-0">
+          <Filmstrip
+            label="Files"
+            count={visible.length}
+            current={at}
+            width={Math.round((STRIP_TALL * 4) / 3)}
+            onShow={(index) => show(visible[index])}
+            onMenu={(index, event) => menu(visible[index], event)}
+            name={(index) => base(visible[index].name)}
+            title={(index) => visible[index].name}
+            attrs={(index) => ({ 'data-file': keyOf(visible[index]) })}
+            tile={(index, shown) => <Thumb file={visible[index]} made={made} current={shown} />}
+          />
         </FileContext>
       )}
 

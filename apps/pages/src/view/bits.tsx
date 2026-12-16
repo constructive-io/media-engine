@@ -1,59 +1,11 @@
 import { Button } from '@constructive-io/ui/button';
-import { Kbd } from '@constructive-io/ui/kbd';
-import { Tooltip, TooltipContent, TooltipTrigger } from '@constructive-io/ui/tooltip';
 import { AudioLines, Check, Film, ImageOff, Star, X } from 'lucide-react';
-import { type ReactElement, type ReactNode, memo, useState } from 'react';
+import { memo, useState } from 'react';
 
+import { CURRENT_RING, SELECTED_RING } from '../shared/Filmstrip';
+import { Tip } from '../shared/Tip';
 import { cn } from '../shared/cn';
 import { type FileRow, type Flag, base } from './types';
-
-/** What a control does, and the key that does the same, shown when it is pointed at or has the focus. */
-export function Tip({ text, keys, side = 'top', children }: { text: ReactNode; keys?: string; side?: 'top' | 'bottom' | 'left' | 'right'; children: ReactElement }) {
-  return (
-    <Tooltip>
-      <TooltipTrigger asChild>{children}</TooltipTrigger>
-      <TooltipContent side={side}>
-        <span className="flex items-center gap-2">
-          {text}
-          {keys && <Kbd>{keys}</Kbd>}
-        </span>
-      </TooltipContent>
-    </Tooltip>
-  );
-}
-
-/** Five stars to click. The one that stands, clicked again, takes them back. */
-export function Stars({ stars, onRate, size = 'default', disabled }: { stars: number; onRate(stars: number): void; size?: 'default' | 'sm'; disabled?: boolean }) {
-  const [over, setOver] = useState(0);
-  return (
-    <div className="flex items-center" role="group" aria-label={stars ? `${stars} of 5 stars` : 'No stars yet'} data-slot="stars" data-stars={stars} onMouseLeave={() => setOver(0)}>
-      {[1, 2, 3, 4, 5].map((n) => (
-        <Tip key={n} text={n === stars ? 'Take the stars back' : `${n} star${n > 1 ? 's' : ''}`} keys={n === stars ? '0' : String(n)}>
-          <button
-            type="button"
-            disabled={disabled}
-            aria-label={`${n} star${n > 1 ? 's' : ''}`}
-            aria-pressed={n === stars}
-            data-star={n}
-            onMouseEnter={() => setOver(n)}
-            onClick={() => onRate(n === stars ? 0 : n)}
-            className={cn(
-              'rounded-sm outline-none transition-transform focus-visible:ring-2 focus-visible:ring-ring active:scale-90 disabled:opacity-50',
-              size === 'sm' ? 'p-0.5' : 'p-1',
-            )}
-          >
-            <Star
-              className={cn(
-                size === 'sm' ? 'size-4' : 'size-6',
-                n <= stars ? 'fill-warning text-warning' : over >= n ? 'fill-warning/30 text-warning' : 'text-muted-foreground/50',
-              )}
-            />
-          </button>
-        </Tip>
-      ))}
-    </div>
-  );
-}
 
 /** Pick and Reject, one or neither: the one that stands, clicked again, is taken back. */
 export function Flags({ flag, onFlag, size = 'default', labels = true }: { flag: Flag; onFlag(flag: Flag): void; size?: 'default' | 'sm'; labels?: boolean }) {
@@ -95,12 +47,7 @@ export const Thumb = memo(function Thumb({ file, made, current, selected }: { fi
   const [failed, setFailed] = useState(false);
   const picture = file.kind !== 'audio' && !failed;
   return (
-    <div
-      className={cn(
-        'relative h-full w-full overflow-hidden rounded-md bg-black/90',
-        selected ? 'ring-3 ring-primary ring-offset-1 ring-offset-background' : current && 'ring-2 ring-primary ring-offset-2 ring-offset-background',
-      )}
-    >
+    <div className={cn('relative h-full w-full overflow-hidden rounded-md bg-black/90', selected ? SELECTED_RING : current && CURRENT_RING)}>
       {picture ? (
         <img
           alt=""

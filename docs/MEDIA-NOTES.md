@@ -529,7 +529,8 @@ can read; the tables are where the bulk and the numbers stay.
 ## How the engine uses them
 
 - **`media view FOLDER`** serves a page to go through a folder on, to this machine only. It opens on one
-  picture, recording or video at a time with the rest in a strip under it: the arrows move, Space plays, `1` to
+  picture, recording or video at a time with the rest in a strip under it: the arrows move (Home and End go to
+  the first and the last), Space plays, `1` to
   `5` give stars and `0` takes them back, `P` picks and `X` rejects (a `moment` `pick`, `sign` 1 or -1). `G`
   shows the folder as a grid instead, where a click, Shift and a click, Cmd or Ctrl and a click and Cmd-A choose
   many files, and stars, a pick, a reject or a tag are given to all of them at once; Enter or a double click

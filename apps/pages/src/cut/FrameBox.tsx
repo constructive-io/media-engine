@@ -269,7 +269,7 @@ export const FrameBox = forwardRef<
       ]);
       if (last) commit();
     },
-    { filterTaps: true, pointer: { keys: false } }
+    { filterTaps: true, pointer: { keys: false } },
   );
   const cornered = useDrag(
     ({ args: [corner], movement: [dx], first, last, event }) => {
@@ -294,7 +294,7 @@ export const FrameBox = forwardRef<
       ask([east ? ax : ax - w, south ? ay : ay - h, w, h]);
       if (last) commit();
     },
-    { pointer: { keys: false } }
+    { pointer: { keys: false } },
   );
   /** A change made in steps (the wheel, the keys): shown at once, written when the steps stop. */
   const step = (change: (from: Box) => Box) => {
@@ -365,13 +365,9 @@ export const FrameBox = forwardRef<
         }}
         className={cn(
           'absolute z-10 touch-none rounded-[2px] border-2 border-white outline-none',
-          known || live
-            ? 'shadow-[0_0_0_4000px_rgb(0_0_0/0.5)]'
-            : 'border-dashed border-white/80 shadow-[0_0_0_4000px_rgb(0_0_0/0.25)]',
-          can
-            ? 'cursor-move focus-visible:border-primary'
-            : 'pointer-events-none border',
-          editing && fixed && 'pointer-events-auto'
+          known || live ? 'shadow-[0_0_0_4000px_rgb(0_0_0/0.5)]' : 'border-dashed border-white/80 shadow-[0_0_0_4000px_rgb(0_0_0/0.25)]',
+          can ? 'cursor-move focus-visible:border-primary' : 'pointer-events-none border',
+          editing && fixed && 'pointer-events-auto',
         )}
       >
         {can &&
@@ -390,9 +386,7 @@ export const FrameBox = forwardRef<
                   'absolute z-10 size-3.5 touch-none rounded-full border-2 border-white bg-primary shadow',
                   corner.includes('n') ? '-top-2' : '-bottom-2',
                   corner.includes('w') ? '-left-2' : '-right-2',
-                  corner === 'nw' || corner === 'se'
-                    ? 'cursor-nwse-resize'
-                    : 'cursor-nesw-resize'
+                  corner === 'nw' || corner === 'se' ? 'cursor-nwse-resize' : 'cursor-nesw-resize',
                 )}
               />
             );

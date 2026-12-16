@@ -201,11 +201,11 @@ media photos undo                         # put back, sorts and set-aside files 
 
 On the page, **Sort** lists what is ready, what is done, what still has faces
 to name and what has no date, each with the name it would get, and sorts what
-is chosen or everything done in one batch. In a photograph, **Done** (or `D`)
+is chosen or everything done in one batch. In a photograph, **Done** (or Enter)
 marks it gone through and goes on to the next; nothing moves until it is
 sorted. Every sort is shown on a card first: where the files will go, under
 what names, and what will be left alone. "Sort each photograph as soon as it
-is marked Done" (Sort & move, Folders and sorting) makes `D` move the file
+is marked Done" (Sort & move, Folders and sorting) makes Enter move the file
 there and then, with Undo in the message that says so.
 
 ### Look-alikes: one picture kept more than once
@@ -275,7 +275,8 @@ sorted) and holds the five parts of the page:
 - **Photos**: every photograph in the order it was taken, however many there
   are; only those on screen are drawn, from small copies made once. One
   photograph fills the window, with a strip of the rest under it: `←` `→` go
-  through them, `D` is done, `T` sets the date, `I` opens what is known of it
+  through them (Home and End for the first and the last), Enter is done, `T`
+  sets the date, `D` opens what is known of it
   (its people, the name sorting would give it, its file). `G` is the grid:
   click, Shift-click or ⌘/Ctrl-click to select, and what is selected is dated,
   marked done or sorted together. A date with `?` after it came from a folder

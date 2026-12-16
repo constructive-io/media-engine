@@ -7,7 +7,7 @@ import { type PointerEvent as ReactPointerEvent, type ReactNode, forwardRef, use
 import { Hud } from '../shared/Hud';
 import { cn } from '../shared/cn';
 import { short } from '../shared/time';
-import { Tip } from '../view/bits';
+import { Tip } from '../shared/Tip';
 import { type Correction, type Cut, shape } from './types';
 
 export type Aim = 'look' | 'away';
@@ -267,7 +267,7 @@ export const Player = forwardRef<PlayerHandle, Props>(function Player(
       <div
         ref={stage}
         data-slot="stage"
-        className={cn('relative min-h-0 flex-1 overflow-hidden rounded-xl bg-black select-none', aiming && can && 'cursor-crosshair')}
+        className={cn('relative min-h-0 flex-1 overflow-hidden rounded-lg bg-black select-none', aiming && can && 'cursor-crosshair')}
         onPointerMove={(event) => {
           if (!aiming) return;
           const at = placeOf(event);

@@ -1,13 +1,13 @@
 import { Button } from '@constructive-io/ui/button';
-import { Card, CardContent } from '@constructive-io/ui/card';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@constructive-io/ui/collapsible';
 import { Input } from '@constructive-io/ui/input';
-import { toast } from '@constructive-io/ui/toast';
-import { ArrowLeft, ArrowRight, ChevronRight, Play, SkipForward, Trash2 } from 'lucide-react';
+import { ArrowLeft, ArrowRight, ChevronRight, Play, SkipForward, Trash2, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 
+import { Tip } from '../shared/Tip';
 import { NotesBar, NotesList, type NoteAsked, type NoteTold } from '../shared/notes';
 import { clock, seconds, signed } from '../shared/time';
+import { say } from '../shared/toasts';
 import type { Cut, Framing, Piece } from './types';
 
 // Whether the numbers are open is remembered from piece to piece: someone who works in numbers keeps them.
@@ -36,7 +36,7 @@ function Field({ label, value, onSet, parse, wide }: { label: string; value: str
         if (typed.trim() === value) return;
         const told = parse(typed);
         if (Number.isNaN(told)) {
-          toast.info({ message: `${label}: that is not a number this takes` });
+          say.info({ message: `${label}: that is not a number this takes` });
           setTyped(value);
         } else void Promise.resolve(onSet(told)).finally(() => setAnswered((count) => count + 1));
       }}
@@ -65,6 +65,7 @@ export function Selected({
   onMark,
   onKeep,
   onTakeBack,
+  onClose,
 }: {
   cut: Cut;
   piece: Piece;
@@ -84,6 +85,7 @@ export function Selected({
   onMark(which: 'in' | 'out' | 'clear'): void;
   onKeep(note: NoteAsked): Promise<boolean>;
   onTakeBack(note: NoteTold): void;
+  onClose(): void;
 }) {
   const [fine, setFine] = useState(fineOpen);
   const frame = piece.frame;
@@ -107,32 +109,38 @@ export function Selected({
             +{by}
           </Button>
         ))}
-        <Button
-          variant="ghost"
-          size="xs"
-          title="Where the player is now"
-          onClick={() => {
-            const here = onHere();
-            if (here == null) toast.info({ message: 'Play or stop inside this piece first' });
-            else set(here);
-          }}
-        >
-          here
-        </Button>
+        <Tip text={`${isEnd ? 'End' : 'Start'} it where the player is now`}>
+          <Button
+            variant="ghost"
+            size="xs"
+            onClick={() => {
+              const here = onHere();
+              if (here == null) say.info({ message: 'Play or stop inside this piece first' });
+              else set(here);
+            }}
+          >
+            Here
+          </Button>
+        </Tip>
       </div>
     );
   };
 
   return (
-    <Card data-slot="selected">
-      <CardContent className="flex flex-col gap-4">
+    <aside data-slot="selected" aria-label="The piece chosen" className="flex max-w-full shrink-0 flex-col overflow-hidden rounded-lg border bg-card text-card-foreground lg:w-[22rem]">
+      <div className="flex items-center gap-2 border-b py-2 ps-4 pe-2">
+        <h2 className="min-w-0 flex-1 truncate text-sm font-semibold">{piece.who}</h2>
+        <span className="tabular shrink-0 text-xs text-muted-foreground">
+          {clock(piece.a)} – {clock(piece.b)} · {(piece.b - piece.a).toFixed(2)} s
+        </span>
+        <Tip text="Let go of the piece" keys="Esc">
+          <Button variant="ghost" size="icon-xs" aria-label="Let go of the piece" onClick={onClose} data-slot="selected-close">
+            <X />
+          </Button>
+        </Tip>
+      </div>
+      <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4">
         <div className="flex flex-col gap-1">
-          <div className="flex items-baseline justify-between gap-2">
-            <span className="font-semibold">{piece.who}</span>
-            <span className="tabular text-xs text-muted-foreground">
-              {clock(piece.a)} – {clock(piece.b)} · {(piece.b - piece.a).toFixed(2)} s
-            </span>
-          </div>
           <p className="text-sm">{piece.words}</p>
           <p className="text-xs break-words text-muted-foreground">
             {piece.shown ?? piece.source ?? 'no recording'}
@@ -141,19 +149,23 @@ export function Selected({
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <Button variant="outline" size="sm" onClick={() => onPlay(false)}>
+          <Button variant="outline" size="sm" onClick={() => onPlay(false)} data-slot="play-piece">
             <Play />
             Play it
           </Button>
-          <Button variant="outline" size="sm" onClick={() => onPlay(true)} title="Its last two seconds">
-            <SkipForward />
-            Its end
-          </Button>
+          <Tip text="Its last two seconds">
+            <Button variant="outline" size="sm" onClick={() => onPlay(true)}>
+              <SkipForward />
+              Its end
+            </Button>
+          </Tip>
           <span className="grow" />
-          <Button variant="ghost" size="sm" onClick={onDrop} title="Drop this piece (Delete). It can be brought back." className="text-muted-foreground hover:text-destructive">
-            <Trash2 />
-            Drop
-          </Button>
+          <Tip text="Drop this piece. It stays in the script as a comment, and can be brought back" keys="Delete">
+            <Button variant="ghost" size="sm" onClick={onDrop} className="text-muted-foreground hover:text-destructive" data-slot="drop-piece">
+              <Trash2 />
+              Drop
+            </Button>
+          </Tip>
         </div>
         <div className="flex flex-col gap-2 border-t pt-4">
           <NotesBar
@@ -217,7 +229,7 @@ export function Selected({
             </div>
           </CollapsibleContent>
         </Collapsible>
-      </CardContent>
-    </Card>
+      </div>
+    </aside>
   );
 }

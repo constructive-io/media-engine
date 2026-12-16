@@ -15,8 +15,9 @@ import {
 import { ChevronDown, ClipboardCopy, Copy, Ellipsis, FolderInput, FolderOpen, File, Files, FolderOutput, Trash2, Undo2 } from 'lucide-react';
 import type { ReactNode } from 'react';
 
-import { Tip } from './bits';
-import { type Action, type FileRow, type Listing, count } from './types';
+import { Tip } from '../shared/Tip';
+import { count } from '../shared/words';
+import type { Action, FileRow, Listing } from './types';
 
 /** What a menu can ask the page for. */
 export type Asks = {
@@ -99,9 +100,9 @@ export function ExportMenu({ listing, files, selection, loupe, asks }: { listing
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button variant="outline" size="sm" data-slot="export-menu">
+        <Button variant="outline" size="sm" data-slot="export-menu" aria-label="Export and move">
           <FolderOutput />
-          Export &amp; move
+          <span className="max-sm:hidden">Export &amp; move</span>
           <ChevronDown className="opacity-60" />
         </Button>
       </DropdownMenuTrigger>

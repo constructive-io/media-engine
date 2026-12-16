@@ -111,8 +111,6 @@ export function sorted(files: FileRow[], sort: Sort): FileRow[] {
   return [...files].sort((a, b) => by[sort](a, b) || a.i - b.i);
 }
 
-export const count = (n: number, one: string, many = `${one}s`): string => `${n.toLocaleString()} ${n === 1 ? one : many}`;
-
 // What the engine answers to the things that copy and move files. Asked with `dry`, nothing has happened.
 
 export type Swept = {

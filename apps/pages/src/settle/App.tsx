@@ -2,26 +2,26 @@ import { Alert, AlertDescription, AlertTitle } from '@constructive-io/ui/alert';
 import { Badge } from '@constructive-io/ui/badge';
 import { Button } from '@constructive-io/ui/button';
 import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogPanel, DialogPopup, DialogTitle } from '@constructive-io/ui/dialog';
-import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@constructive-io/ui/empty';
 import { Input } from '@constructive-io/ui/input';
 import { Kbd } from '@constructive-io/ui/kbd';
 import { Popover, PopoverContent, PopoverTrigger } from '@constructive-io/ui/popover';
-import { Progress } from '@constructive-io/ui/progress';
-import { Spinner } from '@constructive-io/ui/spinner';
 import { Switch } from '@constructive-io/ui/switch';
-import { toast as say } from '@constructive-io/ui/toast';
-import { Check, ChevronLeft, ChevronRight, CircleHelp, ListChecks, PartyPopper, SearchCheck, TriangleAlert, Undo2, UserRound } from 'lucide-react';
+import { Check, ChevronLeft, ChevronRight, ListChecks, PartyPopper, SearchCheck, TriangleAlert, Undo2, UserRound } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
+import { Blank } from '../shared/Blank';
+import { Failed, Frame, Loading } from '../shared/Frame';
 import { Keys } from '../shared/Keys';
-import { Refused, get, post, said } from '../shared/api';
+import { ProgressLine } from '../shared/ProgressLine';
+import { Tip } from '../shared/Tip';
+import { get, post, said } from '../shared/api';
 import { cn } from '../shared/cn';
+import { refused, say } from '../shared/toasts';
+import { count } from '../shared/words';
 import { Crop, type CropHandle } from './Crop';
-import { Frame } from './Frame';
 import { Places } from './Places';
 import { Readings } from './Readings';
-import { Tip } from './Tip';
-import { type Choice, type Item, type Listing, count, kindOf } from './types';
+import { type Choice, type Item, type Listing, kindOf } from './types';
 
 const KEYS = [
   {
@@ -71,8 +71,6 @@ function keep(name: string, value: unknown): void {
     /* nowhere to keep it: it is as it was next time */
   }
 }
-
-const refused = (error: unknown) => say.error({ message: error instanceof Refused ? 'That was not done' : 'The engine did not answer', description: said(error) });
 
 /** What stood at a place before something was done there, to put back. */
 type Undo = { n: number; chosen: string | null; by: string };
@@ -282,20 +280,7 @@ export function App() {
     return () => document.removeEventListener('click', clicked);
   }, []);
 
-  if (!listing)
-    return (
-      <Frame title="Settle">
-        {problem ? (
-          <Alert variant="destructive">
-            <AlertDescription>{problem}</AlertDescription>
-          </Alert>
-        ) : (
-          <div className="flex items-center gap-2 text-sm text-muted-foreground">
-            <Spinner decorative /> Reading what there is to settle
-          </div>
-        )}
-      </Frame>
-    );
+  if (!listing) return <Frame title="Settle">{problem ? <Failed>{problem}</Failed> : <Loading>Reading what there is to settle</Loading>}</Frame>;
 
   const unplaced = items.filter((one) => one.chosen != null && one.placed === false);
   const kinds = { main: 0, second: 0, own: 0 };
@@ -305,23 +290,19 @@ export function App() {
   }
 
   const progress = items.length > 0 && (
-    <div className="flex min-w-0 items-center gap-2.5 text-sm" data-slot="progress">
-      <Progress value={done} max={items.length} className="w-28 max-sm:w-20" aria-label="How many are settled" />
-      <span className="tabular whitespace-nowrap text-muted-foreground" data-slot="progress-said">
-        {done.toLocaleString()} of {items.length.toLocaleString()} settled
-      </span>
+    <ProgressLine value={done} max={items.length} label="How many are settled" said={`${done.toLocaleString()} of ${items.length.toLocaleString()} settled`}>
       {left === 0 ? (
         <Badge variant="success" data-slot="all-settled">
           All settled
         </Badge>
       ) : (
         <Tip text="Go to the next one still to settle" keys="N" side="bottom">
-          <Button variant="link" size="sm" className="h-auto px-0" data-slot="to-go" onClick={() => show(nextOpen(items, at))}>
+          <Button variant="link" size="sm" className="h-auto px-0 max-md:hidden" data-slot="to-go" onClick={() => show(nextOpen(items, at))}>
             {left.toLocaleString()} to go
           </Button>
         </Tip>
       )}
-    </div>
+    </ProgressLine>
   );
 
   const actions = (
@@ -373,11 +354,6 @@ export function App() {
           </label>
         </PopoverContent>
       </Popover>
-      <Tip text="Keys" keys="?" side="bottom">
-        <Button variant="ghost" size="icon-sm" aria-label="Keys" onClick={() => setKeys(true)}>
-          <CircleHelp />
-        </Button>
-      </Tip>
     </>
   );
 
@@ -385,31 +361,20 @@ export function App() {
 
   if (!items.length)
     return (
-      <Frame title={`Settle ${listing.name}`} hint={hint}>
-        <div className="flex min-h-0 flex-1 items-center justify-center overflow-y-auto rounded-lg border border-dashed">
-          <Empty data-slot="empty-nothing">
-            <EmptyHeader>
-              <EmptyMedia variant="icon">
-                <SearchCheck />
-              </EmptyMedia>
-              <EmptyTitle>Nothing to settle</EmptyTitle>
-              <EmptyDescription>
-                {listing.read > 0 && listing.readers.length < 2 ? (
-                  <>
-                    Each page of <span className="font-medium text-foreground">{listing.name}</span> was read by one reader only, so nothing was compared. Read it again with a second reader (<code>--reader</code>) to have every word checked.
-                  </>
-                ) : (
-                  <>
-                    The readers left no disagreement in <span className="font-medium text-foreground">{listing.name}</span> for a person to settle: where they differed, the witnesses read what the main reader read.
-                  </>
-                )}
-              </EmptyDescription>
-            </EmptyHeader>
-            <EmptyContent>
-              <p className="text-xs text-muted-foreground">You can close this page, and stop the engine with Ctrl-C where it was started.</p>
-            </EmptyContent>
-          </Empty>
-        </div>
+      <Frame title={`Settle ${listing.name}`} hint={hint} onKeys={() => setKeys(true)}>
+        <Blank slot="empty-nothing" icon={<SearchCheck />} title="Nothing to settle" footer="You can close this page, and stop the engine with Ctrl-C where it was started.">
+          {listing.read > 0 && listing.readers.length < 2 ? (
+            <>
+              Each page of <span className="font-medium text-foreground">{listing.name}</span> was read by one reader only, so nothing was compared. Read it again with a second reader (
+              <code>--reader</code>) to have every word checked.
+            </>
+          ) : (
+            <>
+              The readers left no disagreement in <span className="font-medium text-foreground">{listing.name}</span> for a person to settle: where they differed, the witnesses read what the main
+              reader read.
+            </>
+          )}
+        </Blank>
       </Frame>
     );
 
@@ -424,7 +389,7 @@ export function App() {
     void settle(asking.n, asking.chosen, who);
   };
   return (
-    <Frame title={`Settle ${listing.name}`} hint={hint} progress={progress} actions={actions}>
+    <Frame title={`Settle ${listing.name}`} hint={hint} progress={progress} actions={actions} onKeys={() => setKeys(true)}>
       <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto" data-slot="place">
         {item ? (
           <>
@@ -497,70 +462,63 @@ export function App() {
               )}
             </div>
           </>
+        ) : left === 0 ? (
+          <Blank
+            slot="end-all-settled"
+            icon={<PartyPopper />}
+            title={`All ${items.length.toLocaleString()} settled`}
+            footer="You can close this page, and stop the engine with Ctrl-C where it was started."
+            actions={
+              <Button size="sm" variant="outline" data-slot="end-again" onClick={() => show(0)}>
+                <ListChecks />
+                Look through them again
+              </Button>
+            }
+            more={
+              unplaced.length > 0 && (
+                <Alert variant="warning" className="text-left" data-slot="end-unplaced">
+                  <TriangleAlert />
+                  <AlertTitle>{count(unplaced.length, 'choice')} could not be put into the text</AlertTitle>
+                  <AlertDescription>
+                    The words around {unplaced.length === 1 ? 'it' : 'them'} were not found once and once only. Put {unplaced.length === 1 ? 'it' : 'them'} in by hand:{' '}
+                    {unplaced.slice(0, 6).map((one, k) => (
+                      <span key={one.n}>
+                        {k > 0 && ', '}
+                        <button type="button" className="font-medium underline underline-offset-2 outline-none focus-visible:ring-2 focus-visible:ring-ring" onClick={() => show(one.n)}>
+                          {quoted(one.chosen)} on page {one.page}
+                        </button>
+                      </span>
+                    ))}
+                    {unplaced.length > 6 ? ` and ${unplaced.length - 6} more` : ''}.
+                  </AlertDescription>
+                </Alert>
+              )
+            }
+          >
+            {[
+              kinds.main && `${kinds.main.toLocaleString()} as the main reader read`,
+              kinds.second && `${kinds.second.toLocaleString()} as the second read`,
+              kinds.own && `${kinds.own.toLocaleString()} typed by hand`,
+            ]
+              .filter(Boolean)
+              .join(', ')}
+            . Each is in <span className="font-medium text-foreground">{listing.name}</span> now, kept with who settled it, and put in again each time the document is read.
+          </Blank>
         ) : (
-          <div className="flex min-h-0 flex-1 items-center justify-center overflow-y-auto rounded-lg border border-dashed">
-            {left === 0 ? (
-              <Empty data-slot="end-all-settled">
-                <EmptyHeader>
-                  <EmptyMedia variant="icon">
-                    <PartyPopper />
-                  </EmptyMedia>
-                  <EmptyTitle>All {items.length.toLocaleString()} settled</EmptyTitle>
-                  <EmptyDescription>
-                    {[kinds.main && `${kinds.main.toLocaleString()} as the main reader read`, kinds.second && `${kinds.second.toLocaleString()} as the second read`, kinds.own && `${kinds.own.toLocaleString()} typed by hand`]
-                      .filter(Boolean)
-                      .join(', ')}
-                    . Each is in <span className="font-medium text-foreground">{listing.name}</span> now, kept with who settled it, and put in again each time the document is read.
-                  </EmptyDescription>
-                </EmptyHeader>
-                <EmptyContent>
-                  {unplaced.length > 0 && (
-                    <Alert variant="warning" className="text-left" data-slot="end-unplaced">
-                      <TriangleAlert />
-                      <AlertTitle>{count(unplaced.length, 'choice')} could not be put into the text</AlertTitle>
-                      <AlertDescription>
-                        The words around {unplaced.length === 1 ? 'it' : 'them'} were not found once and once only. Put {unplaced.length === 1 ? 'it' : 'them'} in by hand:{' '}
-                        {unplaced.slice(0, 6).map((one, k) => (
-                          <span key={one.n}>
-                            {k > 0 && ', '}
-                            <button type="button" className="font-medium underline underline-offset-2 outline-none focus-visible:ring-2 focus-visible:ring-ring" onClick={() => show(one.n)}>
-                              {quoted(one.chosen)} on page {one.page}
-                            </button>
-                          </span>
-                        ))}
-                        {unplaced.length > 6 ? ` and ${unplaced.length - 6} more` : ''}.
-                      </AlertDescription>
-                    </Alert>
-                  )}
-                  <div className="flex flex-wrap justify-center gap-2">
-                    <Button size="sm" variant="outline" data-slot="end-again" onClick={() => show(0)}>
-                      <ListChecks />
-                      Look through them again
-                    </Button>
-                  </div>
-                  <p className="text-xs text-muted-foreground">You can close this page, and stop the engine with Ctrl-C where it was started.</p>
-                </EmptyContent>
-              </Empty>
-            ) : (
-              <Empty data-slot="end-some-left">
-                <EmptyHeader>
-                  <EmptyMedia variant="icon">
-                    <ListChecks />
-                  </EmptyMedia>
-                  <EmptyTitle>{left.toLocaleString()} still to settle</EmptyTitle>
-                  <EmptyDescription>
-                    {done.toLocaleString()} of {items.length.toLocaleString()} are settled and in <span className="font-medium text-foreground">{listing.name}</span>. What is left stands as the main reader read it until it is settled.
-                  </EmptyDescription>
-                </EmptyHeader>
-                <EmptyContent>
-                  <Button size="sm" data-slot="end-next" onClick={() => show(nextOpen(items, at))}>
-                    Go to the next one
-                    <Kbd>N</Kbd>
-                  </Button>
-                </EmptyContent>
-              </Empty>
-            )}
-          </div>
+          <Blank
+            slot="end-some-left"
+            icon={<ListChecks />}
+            title={`${left.toLocaleString()} still to settle`}
+            actions={
+              <Button size="sm" data-slot="end-next" onClick={() => show(nextOpen(items, at))}>
+                Go to the next one
+                <Kbd>N</Kbd>
+              </Button>
+            }
+          >
+            {done.toLocaleString()} of {items.length.toLocaleString()} are settled and in <span className="font-medium text-foreground">{listing.name}</span>. What is left stands as the main reader
+            read it until it is settled.
+          </Blank>
         )}
       </div>
 

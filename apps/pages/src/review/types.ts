@@ -107,5 +107,3 @@ export function shape(aspect: string): number {
 
 /** A persona as a person reads it: `persona:ada` is `ada`. */
 export const person = (name: string): string => name.replace(/^persona:/, '');
-
-export const plural = (n: number, one: string, many = `${one}s`): string => `${n.toLocaleString()} ${n === 1 ? one : many}`;

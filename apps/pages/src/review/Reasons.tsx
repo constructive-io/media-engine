@@ -6,9 +6,10 @@ import { Spinner } from '@constructive-io/ui/spinner';
 import { Ban, GripVertical, Plus, RotateCcw, TriangleAlert, Undo2, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 
+import { Tip } from '../shared/Tip';
 import { post, said } from '../shared/api';
 import { cn } from '../shared/cn';
-import { plural } from './types';
+import { count } from '../shared/words';
 
 type Told = { chips: string[]; chips_own: boolean };
 const MOST = 60;
@@ -87,7 +88,7 @@ export function Reasons({
           <DialogHeader>
             <DialogTitle>Go back to the usual reasons?</DialogTitle>
             <DialogDescription data-slot="sentence">
-              This run’s own list of {plural(chips.length, 'reason')} is taken away, and the {usual.length} the engine comes with are offered again.
+              This run’s own list of {count(chips.length, 'reason')} is taken away, and the {usual.length} the engine comes with are offered again.
             </DialogDescription>
           </DialogHeader>
           <DialogPanel className="flex flex-col gap-4">
@@ -201,18 +202,22 @@ export function Reasons({
                   )}
                 >
                   <GripVertical className="ms-1 size-3.5 shrink-0 cursor-grab text-muted-foreground/60" aria-hidden />
-                  <button type="button" className="max-w-56 truncate rounded px-1 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring" title="Rename" onClick={() => setRenaming(n)}>
-                    {chip}
-                  </button>
-                  <button
-                    type="button"
-                    aria-label={`Take ${chip} off the list`}
-                    title="Take it off the list"
-                    onClick={() => setList(list.filter((_, at) => at !== n))}
-                    className="me-1 flex size-5 items-center justify-center rounded-full text-muted-foreground outline-none hover:bg-destructive/15 hover:text-destructive focus-visible:ring-2 focus-visible:ring-ring"
-                  >
-                    <X className="size-3" />
-                  </button>
+                  <Tip text="Rename">
+                    <button type="button" data-slot="reason-rename" className="max-w-56 truncate rounded px-1 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring" onClick={() => setRenaming(n)}>
+                      {chip}
+                    </button>
+                  </Tip>
+                  <Tip text="Take it off the list">
+                    <button
+                      type="button"
+                      aria-label={`Take ${chip} off the list`}
+
+                      onClick={() => setList(list.filter((_, at) => at !== n))}
+                      className="me-1 flex size-5 items-center justify-center rounded-full text-muted-foreground outline-none hover:bg-destructive/15 hover:text-destructive focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                      <X className="size-3" />
+                    </button>
+                  </Tip>
                 </li>
               ),
             )}
@@ -241,7 +246,9 @@ export function Reasons({
                 Add
               </Button>
             </div>
-            <p className={cn('min-h-4 text-xs', refused ? 'text-destructive' : 'text-muted-foreground')}>{refused ?? `${plural(list.length, 'reason')}. Answers already given keep the reason they were given.`}</p>
+            <p className={cn('min-h-4 text-xs', refused ? 'text-destructive' : 'text-muted-foreground')}>
+              {refused ?? `${count(list.length, 'reason')}. Answers already given keep the reason they were given.`}
+            </p>
           </div>
           {problem && (
             <Alert variant="destructive" data-slot="refused">
@@ -260,7 +267,7 @@ export function Reasons({
             <Button variant="outline" onClick={() => onOpenChange(false)} disabled={busy}>
               Cancel
             </Button>
-            <Button onClick={() => void save({ chips: list }, `${plural(list.length, 'reason')} kept for this run`)} disabled={busy || !changed || !list.length} data-slot="confirm">
+            <Button onClick={() => void save({ chips: list }, `${count(list.length, 'reason')} kept for this run`)} disabled={busy || !changed || !list.length} data-slot="confirm">
               {busy && <Spinner decorative />}
               Keep these reasons
             </Button>

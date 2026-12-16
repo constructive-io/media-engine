@@ -1,6 +1,5 @@
 import { Badge } from '@constructive-io/ui/badge';
 import { Button } from '@constructive-io/ui/button';
-import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@constructive-io/ui/empty';
 import { Input } from '@constructive-io/ui/input';
 import { Label } from '@constructive-io/ui/label';
 import { Popover, PopoverContent, PopoverTrigger } from '@constructive-io/ui/popover';
@@ -12,13 +11,16 @@ import { ToggleGroup, ToggleGroupItem } from '@constructive-io/ui/toggle-group';
 import { CalendarDays, Check, FolderInput, FolderPlus, Grid3x3, Image, ListFilter, Undo2, X } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
+import { Blank } from '../shared/Blank';
+import { Failed, Loading } from '../shared/Frame';
 import { post } from '../shared/api';
-import { Tip } from '../view/bits';
-import { say } from '../view/result';
+import { Tip } from '../shared/Tip';
+import { say } from '../shared/toasts';
+import { count } from '../shared/words';
 import { DateEditor, PhotoPane } from './PhotoPane';
 import { PhotoGrid, PhotoStrip } from './lists';
 import { SectionTools, letGo, enterIsFree, refused, useKeys, usePage, usePhotoList } from './state';
-import { type Filters, NO_FILTERS, count } from './types';
+import { type Filters, NO_FILTERS } from './types';
 
 /** The filters that are on, each in words. */
 function active(filters: Filters, who: string | undefined): { key: keyof Filters; label: string }[] {
@@ -177,6 +179,7 @@ export function Library({ filters, onFilters }: { filters: Filters; onFilters(fi
     if (key === 'g') view === 'grid' ? open(index) : toGrid();
     else if (key === 'f') setFiltering(true);
     else if (view !== 'grid') return;
+    else if (key === 'Home' || key === 'End') void choose(key === 'Home' ? 0 : total - 1, event.shiftKey ? 'range' : 'one');
     else if (key.startsWith('Arrow')) {
       const by = key === 'ArrowRight' ? 1 : key === 'ArrowLeft' ? -1 : key === 'ArrowDown' ? columns.current : -columns.current;
       void choose(Math.max(0, Math.min(total - 1, index + by)), event.shiftKey ? 'range' : 'one');
@@ -195,17 +198,19 @@ export function Library({ filters, onFilters }: { filters: Filters; onFilters(fi
   const tools = (
     <SectionTools>
       <Popover open={filtering} onOpenChange={setFiltering}>
-        <PopoverTrigger asChild>
-          <Button variant="outline" size="sm" data-slot="filter-button" aria-label="Filter" title="Narrow what is shown (F)">
-            <ListFilter />
-            <span className="max-lg:hidden">Filter</span>
-            {on.length > 0 && (
-              <Badge variant="default" size="sm" className="-me-1">
-                {on.length}
-              </Badge>
-            )}
-          </Button>
-        </PopoverTrigger>
+        <Tip text="Filter what is shown" keys="F" side="bottom">
+          <PopoverTrigger asChild>
+            <Button variant="outline" size="sm" data-slot="filter-button" aria-label="Filter">
+              <ListFilter />
+              <span className="max-lg:hidden">Filter</span>
+              {on.length > 0 && (
+                <Badge variant="default" size="sm" className="-me-1">
+                  {on.length}
+                </Badge>
+              )}
+            </Button>
+          </PopoverTrigger>
+        </Tip>
         <PopoverContent align="end" className="flex w-[22rem] max-w-[calc(100vw-1.5rem)] flex-col gap-3.5" data-slot="filters">
           <Toggle label="Faces to name" hint="A clear face nobody has named or set aside" checked={filters.unnamed} onChange={(value) => set('unnamed', value)} slot="unnamed" />
           <Toggle label="Undated" hint="No date, or only the file’s own, which is a guess" checked={filters.undated} onChange={(value) => set('undated', value)} slot="undated" />
@@ -267,14 +272,18 @@ export function Library({ filters, onFilters }: { filters: Filters; onFilters(fi
           (document.activeElement as HTMLElement | null)?.blur();
         }}
       >
-        <ToggleGroupItem value="one" aria-label="One photograph at a time" title="One photograph at a time (G)" data-view="one">
-          <Image />
-          <span className="max-lg:hidden">One</span>
-        </ToggleGroupItem>
-        <ToggleGroupItem value="grid" aria-label="All of them, in a grid" title="All of them, in a grid (G)" data-view="grid">
-          <Grid3x3 />
-          <span className="max-lg:hidden">Grid</span>
-        </ToggleGroupItem>
+        <Tip text="One photograph at a time" keys="G" side="bottom">
+          <ToggleGroupItem value="one" aria-label="One photograph at a time" data-view="one">
+            <Image />
+            <span className="max-lg:hidden">One</span>
+          </ToggleGroupItem>
+        </Tip>
+        <Tip text="All of them, in a grid" keys="G" side="bottom">
+          <ToggleGroupItem value="grid" aria-label="All of them, in a grid" data-view="grid">
+            <Grid3x3 />
+            <span className="max-lg:hidden">Grid</span>
+          </ToggleGroupItem>
+        </Tip>
       </ToggleGroup>
     </SectionTools>
   );
@@ -300,49 +309,40 @@ export function Library({ filters, onFilters }: { filters: Filters; onFilters(fi
 
   const nothing =
     list.problem && list.total == null ? (
-      <Empty data-slot="empty-problem">
-        <EmptyHeader>
-          <EmptyTitle>The photographs could not be listed</EmptyTitle>
-          <EmptyDescription>{list.problem}</EmptyDescription>
-        </EmptyHeader>
-      </Empty>
+      <Failed title="The photographs could not be listed">{list.problem}</Failed>
     ) : list.total == null ? (
-      <div className="flex items-center gap-2 text-sm text-muted-foreground">
-        <Spinner decorative /> Listing the photographs
-      </div>
+      <Loading>Listing the photographs</Loading>
     ) : !summary.photos ? (
-      <Empty data-slot="empty-collection">
-        <EmptyHeader>
-          <EmptyMedia variant="icon">
-            <FolderPlus />
-          </EmptyMedia>
-          <EmptyTitle>No photographs on record yet</EmptyTitle>
-          <EmptyDescription>
-            Add a folder: every photograph in it is put on record where it is, dated, and its faces found and grouped. Nothing is moved or copied. The same as <code>media photos add FOLDER</code>.
-          </EmptyDescription>
-        </EmptyHeader>
-        <EmptyContent>
-          <Button size="sm" onClick={() => page.act({ kind: 'add' })} data-slot="empty-add">
-            <FolderPlus />
-            Add a folder…
-          </Button>
-        </EmptyContent>
-      </Empty>
+      <Blank
+        slot="empty-collection"
+        icon={<FolderPlus />}
+        title="No photographs on record yet"
+        actions={
+          <>
+            <Button size="sm" onClick={() => page.act({ kind: 'add' })} data-slot="empty-add">
+              <FolderPlus />
+              Add a folder…
+            </Button>
+          </>
+        }
+      >
+        Add a folder: every photograph in it is put on record where it is, dated, and its faces found and grouped. Nothing is moved or copied. The same as <code>media photos add FOLDER</code>.
+      </Blank>
     ) : !total ? (
-      <Empty data-slot="empty-filtered">
-        <EmptyHeader>
-          <EmptyMedia variant="icon">
-            <ListFilter />
-          </EmptyMedia>
-          <EmptyTitle>Nothing matches these filters</EmptyTitle>
-          <EmptyDescription>{count(summary.photos, 'photograph')} in all. Turn a filter off to see more.</EmptyDescription>
-        </EmptyHeader>
-        <EmptyContent>
-          <Button size="sm" variant="outline" onClick={() => onFilters(NO_FILTERS)}>
-            Clear filters
-          </Button>
-        </EmptyContent>
-      </Empty>
+      <Blank
+        slot="empty-filtered"
+        icon={<ListFilter />}
+        title="Nothing matches these filters"
+        actions={
+          <>
+            <Button size="sm" variant="outline" onClick={() => onFilters(NO_FILTERS)}>
+              Clear filters
+            </Button>
+          </>
+        }
+      >
+        {count(summary.photos, 'photograph')} in all. Turn a filter off to see more.
+      </Blank>
     ) : null;
 
   return (
@@ -350,7 +350,7 @@ export function Library({ filters, onFilters }: { filters: Filters; onFilters(fi
       {tools}
       {chips}
       {nothing ? (
-        <div className="flex min-h-0 flex-1 items-center justify-center overflow-y-auto rounded-lg border border-dashed">{nothing}</div>
+        nothing
       ) : view === 'one' ? (
         <>
           {row ? (

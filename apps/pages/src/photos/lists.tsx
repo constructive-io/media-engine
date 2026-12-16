@@ -1,5 +1,6 @@
 import { type MouseEvent, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
+import { CURRENT_RING, Filmstrip, STRIP_TALL } from '../shared/Filmstrip';
 import { cn } from '../shared/cn';
 import { Tile } from './bits';
 import { type Row, thumb } from './types';
@@ -98,73 +99,46 @@ export function PhotoGrid({
   );
 }
 
-const WIDE = 84;
-const STRIP_GAP = 6;
-
 /**
- * Photographs in a row under the one shown, the one shown in the middle. Only the thumbnails in sight are drawn,
- * so a collection of thousands is as quick as one of ten.
+ * Photographs in the row under the one shown. `at` gives each as the collection lists it; `idAt` serves a row of
+ * photographs known only by id.
  */
-export function PhotoStrip({ total, at, idAt, current, onShow }: { total: number; at?(index: number): Row | undefined; /** For a row of photographs known only by id. */ idAt?(index: number): string | undefined; current: number; onShow(index: number): void }) {
-  const row = useRef<HTMLDivElement>(null);
-  const [sight, setSight] = useState<[number, number]>([0, 0]);
-
-  useLayoutEffect(() => {
-    const element = row.current!;
-    const read = () => setSight([element.scrollLeft, element.clientWidth]);
-    read();
-    element.addEventListener('scroll', read, { passive: true });
-    const watching = new ResizeObserver(read);
-    watching.observe(element);
-    return () => {
-      element.removeEventListener('scroll', read);
-      watching.disconnect();
-    };
-  }, []);
-
-  // The one shown is kept in sight, in the middle when there is room either side.
-  useEffect(() => {
-    const element = row.current;
-    if (!element || current < 0) return;
-    element.scrollLeft = Math.max(0, current * (WIDE + STRIP_GAP) + WIDE / 2 - element.clientWidth / 2);
-  }, [current, total]);
-
-  const first = Math.max(0, Math.floor(sight[0] / (WIDE + STRIP_GAP)) - 4);
-  const last = Math.min(total, Math.ceil((sight[0] + sight[1]) / (WIDE + STRIP_GAP)) + 4);
-  const tiles = [];
-  for (let index = first; index < last; index += 1) {
-    const one = at?.(index);
-    const id = one?.id ?? idAt?.(index);
-    tiles.push(
-      <button
-        key={index}
-        type="button"
-        tabIndex={-1}
-        data-photo={id}
-        data-index={index}
-        data-current={index === current ? '' : undefined}
-        aria-current={index === current}
-        aria-label={one?.name ?? `Photograph ${index + 1}`}
-        title={one ? [one.name, one.people.join(', ')].filter(Boolean).join('\n') : undefined}
-        onClick={() => onShow(index)}
-        className="absolute top-0 h-[70px] cursor-pointer rounded-md p-0.5 outline-none"
-        style={{ left: index * (WIDE + STRIP_GAP), width: WIDE }}
-      >
-        {at ? (
-          <Tile row={one} current={index === current} label={false} />
+export function PhotoStrip({
+  total,
+  at,
+  idAt,
+  current,
+  onShow,
+}: {
+  total: number;
+  at?(index: number): Row | undefined;
+  /** For a row of photographs known only by id. */ idAt?(index: number): string | undefined;
+  current: number;
+  onShow(index: number): void;
+}) {
+  return (
+    <Filmstrip
+      label="Photographs"
+      count={total}
+      current={current}
+      width={Math.round((STRIP_TALL * 4) / 3)}
+      onShow={onShow}
+      name={(index) => at?.(index)?.name ?? `Photograph ${index + 1}`}
+      title={(index) => {
+        const one = at?.(index);
+        return one ? [one.name, one.people.join(', ')].filter(Boolean).join('\n') : undefined;
+      }}
+      attrs={(index) => ({ 'data-photo': at?.(index)?.id ?? idAt?.(index) })}
+      tile={(index, shown) => {
+        const id = idAt?.(index);
+        return at ? (
+          <Tile row={at(index)} current={shown} label={false} />
         ) : (
-          <div className={cn('h-full w-full overflow-hidden rounded-md bg-muted', index === current && 'ring-2 ring-primary ring-offset-2 ring-offset-background')}>
+          <div className={cn('h-full w-full overflow-hidden rounded-md bg-muted', shown && CURRENT_RING)}>
             {id && <img alt="" loading="lazy" decoding="async" draggable={false} src={thumb(id)} className="h-full w-full bg-black/90 object-cover" />}
           </div>
-        )}
-      </button>,
-    );
-  }
-  return (
-    <nav ref={row} aria-label="Photographs" data-slot="filmstrip" className="h-[86px] shrink-0 overflow-x-auto overflow-y-hidden border-t py-1.5">
-      <div className="relative h-[70px]" style={{ width: Math.max(0, total * (WIDE + STRIP_GAP) - STRIP_GAP) }}>
-        {tiles}
-      </div>
-    </nav>
+        );
+      }}
+    />
   );
 }

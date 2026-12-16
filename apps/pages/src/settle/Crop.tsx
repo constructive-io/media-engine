@@ -1,6 +1,7 @@
 import { ImageOff, Minus, Plus, ScanSearch } from 'lucide-react';
 import { type PointerEvent as ReactPointerEvent, type ReactNode, forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react';
 
+import { Tip } from '../shared/Tip';
 import { cn } from '../shared/cn';
 import type { Box } from './types';
 
@@ -183,29 +184,35 @@ export const Crop = forwardRef<CropHandle, { src: string | null; label: number; 
           className="tabular absolute right-2 bottom-2 flex items-center gap-0.5 rounded-md bg-black/65 p-0.5 text-xs text-white opacity-70 backdrop-blur transition-opacity group-hover/crop:opacity-100 focus-within:opacity-100"
           data-slot="crop-zoom"
         >
-          <button type="button" className={control} aria-label="Further away" title="Further away (−)" disabled={view.scale <= whole * 1.001} onClick={() => zoomAt(1 / 1.4, null, true)}>
-            <Minus className="size-3.5" />
-          </button>
+          <Tip text="Further away" keys="−">
+            <button type="button" className={control} aria-label="Further away" disabled={view.scale <= whole * 1.001} onClick={() => zoomAt(1 / 1.4, null, true)}>
+              <Minus className="size-3.5" />
+            </button>
+          </Tip>
           <span className="w-11 text-center" aria-label="How large the crop is drawn">
             {Math.round(view.scale * 100)}%
           </span>
-          <button type="button" className={control} aria-label="Closer" title="Closer (+)" disabled={view.scale >= Math.max(CLOSEST, whole) * 0.999} onClick={() => zoomAt(1.4, null, true)}>
-            <Plus className="size-3.5" />
-          </button>
-          <button
-            type="button"
-            className={cn(control, 'w-auto gap-1.5 px-2')}
-            aria-label="Back to the line"
-            title="Back to the line (0)"
-            disabled={!moved}
-            onClick={() => {
-              setSmooth(true);
-              setMoved(null);
-            }}
-          >
-            <ScanSearch className="size-3.5" />
-            <span className="max-sm:hidden">The line</span>
-          </button>
+          <Tip text="Closer" keys="+">
+            <button type="button" className={control} aria-label="Closer" disabled={view.scale >= Math.max(CLOSEST, whole) * 0.999} onClick={() => zoomAt(1.4, null, true)}>
+              <Plus className="size-3.5" />
+            </button>
+          </Tip>
+          <Tip text="Back to the line" keys="0">
+            <button
+              type="button"
+              className={cn(control, 'w-auto gap-1.5 px-2')}
+              aria-label="Back to the line"
+
+              disabled={!moved}
+              onClick={() => {
+                setSmooth(true);
+                setMoved(null);
+              }}
+            >
+              <ScanSearch className="size-3.5" />
+              <span className="max-sm:hidden">The line</span>
+            </button>
+          </Tip>
         </div>
       )}
     </div>

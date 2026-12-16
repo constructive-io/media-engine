@@ -1,20 +1,22 @@
 import { Badge } from '@constructive-io/ui/badge';
 import { Button } from '@constructive-io/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@constructive-io/ui/dropdown-menu';
-import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@constructive-io/ui/empty';
 import { Kbd } from '@constructive-io/ui/kbd';
 import { Spinner } from '@constructive-io/ui/spinner';
 import { Check, ChevronDown, Copy as CopyIcon, FolderCog, Maximize2, ScanSearch, Split, Star, Trash2, Undo2 } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
+import { Blank } from '../shared/Blank';
+import { Failed, Loading } from '../shared/Frame';
 import { get, post, said } from '../shared/api';
 import { cn } from '../shared/cn';
-import { Tip } from '../view/bits';
-import { resultToast, say } from '../view/result';
+import { Tip } from '../shared/Tip';
+import { resultToast, say } from '../shared/toasts';
+import { count } from '../shared/words';
 import { asking } from './Cards';
 import { Count } from './bits';
 import { SectionTools, enterIsFree, asideOf, refused, useKeys, usePage } from './state';
-import { type AlikeSet, type Kept, count, size, thumb } from './types';
+import { type AlikeSet, type Kept, size, thumb } from './types';
 
 /**
  * Photographs that are one picture kept more than once: each set side by side, the best copy starred and why. The
@@ -148,41 +150,36 @@ export function AlikeSection() {
     return (
       <>
         {tools}
-        <p className="text-sm text-destructive">{problem}</p>
+        <Failed>{problem}</Failed>
       </>
     );
   if (!sets)
     return (
       <>
         {tools}
-        <div className="flex items-center gap-2 text-sm text-muted-foreground">
-          <Spinner decorative /> Reading the look-alikes
-        </div>
+        <Loading>Reading the look-alikes</Loading>
       </>
     );
   if (!sets.length)
     return (
       <>
         {tools}
-        <div className="flex min-h-0 flex-1 items-center justify-center rounded-lg border border-dashed">
-          <Empty data-slot="empty-alike">
-            <EmptyHeader>
-              <EmptyMedia variant="icon">
-                <CopyIcon />
-              </EmptyMedia>
-              <EmptyTitle>No look-alikes waiting</EmptyTitle>
-              <EmptyDescription>
-                A print scanned twice, a smaller copy made to send, a picture saved again: the files differ, so they are found by how they look. Looking goes through every photograph once, which takes a minute or two for a large collection.
-              </EmptyDescription>
-            </EmptyHeader>
-            <EmptyContent>
+        <Blank
+          slot="empty-alike"
+          icon={<CopyIcon />}
+          title="No look-alikes waiting"
+          actions={
+            <>
               <Button size="sm" onClick={find} disabled={!!page.job?.running} data-slot="empty-find">
                 {looking ? <Spinner decorative /> : <ScanSearch />}
                 {looking ? 'Looking…' : 'Look for look-alikes'}
               </Button>
-            </EmptyContent>
-          </Empty>
-        </div>
+            </>
+          }
+        >
+          A print scanned twice, a smaller copy made to send, a picture saved again: the files differ, so they are found by how they look. Looking goes through every photograph once, which takes a
+          minute or two for a large collection.
+        </Blank>
       </>
     );
 
