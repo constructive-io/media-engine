@@ -1068,7 +1068,7 @@ media shorts talk.mp4 out/ --aspect original --longest 90
 media shorts take:panel-01 out/ --from 180 --to 340   # only that stretch, in take time
 media shorts sentences take:panel-01 --from 180 --to 340   # the numbered sentences, to edit yourself
 media shorts run plan.toml                            # many cuts, unattended, until its budget is spent
-media shorts edit out/short-01-x.conv                 # a short's script on a page: watch it, frame, trim, drop and move its pieces by hand, say why
+media shorts edit out/short-01-x.conv                 # a short's script on a page: watch it and change it by hand (pieces, framing, caption words, joins, look), say why
 media shorts review out/                              # go through a run's cuts: k keep, m maybe, x kill
 media shorts review out/ --report                     # the keep rate of the top, by source, aspect, look
 media shorts check short-01.conv                      # a finished cut looked over by machine: findings, with when and why
@@ -1240,14 +1240,24 @@ media shorts report out/                              # a run's numbers: made, n
   To watch a script while it is changed, `media shorts edit out/short-01-x.conv`
   serves a page on 127.0.0.1:8794 (`--port`, `--no-open`): the script's pieces
   in order and to scale, played straight from the recordings with nothing made
-  (no captions, grades or joins), with the short's window drawn over the
+  (captions drawn roughly, no joins), with the short's window drawn over the
   picture where the render puts it. Everything is done by hand on the page and
   written into the script, one line at a time: the window is dragged, zoomed
   by a corner or the wheel, or set to follow someone (`follow:centre, zoom:,
   offset:`, a pan as `zoom:1->1.3`, or `follow:faces|group|fit|NAME`); a
   piece's edge is dragged to trim it (`in:`/`out:`, or `start:`/`end:` past
   them); a piece is dragged along the strip to move it, or dropped (its line
-  becomes `# dropped: LINE`, brought back from the page). A line the render
+  becomes `# dropped: LINE`, brought back from the page), split where the
+  player is, copied, or added from a recording the script names. A word is
+  pressed to change how the captions show it (`{shown|said}`; what is said,
+  which times the captions, is never changed there). A `<key ...>` at a word
+  is a mark on the bar under the picture: added, dragged to another word,
+  framed by dragging the window, made to jump or to cut to someone, taken
+  away. The mark between two pieces sets how they join (`[cut]`, `[join
+  ...]`); *Look* sets the short's `[captions]`, `[output]` and `[grade]`; a
+  piece's panel sets who says it, its `caption:`, `grade:` and name card. Left
+  to the file: keys at times, a `[frame]` between lines, anything that names a
+  file (`[look]`, `[overlay]`, a LUT) and a take's cameras. A line the render
   frames itself is an outline until "Work out the framing" (what `media shorts
   frame` does) writes its windows. A change the reader would refuse is not
   written; the other pieces stay framed as they were. A thumb or a comment on

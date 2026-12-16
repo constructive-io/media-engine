@@ -455,18 +455,24 @@ media shorts edit out/short-01-postgres.conv --port 9001
 ```
 
 At first the page is the picture, filling the window, with Play under it and the strip of pieces along the
-bottom; the top line says how long the cut is and holds Undo, Script, Render preview and the keys (`?`). A piece's
-own controls appear in a panel beside the picture when it is chosen (Esc lets go of it), and the rest of a
-note's form once a note is started. The arrows go from piece to piece, Home and End to the first and the last.
+bottom; the top line says how long the cut is and holds Undo, Look, Script, Render preview and the keys (`?`). A
+piece's own controls appear when it is chosen (Esc lets go of it): a panel beside the picture with its words, and
+a bar under the picture with the piece from its start to its end. The rest of a note's form appears once a note
+is started. The arrows go from piece to piece, Home and End to the first and the last.
+
+Everything ordinary is changed on the page, where it is seen: nothing there is typed as script. *Script* lists
+the lines to read and to go to; it is not where they are changed.
 
 - **The pieces.** Each placed line is a piece: who says it, its words, the recording it is cut from, where it
   starts and ends, and the `[cut]` or `[join]` written before it. They are shown in order as a strip, each as
   wide as it is long. The script line by line is behind *Script*, at the top: a click on a line chooses its piece.
 - **Play.** The cut plays in the browser straight from the recordings, each piece from where it starts to where
   it ends and then the next, with nothing made first (Space). The pause between two lines that follow each other
-  in one recording is played, as the render plays it. Captions, grades, dissolves, J-cuts and fillers taken out
-  are the render's, and are not shown. The sound is the recording's own, so a line of a take is heard through its
-  camera, not its microphone.
+  in one recording is played, as the render plays it. The captions are drawn in the window roughly: the words the
+  render would show then, where it would put them, in the style's colours. The contrast, saturation and
+  brightness of the short's grade tint the picture. Captions as they are really drawn, a log profile, warmth,
+  joins, J-cuts and fillers taken out are the render's, and are shown by *Render preview*. The sound is the
+  recording's own, so a line of a take is heard through its camera, not its microphone.
 - **A recording that is not there.** A piece whose recording cannot be found, or that the browser cannot play, is
   still shown, with why, and the player holds for its length. A short cut from a take (`[source take:NAME]`) is
   played from each line's camera when the engine's database knows the take; when it does not, the pieces are
@@ -490,11 +496,24 @@ note's form once a note is started. The arrows go from piece to piece, Home and 
     Undo takes back. The windows are then real, and moved like any other.
   - **A move.** `zoom:1->1.3` and `offset:-0.2/0->0.2/0` move the window from the line's start to its end, and the
     window is drawn moving as the piece plays. "Where it starts" and "Where it ends" say which end a drag sets;
-    "Take the move away" keeps the start.
-  - **Keys at words and at times.** A `<key zoom:1.3>` or `<frame ...>` among a line's words is shown as it plays
-    and is never touched: the page writes only inside the line's `[...]`. A line whose framing is keys at times of
-    their own (`zoom:1@0 1.3@2.5`, `offset:0/0@0 0.2/0@3`) is shown as it plays and not changed by a drag: change
-    those in the file, or reset the line first.
+    "Take the move away" keeps the start. How the move goes (`ease:`: gentle at both ends, at one speed, slow to
+    start, slow to stop) is chosen beside it. For a piece shown whole, where the whole picture sits (`fit:`) is
+    chosen in the same place.
+  - **A change of framing at a word.** A `<key zoom:1.3>` among a line's words changes the framing as that word is
+    said: a push-in on the point, a cut to someone. Each is a small mark on the bar under the picture, at its
+    word, and among the words in the panel. *Add* (the button at the end of the bar, or `K`) puts one before the
+    word said where the player is, a quarter closer than the picture is there. A mark pressed is chosen: the
+    player stands where it falls and the window drawn is that key's, so dragging the window or a corner of it sets
+    where the picture is from that word on (`zoom:` and `offset:` on the key, not on the line). The mark is
+    dragged along the bar to another word; it snaps to words, since a key falls when its word is said. The
+    window's tag then opens the key's own choices: its zoom, whether the picture glides to it or jumps
+    (`ease:hold`), who it cuts to (`follow:`), and taking it away. A line that follows a face is framed by the
+    render, so a key on it has a zoom and no window to drag. A line given a key says its own framing at its start,
+    so the glide to the key starts at the line and the line before it is left as it was. A `<frame ...>` at a word
+    with a move or a size of its own is shown, moved and taken away, and changed in the file.
+  - **Keys at times.** A line whose framing is keys at times of their own (`zoom:1@0 1.3@2.5`,
+    `offset:0/0@0 0.2/0@3`) is shown as it plays and not changed by a drag: change those in the file, or reset
+    the line first.
   - **The lines after it.** A key holds until the next, so a zoom written on one line would be the next line's
     too. The page keeps every other piece framed as it was: the first line that would begin another way is given
     what it had, in its own keys and to the number (so a drag on one line may write `follow:faces, zoom:1,
@@ -507,6 +526,34 @@ note's form once a note is started. The arrows go from piece to piece, Home and 
     its own first. Where a move ends can be set on a line that begins inside such a `[frame]`: its start is
     written as where the render had the window then. How long an ease that runs over several lines takes is not
     held: a piece dropped or moved before it changes that whatever is written.
+- **The words.** The panel lists the line's words as the captions show them. A word pressed opens with what it
+  shows: type the spelling the caption should have, and it is written `{shown|said}`. What is *said* is never
+  changed here, because the words said are what time the captions against the recording: a word shown another way
+  is still shown when it is said. *No caption* keeps a word said and shows nothing for it (`{|um}`); *With the
+  next word* shows several words as one (`{19x|nineteen times}`); *As it is said* puts it back. The player goes
+  to the word, and the caption drawn on the picture changes with it. A line with a span of its own
+  (`{whisper: ...}`) is listed and left to the file.
+- **Who says it, its captions, its colour, a name card.** The speaker's name at the top of the panel is a choice
+  among the script's speakers. Under the words: the piece's own caption style (`caption:`, or as the short's),
+  its own colour (`grade:off`, `grade:log`), and a name card shown as it starts (`[name TITLE | SUBTITLE for:S
+  at:PLACE]` before its line: written, changed and taken away there; a card's other options are kept).
+- **Split, copy, add.** *Split* (the scissors, or `S`) cuts the piece in two where the player is: two lines, the
+  words said before that moment on the first and the rest on the second, each with its keys, the second framed as
+  the first leaves it. *Copy* writes the piece again after itself. The `+` at the end of the strip adds a piece
+  from a recording the script names: the recording plays in a card, the stretch is marked by dragging its two
+  ends (or `I` and `O` where the player is), and its words are those kept beside the recording for that stretch
+  (`NAME.words.json`), or typed when none are kept; with neither it has no caption. It is written after the piece
+  chosen, or last. A short cut from a take gets its lines added in the file.
+- **How two pieces join.** The mark between two pieces in the strip is pressed for how the second follows the
+  first: as recorded (nothing written), a cut, or one of the format's joins with the way it goes; how long it
+  takes; the sound let in early or left on late (`lead:`, `trail:`); and the first frame held until the picture
+  settles. It is the `[cut]` or `[join ...]` before the line, written, changed or taken away.
+- **The look.** *Look*, at the top, holds what is said once for the whole short: the captions (`[captions]`: the
+  style, the colour of the words, the accent and the box, how far down they sit, their size, capitals, the shade
+  under them, the font), what is made (`[output]`: the shape, the loudness) and the colour (`[grade]`: a log
+  profile, contrast, saturation, brightness, warmth). The captions can also be dragged up or down on the picture
+  itself. Each is the script's own mark, written again with what it already said kept; an option put back to the
+  render's own is taken off the mark. A LUT, and a grade for one camera, stay as written.
 - **Trim.** A piece's left or right edge is dragged in the strip; the readout shows where it would start and end
   and how long it would be, and the picture shows the frame under the edge. Inside the line's `start:` and `end:`
   the trim is written as `in:` and `out:`; past them, `start:` or `end:` moves, and the line's words are then timed
@@ -514,7 +561,8 @@ note's form once a note is started. The arrows go from piece to piece, Home and 
   where the player is; so are the window's numbers, and the piece's place.
 - **Drop, and bring back.** The small cross on a piece, or Delete with it chosen, drops it: its line becomes a
   comment, `# dropped: LINE`. A message says so, with Undo. Dropped pieces wait in a row above the strip, and one
-  click brings one back as it was; so does deleting `# dropped: ` by hand.
+  click brings one back as it was; so does deleting `# dropped: ` by hand. The cross beside a dropped piece takes
+  its comment out of the script for good (Undo brings it back).
 - **Move.** A piece is dragged along the strip to its new place (or Alt with an arrow key). It changes places
   with each piece on the way: the lines are written in each other's place, and every mark stays where it is, so a
   join, a name card or a `[frame]` written between them is still between them. A `[source]` between them is kept
@@ -542,11 +590,47 @@ note's form once a note is started. The arrows go from piece to piece, Home and 
   work folder, and shows its small copy in a card when it is made (and again from the button beside Render
   preview); a short beside the script is left alone. The card gives the command that makes the short itself.
 
-**Still changed in the file, not on the page:** keys at times (`zoom:1@0 1.3@2.5`) and at words (`<key ...>`,
-`<frame ...>`); a move's `ease:`; `hold:` and `fit:` (where the whole picture sits); `x:` and `y:` written apart
-(a drag writes them as one `offset:`); the marks (`[frame]`, `[cut]`, `[join]`, `[camera]`, `[sound]`, `[grade]`,
-`[look]`, `[captions]`, `[name]`, `[overlay]`, `[output]`); a line's `camera:`, `sound:`, `grade:` and `caption:`;
-and its words. A window with `fit:content` is drawn as the whole picture.
+**What the page changes, and what is still changed in the file.**
+
+| What a short's script says | On the page |
+|---|---|
+| A line's `start:`, `end:`, `in:`, `out:` | Drag an edge in the strip; Fine tune |
+| The order of the lines | Drag a piece; Alt with an arrow |
+| A line dropped, brought back, taken out | The cross, Delete; the row of dropped pieces |
+| A line split, copied, added from a recording | Scissors or `S`; Copy; `+` at the end of the strip |
+| Who says a line | The name at the top of the panel |
+| How a word is shown (`{shown\|said}`, `{\|um}`) | Press the word |
+| What is said | Not changed: it is what was recorded, and it times the captions |
+| `follow:`, `zoom:`, `offset:`, a move (`1->1.3`), its `ease:`, `fit:` | The window and its tag |
+| `<key ...>` at a word: added, moved, framed, eased, cut to someone, taken away | The marks on the bar; the window; its tag |
+| `[cut]`, `[join KIND:WAY for: lead: trail: settle]` | The mark between two pieces |
+| A line's `caption:` and `grade:` | Under its words |
+| `[name TITLE \| SUBTITLE for: at:]` | Name card, under its words |
+| `[captions STYLE colour: accent: box: at: size: shade: font: upper]` | Look; dragged on the picture |
+| `[output ASPECT loud:]` | Look |
+| `[grade log contrast: saturation: brightness: warmth:]` | Look |
+
+Still changed in the file, each for a reason:
+
+- **Keys at times** (`zoom:1@0 1.3@2.5`) and a **`[frame]` between lines**, with `hold:` and `x:`/`y:` written
+  apart. A key at a time holds over the lines after it and is reached from the one before, however far back, so
+  one drag would move the picture on lines that are not on screen. The page shows them as they play, refuses a
+  change that would shift one, and offers the same moves in forms it can keep whole: a move on a line, and keys
+  at words.
+- **A `<frame ...>` at a word with a move, a size or a hold of its own**, and a **span** (`{whisper: ...}`). They
+  are shown, and a frame is moved or taken away; what is inside them is more than the page's controls say.
+- **Marks among a line's words other than keys**: `<break>`, `<sfx>`, `<name>`, `<overlay>`. They stay where
+  they are when the words around them are changed.
+- **Anything that names a file**: `[look FILE]`, `[overlay FILE]`, a grade's `lut:`, a `[source]`. The page is given the recordings the script already names and nothing else on the disk; it has no
+  way to choose a file, by design. (A caption font is typed by its name.)
+- **A take's cameras and microphones**: `[camera]`, `[sound]`, a line's `camera:` and `sound:`, a grade for one
+  camera, and a line added to a short cut from a take. The page plays each line from one recording; which camera
+  and which microphone a line is seen and heard through is the take's, on the take's own clock.
+- **`[recipe]`, `[names]`, a name card's colours and font, a line's own `settle:`**. They are kept as written
+  whenever the page writes the line or the mark beside them. An `[output]` size in pixels is kept too, and written
+  again for the new shape when the shape is changed.
+
+A window with `fit:content` is drawn as the whole picture.
 
 The page is for a short's script. A reel (`.reel`) is edited in its file.
 

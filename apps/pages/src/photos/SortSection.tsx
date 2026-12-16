@@ -13,7 +13,7 @@ import { Tip } from '../shared/Tip';
 import { say } from '../shared/toasts';
 import { count } from '../shared/words';
 import { Count } from './bits';
-import { SectionTools, letGo, refused, useKeys, usePage } from './state';
+import { SectionTools, refused, useKeys, usePage } from './state';
 import { type SortKind, type SortState, thumb } from './types';
 
 const LISTS: { kind: SortKind; label: string; hint: string; empty: string }[] = [
@@ -139,7 +139,6 @@ export function SortSection() {
           size="sm"
           value={[kind]}
           aria-label="Which photographs"
-          onClick={letGo}
           onValueChange={(values: string[]) => {
             if (!values[0]) return;
             setKind(values[0] as SortKind);

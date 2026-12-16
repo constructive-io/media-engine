@@ -17,7 +17,7 @@ import { say } from '../shared/toasts';
 import { count } from '../shared/words';
 import { FaceThumb, NamePicker } from './bits';
 import { useFaceActions } from './faces';
-import { SectionTools, letGo, enterIsFree, refused, useKeys, usePage } from './state';
+import { SectionTools, enterIsFree, refused, useKeys, usePage } from './state';
 import type { FaceOf, Group, Person } from './types';
 
 /** A group of faces that look like one person: named at once, less the faces clicked to leave them out. */
@@ -357,7 +357,7 @@ export function FacesSection({ part, onPart }: { part: 'groups' | 'suggested'; o
   return (
     <>
       <SectionTools>
-        <ToggleGroup variant="outline" size="sm" value={[part]} aria-label="Groups, or suggestions" onClick={letGo} onValueChange={(values: string[]) => values[0] && onPart(values[0] as 'groups' | 'suggested')}>
+        <ToggleGroup variant="outline" size="sm" value={[part]} aria-label="Groups, or suggestions" onValueChange={(values: string[]) => values[0] && onPart(values[0] as 'groups' | 'suggested')}>
           <ToggleGroupItem value="groups" data-part="groups">
             Groups
             <span className="tabular text-xs text-muted-foreground">{summary.groups.toLocaleString()}</span>

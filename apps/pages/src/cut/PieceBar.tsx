@@ -129,7 +129,7 @@ export const PieceBar = forwardRef<
         })}
       </div>
       {text && !text.why_not && (
-        <Tip text="Change the framing from the word said here: a push-in, set on the picture">
+        <Tip text="Change the framing from the word said here: a push-in, set on the picture" keys="K">
           <Button variant="outline" size="icon-sm" aria-label="Change the framing from the word said here" onClick={onKeyAdd} data-slot="key-add">
             <DiamondPlus />
           </Button>

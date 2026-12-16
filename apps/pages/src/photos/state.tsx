@@ -214,11 +214,3 @@ export function enterIsFree(event: KeyboardEvent): boolean {
   const on = target.getAttribute('aria-selected') === 'true' || target.getAttribute('aria-pressed') === 'true';
   return on && !!target.closest('[role="tablist"], [data-slot="section-tools"]');
 }
-
-/**
- * A tab or a toggle clicked with the mouse lets go of the keys, so the arrows go on moving through what is shown
- * and not through the tabs. One reached with the keyboard keeps them.
- */
-export function letGo(event: { detail: number; target: EventTarget }): void {
-  if (event.detail > 0) (event.target as HTMLElement).closest('button')?.blur();
-}

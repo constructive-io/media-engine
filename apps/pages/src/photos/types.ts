@@ -134,7 +134,7 @@ export const NO_FILTERS: Filters = { who: '', year: '', undated: false, unnamed:
 /** Something the page can be asked to do that moves, copies or writes files, or says a lot at once: each opens
  * a card that says what will happen, and nothing happens before it is confirmed. */
 export type Action =
-  | { kind: 'sort'; photos: string[] | null }
+  | { kind: 'sort'; photos: string[] | null; /** Done pressed with sorting at once on: the card may be told not to ask again. */ first?: boolean; /** Called once it is sorted. */ then?: () => void }
   | { kind: 'ready' }
   | { kind: 'organize'; rename: boolean }
   | { kind: 'keep'; set: AlikeSet; keeper: string }

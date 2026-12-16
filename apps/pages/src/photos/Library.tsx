@@ -19,7 +19,7 @@ import { say } from '../shared/toasts';
 import { count } from '../shared/words';
 import { DateEditor, PhotoPane } from './PhotoPane';
 import { PhotoGrid, PhotoStrip } from './lists';
-import { SectionTools, letGo, enterIsFree, refused, useKeys, usePage, usePhotoList } from './state';
+import { SectionTools, enterIsFree, refused, useKeys, usePage, usePhotoList } from './state';
 import { type Filters, NO_FILTERS } from './types';
 
 /** The filters that are on, each in words. */
@@ -265,7 +265,6 @@ export function Library({ filters, onFilters }: { filters: Filters; onFilters(fi
         size="sm"
         value={[view]}
         aria-label="One photograph, or all of them"
-        onClick={letGo}
         onValueChange={(values: string[]) => {
           if (values[0] === 'grid') toGrid();
           else if (values[0] === 'one') setPrefs({ view: 'one' });

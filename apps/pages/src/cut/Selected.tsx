@@ -14,9 +14,12 @@ import { Dial } from './Dial';
 import { Words } from './Words';
 import type { Cut, Framing, Piece } from './types';
 
+/** A line's own colour: the short's grade, none of it, or footage shot flat brought back. */
+const GRADES: Record<string, string> = { short: 'As the short’s', off: 'Left as shot', log: 'Shot flat (log)' };
+const PLACES: Record<string, string> = { usual: 'Where cards go', upper: 'Upper', middle: 'Middle', lower: 'Lower' };
 const CAPTIONS: Record<string, string> = { pop: 'Pop', lines: 'Lines', card: 'Card', chip: 'Chip', off: 'None' };
 
-export type NameAsked = { title?: string; subtitle?: string; for?: number; remove?: true };
+export type NameAsked = { title?: string; subtitle?: string; for?: number; at?: string | null; remove?: true };
 
 /** The name card shown as a piece starts: who is talking, and who they are. */
 function NameCard({ piece, onName }: { piece: Piece; onName(asked: NameAsked): void }) {
@@ -24,15 +27,18 @@ function NameCard({ piece, onName }: { piece: Piece; onName(asked: NameAsked): v
   const [title, setTitle] = useState('');
   const [subtitle, setSubtitle] = useState('');
   const [seconds, setSeconds] = useState(3);
+  const [at, setAt] = useState('usual');
   useEffect(() => {
     setTitle(piece.name?.title ?? '');
     setSubtitle(piece.name?.subtitle ?? '');
     setSeconds(piece.name?.for ?? 3);
+    setAt(typeof piece.name?.at === 'string' ? piece.name.at : 'usual');
   }, [piece.name, open]);
   const save = () => {
     if (!title.trim()) return void say.info({ message: 'A name card says a name' });
     setOpen(false);
-    if (title.trim() !== (piece.name?.title ?? '') || subtitle.trim() !== (piece.name?.subtitle ?? '') || seconds !== (piece.name?.for ?? 3) || !piece.name) onName({ title: title.trim(), subtitle: subtitle.trim(), for: seconds });
+    if (title.trim() !== (piece.name?.title ?? '') || subtitle.trim() !== (piece.name?.subtitle ?? '') || seconds !== (piece.name?.for ?? 3) || at !== (piece.name?.at ?? 'usual') || !piece.name)
+      onName({ title: title.trim(), subtitle: subtitle.trim(), for: seconds, ...(at !== (piece.name?.at ?? 'usual') ? { at: at === 'usual' ? null : at } : {}) });
   };
   return (
     <Popover open={open} onOpenChange={setOpen}>
@@ -47,6 +53,21 @@ function NameCard({ piece, onName }: { piece: Piece; onName(asked: NameAsked): v
         <Input size="sm" autoFocus aria-label="The name" placeholder="Jo Example" value={title} onChange={(event) => setTitle(event.target.value)} onKeyDown={(event) => event.key === 'Enter' && save()} data-slot="name-title" />
         <Input size="sm" aria-label="Who they are" placeholder="Host, Example Studio" value={subtitle} onChange={(event) => setSubtitle(event.target.value)} onKeyDown={(event) => event.key === 'Enter' && save()} data-slot="name-subtitle" />
         <Dial label="It shows for" unit=" s" min={1} max={8} step={0.5} value={seconds} onSet={setSeconds} />
+        <label className="flex items-center gap-3 text-sm">
+          <span className="w-24 shrink-0">It sits</span>
+          <Select value={at} onValueChange={(value) => setAt(value as string)}>
+            <SelectTrigger size="sm" className="min-w-0 flex-1" aria-label="Where the name card sits" data-slot="name-at">
+              <SelectValue>{(value: string) => PLACES[value] ?? value}</SelectValue>
+            </SelectTrigger>
+            <SelectContent>
+              {Object.entries(PLACES).map(([value, said]) => (
+                <SelectItem key={value} value={value}>
+                  {said}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </label>
         <div className="flex items-center gap-1.5">
           <Button size="xs" onClick={save} data-slot="name-save">
             {piece.name ? 'Save' : 'Add it'}
@@ -153,7 +174,7 @@ export function Selected({
   onKey(n: number | null): void;
   onSplit(): void;
   onDuplicate(): void;
-  onSays(asked: { who?: string; caption?: string | null }): void;
+  onSays(asked: { who?: string; caption?: string | null; grade?: string | null }): void;
   onName(asked: NameAsked): void;
   onPlay(tail: boolean): void;
   onTrim(change: { a?: number; b?: number }): Promise<unknown> | void;
@@ -277,6 +298,18 @@ export function Selected({
             <SelectContent>
               <SelectItem value="short">As the short’s ({(CAPTIONS[cut.look.captions.style] ?? cut.look.captions.style).toLowerCase()})</SelectItem>
               {Object.entries(CAPTIONS).map(([value, said]) => (
+                <SelectItem key={value} value={value}>
+                  {said}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <Select value={piece.says.grade ?? 'short'} onValueChange={(value) => onSays({ grade: value === 'short' ? null : (value as string) })}>
+            <SelectTrigger size="sm" className="w-auto min-w-0 gap-1.5" aria-label="This piece's colour" data-slot="grade-here">
+              <SelectValue>{(value: string) => `Colour: ${GRADES[value]?.toLowerCase() ?? value}`}</SelectValue>
+            </SelectTrigger>
+            <SelectContent>
+              {Object.entries(GRADES).map(([value, said]) => (
                 <SelectItem key={value} value={value}>
                   {said}
                 </SelectItem>

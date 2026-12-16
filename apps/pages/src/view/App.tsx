@@ -25,7 +25,7 @@ import { Keys } from '../shared/Keys';
 import { ProgressLine } from '../shared/ProgressLine';
 import { Stars } from '../shared/Stars';
 import { Tip } from '../shared/Tip';
-import { dismissToasts, refused, resultToast, say } from '../shared/toasts';
+import { dismissToasts, refused, resultToast, say, useUndoKey } from '../shared/toasts';
 import { count } from '../shared/words';
 import { get, post, said } from '../shared/api';
 import { held } from '../shared/pressed';
@@ -82,6 +82,12 @@ const KEYS = [
       { keys: ['Shift', 'arrow'], does: 'Select more' },
       { keys: ['⌘ / Ctrl', 'A'], does: 'Select everything shown' },
       { keys: ['⌘ / Ctrl', 'click'], does: 'Select one more, or one fewer' },
+    ],
+  },
+  {
+    title: 'Everything',
+    keys: [
+      { keys: ['⌘ / Ctrl', 'Z'], does: 'Undo the last move of files' },
       { keys: ['?'], does: 'These keys' },
     ],
   },
@@ -520,16 +526,8 @@ export function App() {
     return () => window.removeEventListener('keydown', pressed);
   }, []);
 
-  // A button clicked with the pointer does not keep the keys: Space plays, and does not press it again.
-  useEffect(() => {
-    const clicked = (event: globalThis.MouseEvent) => {
-      if (event.detail === 0) return; // pressed with a key: the focus is where it was put
-      const button = (event.target as HTMLElement).closest?.('button');
-      if (button && button.closest('[data-slot="file-bar"], [data-slot="batch-bar"], [data-slot="filmstrip"], [data-slot="timeline"], [data-slot="grid-bar"]') && !button.hasAttribute('aria-haspopup')) button.blur();
-    };
-    document.addEventListener('click', clicked);
-    return () => document.removeEventListener('click', clicked);
-  }, []);
+  // A button clicked with the pointer does not keep the keys (the shared frame sees to it): Space plays.
+  useUndoKey();
 
   if (!listing) return <Frame title="Media view">{problem ? <Failed>{problem}</Failed> : <Loading>Reading the folder</Loading>}</Frame>;
 
