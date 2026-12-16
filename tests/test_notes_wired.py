@@ -182,6 +182,36 @@ class Reviewed(unittest.TestCase):
         self.assertEqual(hints, [("in", -1, 100.0), ("in", 1, 101.0), ("out", -1, 107.0), ("out", 1, 106.5)])
         self.assertEqual(self.post("/api/correction", {"cut": "c00001", "what": "nonsense"})[0], 400)
 
+    def test_a_correction_is_listed_and_taken_back_from_the_cut_and_from_its_footage(self):
+        status, told = self.post("/api/correction", {"cut": "c00001", "what": "look", "t": 2.0, "point": [0.25, 0.5]})
+        self.assertEqual(status, 200, told)
+        self.assertEqual([(c["id"], c["what"], c["said"], c["t"], c["point"]) for c in told["corrections"]],
+                         [(told["id"], "look", "look here", 2.0, [0.25, 0.5])])
+        status, more = self.post("/api/correction", {"cut": "c00001", "what": "frame", "t": 4.0,
+                                                     "should": "persona:grace"})
+        self.assertEqual((status, [c["should"] for c in more["corrections"]]), (200, [None, "persona:grace"]), more)
+        self.assertEqual([n.kind for n in self.footage() if n.kind == "look"], ["look"] * 3)
+        with urllib.request.urlopen(f"http://127.0.0.1:{self.served.port}/api/review", timeout=10) as response:
+            shown = {item["id"]: item for item in json.loads(response.read())["items"]}
+        self.assertEqual([c["id"] for c in shown["c00001"]["corrections"]], [told["id"], more["id"]])
+        self.assertEqual((shown["c00002"]["corrections"], shown["c00001"]["people"]),
+                         ([], ["persona:ada", "persona:grace"]))
+        # Taken back: withdrawn on the cut, the copy on the footage with it, and no longer listed.
+        status, back = self.post("/api/withdraw", {"cut": "c00001", "id": told["id"]})
+        self.assertEqual((status, [c["id"] for c in back["corrections"]], back["said"]),
+                         (200, [more["id"]], "look here"), back)
+        cut = notes.view(notes.gather(self.run / "cuts" / "c00001" / "c00001-cut.small.mp4").notes).notes()
+        self.assertEqual([n.id for n in cut], [more["id"]])
+        self.assertEqual(len([n for n in notes.view(self.footage()).notes() if n.kind == "look"]), 2)
+        self.assertEqual([line["type"] for line in review.verdicts(self.run)],
+                         ["correction", "correction", "withdrawn"])
+        # Only what stands on that cut can be: not twice, not another cut's, not a note from elsewhere.
+        for body in ({"cut": "c00001", "id": told["id"]}, {"cut": "c00002", "id": more["id"]},
+                     {"cut": "c00001", "id": "01ARZ3NDEKTSV4RRFFQ69G5FAV"}, {"cut": "c99999", "id": more["id"]},
+                     {"cut": "c00001"}):
+            self.assertEqual(self.post("/api/withdraw", body)[0], 400, body)
+        self.assertEqual(review.report(self.run)["judged"], 0)
+
     def test_a_pair_says_which_is_better_on_both_and_on_their_footage(self):
         status, told = self.post("/api/verdict", {"pair": ["c00001", "c00002"], "chose": "b"})
         self.assertEqual((status, told.get("copies")), (200, 2), told)

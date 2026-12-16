@@ -7,6 +7,7 @@ and stills (the copy and stills are a few bytes: the page serves them, nothing p
 import contextlib
 import io
 import json
+import re
 import tempfile
 import unittest
 import urllib.error
@@ -298,18 +299,144 @@ class ThePage(unittest.TestCase):
         except urllib.error.HTTPError as error:
             return error.code, dict(error.headers), error.read()
 
-    def test_the_page_carries_the_cuts_and_nothing_outside(self):
-        status, _, page = self.ask("/")
+    def state(self, mode=None):
+        status, _, body = self.ask("/api/review" + (f"?mode={mode}" if mode else ""))
+        self.assertEqual(status, 200, body)
+        return json.loads(body)
+
+    def post(self, path, body):
+        status, _, told = self.ask(path, body=body, headers={"X-Token": self.served.token})
+        return status, json.loads(told)
+
+    def test_the_page_is_the_built_one_with_its_token_and_its_own_files_by_name(self):
+        status, headers, page = self.ask("/")
         self.assertEqual(status, 200)
         text = page.decode()
-        self.assertIn(self.served.token, text)
-        self.assertIn('"/cut/c00002/small.mp4"', text)
-        self.assertIn("Into the column names, mostly.", text)
-        self.assertNotIn("/*{{review}}*/null", text)
-        self.assertNotIn("http://", text.split("<script>")[0] + text.split("</script>")[-1])
-        self.assertNotIn("<script src", text)
-        for path in ("/cut/c00002/../../jobs.json", "/cut/c99999/small.mp4", "/jobs.json", "/cut/c00002/x.conv"):
+        self.assertIn(f'<meta name="media-token" content="{self.served.token}"', text)
+        self.assertNotIn("{{token}}", text)
+        self.assertEqual(headers["X-Content-Type-Options"], "nosniff")
+        # Everything the page is made of is served from here: nothing is asked of another machine.
+        self.assertNotIn("http://", text)
+        self.assertNotIn("https://", text)
+        named = re.findall(r'(?:src|href)="\./assets/([^"]+)"', text)
+        self.assertTrue(any(name.endswith(".js") for name in named) and any(name.endswith(".css") for name in named))
+        for name in named:
+            status, headers, body = self.ask(f"/assets/{name}")
+            self.assertEqual((status, bool(body)), (200, True), name)
+            self.assertIn("javascript" if name.endswith(".js") else "css", headers["Content-Type"])
+        for path in ("/assets/", "/assets/nothing.js", "/assets/../index.html", "/assets/%2e%2e/index.html",
+                     "/assets/..%2Freview.py", "/reviewpage/index.html", "/review.py"):
             self.assertEqual(self.ask(path)[0], 404, path)
+
+    def test_the_cuts_are_asked_for_and_nothing_outside_the_run_is_served(self):
+        told = self.state()
+        self.assertEqual((told["run"], told["mode"], told["cuts"], told["judged"], told["left"]),
+                         (Path(self.run).resolve().name, "sample", 3, 0, 3))
+        self.assertEqual({item["id"] for item in told["items"]}, {"c00001", "c00002", "c00003"})
+        best = next(item for item in told["items"] if item["id"] == "c00002")
+        self.assertRegex(best["video"], r"^/media/c00002/small\.mp4\?v=[0-9a-f]+$")
+        self.assertRegex(best["sheet"], r"^/media/c00002/sheet\.jpg\?v=[0-9a-f]+$")
+        self.assertEqual(self.ask(best["video"])[0], 200)
+        self.assertEqual(best["lines"][-1]["text"], "Into the column names, mostly.")
+        self.assertEqual((best["said"], best["corrections"], best["rank"]), (None, [], 1))
+        self.assertTrue(Path(best["script"]).is_file())
+        self.assertEqual(told["chips"], review.CHIPS)
+        self.assertFalse(told["chips_own"])
+        self.assertTrue(told["here"])
+        self.assertNotIn(self.served.token, json.dumps(told))
+        for path in ("/cut/c00002/../../jobs.json", "/cut/c99999/small.mp4", "/jobs.json", "/cut/c00002/x.conv",
+                     "/media/c00002/../../jobs.json", "/media/c99999/small.mp4", "/media/c00002/c00002-cut.conv",
+                     "/media/jobs.json", "/verdicts.jsonl"):
+            self.assertEqual(self.ask(path)[0], 404, path)
+        self.assertEqual(self.ask("/api/review?mode=everything")[0], 400)
+
+    def test_the_same_cuts_are_shown_to_a_page_loaded_again_with_what_was_said_of_each(self):
+        first = [item["id"] for item in self.state()["items"]]
+        self.assertEqual(self.post("/api/verdict", {"cut": first[0], "verdict": "keep", "stars": 4,
+                                                    "reason": "great hook", "note": "the opening"})[0], 200)
+        again = self.state()
+        self.assertEqual([item["id"] for item in again["items"]], first)
+        self.assertEqual({key: again["items"][0]["said"][key] for key in ("verdict", "stars", "reason", "note")},
+                         {"verdict": "keep", "stars": 4, "reason": "great hook", "note": "the opening"})
+        self.assertEqual((again["judged"], again["left"]), (1, 2))
+        # Drawn again, what is judged is left out; what was judged is its own list, to answer again.
+        status, drawn = self.post("/api/draw", {"mode": "sample"})
+        self.assertEqual((status, len(drawn["items"])), (200, 2))
+        self.assertNotIn(first[0], [item["id"] for item in drawn["items"]])
+        self.assertEqual([item["id"] for item in self.state("sample")["items"]],
+                         [item["id"] for item in drawn["items"]])
+        judged = self.state("judged")
+        self.assertEqual([(item["id"], item["said"]["verdict"]) for item in judged["items"]], [(first[0], "keep")])
+        self.assertEqual(self.post("/api/verdict", {"cut": first[0], "verdict": "kill"})[0], 200)
+        said = review.verdicts(self.run)
+        self.assertEqual([(v["verdict"], v["sample"]) for v in said],
+                         [("keep", said[0]["sample"]), ("kill", said[0]["sample"])])
+        self.assertIn(said[0]["sample"], ("top", "unsure", "random"))
+        self.assertEqual([item["id"] for item in self.state("all")["items"]],
+                         [c for c in ("c00002", "c00001", "c00003") if c != first[0]])
+        self.assertEqual(self.ask("/api/draw", body={"mode": "sample"})[0], 403)
+
+    def test_pairs_are_asked_for_from_the_same_page_and_keep_their_answer(self):
+        told = self.state("pairs")
+        self.assertEqual((told["mode"], told["asked"], len(told["items"])), ("pairs", "sample", 1))
+        pair = told["items"][0]
+        self.assertEqual({pair["a"]["id"], pair["b"]["id"]}, {"c00001", "c00002"})
+        self.assertIsNone(pair["said"])
+        self.assertEqual(self.post("/api/verdict", {"pair": [pair["a"]["id"], pair["b"]["id"]], "chose": "b"})[0], 200)
+        again = self.state("pairs")["items"][0]
+        self.assertEqual((again["a"]["id"], again["said"]["chose"]), (pair["a"]["id"], "b"))
+        self.assertEqual(self.state()["pairs_judged"], 1)
+        self.assertEqual(self.post("/api/draw", {"mode": "pairs"})[1]["items"], [])
+
+    def test_the_reasons_are_changed_from_the_page_and_taken_back_to_the_usual_ones(self):
+        chips = Path(self.run) / review.CHIPS_FILE
+        status, told = self.post("/api/chips", {"chips": ["too slow", "  the  ending ", "too slow", ""]})
+        self.assertEqual((status, told["chips"], told["chips_own"]), (200, ["too slow", "the ending"], True))
+        self.assertEqual(chips.read_text(encoding="utf-8"), "too slow\nthe ending\n")
+        self.assertEqual(self.state()["chips"], ["too slow", "the ending"])
+        self.assertEqual([file.name for file in Path(self.run).iterdir() if file.name.startswith(".chips")], [])
+        for bad in ({"chips": []}, {"chips": ["# not one"]}, {"chips": ["x" * 81]}, {"chips": "dull"},
+                    {"chips": [3]}, {"chips": [f"reason {n}" for n in range(61)]}, {}):
+            self.assertEqual(self.post("/api/chips", bad)[0], 400, bad)
+        self.assertEqual(chips.read_text(encoding="utf-8"), "too slow\nthe ending\n")
+        self.assertEqual(self.ask("/api/chips", body={"usual": True})[0], 403)
+        self.assertTrue(chips.exists())
+        status, told = self.post("/api/chips", {"usual": True})
+        self.assertEqual((status, told["chips"], told["chips_own"]), (200, review.CHIPS, False))
+        self.assertFalse(chips.exists())
+
+    def test_the_numbers_are_asked_for_and_say_no_path(self):
+        self.post("/api/verdict", {"cut": "c00002", "verdict": "keep", "stars": 5})
+        status, _, body = self.ask("/api/report")
+        told = json.loads(body)
+        self.assertEqual((status, told["judged"], told["keep"], told["cuts"], told["stars"]), (200, 1, 1, 3, 5.0))
+        self.assertEqual(told["folder"], Path(self.run).resolve().name)
+        self.assertNotIn(str(Path(self.run).resolve().parent), body.decode())
+
+    def test_a_cuts_script_is_opened_in_the_cut_editor_from_this_machine_only(self):
+        status, told = self.post("/api/edit", {"cut": "c00002"})
+        self.assertEqual(status, 200, told)
+        self.assertRegex(told["address"], r"^http://127\.0\.0\.1:\d+$")
+        self.assertNotEqual(told["address"], self.base)
+        with urllib.request.urlopen(told["address"] + "/api/cut", timeout=10) as response:
+            cut = json.loads(response.read())
+        self.assertEqual(cut["script"], "c00002-cut.conv")
+        self.assertEqual(self.post("/api/edit", {"cut": "c00002"})[1]["address"], told["address"])    # the same one
+        self.assertEqual(self.post("/api/edit", {"cut": "c99999"})[0], 400)
+        self.assertEqual(self.ask("/api/edit", body={"cut": "c00002"})[0], 403)
+        (Path(self.run) / "cuts" / "c00001" / "c00001-cut.conv").unlink()
+        status, told = self.post("/api/edit", {"cut": "c00001"})
+        self.assertEqual(status, 400)
+        self.assertIn("no script", told["error"])
+        for address, here in (("127.0.0.1", True), ("::1", True), ("192.168.1.20", False), ("10.0.0.7", False),
+                              ("somewhere", False)):
+            self.assertEqual(review._this_machine(address), here, address)
+        # The editors go when the review does.
+        editor = self.served._editors["c00002"]
+        self.served.stop()
+        with self.assertRaises(OSError):
+            urllib.request.urlopen(editor.address, timeout=2)
+        self.served = review.Review(self.run, port=0, seed=1).start()
 
     def test_a_video_is_served_in_parts(self):
         status, headers, body = self.ask("/cut/c00002/small.mp4", headers={"Range": "bytes=10-19"})
@@ -350,7 +477,8 @@ class ThePage(unittest.TestCase):
         try:
             self.assertEqual(len(paired.queue), 1)
             self.assertEqual({paired.queue[0]["a"]["id"], paired.queue[0]["b"]["id"]}, {"c00001", "c00002"})
-            self.assertIn(b'"mode": "pairs"', paired.page())
+            self.assertEqual((paired.told()["mode"], paired.mode), ("pairs", "pairs"))
+            self.assertIn(paired.token.encode(), paired.page())
         finally:
             paired.close()
 

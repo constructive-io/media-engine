@@ -595,7 +595,8 @@ can read; the tables are where the bulk and the numbers stay.
   playing: the wrong person framed (`correction` frame: `was` who the frame followed, `should` who was talking or
   who is chosen), the wrong camera (`correction` camera, `was` its hash), start later and end earlier (`correction`
   span), bad sound (`quality` of sound), and a click on the picture (`look` with a `point`, 1 or -1). Each flows
-  back to the footage; `verdicts.jsonl` stays the run's log.
+  back to the footage; a correction taken back on the page is a `withdraw` of it, which flows back the same way
+  and takes its copies with it. `verdicts.jsonl` stays the run's log.
 - **Photographs:** a face named, set right or drawn (`media faces name`, `media photos serve`) is a `person` note
   with the face's box and id, by the person; named again, it replaces the old one, un-named it withdraws it.
   Photographs' notes go in the engine's store by default (libraries are large, and their folders are left alone);

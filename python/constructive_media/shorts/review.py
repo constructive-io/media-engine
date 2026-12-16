@@ -10,17 +10,25 @@
 where it came from, its score, the engine's notes and the lines its script says. A key or a tap answers it: keep,
 maybe or kill, with stars, one reason and a note if wanted, and the next one plays.
 
+The page is built in `apps/pages` (`src/review/`) into `reviewpage/` beside this file, and asks for everything
+else: which cuts to show (`/api/review`: the sample, every cut not judged, pairs, or what was judged, to answer
+again), the numbers (`/api/report`), the reasons offered (kept from the page in `chips.txt`), a correction taken
+back, and a cut's script opened in the cut editor (`media shorts edit`), which this server starts beside itself
+for a page on this machine.
+
 Every answer is a line added to `verdicts.jsonl` in the run's folder, never changed after: the cut, the answer,
 and what made the cut (its source and the source's fingerprint, its spans, the variations it was drawn with), so
 what is learned from it does not need the run's other files. A cut answered again counts by its last answer.
 
 Every answer is also a note on the cut (docs/MEDIA-NOTES.md), carried back to the footage it was cut from: a keep
 or a kill weighs the stretches it used up or down, a pair the better cut's over the worse's. What was wrong with
-a cut is said with the chips under the player, at the moment it is playing: the wrong person framed, the wrong
-camera, start later, end earlier, bad sound; or by a click on the picture, look here or not here. Each is a
-`correction` (or a `quality`, or a `look`) on the cut, and reaches the footage as a hint the next cut follows.
+a cut is said from the page's menu, at the moment it is playing: the wrong person framed, the wrong camera,
+start later, end earlier, bad sound; or by a click on the picture, look here or not here. Each is a `correction`
+(or a `quality`, or a `look`) on the cut, and reaches the footage as a hint the next cut follows. One said by
+mistake is taken back from the page: a `withdraw` note, carried back the same way.
 
-The reasons offered are `chips.txt` in the run's folder, one a line, when there is one; `CHIPS` otherwise.
+The reasons offered are `chips.txt` in the run's folder, one a line, when there is one; `CHIPS` otherwise. The
+page writes that file when its list is changed there, and takes it away to go back to `CHIPS`.
 """
 
 from __future__ import annotations
@@ -40,7 +48,7 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 
 from . import ShortsError
 
@@ -65,7 +73,14 @@ TOP = 30
 #: The port the page is served on.
 PORT = 8793
 
-PAGE = Path(__file__).with_name("review.html")
+#: The page, as `apps/pages` builds it (`pnpm build` there): `index.html`, and the files it names in `assets/`.
+PAGE = Path(__file__).with_name("reviewpage")
+TYPES = {".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml",
+         ".woff2": "font/woff2", ".png": "image/png", ".map": "application/json"}
+#: What the page may ask to be shown: the sample, every cut not judged, pairs, and what was judged already.
+MODES = ("sample", "all", "pairs", "judged")
+#: How many reasons a run may offer, and how long one may be (an answer keeps 80 letters of its reason).
+MOST_CHIPS, CHIP_LETTERS = 60, 80
 
 
 class ReviewError(ShortsError):
@@ -325,6 +340,50 @@ def chips(folder: str | Path) -> list[str]:
     return [line for line in said if line and not line.startswith("#")] or list(CHIPS)
 
 
+def own_chips(folder: str | Path) -> bool:
+    """Whether the run has reasons of its own (a `chips.txt` that names any)."""
+    file = Path(folder).expanduser() / CHIPS_FILE
+    try:
+        said = file.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return False
+    return any(line.strip() and not line.strip().startswith("#") for line in said)
+
+
+def set_chips(folder: str | Path, said: Any) -> list[str]:
+    """The reasons a run offers, written as its `chips.txt`, one a line, in the order given; `None` takes the
+    file away, and `CHIPS` are offered again. Answers already given keep the reason they were given."""
+    file = Path(folder).expanduser() / CHIPS_FILE
+    if said is None:
+        file.unlink(missing_ok=True)
+        return chips(folder)
+    if not isinstance(said, list) or not all(isinstance(one, str) for one in said):
+        raise ReviewError("the reasons are a list of words")
+    wanted: list[str] = []
+    for one in said:
+        one = " ".join(one.split())
+        if not one:
+            continue
+        if one.startswith("#"):
+            raise ReviewError("a reason cannot start with #: such a line of chips.txt is passed over")
+        if len(one) > CHIP_LETTERS:
+            raise ReviewError(f"a reason is {CHIP_LETTERS} letters at most")
+        if one not in wanted:
+            wanted.append(one)
+    if not wanted:
+        raise ReviewError("no reasons were given; go back to the usual ones instead")
+    if len(wanted) > MOST_CHIPS:
+        raise ReviewError(f"{MOST_CHIPS} reasons at most")
+    beside = file.with_name(f".{CHIPS_FILE}.{secrets.token_hex(4)}")
+    try:
+        beside.write_text("\n".join(wanted) + "\n", encoding="utf-8")
+        beside.replace(file)
+    except OSError as error:
+        beside.unlink(missing_ok=True)
+        raise ReviewError(f"{file.name} cannot be written: {error.strerror or error}") from None
+    return wanted
+
+
 def verdicts(folder: str | Path) -> list[dict[str, Any]]:
     """Every answer given in a run's folder, in the order given; a line that does not read is passed over."""
     file = Path(folder).expanduser() / VERDICTS
@@ -351,6 +410,27 @@ def last_said(said: Iterable[dict[str, Any]]) -> tuple[dict[str, dict[str, Any]]
         elif verdict.get("type", "cut") == "cut" and verdict.get("cut"):
             one[str(verdict["cut"])] = verdict
     return one, two
+
+
+def corrections(said: Iterable[dict[str, Any]]) -> dict[str, list[dict[str, Any]]]:
+    """What was said to be wrong with each cut and not taken back since, in the order said: the note's id, what
+    it was, and the moment of the cut it was said at."""
+    said = list(said)
+    gone = {str(line.get("id")) for line in said if line.get("type") == "withdrawn"}
+    out: dict[str, list[dict[str, Any]]] = {}
+    for line in said:
+        note = line.get("note")
+        if line.get("type") != "correction" or not isinstance(note, dict) or not note.get("id"):
+            continue
+        if str(note["id"]) in gone or line.get("what") not in FIXES:
+            continue
+        where, value = note.get("where"), note.get("value")
+        should = value.get("should") if isinstance(value, dict) else None
+        out.setdefault(str(line.get("cut")), []).append({
+            "id": str(note["id"]), "what": line["what"], "said": FIXES[line["what"]], "t": line.get("t"),
+            "at": line.get("at"), "point": where.get("point") if isinstance(where, dict) else None,
+            "should": should[len("follow:"):] if isinstance(should, str) and should.startswith("follow:") else None})
+    return out
 
 
 _PRINTS: dict[tuple[str, int, float], str | None] = {}
@@ -519,16 +599,32 @@ def report_lines(told: dict[str, Any]) -> list[str]:
 # ------------------------------------------------------------------------------------------------ the page
 
 
+def _made(file: Path | None) -> str:
+    """A few letters that change when a file is made again, so a browser does not show the one it kept."""
+    try:
+        return format(int(file.stat().st_mtime_ns // 1_000_000) & 0xFFFFFFFFFF, "x") if file else ""
+    except OSError:
+        return ""
+
+
 def _shown(cut: dict[str, Any], folder: Path) -> dict[str, Any]:
     """A cut as the page shows it: no paths but its script's, its video and stills by the cut's id; and who is in
     it, for the page to offer when the wrong person is framed."""
     recipe = (_origin_of(cut) or {}).get("recipe") or {}
     people = sorted(set((recipe.get("cast") or {}).values()))
+    script = _found(folder, cut.get("conv"), cut["id"])
     return {**{k: cut[k] for k in ("id", "rank", "score", "title", "source", "kind", "seconds", "aspect", "look",
-                                   "where", "reasons", "checks", "notes", "conv")},
+                                   "where", "reasons", "checks", "notes", "conv", "held")},
             "sample": cut.get("sample"), "lines": lines_of(cut, folder), "people": people,
-            "video": f"/cut/{cut['id']}/small.mp4" if cut["small"] else None,
-            "sheet": f"/cut/{cut['id']}/sheet.jpg" if cut["sheet"] else None}
+            # The script where the run's folder is now, when it is there: what the cut editor opens.
+            "script": str(script) if script is not None else None,
+            **_pictures(cut)}
+
+
+def _pictures(cut: dict[str, Any]) -> dict[str, Any]:
+    """Where the page asks for a cut's small copy and its stills: by the cut's id, never by a path."""
+    return {"video": f"/media/{cut['id']}/small.mp4?v={_made(cut['small'])}" if cut["small"] else None,
+            "sheet": f"/media/{cut['id']}/sheet.jpg?v={_made(cut['sheet'])}" if cut["sheet"] else None}
 
 
 # ------------------------------------------------------------------------------------------------ as notes
@@ -710,17 +806,25 @@ class Review:
         self.every = cuts(self.folder)
         self.by_id = {c["id"]: c for c in self.every}
         self.lock = threading.Lock()
+        #: Held while the cuts to show are worked out, and while an editor is started.
+        self.state = threading.RLock()
         self.token = secrets.token_urlsafe(24)
         self.paired = paired
-        seed = seed if seed is not None else dt.date.today().isoformat()
-        one, two = last_said(verdicts(self.folder))
-        if paired:
-            self.queue = [{"a": _shown(a, self.folder), "b": _shown(b, self.folder)}
-                          for a, b in pairs(self.every, set(two), count, seed=seed)]
-        else:
-            self.queue = [_shown(c, self.folder) for c in choose(self.every, set(one), count, seed=seed, whole=whole)]
-        self.samples = {item["id"]: item["sample"] for item in self.queue if "id" in item}
+        #: What is shown when the page does not say: as the command asked.
+        self.mode = "pairs" if paired else "all" if whole else "sample"
+        self.count = count
+        self.seed = seed if seed is not None else dt.date.today().isoformat()
+        #: How many times each list has been drawn again from the page: a new draw is another draw.
+        self._draws: Counter = Counter()
+        #: The cuts shown in each way, as last worked out: a page loaded again is shown the same ones.
+        self._queues: dict[str, list[dict[str, Any]]] = {}
+        #: The part of the sample each cut was last shown from: an answer keeps it.
+        self.samples: dict[str, Any] = {}
+        #: The cut editors started from the page, by the cut each is on.
+        self._editors: dict[str, Any] = {}
+        one, _ = last_said(verdicts(self.folder))
         self.answered = set(one)
+        self.queue = self.shown(self.mode)
         self.host = host
         handler = type("Handler", (_Handler,), {"review": self})
         try:
@@ -761,24 +865,120 @@ class Review:
     def stop(self) -> None:
         """Stop serving from another thread (`start`), and let go of the port."""
         self._server.shutdown()
-        self._server.server_close()
+        self.close()
 
     def close(self) -> None:
-        """Let go of the port, once `serve_forever` has returned."""
+        """Let go of the port, once `serve_forever` has returned, and of the editors started from the page."""
         self._server.server_close()
+        with self.state:
+            editors, self._editors = list(self._editors.values()), {}
+        for editor in editors:
+            try:
+                editor.stop()
+            except Exception:  # noqa: BLE001 - one that is gone already is gone
+                pass
 
     def page(self) -> bytes:
-        said = {"token": self.token, "mode": "pairs" if self.paired else "cuts", "chips": chips(self.folder),
-                "run": self.folder.name, "judged": len(self.answered), "items": self.queue}
-        # Inside a <script>: nothing in it may close the tag.
-        data = json.dumps(said, ensure_ascii=False).replace("</", "<\\/")
-        return PAGE.read_text(encoding="utf-8").replace("/*{{review}}*/null", data).encode()
+        """The page as it was built, with the token it must show to change anything."""
+        try:
+            page = (PAGE / "index.html").read_text(encoding="utf-8")
+        except OSError:
+            raise ReviewError("the review page is not built here: `pnpm --filter pages build:page review`") from None
+        return page.replace("{{token}}", self.token).encode()
+
+    def asset(self, name: str) -> Path | None:
+        """One of the page's own files, by the exact name it has in the folder: nothing is found by a path."""
+        try:
+            held = {file.name: file for file in (PAGE / "assets").iterdir() if file.is_file()}
+        except OSError:
+            return None
+        return held.get(name)
 
     def file(self, path: str) -> Path | None:
-        found = re.fullmatch(r"/cut/([A-Za-z0-9_-]+)/(small\.mp4|sheet\.jpg)", path)
+        found = re.fullmatch(r"/(?:media|cut)/([A-Za-z0-9_-]+)/(small\.mp4|sheet\.jpg)", path)
         if not found or found.group(1) not in self.by_id:
             return None
         return self.by_id[found.group(1)]["small" if found.group(2) == "small.mp4" else "sheet"]
+
+    # What is shown -------------------------------------------------------------------------------
+
+    def shown(self, mode: str | None = None, *, fresh: bool = False) -> list[dict[str, Any]]:
+        """The cuts to go through in one of `MODES`, as the page shows them: worked out once, so a page loaded
+        again shows the same ones; `fresh` draws them again from what is not judged now."""
+        mode = mode or self.mode
+        if mode not in MODES:
+            raise ReviewError(f"{mode!r}: what is shown is one of {', '.join(MODES)}")
+        with self.state:
+            if fresh and mode in self._queues:
+                self._draws[mode] += 1
+                del self._queues[mode]
+            if mode in self._queues and mode != "judged":
+                return self._queues[mode]
+            said = verdicts(self.folder)
+            one, two = last_said(said)
+            draw = self._draws[mode]
+            seed = self.seed if not draw else f"{self.seed}:{draw}"
+            if mode == "pairs":
+                count = self.count if self.paired else PAIRS
+                queue = [{"a": _shown(a, self.folder), "b": _shown(b, self.folder)}
+                         for a, b in pairs(self.every, set(two), count, seed=seed)]
+            elif mode == "judged":
+                # What was answered, the last answered first: each is there to be answered again.
+                order = {ident: n for n, ident in enumerate(one)}
+                known = [c for c in self.every if c["id"] in one]
+                known.sort(key=lambda c: -order[c["id"]])
+                queue = [_shown({**c, "sample": one[c["id"]].get("sample")}, self.folder) for c in known]
+            else:
+                count = self.count if not self.paired else COUNT
+                queue = [_shown(c, self.folder)
+                         for c in choose(self.every, set(one), count, seed=seed, whole=mode == "all")]
+            for item in queue:
+                if "id" in item and item.get("sample"):
+                    self.samples[item["id"]] = item["sample"]
+            self._queues[mode] = queue
+            return queue
+
+    def told(self, mode: str | None = None, *, fresh: bool = False) -> dict[str, Any]:
+        """Everything the page shows: the cuts in `mode`, each with what was last said of it, the reasons offered,
+        and how far the run's review has come."""
+        from ..notes import store
+
+        mode = mode or self.mode
+        queue = self.shown(mode, fresh=fresh)
+        said = verdicts(self.folder)
+        one, two = last_said(said)
+        wrong = corrections(said)
+
+        def with_said(cut: dict[str, Any]) -> dict[str, Any]:
+            last = one.get(cut["id"])
+            # Its small copy and stills as they are now: one made again since is shown, not the one a browser kept.
+            return {**cut, **_pictures(self.by_id[cut["id"]]), "corrections": wrong.get(cut["id"], []),
+                    "said": {key: last.get(key) for key in ("verdict", "stars", "reason", "note", "at")} if last
+                    else None}
+
+        items: list[dict[str, Any]] = []
+        for item in queue:
+            if "a" in item:
+                last = two.get(frozenset((item["a"]["id"], item["b"]["id"])))
+                chose = None
+                if last:
+                    # The sides may have been the other way round when it was answered.
+                    chose = last.get("chose")
+                    if chose in ("a", "b"):
+                        chose = "a" if last.get("winner") == item["a"]["id"] else "b"
+                items.append({"a": with_said(item["a"]), "b": with_said(item["b"]),
+                              "said": {"chose": chose, "reason": last.get("reason"), "note": last.get("note"),
+                                       "at": last.get("at")} if last else None})
+            else:
+                items.append(with_said(item))
+        left = sum(1 for c in self.every if c["id"] not in one)
+        return {"run": self.folder.name, "mode": mode, "asked": self.mode, "items": items,
+                "chips": chips(self.folder), "chips_own": own_chips(self.folder), "usual": list(CHIPS),
+                "cuts": len(self.every), "judged": len(one), "left": left, "pairs_judged": len(two),
+                "count": self.count if mode == self.mode else PAIRS if mode == "pairs" else COUNT,
+                "by": store.person(), "top": TOP}
+
+    # What is said --------------------------------------------------------------------------------
 
     def post(self, body: dict[str, Any]) -> dict[str, Any]:
         if "pair" in body:
@@ -798,7 +998,7 @@ class Review:
                           lock=self.lock)
             self.answered.add(cut["id"])
             noted = self._noted(lambda: self._verdict(said, cut))
-        return {"ok": True, "judged": len(self.answered), **(noted or {})}
+        return {"ok": True, "judged": len(self.answered), "at": said["at"], **(noted or {})}
 
     def correct(self, body: dict[str, Any]) -> dict[str, Any]:
         """A chip or a click on the picture: a note on the cut at the moment playing, carried back to its footage,
@@ -821,9 +1021,62 @@ class Review:
                                should=str(should) if isinstance(should, str) and should else None,
                                seconds=length)
         added = add(small, note, near=[self.folder])
-        _add(self.folder, {"type": "correction", "at": _now(), "cut": cut["id"], "what": body.get("what"), "t": t,
-                           "note": note}, self.lock)
-        return {"ok": True, "said": FIXES[str(body.get("what"))], "copies": sum(p.added for p in added.copies)}
+        line = {"type": "correction", "at": _now(), "cut": cut["id"], "what": body.get("what"), "t": t, "note": note}
+        _add(self.folder, line, self.lock)
+        return {"ok": True, "said": FIXES[str(body.get("what"))], "copies": sum(p.added for p in added.copies),
+                "id": note["id"], "corrections": corrections(verdicts(self.folder)).get(cut["id"], [])}
+
+    def withdraw(self, body: dict[str, Any]) -> dict[str, Any]:
+        """A correction taken back: a `withdraw` note on the cut, carried back to the footage the correction
+        reached, and a line in verdicts.jsonl. Only what was said on this page of this cut can be."""
+        from ..notes import add, store
+
+        cut = self.by_id.get(str(body.get("cut")))
+        if cut is None:
+            raise ReviewError("no such cut in this run")
+        wanted = str(body.get("id") or "")
+        standing = corrections(verdicts(self.folder)).get(cut["id"], [])
+        found = next((one for one in standing if one["id"] == wanted), None)
+        if found is None:
+            raise ReviewError("no such correction on this cut, or it was taken back already")
+        small = notes_for(cut, self.folder)
+        added = add(small, store.note(store.person(), "withdraw", withdraws=[wanted]), near=[self.folder])
+        _add(self.folder, {"type": "withdrawn", "at": _now(), "cut": cut["id"], "id": wanted, "what": found["what"]},
+             self.lock)
+        return {"ok": True, "said": found["said"], "copies": sum(p.added for p in added.copies),
+                "corrections": [one for one in standing if one["id"] != wanted]}
+
+    def reasons(self, body: dict[str, Any]) -> dict[str, Any]:
+        """The reasons offered, changed from the page: the list as it is to be, or back to the usual ones."""
+        with self.state:
+            if body.get("usual") is True:
+                said = set_chips(self.folder, None)
+            elif "chips" not in body or body["chips"] is None:
+                raise ReviewError("the reasons are a list of words")      # nothing said is not `the usual ones`
+            else:
+                said = set_chips(self.folder, body["chips"])
+        return {"ok": True, "chips": said, "chips_own": own_chips(self.folder)}
+
+    def edit(self, body: dict[str, Any]) -> dict[str, Any]:
+        """A cut's script opened in the cut editor (`media shorts edit`): one is started on it, on a port of its
+        own, and kept while this review is served; asked again, the same one answers."""
+        from . import cutpage
+
+        cut = self.by_id.get(str(body.get("cut")))
+        if cut is None:
+            raise ReviewError("no such cut in this run")
+        script = _found(self.folder, cut.get("conv"), cut["id"])
+        if script is None or script.suffix != ".conv":
+            raise ReviewError("this cut has no script in the run's folder to edit")
+        with self.state:
+            editor = self._editors.get(cut["id"])
+            if editor is None:
+                try:
+                    editor = cutpage.Editor(script, 0).start()
+                except ShortsError as error:
+                    raise ReviewError(str(error)) from None
+                self._editors[cut["id"]] = editor
+        return {"ok": True, "address": editor.address, "script": script.name}
 
     def _noted(self, write: Callable[[], dict[str, Any]]) -> dict[str, Any]:
         """Notes written for an answer; one that cannot be is said, and the answer stands."""
@@ -867,6 +1120,14 @@ def _host_allowed(host: str) -> bool:
     return True
 
 
+def _this_machine(address: str) -> bool:
+    """A request came from this machine itself, not from the network it may be served to."""
+    try:
+        return ipaddress.ip_address(address.split("%", 1)[0]).is_loopback
+    except ValueError:
+        return False
+
+
 class _Handler(BaseHTTPRequestHandler):
     review: Review
     protocol_version = "HTTP/1.1"
@@ -874,10 +1135,28 @@ class _Handler(BaseHTTPRequestHandler):
     def do_GET(self) -> None:  # noqa: N802 - the name the standard library calls
         if not _host_allowed(self.headers.get("Host") or ""):
             return self._send(HTTPStatus.FORBIDDEN, b"not served by that name", "text/plain")
-        path = urlsplit(self.path).path
-        if path in ("/", "/index.html"):
-            return self._send(HTTPStatus.OK, self.review.page(), "text/html; charset=utf-8")
-        file = self.review.file(path)
+        parts = urlsplit(self.path)
+        path = parts.path
+        query = {key: values[-1] for key, values in parse_qs(parts.query).items()}
+        review = self.review
+        try:
+            if path in ("/", "/index.html"):
+                return self._send(HTTPStatus.OK, review.page(), "text/html; charset=utf-8")
+            if path.startswith("/assets/"):
+                held = review.asset(path[len("/assets/"):])
+                if held is None:
+                    return self._send(HTTPStatus.NOT_FOUND, b"not found", "text/plain")
+                return self._send(HTTPStatus.OK, held.read_bytes(),
+                                  TYPES.get(held.suffix, "application/octet-stream"), keep=True)
+            if path == "/api/review":
+                told = review.told(query.get("mode") or None)
+                return self._json({**told, "here": _this_machine(self.client_address[0])})
+            if path == "/api/report":
+                # The numbers, without where the run is on this machine.
+                return self._json({**report(review.folder), "folder": review.folder.name})
+        except (ReviewError, ValueError) as error:
+            return self._json({"error": str(error)}, HTTPStatus.BAD_REQUEST)
+        file = review.file(path)
         if file is None:
             return self._send(HTTPStatus.NOT_FOUND, b"not found", "text/plain")
         self._file(file, "video/mp4" if file.suffix == ".mp4" else "image/jpeg")
@@ -885,18 +1164,34 @@ class _Handler(BaseHTTPRequestHandler):
     def do_POST(self) -> None:  # noqa: N802
         if not _host_allowed(self.headers.get("Host") or "") or self.headers.get("X-Token") != self.review.token:
             return self._send(HTTPStatus.FORBIDDEN, b'{"error": "not this page"}', "application/json")
+        review = self.review
+        asked = {"/api/verdict": review.post, "/api/correction": review.correct, "/api/withdraw": review.withdraw,
+                 "/api/chips": review.reasons, "/api/edit": review.edit,
+                 "/api/draw": lambda body: review.told(str(body.get("mode") or "") or None, fresh=True)}
         path = urlsplit(self.path).path
-        if path not in ("/api/verdict", "/api/correction"):
+        if path not in asked:
             return self._send(HTTPStatus.NOT_FOUND, b"{}", "application/json")
+        # The cut editor is served to this machine only: a page reached over the network is not given one.
+        if path == "/api/edit" and not _this_machine(self.client_address[0]):
+            return self._json({"error": "the cut editor is opened from the machine the review runs on"},
+                              HTTPStatus.FORBIDDEN)
         length = int(self.headers.get("Content-Length") or 0)
         try:
             body = json.loads(self.rfile.read(min(length, 1 << 16)) or b"{}")
             if not isinstance(body, dict):
                 raise ReviewError("an answer is a JSON object")
-            told = self.review.post(body) if path == "/api/verdict" else self.review.correct(body)
+            told = asked[path](body)
+            if path == "/api/draw":
+                told = {**told, "here": _this_machine(self.client_address[0])}
         except (ReviewError, ValueError) as error:
-            return self._send(HTTPStatus.BAD_REQUEST, json.dumps({"error": str(error)}).encode(), "application/json")
-        self._send(HTTPStatus.OK, json.dumps(told).encode(), "application/json")
+            return self._json({"error": str(error)}, HTTPStatus.BAD_REQUEST)
+        except Exception as error:  # noqa: BLE001 - one bad request is answered, not the end of the server
+            return self._json({"error": (str(error).splitlines() or ["it could not be done"])[-1].strip()[:300]},
+                              HTTPStatus.BAD_REQUEST)
+        self._json(told)
+
+    def _json(self, answer: Any, status: HTTPStatus = HTTPStatus.OK) -> None:
+        self._send(status, json.dumps(answer, default=str).encode(), "application/json")
 
     def _file(self, file: Path, kind: str) -> None:
         """A file, or the part of it a range asks for: a phone's player asks for a video in parts."""
@@ -919,6 +1214,7 @@ class _Handler(BaseHTTPRequestHandler):
                            else HTTPStatus.OK)
         self.send_header("Content-Type", kind)
         self.send_header("Accept-Ranges", "bytes")
+        self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Content-Length", str(end - start + 1))
         if ranged and (ranged.group(1) or ranged.group(2)):
             self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
@@ -937,11 +1233,13 @@ class _Handler(BaseHTTPRequestHandler):
         except (BrokenPipeError, ConnectionResetError):
             pass
 
-    def _send(self, status: HTTPStatus, body: bytes, kind: str) -> None:
+    def _send(self, status: HTTPStatus, body: bytes, kind: str, *, keep: bool = False) -> None:
         self.send_response(status)
         self.send_header("Content-Type", kind)
         self.send_header("Content-Length", str(len(body)))
-        self.send_header("Cache-Control", "no-store")
+        # The page's own files are named by what is in them: a browser may keep one.
+        self.send_header("Cache-Control", "max-age=31536000, immutable" if keep else "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
         self.end_headers()
         try:
             self.wfile.write(body)
