@@ -1177,13 +1177,26 @@ media shorts review out/ --host 0.0.0.0     # a phone on the same network can op
 media shorts review out/ --report           # the numbers, and nothing served (--json for all of them)
 ```
 
-- **One cut at a time.** Its small copy plays, beside its title, score and rank, where it came from (source and
-  spans), its shape, look and kind, the editor's rating and reasons, the engine's checks and warnings, the lines
-  its script says, and the path of its script, to open and fix by hand (`media shorts render` makes it again).
+- **One cut at a time.** Its small copy plays as large as the window lets it, with a line under it to seek on;
+  beside it, in a panel that can be put away (`d`), its title, score and rank, where it came from (source and
+  spans), its shape and look, the editor's rating and reasons, the engine's checks and warnings, the lines its
+  script says, and its three stills (a click on one goes to that moment). Under it, a strip of every cut being
+  gone through, each with what was said of it: a click shows that one.
 - **Keys, or taps.** `k` keep, `m` maybe, `x` kill: the answer is kept and the next cut plays. Before it,
-  `1`–`5` give it stars, one reason may be tapped, and `n` writes a note (Enter leaves the note). `j`/`←` goes
-  back (answering again counts the new answer), `l`/`→` skips, space plays and pauses, `r` starts it again. In
-  pairs, `a` or `b` is the better one, `s` the same; A plays, then B.
+  `1`–`5` give it stars (`0` takes them back), `w` picks one reason and `n` writes a note (Enter keeps it).
+  `j`/`←` goes back and `l`/`→` on, Home and End to the first and the last; space plays and pauses, `r` starts it
+  again, Shift with an arrow moves two seconds. A cut that has its answer shows it over the picture; stars, the
+  reason or the note changed on it are kept at once, and answering again counts the new answer. In pairs, `a`
+  or `b` is the better one, `s` the same; A plays, then B. `?` lists the keys. Whether the page goes on after
+  an answer, and whether each cut plays as it is shown, are in the options menu.
+- **What is gone through.** The menu at the top right changes it without starting the command again: a sample
+  (as below), every cut not judged, pairs, or what was judged already, the last answered first, to look at
+  again or answer again. A sample and pairs can be drawn again from what is not answered yet. The command's
+  flags say which the page opens on.
+- **The cut's script.** *Edit cut* (`o`) opens the cut's script in the cut editor (`media shorts edit`, above)
+  in another tab: this server starts one beside itself, for a page open on the machine the review runs on.
+  The menu beside it copies the script's path, and the commands that edit it and make it again
+  (`media shorts render SCRIPT --preview` writes the small copy the review plays).
 - **Which cuts.** Half from the top of the score, a quarter where the score is least sure (nearest the run's
   middle score), a quarter at random: each part spread so no source, and no shape and look, gives more than
   twice its share, and shown mixed, so the order says nothing of the score. A cut judged before is not shown
@@ -1191,16 +1204,22 @@ media shorts review out/ --report           # the numbers, and nothing served (-
   ways), each cut in one pair at most.
 - **The reasons.** `chips.txt` in the run's folder, one a line, when there is one; otherwise dull, weak opening,
   bad ending, cut mid-word, face cut off, captions wrong, too long, too short, repeats another, wrong look, audio
-  bad, needs someone's OK, confidential, great hook, would post this.
+  bad, needs someone's OK, confidential, great hook, would post this. *Edit the reasons* on the page (in the
+  reasons card and in the options menu) adds, renames, reorders and removes them and writes that file; going
+  back to the usual ones deletes it, after a card that says so. Answers already given keep their reason.
 - **Where the answers go.** `verdicts.jsonl` in the run's folder, a line for each answer, never changed after:
   the cut, the answer (`keep`, `maybe`, `kill`; for a pair, `a`, `b` or `same` and the winner), stars, reason,
   note and when; and what made the cut, so the answers stand on their own: its rank and score then, the part of
   the sample it was shown from, its source, the recording and its fingerprint (as `media heard` keys it, when the
   file is on this disk), its spans and the stretch read, its length, shape and look, and its variations from
   jobs.json (with the editor and its rating). A cut counts by its last answer.
-- **What was wrong, at the moment playing.** Under the player: wrong person framed (then who should have been,
-  by default the one talking), wrong camera, start later, end earlier, bad sound; and look here / not here, then
-  a click on the picture. The video pauses where it is, and the correction is kept for that moment.
+- **What was wrong, at the moment playing.** *Wrong here* (`f`) pauses the cut and offers: wrong person framed
+  (then who should have been, by default the one talking), wrong camera, bad sound, start later, end earlier;
+  and look here / not here, then a click on the picture (a right click on the picture offers those two for the
+  place clicked). The correction is kept for that moment, marked on the line under the picture and listed
+  beside the cut. Each can be taken back, from the message that confirms it or from that list: a `withdraw`
+  note on the cut, carried back to the footage the correction reached, and a `withdrawn` line in
+  `verdicts.jsonl`.
 - **Notes on the cut and on its footage.** Every answer and correction is also a note on the cut
   ([media notes](./MEDIA-NOTES.md)), in the notes file its render wrote beside its small copy, and is carried back
   to the recordings it was cut from: a keep or a kill weighs the stretches it used up or down, a pair the better
@@ -1208,13 +1227,18 @@ media shorts review out/ --report           # the numbers, and nothing served (-
   away from whom was), the wrong camera a `camera` hint against it, start later and end earlier `cut` hints at
   each end, bad sound a `quality` on the microphone, a click a `look` at that place. The next cut from that
   footage reads them (below). A cut made before renders wrote notes is given them from its script first.
-- **The numbers (`--report`).** How many judged, of how many; the keep rate of the top 30 by score (the number
-  that matters: it should rise as the picking gets better); the keep rate of each part of the sample, and by
-  source, shape and look; how often each reason was given; the stars on keeps; the average score of what was
-  kept and killed; and in pairs, how often the higher score won.
+- **The numbers (`--report`, and *Numbers* on the page).** How many judged, of how many; the keep rate of the
+  top 30 by score (the number that matters: it should rise as the picking gets better); the keep rate of each
+  part of the sample, and by source, shape and look; how often each reason was given; the stars on keeps; the
+  average score of what was kept and killed; and in pairs, how often the higher score won.
 - **Who can reach it.** Only this machine by default. With `--host 0.0.0.0` anyone on the network can watch the
-  cuts; an answer is kept only from the page the server gave (it carries a token), and only when the page was
-  reached by an address, never by a name another page could point here.
+  cuts; an answer, a correction or a change to the reasons is kept only from the page the server gave (it
+  carries a token), and only when the page was reached by an address, never by a name another page could point
+  here. The cut editor is opened only from the machine the review runs on. The page's own files are served by
+  their exact names, and a cut's small copy and stills by the cut's id: nothing is found by a path.
+- **The page itself** is built from `apps/pages/src/review/` on Constructive's UI components into
+  `python/constructive_media/shorts/reviewpage/` (`pnpm --filter pages build:page review`), like the cut
+  editor's.
 
 ### What a cut is made from, and what its footage's notes say to the next one
 

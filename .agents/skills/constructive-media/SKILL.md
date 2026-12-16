@@ -1185,18 +1185,23 @@ media shorts report out/                              # a run's numbers: made, n
   line is kept; run `media microphones TAKE` again after).
 - **Reviewing a run (`media shorts review FOLDER`):** a page on 127.0.0.1:8793
   (`--host 0.0.0.0` for a phone on the network) plays one cut at a time with its
-  title, score, source, notes and script lines. `k`/`m`/`x` keep, maybe, kill and
-  go on; `1`–`5` stars, one reason chip (the run's `chips.txt`, or a default
-  list) and `n` a note come before it; `j`/`l` back and skip. It shows 60 not yet
-  judged (`--count`): half the top, a quarter where the score is least sure, a
-  quarter at random, spread across sources and looks; `--all` walks every one,
-  `--pairs` asks which of two cuts of one recording is better. Each answer is a
-  line in `verdicts.jsonl` in the run's folder, with the cut's source, fingerprint,
-  spans and variations. `--report` prints the keep rate of the top 30, by sample,
-  source, aspect and look, the reasons, and whether the higher score won pairs.
-  Under the player: wrong person framed, wrong camera, start later, end earlier,
-  bad sound, and look here / not here with a click on the picture. Every answer
-  and correction is also a note on the cut, carried back to its footage, and the
+  title, score, source, notes and script lines, and a strip of the cuts being
+  gone through under it. `k`/`m`/`x` keep, maybe, kill and go on; `1`–`5` stars,
+  `w` one reason (the run's `chips.txt`, or a default list; the page edits that
+  list) and `n` a note come before it; `j`/`l` or the arrows back and on; `?`
+  lists the keys. It shows 60 not yet judged (`--count`): half the top, a
+  quarter where the score is least sure, a quarter at random, spread across
+  sources and looks; `--all` walks every one, `--pairs` asks which of two cuts
+  of one recording is better, and the page's menu changes between those and
+  what was judged already (to answer again) without starting it again. Each
+  answer is a line in `verdicts.jsonl` in the run's folder, with the cut's
+  source, fingerprint, spans and variations. `--report` (and Numbers on the
+  page) gives the keep rate of the top 30, by sample, source, aspect and look,
+  the reasons, and whether the higher score won pairs. Wrong here (`f`): wrong
+  person framed, wrong camera, start later, end earlier, bad sound, and look
+  here / not here with a click on the picture; each can be taken back. Edit cut
+  (`o`) opens the cut's script in `media shorts edit`. Every answer and
+  correction is also a note on the cut, carried back to its footage, and the
   next cut from that footage follows it (`# notes:` lines at the head of its
   script say which). Hand the person the review; never answer for them.
 - **Checked by machine (`media shorts check CUT.conv|FOLDER`):** faults that need
