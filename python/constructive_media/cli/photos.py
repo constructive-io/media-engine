@@ -29,8 +29,9 @@ def register(commands: argparse._SubParsersAction) -> None:
         "serve", help="a page on this machine to go through the photographs, name faces and fix dates",
         description="Serve a page on this machine, and open it: every photograph in the order it was taken, "
                     "the faces in each to name, the groups of faces nobody has named, each person's suggested "
-                    "faces to confirm with a key, and the plan to copy or rename them. It is served to this "
-                    "machine only. Stop it with Ctrl-C.")
+                    "faces to confirm with a key, and everything that sorts, copies or renames them, each shown "
+                    "on a card before a file is moved and put back from the page's history. It is served to "
+                    "this machine only. Stop it with Ctrl-C.")
     action.add_argument("--port", type=int, default=8790, help="the port to serve on (default: 8790)")
     action.add_argument("--no-open", action="store_true", help="do not open the page in a browser")
     action.add_argument("--beside", action="store_true", default=None,

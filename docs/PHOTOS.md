@@ -23,9 +23,9 @@ media photos serve                          # the page, at http://127.0.0.1:8790
 The page comes with the engine; there is nothing else to install. The two
 face models (about 26 MB) are downloaded the first time faces are looked for.
 `media photos serve --port 8791` serves it on another port, and `--no-open`
-leaves the browser alone. On the page you name faces, confirm suggestions, fix
-dates, sort, and settle look-alikes; everything it does can also be done from
-the command line, below.
+leaves the browser alone. On the page you add folders, name faces, confirm
+suggestions, fix dates, sort, settle look-alikes, and put any batch back;
+everything it does can also be done from the command line, below.
 
 Nothing leaves your machine. The page is served to this machine only, the
 photographs stay where they are, and the faces, names and dates are rows in
@@ -77,14 +77,18 @@ hour, once.
 
 A person always says who is who. The engine only suggests.
 
-- **Who is this?** lists the groups, largest first. Name a group and every
+On the page, under **Faces**:
+
+- **Groups** lists the groups, largest first. Name a group and every
   face in it is that person's; click a face that does not belong first to
   leave it out. "Nobody to name" sets a group aside (strangers in a crowd).
-- **Confirm** lists the suggested faces, likeliest first: `Y` yes, `N` no,
-  `I` not a face, arrows to move. A "no" is remembered and never offered
-  again.
-- **The photograph** shows a box on every face. Click one to name it, or to
-  say it is not a face. "Mark a face it missed" draws a box by hand.
+- **Suggestions** lists the suggested faces, likeliest first: `Y` yes, `N`
+  no, `I` not a face, arrows to move, `Enter` to see the photograph. A "no"
+  is remembered and never offered again. "Yes to all shown" names them
+  together, after a card says how many and as whom.
+- **The photograph** shows a box on every face. Click one to name it, to take
+  its name off, or to say it is not a face. `M`, or a drag with Shift held,
+  marks a face it missed.
 
 Each named face is kept as an example of that person, and a face is compared
 with each of them, not with their average: someone at five and at fifty share
@@ -198,7 +202,11 @@ media photos undo                         # put back, sorts and set-aside files 
 On the page, **Sort** lists what is ready, what is done, what still has faces
 to name and what has no date, each with the name it would get, and sorts what
 is chosen or everything done in one batch. In a photograph, **Done** (or `D`)
-sorts it there and then and goes on to the next.
+marks it gone through and goes on to the next; nothing moves until it is
+sorted. Every sort is shown on a card first: where the files will go, under
+what names, and what will be left alone. "Sort each photograph as soon as it
+is marked Done" (Sort & move, Folders and sorting) makes `D` move the file
+there and then, with Undo in the message that says so.
 
 ### Look-alikes: one picture kept more than once
 
@@ -240,9 +248,10 @@ media photos undo                                      # put any of it back
 
 On the page, **Look-alikes** shows each set side by side: click a copy (or
 press `1`–`9`) to keep it, `Enter` to settle the set, `K` if they are not the
-same photograph. "Keep ★ in every sure set" does the lot at once, and "Empty
-the duplicates folder into the Trash" moves only files that are copies of a
-photograph kept elsewhere, each checked by its hash.
+same photograph. "Keep the best of every sure set" does the lot at once, and
+"Empty the duplicates folder" moves to the Trash only files that are copies
+of a photograph kept elsewhere, each checked by its hash. Each of these shows
+a card first, with the files named and where they will go.
 
 ### Keeping what people said
 
@@ -257,27 +266,65 @@ place, or is drawn where none is.
 
 ## The page
 
-`media photos serve` serves it at `http://127.0.0.1:8790` and opens it.
+`media photos serve` serves it at `http://127.0.0.1:8790` and opens it. It is
+light or dark as the machine is, and `?` lists its keys.
+
+The header says how far the collection is (how many of the photographs are
+sorted) and holds the five parts of the page:
 
 - **Photos**: every photograph in the order it was taken, however many there
-  are; only those on screen are drawn, from small copies made once. The years
-  down the side say how many there are from each. A date with `?` after it
-  came from a folder or the file, not the camera. A number on a photograph is
-  how many of its faces are not named yet. Filter by person, by folder, to the
-  undated, or to the photographs with faces to name. `←` `→` go through them.
-- **Who is this?**, **Confirm** and **People**, as above.
-- **Sort**, as above; done and sorted photographs carry a ✓ in the grid, and
-  "Not sorted yet" shows only what is left.
+  are; only those on screen are drawn, from small copies made once. One
+  photograph fills the window, with a strip of the rest under it: `←` `→` go
+  through them, `D` is done, `T` sets the date, `I` opens what is known of it
+  (its people, the name sorting would give it, its file). `G` is the grid:
+  click, Shift-click or ⌘/Ctrl-click to select, and what is selected is dated,
+  marked done or sorted together. A date with `?` after it came from a folder
+  or the file, not the camera. A number on a photograph is how many of its
+  faces are not named yet; a ✓ is done, a double ✓ sorted. **Filter** (`F`)
+  narrows them to a person, a year, a folder, the undated, those with faces
+  to name, or what is not sorted yet.
+- **Faces**: the groups to name and the suggestions to confirm, as above.
+- **People**: everyone named. Open one to change their name, or what they are
+  called in file names, by clicking it; to see every face of theirs; and to
+  go to their photographs.
+- **Sort**, as above.
 - **Look-alikes**, as above: each set side by side, the best copy starred,
   kept a key at a time or every sure set at once, the rest to a duplicates
   folder or the Trash.
-- **Organize**: the same as `media photos organize`, with the plan shown
-  before anything is done and the last batch one button away from being put
-  back.
+
+**Sort & move**, in the header on every part, is everything that touches
+files or the whole collection: mark the ready photographs done, sort
+everything done, copy or rename by a pattern (the same as `media photos
+organize`), look for look-alikes, keep the best of the sure sets, empty the
+duplicates folder, add a folder (`media photos add`), look for faces in what
+has not been looked at, read the dates again, export and import what people
+said, and show the sorted folder in the file manager.
+
+Nothing there moves a file at once. Each opens a card that says, before
+anything is done, what will happen in a sentence, the files and where each
+goes, what will not happen (nothing is deleted, nothing is written over), and
+how it is undone; a folder is typed or chosen with the system's own dialog,
+and a path that cannot be used is refused in words there. What was done is
+then said in a message with **Undo** and a button that shows the folder.
+**History and undo** lists every batch ever moved, copied or renamed, and
+puts any of them back, after asking again.
+
+What takes long (adding a folder, looking for faces, looking for look-alikes)
+goes on while the page is used, and says how far it is at the foot of the
+window.
+
+The address says which part is open (`#photos`, `#faces`, `#people`, `#sort`,
+`#alike`), and `#photo/ID` opens one photograph over the rest.
 
 It is served on 127.0.0.1 only and answers only to a browser that asks for it
 by that name. Every change it makes carries a token the page was given when it
-was served, so no other page open in the same browser can make one.
+was served, so no other page open in the same browser can make one. It shows
+in the file manager only a photograph on record, the folder one is in, or a
+folder it put files in.
+
+The page is built from `apps/pages/src/photos` (`pnpm --filter pages
+build:page photos`) into the package, which carries the built files; nothing
+is fetched from anywhere when it is served.
 
 The small copies and cut-out faces are kept in the work folder
 (`photos/thumbs` and `photos/faces`) and can be deleted at any time.

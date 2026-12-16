@@ -436,6 +436,133 @@ class CollectionTest(DatabaseTest):
         with self.assertRaises(ValueError):
             server.post("/api/sort/plan", {"into": "relative/folder"})
 
+    def page(self):
+        from constructive_media.photos.serve import Photos
+
+        server = Photos(port=0)
+        server.background, server.finder = False, _Finder()    # what takes long is done at once, in this test's transaction
+        self.addCleanup(server._server.server_close)
+        return server
+
+    def test_the_page_is_told_how_far_the_collection_is_and_what_this_machine_can_do(self):
+        server = self.page()
+        summary = server.get("/api/summary", {})
+        self.assertEqual((summary["sorting"]["photos"], summary["sorting"]["sorted"], summary["alikeSets"]), (10, 0, 0))
+        self.assertIsNone(summary["job"])
+        self.assertIsInstance(summary["manager"], str)
+        self.assertIn(summary["chooser"], (True, False))
+        self.assertIn(summary["trash"], (True, False))
+        everything = server.get("/api/photo-ids", {})["ids"]
+        self.assertEqual(everything, [row["id"] for row in server.get("/api/photos", {"limit": "100"})["photos"]])
+        self.assertEqual(len(server.get("/api/photo-ids", {"folder": "ben-"})["ids"]), 4)
+        rows = server.get("/api/photos", {"folder": "ada-ben-1"})["photos"]
+        self.assertEqual([row["unnamed"] for row in rows], [2])
+
+    def test_a_path_is_looked_at_before_anything_is_done_with_it(self):
+        server = self.page()
+        here = server.post("/api/where", {"to": str(self.folder)})
+        self.assertEqual((here["path"], here["exists"], here["refused"], here["holds"]),
+                         (str(self.folder.resolve()), True, None, 1))
+        self.assertIn("starts with / or ~/", server.post("/api/where", {"to": "relative/folder"})["refused"])
+        new = server.post("/api/where", {"to": str(self.folder / "not-there")})
+        self.assertEqual((new["exists"], new["refused"]), (False, None))
+        self.assertIn("there is no folder", server.post("/api/where", {"to": str(self.folder / "not-there"),
+                                                                        "must": True})["refused"])
+        file = self.folder / "2005" / "ada-1.jpg"
+        self.assertIn("is a file, not a folder", server.post("/api/where", {"to": str(file)})["refused"])
+        self.assertIn("is a folder", server.post("/api/where", {"to": str(self.folder), "for": "file"})["refused"])
+        self.assertIsNone(server.post("/api/where", {"to": str(file), "for": "file", "must": True})["refused"])
+
+    def test_only_photographs_and_their_folders_are_shown_in_the_file_manager(self):
+        from unittest import mock
+
+        from constructive_media.notes import desktop
+
+        server = self.page()
+        photo = server.get("/api/photos", {"limit": "1"})["photos"][0]
+        elsewhere = Path(tempfile.mkdtemp())
+        self.addCleanup(__import__("shutil").rmtree, elsewhere, True)
+        with mock.patch.object(desktop, "reveal") as reveal:
+            shown = server.post("/api/reveal", {"photo": photo["id"]})
+            self.assertEqual(Path(shown["shown"]).parent, (self.folder / "2005").resolve())
+            server.post("/api/reveal", {"path": str(self.folder / "2005")})
+            self.assertEqual(reveal.call_count, 2)
+            # Not a folder somewhere above them, and nowhere else.
+            for nowhere in (str(elsewhere), "/", str(Path.home()), str(self.folder.parent), "relative"):
+                with self.assertRaises(ValueError, msg=nowhere):
+                    server.post("/api/reveal", {"path": nowhere})
+            self.assertEqual(reveal.call_count, 2)
+            # A folder this page copied into is one it may show.
+            server.post("/api/organize/apply", {"into": str(elsewhere / "out")})
+            server.post("/api/reveal", {"path": str(elsewhere / "out")})
+            self.assertEqual(reveal.call_count, 3)
+
+    def test_what_takes_long_is_a_job_that_says_how_it_went(self):
+        server = self.page()
+        self.assertEqual(server.get("/api/job", {}), {"job": None})
+        more = Path(tempfile.mkdtemp())
+        self.addCleanup(__import__("shutil").rmtree, more, True)
+        picture(more / "ben-9.jpg", colour=(9, 99, 199), size=(1000, 800), taken="2006:03:04 12:00:00")
+        job = server.post("/api/job/start", {"what": "add", "folder": str(more)})["job"]
+        self.assertEqual((job["what"], job["running"], job["error"]), ("add", False, None))
+        self.assertEqual((job["result"]["files"], job["result"]["new"], job["result"]["faces"]), (1, 1, 1))
+        self.assertEqual(server.get("/api/job", {})["job"]["id"], job["id"])
+        self.assertEqual(server.get("/api/summary", {})["photos"], 11)
+        found = server.post("/api/job/start", {"what": "alike"})["job"]
+        self.assertEqual((found["id"], found["result"]["pairs"]), (job["id"] + 1, 0))
+        self.assertEqual(server.post("/api/job/start", {"what": "faces"})["job"]["result"]["photos"], 0)
+        for body in ({"what": "nothing"}, {"what": "add", "folder": str(more / "not-there")},
+                     {"what": "add", "folder": "relative"}):
+            with self.assertRaises(ValueError, msg=body):
+                server.post("/api/job/start", body)
+
+    def test_what_was_said_is_exported_and_put_back_from_the_page(self):
+        server = self.page()
+        face = self.faces_of("ada-1")[0]
+        server.post("/api/name", {"faces": [face], "who": "Ada Example", "new": True})
+        file = self.folder / "kept" / "said.jsonl"
+        file.parent.mkdir()
+        written = server.post("/api/export", {"file": str(file)})
+        self.assertEqual((written["written"], written["file"], written["folder"]),
+                         (1, str(file), str(file.parent.resolve())))
+        self.assertTrue(file.is_file())
+        server.post("/api/name", {"faces": [face], "who": None})
+        back = server.post("/api/import", {"file": str(file)})
+        self.assertEqual((back["photos"], back["unknown"], back["named"]), (1, 0, 1))
+        with self.assertRaises(ValueError):
+            server.post("/api/export", {"file": str(self.folder)})
+        with self.assertRaises(ValueError):
+            server.post("/api/import", {"file": str(self.folder / "nothing.jsonl")})
+        with self.assertRaises(ValueError):
+            server.post("/api/export", {"file": "said.jsonl"})
+
+    def test_every_batch_is_listed_and_any_of_them_is_put_back(self):
+        server = self.page()
+        self.assertEqual(server.get("/api/batches", {}), [])
+        into = self.folder.parent / f"{self.folder.name}-out"
+        self.addCleanup(__import__("shutil").rmtree, into, True)
+        copied = server.post("/api/organize/apply", {"into": str(into)})
+        self.assertEqual((copied["moved"], copied["to"]), (10, str(into.resolve())))
+        renamed = server.post("/api/organize/apply", {"rename": True, "match": "/ben-1\\.jpg$"})
+        self.assertEqual((renamed["moved"], renamed["to"]), (1, None))
+        latest, first = server.get("/api/batches", {})
+        self.assertEqual((latest["batch"], latest["mode"], latest["files"], latest["left"], latest["undone"]),
+                         (renamed["batch"], "rename", 1, 1, False))
+        self.assertEqual((first["batch"], first["mode"], first["files"], first["undone"]),
+                         (copied["batch"], "copy", 10, False))
+        self.assertEqual(first["from"], str((self.folder / "2005").resolve()))
+        undone = server.post("/api/organize/undo", {"batch": copied["batch"]})    # not the latest: the one named
+        self.assertEqual((undone["undone"], undone["failed"]), (10, []))
+        latest, first = server.get("/api/batches", {})
+        self.assertEqual((latest["undone"], first["undone"], first["left"]), (False, True, 0))
+        self.assertEqual(list(into.rglob("*.jpg")), [])
+        self.assertTrue((self.folder / "2005" / "2005-05-14 ben-1.jpg").exists())
+
+    def test_a_face_is_sent_by_the_same_start_as_a_photograph(self):
+        server = self.page()
+        face = self.faces_of("ada-1")[0]
+        self.assertEqual(server.picture(f"/thumb/face/{face}", {}), server.picture(f"/face/{face}", {}))
+
 
 class GuardTest(unittest.TestCase):
     """The page's server answers this machine's browser, and changes nothing without its token."""
@@ -458,6 +585,70 @@ class GuardTest(unittest.TestCase):
         with urllib.request.urlopen(f"{server.address}/", timeout=5) as answer:
             page = answer.read().decode()
         self.assertIn(server.token, page)
+
+    def ask(self, server, path):
+        try:
+            with urllib.request.urlopen(f"{server.address}{path}", timeout=5) as answer:
+                return answer.status, answer.read(), answer.headers
+        except urllib.error.HTTPError as error:
+            return error.code, error.read(), error.headers
+
+    def test_the_built_page_is_served_with_its_own_files_and_nothing_else(self):
+        import re
+
+        from constructive_media.photos.serve import PAGE, Photos
+        from constructive_media.settings import Settings
+
+        page = (PAGE / "index.html").read_text(encoding="utf-8")
+        self.assertIn('<meta name="media-token" content="{{token}}"', page)
+        named = re.findall(r'(?:src|href)="([^"]+)"', page)
+        self.assertTrue(named)
+        for name in named:
+            self.assertTrue(name.startswith("./assets/"), name)
+            self.assertTrue((PAGE / name).is_file(), name)
+        # Nothing is kept that the page does not name, and nothing is fetched from anywhere else.
+        self.assertEqual(sorted(name.rsplit("/", 1)[1] for name in named),
+                         sorted(file.name for file in (PAGE / "assets").iterdir()))
+        self.assertEqual(sorted(file.name for file in PAGE.iterdir()), ["assets", "index.html"])
+        for file in (PAGE / "assets").iterdir():
+            text = file.read_text(encoding="utf-8")
+            if file.suffix == ".css":
+                self.assertEqual(re.findall(r"url\((?!['\"]?data:)[^)]*\)", text), [], file.name)
+                self.assertNotIn("@import", text)
+            self.assertEqual(re.findall(r"""(?:src|href)=["']https?://""", text), [], file.name)
+
+        server = Photos(port=0, settings=Settings.from_env()).start()
+        self.addCleanup(server.stop)
+        kinds = {".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8"}
+        for name in named:
+            status, body, headers = self.ask(server, name[1:])
+            self.assertEqual((status, headers["Content-Type"]), (200, kinds[Path(name).suffix]), name)
+            self.assertEqual(body, (PAGE / name).read_bytes())
+            elsewhere = urllib.request.Request(f"{server.address}{name[1:]}", headers={"Host": "photos.example.com"})
+            with self.assertRaises(urllib.error.HTTPError) as raised:
+                urllib.request.urlopen(elsewhere, timeout=5)
+            self.assertEqual(raised.exception.code, 403)
+        for nothing in ("/assets/", "/assets/nothing.js", "/assets/../index.html", "/assets/%2e%2e/index.html",
+                        "/assets/..%2Fserve.py", "/serve.py", "/assets//etc/hosts", "/photos.js", "/photos.css"):
+            self.assertEqual(self.ask(server, nothing)[0], 404, nothing)
+
+    def test_a_request_that_is_not_the_pages_is_refused_in_words(self):
+        from constructive_media.photos.serve import Photos
+        from constructive_media.settings import Settings
+
+        server = Photos(port=0, settings=Settings.from_env()).start()
+        self.addCleanup(server.stop)
+        for body in (b"[1, 2]", b'"text"', b"not json"):
+            request = urllib.request.Request(f"{server.address}/api/where", data=body, method="POST",
+                                              headers={"X-Token": server.token})
+            with self.assertRaises(urllib.error.HTTPError) as raised:
+                urllib.request.urlopen(request, timeout=5)
+            self.assertEqual(raised.exception.code, 400)
+            self.assertIn("error", json.loads(raised.exception.read()))
+        request = urllib.request.Request(f"{server.address}/api/where", method="POST", headers={"X-Token": server.token},
+                                          data=json.dumps({"to": "relative"}).encode())
+        with urllib.request.urlopen(request, timeout=5) as answer:    # asked of no database: a path is only looked at
+            self.assertIn("starts with / or ~/", json.loads(answer.read())["refused"])
 
 
 def scene(path: Path, seed: int, size=(1200, 900), turn: int = 0, quality: int = 92) -> Path:

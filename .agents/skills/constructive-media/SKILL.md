@@ -711,7 +711,7 @@ two with `--adapter`. See [docs/ADAPTERS.md](../../../docs/ADAPTERS.md#evals).
 pip install ".[detection]"                # the engine and face finding; the page comes with it
 pgpm deploy --database media --yes --package media-image   # once
 media photos add ~/Pictures/Family        # on record, dated, faces found, grouped and suggested
-media photos serve                        # the page (127.0.0.1:8790): name, confirm (Y/N), dates, sort, look-alikes
+media photos serve                        # the page (127.0.0.1:8790): name, confirm (Y/N), dates, sort, look-alikes; a card before any file moves
 media faces people                        # who is named, and the groups still to name
 media faces name 3 "Ada Marsh" --new      # a whole group at once
 media photos date DSC0042 "Dec 1987"      # 1987, 1987-12, 1987-12-25, Dec 1987 or 1980s

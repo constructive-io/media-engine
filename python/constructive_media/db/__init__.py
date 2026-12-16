@@ -55,6 +55,7 @@ class Driver(Protocol):
 
 _shared: Any = None
 _current: ContextVar[Any] = ContextVar("constructive_media_connection", default=None)
+_own: ContextVar[Any] = ContextVar("constructive_media_own_connection", default=None)
 
 
 def driver(settings: Settings | None = None) -> Driver:
@@ -71,7 +72,7 @@ def connect(settings: Settings | None = None, *, autocommit: bool = True) -> Any
 def connection() -> Any:
     """The connection in use: the one given to `use`, else a shared one."""
     global _shared
-    current = _current.get()
+    current = _current.get() or _own.get()
     if current is not None:
         return current
     if _shared is None:
@@ -96,6 +97,24 @@ def use(conn: Any) -> Iterator[Any]:
         yield conn
     finally:
         _current.reset(token)
+
+
+@contextmanager
+def apart(settings: Settings | None = None) -> Iterator[Any]:
+    """Run everything inside the block on a connection of its own, closed at the end.
+
+    For work in a thread beside others: a connection is not shared between
+    threads. Statements commit as they run and `transaction` is a transaction
+    of its own, as they are with the shared connection.
+    """
+    conn = connect(settings)
+    outer, own = _current.set(None), _own.set(conn)
+    try:
+        yield conn
+    finally:
+        _own.reset(own)
+        _current.reset(outer)
+        conn.close()
 
 
 @contextmanager

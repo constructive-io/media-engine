@@ -8,12 +8,20 @@ Everything that changes something (naming a face, setting a date, moving
 files) must carry a token the page was given when it was served, so a page
 elsewhere cannot make those changes from the person's own browser either.
 
-The database is one connection, used by one request at a time.
+The page is built by `apps/pages` (`pnpm build:page photos` there) into the
+folder beside this file: `index.html`, and the files it names in `assets/`,
+each served by the exact name it has there.
+
+The database is one connection, used by one request at a time. What takes
+long (adding a folder, looking for faces, looking for look-alikes) is a job:
+one at a time, on a connection of its own, and the page asks how far it is.
 """
 
 from __future__ import annotations
 
 import json
+import os
+import re
 import secrets
 import threading
 import webbrowser
@@ -25,11 +33,38 @@ from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
 from .. import db
+from ..notes import desktop
 from ..settings import Settings
 
+#: The page, as `apps/pages` builds it: `index.html`, and the files it names in `assets/`.
 PAGE = Path(__file__).with_name("page")
-_KINDS = {".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css",
-          ".jpg": "image/jpeg", ".svg": "image/svg+xml"}
+TYPES = {".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml",
+         ".woff2": "font/woff2", ".png": "image/png", ".map": "application/json"}
+#: What the folder dialog says over the folders, for each thing a folder is chosen for.
+PROMPTS = {"sorted": "Sort photographs into this folder", "aside": "Put the other copies in this folder",
+           "into": "Copy the photographs into this folder", "add": "Add the photographs in this folder",
+           "empty": "The folder of duplicate copies to empty"}
+#: How many lines of what a job said are kept for the page.
+LINES = 200
+
+
+class Job:
+    """Something that takes long, done away from the page's requests: what it is, what it has said, how it ended."""
+
+    def __init__(self, number: int, what: str, title: str) -> None:
+        self.number, self.what, self.title = number, what, title
+        self.lines: list[str] = []
+        self.running = True
+        self.error: str | None = None
+        self.result: dict[str, Any] | None = None
+
+    def say(self, line: str) -> None:
+        self.lines.append(line.strip())
+        del self.lines[:-LINES]
+
+    def said(self) -> dict[str, Any]:
+        return {"id": self.number, "what": self.what, "title": self.title, "running": self.running,
+                "lines": self.lines[-12:], "error": self.error, "result": self.result}
 
 
 class Photos:
@@ -37,6 +72,10 @@ class Photos:
 
     #: Whether faces named here are said in notes beside their photographs (None: as the settings say).
     beside: bool | None = None
+    #: Whether a job is done away from the request that asked for it (the tests do it there and then).
+    background: bool = True
+    #: The face finder a job uses (None: the configured one).
+    finder: Any = None
 
     def __init__(self, port: int = 8790, *, settings: Settings | None = None) -> None:
         from . import PhotoError
@@ -44,6 +83,10 @@ class Photos:
         self.settings = settings or Settings.from_env()
         self.token = secrets.token_urlsafe(24)
         self.lock = threading.Lock()
+        self.choosing = threading.Lock()
+        self.job: Job | None = None
+        #: The folders this page put files in, or was told to: each can be shown in the file manager.
+        self.places: set[Path] = set()
         handler = type("Handler", (_Handler,), {"photos": self})
         try:
             self._server = ThreadingHTTPServer(("127.0.0.1", port), handler)
@@ -73,14 +116,21 @@ class Photos:
         from .. import photos
         from ..faces import store
 
+        asked = {"who": query.get("who") or None, "folder": query.get("folder") or None,
+                 "undated": query.get("undated") == "1", "unnamed": query.get("unnamed") == "1",
+                 "year": int(query["year"]) if query.get("year") else None, "unsorted": query.get("unsorted") == "1"}
         if path == "/api/summary":
-            return summary()
+            from . import alike, sorting
+
+            return {**summary(), "sorting": sorting.state(), "manager": desktop.manager(),
+                    "chooser": desktop.can_choose(), "trash": _has_trash(alike), "job": self.job.said() if self.job else None}
+        if path == "/api/job":
+            return {"job": self.job.said() if self.job else None}
         if path == "/api/photos":
-            return photos.browse(
-                offset=int(query.get("offset", 0)), limit=min(int(query.get("limit", 200)), 1000),
-                who=query.get("who") or None, folder=query.get("folder") or None,
-                undated=query.get("undated") == "1", unnamed=query.get("unnamed") == "1",
-                year=int(query["year"]) if query.get("year") else None, unsorted=query.get("unsorted") == "1")
+            return photos.browse(offset=int(query.get("offset", 0)), limit=min(int(query.get("limit", 200)), 1000),
+                                 **asked)
+        if path == "/api/photo-ids":
+            return {"ids": photos.ids(**asked)}
         if path.startswith("/api/photo/"):
             return photos.photo(path.rsplit("/", 1)[1])
         if path == "/api/people":
@@ -105,10 +155,7 @@ class Photos:
 
             return [_set(each) for each in alike.sets(sure_only=query.get("sure") == "1")]
         if path == "/api/batches":
-            from . import organize
-
-            return [{"batch": str(b.batch), "mode": b.mode, "files": b.files, "doneAt": f"{b.done_at:%Y-%m-%d %H:%M}",
-                     "undone": b.undone} for b in organize.batches()]
+            return batches()
         return None
 
     def post(self, path: str, body: dict[str, Any]) -> Any:
@@ -126,6 +173,30 @@ class Photos:
         from ..faces import store
         from . import organize, sorting
 
+        if path == "/api/where":
+            return where(body)
+        if path == "/api/reveal":
+            return self.reveal(body)
+        if path == "/api/job/start":
+            return self.begin(body)
+        if path == "/api/export":
+            file = _folder(body["file"], "file")
+            if file.is_dir():
+                raise ValueError(f"{file} is a folder: say the file to write, as {file / 'photographs.jsonl'}")
+            written = sorting.export(file)
+            self.places.add(file.parent.resolve())
+            return {"written": written, "file": str(file), "folder": str(file.parent.resolve())}
+        if path == "/api/import":
+            file = _folder(body["file"], "file")
+            if not file.is_file():
+                raise ValueError(f"there is no file {file}")
+            done = sorting.import_(file)
+            return {"photos": done.photos, "unknown": done.unknown, "named": done.named, "drawn": done.drawn}
+        if path == "/api/dates/read":
+            from .dates import date_all
+
+            found = date_all()
+            return {"read": len(found), "undated": sum(when is None or when.source == "file" for _, when in found)}
         if path == "/api/name":
             named = store.name_faces(body["faces"], body.get("who") or None, new=bool(body.get("new")),
                                      beside=self.beside)
@@ -161,7 +232,9 @@ class Photos:
                      "target": m.target.name if rename else str(m.target.relative_to(into.resolve()))}
                     for m in moves[:500]]}
             done = organize.apply(moves, rename=rename)
-            return {"batch": str(done.batch), "moved": done.moved,
+            if into is not None and not rename:
+                self.places.add(into.resolve())
+            return {"batch": str(done.batch), "moved": done.moved, "to": str(into.resolve()) if into and not rename else None,
                     "failed": [[str(source), why] for source, why in done.failed]}
         if path == "/api/done":
             done = sorting.mark_done(body["photos"], bool(body.get("done", True)))
@@ -169,6 +242,7 @@ class Photos:
             if body.get("done", True) and body.get("into"):
                 answer.update(_sorted(sorting.apply(sorting.plan(_folder(body["into"]), body["photos"]),
                                                     _folder(body["into"]))))
+                self.places.add(_folder(body["into"]).resolve())
             return answer
         if path == "/api/done/ready":
             ids = sorting.ready(named_only=not body.get("all"))
@@ -178,7 +252,9 @@ class Photos:
             steps = sorting.plan(into, body.get("photos"))
             if path.endswith("/plan"):
                 return {"sort": sum(s.mode == "sort" for s in steps), "aside": sum(s.mode == "aside" for s in steps),
+                        "into": str(into.resolve()),
                         "steps": [{"from": str(s.source), "to": str(s.target), "mode": s.mode} for s in steps[:500]]}
+            self.places.add(into.resolve())
             return _sorted(sorting.apply(steps, into))
         if path == "/api/person":
             if body.get("name"):
@@ -187,16 +263,130 @@ class Photos:
             steps = sorting.stale()
             return {"short": short, "renamed": sorting.apply(steps).renamed if steps else 0}
         if path.startswith("/api/alike/"):
+            for key in ("aside", "folder"):
+                if body.get(key):
+                    self.places.add(_folder(body[key]).resolve())
             return _alike(path.rsplit("/", 1)[1], body)
         if path == "/api/organize/undo":
             batch, undone, failed = organize.undo(body.get("batch") or None)
             return {"batch": str(batch), "undone": undone, "failed": failed}
         return None
 
+    # The desktop -------------------------------------------------------------------------------
+
+    def reveal(self, body: dict[str, Any]) -> dict[str, Any]:
+        """Show a photograph on record in the system's file manager, or a folder that holds photographs on record
+        or that this page put files in. No other place is ever shown."""
+        from .. import photos
+
+        if body.get("photo"):
+            path = photos.asset_path(str(body["photo"]))
+        else:
+            path = _folder(str(body.get("path") or "")).resolve()
+            if path not in self.places and not _holds_photographs(path):
+                raise ValueError("only a photograph on record, the folder one is in, or a folder this page put "
+                                 "files in can be shown")
+        if not path.exists():
+            raise ValueError(f"{path} is no longer there")
+        try:
+            desktop.reveal(path)
+        except desktop.DesktopError as error:
+            raise ValueError(str(error)) from None
+        return {"shown": str(path)}
+
+    def choose_folder(self, body: dict[str, Any]) -> dict[str, Any]:
+        """Open the system's folder dialog on this machine and say which folder was chosen. One at a time; it is
+        waited on outside the lock the rest of the page's requests take, so the page goes on working."""
+        if not desktop.can_choose():
+            return {"path": None, "unavailable": True}
+        if not self.choosing.acquire(blocking=False):
+            raise ValueError("a folder dialog is already open: it may be behind this window")
+        try:
+            chosen = desktop.choose_folder(PROMPTS.get(str(body.get("for")), "Choose a folder"))
+        except desktop.DesktopError as error:
+            raise ValueError(str(error)) from None
+        finally:
+            self.choosing.release()
+        return {"path": str(chosen) if chosen is not None else None, "unavailable": False}
+
+    # Jobs --------------------------------------------------------------------------------------
+
+    def begin(self, body: dict[str, Any]) -> dict[str, Any]:
+        """Start something that takes long: `add` a folder of photographs, look for `faces` in what has not been
+        looked at, or look for look-`alike`s. One at a time; `/api/job` says how far it is."""
+        what = str(body.get("what"))
+        if self.job and self.job.running:
+            raise ValueError(f"{self.job.title} is still going: wait for it to end")
+        if what == "add":
+            folder = _folder(str(body.get("folder") or ""))
+            if not folder.is_dir():
+                raise ValueError(f"there is no folder {folder}")
+            title, work = f"Adding {folder}", lambda say: self._add(folder, say)
+        elif what == "faces":
+            title, work = "Looking for faces", self._faces
+        elif what == "alike":
+            title, work = "Looking for look-alikes", self._alike
+        else:
+            raise ValueError(f"there is no job called {what}")
+        job = self.job = Job((self.job.number if self.job else 0) + 1, what, title)
+
+        def run(own: bool) -> None:
+            try:
+                if own:
+                    with db.apart(self.settings):    # this thread's own connection: one is not shared between threads
+                        job.result = work(job.say)
+                else:
+                    job.result = work(job.say)
+            except Exception as error:  # noqa: BLE001 - said to the page, which shows it
+                job.error = str(error).strip().splitlines()[-1] if str(error).strip() else type(error).__name__
+            finally:
+                job.running = False
+
+        if self.background:
+            threading.Thread(target=run, args=(True,), daemon=True).start()
+        else:
+            run(False)
+        return {"job": job.said()}
+
+    def _add(self, folder: Path, say: Callable[[str], None]) -> dict[str, Any]:
+        from .. import photos
+
+        added = photos.add(folder, settings=self.settings, using=self.finder, say=say)
+        for line in added.failed[:20]:
+            say(f"failed: {line}")
+        return {"files": added.files, "new": added.new, "faces": added.faces, "groups": added.groups,
+                "suggested": added.suggested, "failed": len(added.failed)}
+
+    def _faces(self, say: Callable[[str], None]) -> dict[str, Any]:
+        from ..faces import store
+
+        failed = 0
+
+        def progress(looked: Any, number: int, total: int) -> None:
+            nonlocal failed
+            if looked.error:
+                failed += 1
+                say(f"failed: {looked.name}: {looked.error}")
+            elif number % 25 == 0 or number == total:
+                say(f"looked at {number} of {total}")
+
+        looked = store.look(using=self.finder, settings=self.settings, progress=progress)
+        sizes = store.group() if store.models() else []
+        return {"photos": len(looked), "faces": sum(item.faces for item in looked), "failed": failed,
+                "groups": len(sizes), "suggested": store.suggest() if store.models() else 0}
+
+    def _alike(self, say: Callable[[str], None]) -> dict[str, Any]:
+        from . import alike
+
+        found = alike.find(say=say)
+        return {"fingerprinted": found.fingerprinted, "pairs": found.pairs, "sure": found.sure}
+
     def picture(self, path: str, query: dict[str, str]) -> Path | None:
         from .. import photos
         from . import thumbs
 
+        if path.startswith("/thumb/face/"):     # a face by the same start as a photograph's small copy
+            path = path[len("/thumb"):]
         if path.startswith("/thumb/"):
             with self.lock:
                 source = photos.asset_path(path.rsplit("/", 1)[1])
@@ -248,11 +438,68 @@ def _set(each: Any) -> dict[str, Any]:
                         "reasons": c.reasons} for c in each.copies]}
 
 
-def _folder(text: str) -> Path:
-    folder = Path(text).expanduser()
+def _folder(text: str, what: str = "folder") -> Path:
+    folder = Path(text.strip()).expanduser() if text.strip() else Path()
     if not folder.is_absolute():
-        raise ValueError("say the sorted folder from the top: /Users/... or ~/...")
+        raise ValueError(f"say the {what} from the top: a path that starts with / or ~/")
     return folder
+
+
+def where(body: dict[str, Any]) -> dict[str, Any]:
+    """What is at a path the page was given, before anything is done with it: the path in full, whether it is there,
+    how much it holds, and in words why it cannot be used. `for` is `file` when a file is meant, not a folder."""
+    file = body.get("for") == "file"
+    try:
+        path = _folder(str(body.get("to") or ""), "file" if file else "folder").resolve()
+    except (ValueError, OSError, RuntimeError) as error:
+        return {"path": None, "exists": False, "refused": str(error)}
+    told: dict[str, Any] = {"path": str(path), "exists": path.exists(), "refused": None}
+    if file:
+        if path.is_dir():
+            told["refused"] = f"{path} is a folder: add the file's name"
+        elif not path.exists() and body.get("must"):
+            told["refused"] = f"there is no file {path}"
+    elif path.exists() and not path.is_dir():
+        told["refused"] = f"{path} is a file, not a folder"
+    elif not path.exists() and body.get("must"):
+        told["refused"] = f"there is no folder {path}"
+    elif path.is_dir():
+        try:
+            told["holds"] = sum(1 for _, _ in zip(os.scandir(path), range(10000)))
+        except OSError as error:
+            told["refused"] = f"{path} cannot be read: {error.strerror or error}"
+    return told
+
+
+def _holds_photographs(folder: Path) -> bool:
+    """Whether photographs on record are in this very folder, it is a folder photographs were sorted into (or the
+    one their years are in), or a file was once moved or copied straight into it. A folder somewhere above them is none of these."""
+    inside = "^" + re.escape(str(folder).rstrip("/")) + "/[^/]+$"
+    cur = db.cursor()
+    cur.execute("""SELECT EXISTS (SELECT 1 FROM media.assets WHERE medium = 'image' AND path ~ %s)
+                       OR EXISTS (SELECT 1 FROM media_image.photos WHERE sorted_into = %s OR sorted_into ~ %s)
+                       OR EXISTS (SELECT 1 FROM media_image.moves WHERE to_path ~ %s)""",
+                (inside, str(folder), inside, inside))
+    return bool(cur.fetchone()[0])
+
+
+def _has_trash(alike: Any) -> bool:
+    try:
+        alike.trash_folder()
+    except alike.AlikeError:
+        return False
+    return True
+
+
+def batches(limit: int = 200) -> list[dict[str, Any]]:
+    """Every batch of files moved, copied or renamed, the latest first, each with a place its files went."""
+    cur = db.cursor()
+    cur.execute("""SELECT batch, min(mode), count(*), min(done_at), bool_and(undone_at IS NOT NULL),
+                          count(*) FILTER (WHERE undone_at IS NULL), min(from_path), min(to_path)
+                     FROM media_image.moves GROUP BY batch ORDER BY min(done_at) DESC LIMIT %s""", (limit,))
+    return [{"batch": str(batch), "mode": mode, "files": files, "doneAt": f"{done_at:%Y-%m-%d %H:%M}",
+             "undone": undone, "left": left, "from": str(Path(source).parent), "to": str(Path(target).parent)}
+            for batch, mode, files, done_at, undone, left, source, target in cur.fetchall()]
 
 
 def _sorted(done: Any) -> dict[str, Any]:
@@ -280,7 +527,25 @@ def summary() -> dict[str, Any]:
     total, undated, faces, named, suggested, groups, unlooked, unsorted, alike = cur.fetchone()
     return {"photos": total, "undated": undated, "faces": faces, "named": named, "suggested": suggested,
             "groups": groups, "unlooked": unlooked, "unsorted": unsorted, "alike": alike,
-            "years": [[year, count] for year, count in photos.years()]}
+            "alikeSets": _alike_sets(), "years": [[year, count] for year, count in photos.years()]}
+
+
+def _alike_sets() -> int:
+    """How many sets of look-alikes are waiting: the photographs joined by a pair nobody has decided."""
+    cur = db.cursor()
+    cur.execute("SELECT a::text, b::text FROM media_image.alike WHERE verdict IS NULL")
+    parent: dict[str, str] = {}
+
+    def root(x: str) -> str:
+        parent.setdefault(x, x)
+        while parent[x] != x:
+            parent[x] = parent[parent[x]]
+            x = parent[x]
+        return x
+
+    for a, b in cur.fetchall():
+        parent[root(a)] = root(b)
+    return len({root(member) for member in list(parent)})
 
 
 def names() -> list[dict[str, Any]]:
@@ -331,11 +596,16 @@ class _Handler(BaseHTTPRequestHandler):
         query = {key: values[-1] for key, values in parse_qs(parts.query).items()}
         try:
             if parts.path in ("/", "/index.html"):
-                page = (PAGE / "index.html").read_text().replace("{{token}}", self.photos.token)
-                return self._send(HTTPStatus.OK, page.encode(), _KINDS[".html"])
-            if parts.path in ("/photos.js", "/photos.css"):
-                file = PAGE / parts.path.lstrip("/")
-                return self._send(HTTPStatus.OK, file.read_bytes(), _KINDS[file.suffix])
+                page = (PAGE / "index.html").read_text(encoding="utf-8").replace("{{token}}", self.photos.token)
+                return self._send(HTTPStatus.OK, page.encode(), "text/html; charset=utf-8")
+            if parts.path.startswith("/assets/"):
+                # One of the page's own files, by the exact name it has in the folder: nothing is found by a path.
+                name = parts.path[len("/assets/"):]
+                held = {file.name: file for file in (PAGE / "assets").iterdir() if file.is_file()}
+                if name not in held:
+                    return self._send(HTTPStatus.NOT_FOUND, b"not found", "text/plain")
+                return self._send(HTTPStatus.OK, held[name].read_bytes(),
+                                  TYPES.get(held[name].suffix, "application/octet-stream"))
             if parts.path.startswith("/api/"):
                 with self.photos.lock:
                     answer = self.photos.get(parts.path, query)
@@ -355,13 +625,19 @@ class _Handler(BaseHTTPRequestHandler):
         length = int(self.headers.get("Content-Length") or 0)
         try:
             body = json.loads(self.rfile.read(length) or b"{}")
+            if not isinstance(body, dict):
+                raise ValueError("not a request of this page")
+            path = urlsplit(self.path).path
+            if path == "/api/choose-folder":   # waits on a person: never under the lock the other requests take
+                return self._json(self.photos.choose_folder(body))
             with self.photos.lock:
-                answer = self.photos.post(urlsplit(self.path).path, body)
+                answer = self.photos.post(path, body)
             if answer is None:
                 return self._send(HTTPStatus.NOT_FOUND, b"{}", "application/json")
             return self._json(answer)
         except Exception as error:  # noqa: BLE001
-            return self._json({"error": str(error)}, HTTPStatus.BAD_REQUEST)
+            said = str(error).strip().splitlines()[-1].strip() if str(error).strip() else type(error).__name__
+            return self._json({"error": said}, HTTPStatus.BAD_REQUEST)
 
     def _json(self, answer: Any, status: HTTPStatus = HTTPStatus.OK) -> None:
         self._send(status, json.dumps(answer, default=str).encode(), "application/json")
