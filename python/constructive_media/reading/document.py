@@ -42,6 +42,8 @@ class PageDone:
     failed: dict[str, str] = field(default_factory=dict)
     checked: check.Checked | None = None
     crops: list[str | None] = field(default_factory=list)
+    #: Where each crop's disagreement is in it (`check.boxed`), or None where there is no crop.
+    boxes: list[tuple[float, float, float, float] | None] = field(default_factory=list)
     unsure_crops: list[str] = field(default_factory=list)
 
     @property
@@ -230,12 +232,20 @@ def _crops(done: Sequence[PageDone], report: Path) -> None:
         if d.checked is None or d.page.picture is None:
             continue
         lines = next((r.lines for r in d.readings.values() if any(line.box for line in r.lines)), ())
-        d.crops = []
+        d.crops, d.boxes = [], []
+        tall = 0
         for k, difference in enumerate(d.checked.to_look_at, start=1):
             where = check.place(difference, lines)
             if where is None or where.box is None:
                 d.crops.append(None)
+                d.boxes.append(None)
                 continue
+            if not tall:
+                from PIL import Image
+
+                with Image.open(d.page.picture) as opened:
+                    tall = opened.size[1]
+            d.boxes.append(check.boxed(where.box, tall))
             target = report / CROPS / f"p{d.page.number:03d}-{k:02d}.png"
             check.crop(d.page.picture, where.box, target,
                        f"page {d.page.number}, #{k}: main [{difference.main[:50]}]  second [{difference.second[:50]}]")
@@ -325,5 +335,5 @@ def report_json(done: Sequence[PageDone], told: dict[str, Any]) -> dict[str, Any
     """The report for an agent: the same, as data."""
     return {**{k: v for k, v in told.items() if k != "done"},
             "pages_done": [{"page": d.page.number, "key": d.page.key, "by": d.by, "flags": d.flags,
-                            "failed": d.failed, "crops": d.crops,
+                            "failed": d.failed, "crops": d.crops, "boxes": d.boxes,
                             "checks": d.checked.as_dict() if d.checked else None} for d in done]}

@@ -33,9 +33,9 @@ def register(commands: Any) -> None:
                          help="read every page of a PDF, even one with text of its own")
     command.add_argument("--redo", action="store_true", help="read every page again, whatever was kept")
     command.add_argument("--settle", action="store_true",
-                         help="then serve a page on this machine to settle each disagreement to look at: pick a "
-                              "reader's words or type the page's own; each choice is kept with who made it and put "
-                              "into OUT")
+                         help="then serve a page on this machine to settle each disagreement to look at, one at a "
+                              "time: pick a reader's words or type the page's own; each choice is kept with who "
+                              "made it and put into OUT, and can be changed or taken back")
     command.add_argument("--port", type=int, default=8792, help="the settling page's port (default %(default)s)")
     shown = command.add_mutually_exclusive_group()
     shown.add_argument("--lines", action="store_true",
@@ -78,12 +78,18 @@ def run_read(arguments: argparse.Namespace) -> int:
         from ..reading.store import store
         from ..settings import Settings
 
-        kept = store(Settings.from_env().work_dir / "reading")
-        print(f"settle the disagreements at http://127.0.0.1:{arguments.port}/ (Ctrl-C to stop)")
+        settings = Settings.from_env()
+        kept = store(settings.work_dir / "reading")
+        by = (settings.person or "").removeprefix("person:")
+        server = settle.Settler(arguments.out, kept, arguments.port, by=by)
+        waiting = sum(1 for item in server.items if item["chosen"] is None)
+        print(f"{waiting} to settle at {server.address}/ (Ctrl-C to stop)")
         try:
-            settle.serve(arguments.out, kept, port=arguments.port)
+            server.serve_forever()
         except KeyboardInterrupt:
             pass
+        finally:
+            server.stop_listening()
     return 0
 
 
