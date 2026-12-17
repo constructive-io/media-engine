@@ -1069,6 +1069,7 @@ media shorts take:panel-01 out/ --from 180 --to 340   # only that stretch, in ta
 media shorts sentences take:panel-01 --from 180 --to 340   # the numbered sentences, to edit yourself
 media shorts run plan.toml                            # many cuts, unattended, until its budget is spent
 media shorts edit out/short-01-x.conv                 # a short's script on a page: watch it and change it by hand (pieces, framing, caption words, joins, look), say why
+media shorts edit out/short-01-x.conv --host 0.0.0.0 --no-open   # a phone on the network opens the address it prints
 media shorts review out/                              # go through a run's cuts: k keep, m maybe, x kill
 media shorts review out/ --report                     # the keep rate of the top, by source, aspect, look
 media shorts check short-01.conv                      # a finished cut looked over by machine: findings, with when and why
@@ -1238,12 +1239,15 @@ media shorts report out/                              # a run's numbers: made, n
   that one to a phone, not the full one.
 
   To watch a script while it is changed, `media shorts edit out/short-01-x.conv`
-  serves a page on 127.0.0.1:8794 (`--port`, `--no-open`): the script's pieces
-  in order and to scale, played straight from the recordings with nothing made
-  (captions drawn roughly, no joins), with the short's window drawn over the
-  picture where the render puts it. Everything is done by hand on the page and
-  written into the script, one line at a time: the window is dragged, zoomed
-  by a corner or the wheel, or set to follow someone (`follow:centre, zoom:,
+  serves a page on 127.0.0.1:8794 (`--port`, `--no-open`; `--host 0.0.0.0`, or
+  this machine's Tailscale address, for a phone). With the page left on
+  localhost, `tailscale serve --bg --https=8801 http://127.0.0.1:8801` publishes
+  it on the tailnet over HTTPS, at the address Tailscale prints. The page shows
+  the script's pieces in order and to scale, played straight from the recordings
+  with nothing made (captions drawn roughly, no joins), with the short's window
+  drawn over the picture where the render puts it. Everything is done by hand
+  on the page and written into the script, one line at a time: the window is
+  dragged, zoomed by a corner or the wheel, or set to follow someone (`follow:centre, zoom:,
   offset:`, a pan as `zoom:1->1.3`, or `follow:faces|group|fit|NAME`); a
   piece's edge is dragged to trim it (`in:`/`out:`, or `start:`/`end:` past
   them); a piece is dragged along the strip to move it, or dropped (its line

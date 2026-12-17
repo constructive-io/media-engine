@@ -44,15 +44,18 @@ places:
 Every note says which script, which line and which choice (`context`), so it is clear what it was about.
 
 The page itself is built from `apps/pages` and kept, built, beside this file (`cutpage/`): nothing but the standard
-library is needed to serve it. Served on 127.0.0.1 only, to a browser that asks for it by that name. Everything that
-changes something must carry the token the page was given. Only the recordings the script names are sent, each
-asked for by its number, and the page's own files by their exact names.
+library is needed to serve it. It listens on 127.0.0.1 unless `--host` says otherwise (another address, or every
+address). A browser is answered when it asks by localhost, by an address, or by a Tailscale MagicDNS name, which
+is how `tailscale serve` forwards the page; when the request says which page it came from, that page has to be
+this one. Everything that changes something must carry the token the page was given (its `media-token`). Only the
+recordings the script names are sent, each asked for by its number, and the page's own files by their exact names.
 """
 
 from __future__ import annotations
 
 import difflib
 import hashlib
+import ipaddress
 import json
 import math
 import mimetypes
@@ -582,8 +585,8 @@ def ended_as(before: str, after: str) -> str:
 class Editor:
     """The server: one script, the recordings it names, what the page asks of them and the token it must show."""
 
-    def __init__(self, script: str | Path, port: int = PORT, *, settings: Settings | None = None,
-                 shoot: Any = None) -> None:
+    def __init__(self, script: str | Path, port: int = PORT, *, host: str = "127.0.0.1",
+                 settings: Settings | None = None, shoot: Any = None) -> None:
         self.settings = settings or Settings.from_env()
         self.script = Path(os.path.abspath(Path(script).expanduser()))
         if self.script.suffix.lower() == ".reel":
@@ -592,6 +595,7 @@ class Editor:
         if not self.script.is_file():
             raise CutError(f"{self.script}: no such script")
         self.shoot = shoot
+        self.host = host
         self.token = secrets.token_urlsafe(24)
         self.lock = threading.RLock()
         #: Every recording the script has named, in the order first seen: a file is asked for by its place here.
@@ -606,14 +610,35 @@ class Editor:
         self._frames: dict[str, dict[int, dict[str, Any]]] = {}
         handler = type("Handler", (_Handler,), {"editor": self})
         try:
-            self._server = _Server(("127.0.0.1", port), handler)
+            self._server = _Server((host, port), handler)
         except OSError as error:
-            raise CutError(f"port {port} cannot be listened on: {error.strerror or error}; another `media shorts "
-                           "edit` may be running, or try --port") from None
+            raise CutError(f"{host} port {port} cannot be listened on: {error.strerror or error}; another "
+                           "`media shorts edit` may be running, or try --port") from None
+
+    @property
+    def port(self) -> int:
+        return int(self._server.server_address[1])
 
     @property
     def address(self) -> str:
-        return f"http://127.0.0.1:{self._server.server_address[1]}"
+        """An address a browser on this machine can open. Listening on every address is reached here as loopback."""
+        shown = "127.0.0.1" if self.host in ("0.0.0.0", "::", "") else self.host
+        if ":" in shown and not shown.startswith("["):
+            shown = f"[{shown}]"
+        return f"http://{shown}:{self.port}"
+
+    def nearby(self) -> str | None:
+        """Where a phone on the same network finds the page, when it is served to the network."""
+        if self.host not in ("0.0.0.0", "::", ""):
+            return None
+        import socket
+
+        try:
+            with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
+                probe.connect(("10.254.254.254", 1))     # nothing is sent: this only picks the way out
+                return f"http://{probe.getsockname()[0]}:{self.port}"
+        except OSError:
+            return None
 
     def serve_forever(self) -> None:
         self._server.serve_forever()
@@ -2217,17 +2242,103 @@ class _Server(ThreadingHTTPServer):
         super().handle_error(request, client_address)
 
 
+#: A Tailscale MagicDNS name (`machine.tailnet.ts.net`). `tailscale serve` forwards the page under one, over
+#: HTTPS, to whatever this server is bound to (often 127.0.0.1).
+_TAILSCALE = re.compile(r"(?i)^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+ts\.net\.?$")
+
+
+def _split_host(value: str) -> tuple[str, str | None]:
+    """A Host header, or `host:port`, as (name, port). An IPv6 address is in brackets."""
+    value = value.strip()
+    if value.startswith("["):
+        name, _, rest = value[1:].partition("]")
+        return name, (rest[1:] or None) if rest.startswith(":") else None
+    if value.count(":") == 1:
+        name, port = value.rsplit(":", 1)
+        return name, port or None
+    return value, None
+
+
+def _host_ok(name: str) -> bool:
+    """Whether this server answers to `name`: localhost, an address, or a Tailscale MagicDNS name.
+
+    Any other name is refused. A page elsewhere could make it point here and read what this serves. Tailscale's
+    own names are the exception, so a phone on the tailnet can open the page `tailscale serve` publishes.
+    """
+    name = name.strip().lower()
+    if name == "localhost":
+        return True
+    try:
+        ipaddress.ip_address(name.split("%", 1)[0])
+    except ValueError:
+        return _TAILSCALE.fullmatch(name) is not None
+    return True
+
+
+def _loopback(address: str) -> bool:
+    """The TCP peer is this machine: a browser here, or a proxy such as `tailscale serve`."""
+    try:
+        return ipaddress.ip_address(address.split("%", 1)[0]).is_loopback
+    except ValueError:
+        return False
+
+
+def _proto(header: str | None) -> str:
+    """The scheme a reverse proxy says the browser used (`X-Forwarded-Proto`), or nothing."""
+    return (header or "").split(",")[0].strip().lower()
+
+
+def _origin_matches(origin: str, host_header: str, proto: str) -> bool:
+    """`origin` is the page at `host_header`: the same host and port, over http, or https when a proxy says so."""
+    parts = urlsplit(origin.strip())
+    if parts.scheme not in ("http", "https") or not parts.hostname or parts.username or parts.password:
+        return False
+    if parts.scheme == "https":
+        if proto != "https":
+            return False
+    elif proto not in ("", "http"):
+        return False
+    host, port = _split_host(host_header)
+    if parts.hostname.lower() != host.lower():
+        return False
+    stated = parts.port if parts.port is not None else (443 if parts.scheme == "https" else 80)
+    if port is None:
+        return stated == (443 if parts.scheme == "https" else 80)
+    return str(stated) == port
+
+
+def _for_this_server(headers: Any, client: str) -> bool:
+    """A request named this server by a name it answers to, and, when it names its page, that page is this one.
+
+    `tailscale serve` keeps the browser's host (`machine.tailnet.ts.net:port`) and sends `X-Forwarded-Proto:
+    https` and `X-Forwarded-Host`. A proxy that instead puts the upstream in `Host` is trusted only when it
+    connects from this machine. A page from anywhere else is refused, token or not.
+    """
+    if not _host_ok(_split_host(headers.get("Host") or "")[0]):
+        return False
+    origin = headers.get("Origin")
+    if not origin:
+        return True
+    proto = _proto(headers.get("X-Forwarded-Proto"))
+    if _origin_matches(origin, headers.get("Host") or "", proto):
+        return True
+    if not _loopback(client):
+        return False
+    forwarded = (headers.get("X-Forwarded-Host") or "").split(",")[0].strip()
+    return bool(forwarded and _host_ok(_split_host(forwarded)[0])
+                and _origin_matches(origin, forwarded, proto))
+
+
 class _Handler(BaseHTTPRequestHandler):
     editor: Editor
     protocol_version = "HTTP/1.1"
 
-    def _local(self) -> bool:
-        host = (self.headers.get("Host") or "").rsplit(":", 1)[0]
-        return host in ("127.0.0.1", "localhost")
+    def _from_here(self) -> bool:
+        return _for_this_server(self.headers, self.client_address[0])
 
     def do_GET(self) -> None:  # noqa: N802 - the name the standard library calls
-        if not self._local():
-            return self._send(HTTPStatus.FORBIDDEN, b"served to this machine only", "text/plain")
+        if not self._from_here():
+            return self._send(HTTPStatus.FORBIDDEN, b"not served by that name", "text/plain")
         parts = urlsplit(self.path)
         query = {key: values[-1] for key, values in parse_qs(parts.query).items()}
         editor = self.editor
@@ -2266,7 +2377,9 @@ class _Handler(BaseHTTPRequestHandler):
             return self._json({"error": str(error)}, HTTPStatus.BAD_REQUEST)
 
     def do_POST(self) -> None:  # noqa: N802
-        if not self._local() or self.headers.get("X-Token") != self.editor.token:
+        # The token is the page's `media-token`. Another page, or this one reached under a different name, has
+        # not got it, and is refused even when it can open the address.
+        if not self._from_here() or self.headers.get("X-Token") != self.editor.token:
             return self._send(HTTPStatus.FORBIDDEN, b'{"error": "not this page"}', "application/json")
         try:
             length = int(self.headers.get("Content-Length") or 0)
@@ -2344,9 +2457,10 @@ class _Handler(BaseHTTPRequestHandler):
         pass
 
 
-def run(script: str | Path, port: int = PORT, *, open_page: bool = True, say: Callable[[str], None] = print) -> None:
-    """Serve the page for a script until stopped."""
-    server = Editor(script, port)
+def run(script: str | Path, port: int = PORT, *, host: str = "127.0.0.1", open_page: bool = True,
+        say: Callable[[str], None] = print) -> None:
+    """Serve the page for a script until stopped. `host` is where it listens: this machine only, unless told."""
+    server = Editor(script, port, host=host)
     told = server.state()
     live = [piece for piece in told["pieces"] if not piece["dropped"]]
     say(f"{server.script}: {len(live)} piece{'' if len(live) == 1 else 's'}, {told['seconds']:.1f} s"
@@ -2357,7 +2471,8 @@ def run(script: str | Path, port: int = PORT, *, open_page: bool = True, say: Ca
         say(f"  not played: {why}")
     say(f"changes are written into the script; notes as {told['by']}, on this cut in {told['notes_file']} or on the "
         "footage")
-    say(f"serving {server.address} (Ctrl-C to stop)")
+    near = server.nearby()
+    say(f"serving {server.address}" + (f", and {near} on this network" if near else "") + " (Ctrl-C to stop)")
     if open_page:
         webbrowser.open(server.address)
     try:

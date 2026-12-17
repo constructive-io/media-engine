@@ -581,6 +581,128 @@ class FromATake(Served):
         self.assertEqual([(n["file"], n["spans"]) for n in shown], [("cam2.mp4", [[5.0, 6.0]]), ("lav1.wav", [[5.0, 6.0]])])
 
 
+#: A made-up MagicDNS name, as `tailscale serve` puts in Host and Origin.
+TAILNET = "desk.tail0a1b2c.ts.net:8801"
+
+
+class WhoItAnswers(unittest.TestCase):
+    """Which Host and Origin the cut editor answers, before a request is served."""
+
+    def test_localhost_an_address_or_a_tailscale_name(self):
+        for name in ("localhost", "LOCALHOST", "127.0.0.1", "::1", "100.64.0.2", "192.168.1.20",
+                     "desk.tail0a1b2c.ts.net", "Desk.Tail0a1b2c.ts.net.", "[::1]"):
+            self.assertTrue(cutpage._host_ok(cutpage._split_host(name)[0]), name)
+        for name in ("", "elsewhere.example", "ts.net", "evil.ts.net.example", "desk.tail0a1b2c.ts.net.evil.example",
+                     "-bad.ts.net"):
+            self.assertFalse(cutpage._host_ok(cutpage._split_host(name)[0]), name)
+
+    def test_a_proxied_origin_is_this_page_and_another_pages_is_not(self):
+        proxied = {"Host": TAILNET, "Origin": f"https://{TAILNET}", "X-Forwarded-Proto": "https",
+                   "X-Forwarded-Host": TAILNET}
+        self.assertTrue(cutpage._for_this_server(proxied, "127.0.0.1"))
+        self.assertTrue(cutpage._for_this_server(proxied, "100.64.0.8"))          # the phone, if it connects direct
+        # The proxy rewrote Host to the upstream and left the browser's host in X-Forwarded-Host.
+        rewritten = {"Host": "127.0.0.1:8794", "Origin": f"https://{TAILNET}", "X-Forwarded-Proto": "https",
+                     "X-Forwarded-Host": TAILNET}
+        self.assertTrue(cutpage._for_this_server(rewritten, "127.0.0.1"))
+        self.assertFalse(cutpage._for_this_server(rewritten, "100.64.0.8"))       # a remote client cannot borrow it
+        direct = {"Host": "100.64.0.2:8794", "Origin": "http://100.64.0.2:8794"}
+        self.assertTrue(cutpage._for_this_server(direct, "100.64.0.9"))
+        self.assertTrue(cutpage._for_this_server({"Host": "[::1]:8794"}, "::1"))
+        self.assertTrue(cutpage._for_this_server({"Host": TAILNET}, "127.0.0.1"))  # opening the page sends no Origin
+        for headers in (
+            {**proxied, "Origin": "https://other.example"},
+            {**proxied, "Origin": "https://other.tail0a1b2c.ts.net:8801"},
+            {**proxied, "Origin": "https://desk.tail0a1b2c.ts.net"},             # another port
+            {"Host": TAILNET, "Origin": f"https://{TAILNET}"},                    # https, and no proxy said so
+            {"Host": "elsewhere.example:8801", "Origin": "http://elsewhere.example:8801"},
+            {"Host": TAILNET, "Origin": "null", "X-Forwarded-Proto": "https"},
+        ):
+            self.assertFalse(cutpage._for_this_server(headers, "127.0.0.1"), headers)
+
+
+class FromAPhone(Served):
+    """The page opened from another machine: bound with `--host`, or proxied by `tailscale serve`."""
+
+    def proxy(self, **over):
+        """What a browser at the tailnet address sends, once `tailscale serve` has forwarded it."""
+        headers = {"Host": TAILNET, "Origin": f"https://{TAILNET}", "X-Forwarded-Proto": "https",
+                   "X-Forwarded-Host": TAILNET}
+        headers.update(over)
+        return headers
+
+    def test_it_listens_where_host_says(self):
+        self.assertEqual(self.server._server.server_address[0], "127.0.0.1")
+        self.assertIsNone(self.server.nearby())
+        wide = self.serve(host="0.0.0.0")
+        self.assertEqual(wide._server.server_address[0], "0.0.0.0")
+        self.assertEqual(wide.address, f"http://127.0.0.1:{wide.port}")
+        near = wide.nearby()
+        if near is not None:
+            self.assertRegex(near, rf"^http://(\d+\.){{3}}\d+:{wide.port}$")
+        chosen = self.serve(host="127.0.0.2")
+        self.assertEqual((chosen._server.server_address[0], chosen.address),
+                         ("127.0.0.2", f"http://127.0.0.2:{chosen.port}"))
+        status, page, _ = self.ask("/", server=chosen)
+        self.assertEqual(status, 200)
+        self.assertIn(chosen.token.encode(), page)
+
+    def test_a_proxied_page_is_read_and_its_comment_is_kept(self):
+        headers = self.proxy()
+        status, page, _ = self.ask("/", headers=headers)
+        self.assertEqual(status, 200)
+        self.assertIn(self.server.token.encode(), page)
+        self.assertNotIn(b"{{token}}", page)
+        # Opening the address sends no Origin; the page's own fetches do.
+        self.assertEqual(self.ask("/", host=TAILNET)[0], 200)
+        status, answer, _ = self.ask("/api/cut", headers=headers)
+        self.assertEqual(status, 200, answer)
+        told = json.loads(answer)
+        self.assertEqual(told["script"], "short.conv")
+        status, body, _ = self.ask(f"/media?i={told['pieces'][0]['file']}", headers=headers)
+        self.assertEqual((status, body), (200, self.talk.read_bytes()))
+        comment = {"rev": told["rev"], "line": 13, "scope": "cut", "text": "hold the pause"}
+        status, answer, _ = self.ask("/api/note", comment, headers=headers)
+        self.assertEqual(status, 200, answer)
+        self.assertEqual(json.loads(answer)["written"], ["short.conv.media-notes.json"])
+        (note,) = store.read(paths.beside(self.script)).notes
+        self.assertEqual((note.kind, note.value), ("comment", {"text": "hold the pause"}))
+        # The same comment, when the proxy has put the upstream in Host.
+        rewritten = self.proxy(Host=f"127.0.0.1:{self.server.port}")
+        status, answer, _ = self.ask("/api/note", {**comment, "text": "and from the proxy"}, headers=rewritten)
+        self.assertEqual(status, 200, answer)
+        self.assertEqual([one.value["text"] for one in store.read(paths.beside(self.script)).notes],
+                         ["hold the pause", "and from the proxy"])
+        # Reached by the machine's Tailscale address, with no proxy in front.
+        direct = {"Host": "100.64.0.2:8794", "Origin": "http://100.64.0.2:8794"}
+        self.assertEqual(self.ask("/api/cut", headers=direct)[0], 200)
+        status, answer, _ = self.ask("/api/note", {**comment, "text": "on the tailscale address"}, headers=direct)
+        self.assertEqual(status, 200, answer)
+        self.assertEqual(store.read(paths.beside(self.script)).notes[-1].value, {"text": "on the tailscale address"})
+
+    def test_another_origin_or_a_bad_token_changes_nothing(self):
+        rev = self.state()["rev"]
+        comment = {"rev": rev, "line": 13, "scope": "cut", "text": "should not be kept"}
+        refused = (
+            self.proxy(Origin="https://other.example"),
+            self.proxy(Origin="https://other.tail0a1b2c.ts.net:8801"),
+            self.proxy(Origin="https://desk.tail0a1b2c.ts.net"),
+            {"Host": TAILNET, "Origin": f"https://{TAILNET}"},
+            {"Host": "elsewhere.example:8801", "Origin": "https://elsewhere.example:8801",
+             "X-Forwarded-Proto": "https"},
+        )
+        for headers in refused:
+            self.assertEqual(self.ask("/", headers=headers)[0], 403, headers)
+            self.assertEqual(self.ask("/api/cut", headers=headers)[0], 403, headers)
+            self.assertNotIn(self.server.token.encode(), self.ask("/", headers=headers)[1])
+            self.assertEqual(self.ask("/api/note", comment, headers=headers)[0], 403, headers)
+        good = self.proxy()
+        self.assertEqual(self.ask("/api/note", comment, token=False, headers=good)[0], 403)
+        self.assertEqual(self.ask("/api/note", comment, token=False,
+                                  headers={**good, "X-Token": "guessed"})[0], 403)
+        self.assertFalse(paths.beside(self.script).exists())
+
+
 class TheCommand(unittest.TestCase):
     def run_cli(self, *arguments):
         out, err = io.StringIO(), io.StringIO()
@@ -594,9 +716,14 @@ class TheCommand(unittest.TestCase):
     def test_edit_serves_a_script_on_its_own_port_or_the_one_named(self):
         with mock.patch.object(cutpage, "run") as served:
             self.assertEqual(self.run_cli("shorts", "edit", "short-01.conv")[0], 0)
-            served.assert_called_with("short-01.conv", 8794, open_page=True)
+            served.assert_called_with("short-01.conv", 8794, host="127.0.0.1", open_page=True)
             self.assertEqual(self.run_cli("shorts", "edit", "short-01.conv", "--port", "9001", "--no-open")[0], 0)
-            served.assert_called_with("short-01.conv", 9001, open_page=False)
+            served.assert_called_with("short-01.conv", 9001, host="127.0.0.1", open_page=False)
+            self.assertEqual(self.run_cli("shorts", "edit", "short-01.conv", "--host", "0.0.0.0")[0], 0)
+            served.assert_called_with("short-01.conv", 8794, host="0.0.0.0", open_page=True)
+            self.assertEqual(self.run_cli("shorts", "edit", "short-01.conv", "--host", "100.64.0.2",
+                                          "--port", "8801", "--no-open")[0], 0)
+            served.assert_called_with("short-01.conv", 8801, host="100.64.0.2", open_page=False)
             status, _, err = self.run_cli("shorts", "edit", "a.conv", "b.conv")
             self.assertNotEqual(status, 0)
             self.assertIn("takes one script", err)
@@ -617,6 +744,24 @@ class TheCommand(unittest.TestCase):
         self.assertIn("3 pieces, 11.0 s", said[0])
         self.assertIn("not played: talk.mp4 is not here", said[1])
         self.assertTrue(any(line.startswith("serving http://127.0.0.1:") for line in said))
+
+    def test_a_host_is_printed_as_an_address_that_opens(self):
+        with tempfile.TemporaryDirectory() as folder:
+            script = Path(folder) / "short.conv"
+            script.write_text(SCRIPT, encoding="utf-8")
+            settings = Settings.from_env({"CONSTRUCTIVE_MEDIA_HOME": str(Path(folder) / "home")})
+            said = []
+            with mock.patch.object(Settings, "from_env", return_value=settings), \
+                    mock.patch.object(cutpage.ThreadingHTTPServer, "serve_forever", side_effect=KeyboardInterrupt), \
+                    mock.patch.object(cutpage.webbrowser, "open") as opened:
+                cutpage.run(script, 0, host="127.0.0.2", open_page=False, say=said.append)
+                cutpage.run(script, 0, host="0.0.0.0", open_page=True, say=said.append)
+        serving = [line for line in said if line.startswith("serving ")]
+        self.assertRegex(serving[0], r"^serving http://127\.0\.0\.2:\d+ \(Ctrl-C to stop\)$")
+        self.assertRegex(serving[1], r"^serving http://127\.0\.0\.1:\d+(, and http://\S+ on this network)? "
+                         r"\(Ctrl-C to stop\)$")
+        opened.assert_called_once()
+        self.assertTrue(opened.call_args.args[0].startswith("http://127.0.0.1:"))
 
     def test_a_port_in_use_is_said(self):
         with tempfile.TemporaryDirectory() as folder:

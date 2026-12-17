@@ -445,13 +445,16 @@ use a name card where the captions are off (`[captions off]`) or before they sta
 
 ### Watch it while you edit: `media shorts edit`
 
-`media shorts edit SHORT.conv` serves a page for one short's script (on this machine, port 8794), before anything
-is made from it:
+`media shorts edit SHORT.conv` serves a page for one short's script (port 8794), before anything is made from
+it. It listens on this machine only unless `--host` says otherwise:
 
 ```sh
-media shorts edit out/short-01-postgres.conv              # opens the page
-media shorts edit out/short-01-postgres.conv --no-open    # prints its address and opens nothing
+media shorts edit out/short-01-postgres.conv                        # opens the page
+media shorts edit out/short-01-postgres.conv --no-open              # prints its address and opens nothing
 media shorts edit out/short-01-postgres.conv --port 9001
+media shorts edit out/short-01-postgres.conv --host 0.0.0.0         # a phone on this network too; the address is printed
+media shorts edit out/short-01-postgres.conv --host 100.64.0.1      # this machine's Tailscale address
+media shorts edit out/short-01-postgres.conv --port 8801 --no-open  # leave it here and publish it with tailscale serve
 ```
 
 At first the page is the picture, filling the window, with Play under it and the strip of pieces along the
@@ -634,8 +637,24 @@ A window with `fit:content` is drawn as the whole picture.
 
 The page is for a short's script. A reel (`.reel`) is edited in its file.
 
-Only this machine can reach the page, by `127.0.0.1` or `localhost`; a change is taken only from the page the
-server gave (it carries a token); and only the recordings the script names are sent.
+Only this machine can reach the page by default, at `127.0.0.1` (or `localhost`). `--host 0.0.0.0` listens on
+every address, and the command also prints the address a phone on the same network can open. `--host 100.x.y.z`
+listens on that address, such as this machine's Tailscale address. To leave the page on localhost and open it
+from a phone or laptop on the tailnet over HTTPS, publish the port it is already serving:
+
+```sh
+media shorts edit SHORT.conv --port 8801 --no-open
+tailscale serve --bg --https=8801 http://127.0.0.1:8801
+```
+
+The page is then `https://<this-machine>.<tailnet>.ts.net:8801`, the address Tailscale prints. A request is
+answered when it names this server by localhost, by an address, or by that Tailscale name. When it says which
+page it came from (`Origin`), that page has to be this one: the same host and port, over `http`, or over `https`
+when the proxy says so (`X-Forwarded-Proto`; `X-Forwarded-Host` when the proxy puts the upstream address in
+`Host`). A change is kept only from the page the server gave. That page carries a token (`media-token`, sent
+back as `X-Token`), and a comment on a piece is still written to `SHORT.conv.media-notes.json` beside the
+script. A page from anywhere else, or a request with no token or the wrong one, is refused. Only the recordings
+the script names are sent. That HTTPS address is on the tailnet: anyone who can open it can change the script.
 
 The page is built from `apps/pages` (React, on Constructive's own components, `@constructive-io/ui`) and kept,
 built, in the package (`shorts/cutpage/`), so nothing but Python is needed to serve it and nothing is fetched from

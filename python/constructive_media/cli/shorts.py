@@ -80,8 +80,8 @@ def register(commands: argparse._SubParsersAction) -> None:
                          "side, to say which is better")
     command.add_argument("--report", action="store_true", help="with `review`: print what was said of the run's "
                          "cuts (the keep rate of the top, by source, aspect and look; the reasons) and serve nothing")
-    command.add_argument("--host", default="127.0.0.1", help="with `review`: where to listen (127.0.0.1, this "
-                         "machine only; 0.0.0.0 lets a phone on the same network in)")
+    command.add_argument("--host", default="127.0.0.1", help="with `review` and `edit`: where to listen "
+                         "(127.0.0.1, this machine only; 0.0.0.0 lets a phone on the same network in)")
     command.add_argument("--port", type=int, default=None, help="with `review`: the page's port (8793); with `edit`, 8794")
     command.add_argument("--no-open", dest="open_page", action="store_false",
                          help="with `edit`: do not open the page in a browser")
@@ -378,7 +378,7 @@ def run_edit(arguments: argparse.Namespace) -> int:
     if arguments.more:
         raise cutpage.CutError("media shorts edit takes one script: `media shorts edit short-01.conv`")
     cutpage.run(arguments.folder, arguments.port if arguments.port is not None else cutpage.PORT,
-                open_page=arguments.open_page)
+                host=arguments.host, open_page=arguments.open_page)
     return 0
 
 
