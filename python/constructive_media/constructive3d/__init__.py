@@ -270,12 +270,14 @@ class Constructive3D:
             try:
                 out, err = running.communicate(timeout=limit)
                 ran = subprocess.CompletedProcess(command, running.returncode, out, err)
-            except subprocess.TimeoutExpired:
+            except BaseException as stopped:   # too long, or the person stopped the engine itself
                 if os.name == "posix":
                     os.killpg(running.pid, signal.SIGKILL)
                 else:
                     running.kill()
                 running.communicate()
+                if not isinstance(stopped, subprocess.TimeoutExpired):
+                    raise
                 raise _Failed(f"{PROGRAM} took longer than {limit:.0f} s and was stopped", timeout=True) from None
         finally:
             if run != drawn:
