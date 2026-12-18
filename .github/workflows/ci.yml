@@ -224,6 +224,7 @@ jobs:
       PGUSER: postgres
       PGPASSWORD: password
       PGPM_VERSION: 5.41.34
+      CONSTRUCTIVE_3D_VERSION: 0.22.0
       # The runner's Chrome films the pages. Its sandbox cannot start in a runner.
       CONSTRUCTIVE_MEDIA_EXTRA_BROWSER: '{"flags": ["--no-sandbox"]}'
 
@@ -316,15 +317,15 @@ jobs:
           python -m pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
           python -m pip install ".[all,test]"
 
-      # Vim3D (BSD-3-Clause) is a program of its own that draws in a window: built from its repository and run
-      # under a virtual screen, so the real Vim3D tests run too.
-      - name: Build Vim3D
+      # Constructive3D (MIT) is a program of its own that draws in the runner's Chrome, so the real tests run too.
+      # Chrome's sandbox cannot start in a runner, so the Chrome it finds is one that starts without it.
+      - name: Install Constructive3D
         run: |
-          sudo apt-get install -y --no-install-recommends build-essential freeglut3-dev libglu1-mesa-dev \
-            libgl1-mesa-dev xvfb
-          git clone --depth 1 https://github.com/pyramation/vim3d "$RUNNER_TEMP/vim3d"
-          make -C "$RUNNER_TEMP/vim3d/src" CC="g++ -std=c++14"
-          echo "VIM3D=$RUNNER_TEMP/vim3d/src/vim3d" >> "$GITHUB_ENV"
+          npm install -g constructive-3d@${{ env.CONSTRUCTIVE_3D_VERSION }}
+          mkdir -p "$RUNNER_TEMP/bin"
+          printf '#!/bin/sh\nexec "%s" --no-sandbox "$@"\n' "$(command -v google-chrome)" > "$RUNNER_TEMP/bin/google-chrome"
+          chmod +x "$RUNNER_TEMP/bin/google-chrome"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
 
       # PYTHONPATH is not set, so the installed package is what gets tested.
       # With everything present no test may skip itself.
@@ -333,8 +334,7 @@ jobs:
         env:
           CONSTRUCTIVE_MEDIA_TEST_DATABASE_URL: postgres://postgres:password@localhost:5432/constructive_media_test
         run: |
-          xvfb-run -a -s "-screen 0 1920x1080x24" \
-            python -W error::DeprecationWarning -m unittest discover -s tests -t . 2>&1 | tee "$RUNNER_TEMP/tests.log"
+          python -W error::DeprecationWarning -m unittest discover -s tests -t . 2>&1 | tee "$RUNNER_TEMP/tests.log"
           if grep -q "skipped" "$RUNNER_TEMP/tests.log"; then echo "a test skipped itself"; exit 1; fi
 
       - name: The installed command line answers

@@ -365,17 +365,17 @@ def builtins() -> Iterator[Adapter]:
     )
     yield Adapter(
         slot="visuals",
-        name="vim3d",
-        factory=lazy("constructive_media.vim3d:Vim3D"),
+        name="constructive-3d",
+        factory=lazy("constructive_media.constructive3d:Constructive3D"),
         license="MIT",
-        summary="A Vim3D scene moved by a recording, drawn by the vim3d program (BSD-3-Clause) on this machine",
+        summary="A Constructive3D scene moved by a recording, drawn by the constructive-3d program on this machine",
     )
     yield Adapter(
         slot="render",
-        name="vim3d",
-        factory=lazy("constructive_media.vim3d:Vim3D"),
+        name="constructive-3d",
+        factory=lazy("constructive_media.constructive3d:Constructive3D"),
         license="MIT",
-        summary="Quick preview frames of a Vim3D scene, drawn in OpenGL by the vim3d program; exports it to glTF",
+        summary="Frames of a Constructive3D scene, drawn in WebGL by the constructive-3d program with no window",
     )
 
 

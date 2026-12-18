@@ -34,8 +34,8 @@ that does the job.
 | `text` | text generation and judgement | `http` |
 | `embedding` | text and image embeddings | `http` |
 | `browser` | a page opened, watched and printed | `chrome` |
-| `visuals` | a moving picture drawn in time with a recording | `vim3d` |
-| `render` | a scene file made into numbered frames | `vim3d` |
+| `visuals` | a moving picture drawn in time with a recording | `constructive-3d` |
+| `render` | a scene file made into numbered frames | `constructive-3d` |
 | `reading` | the words on a page or a frame, line by line | `onnx`, `http` |
 
 Slots fill in as the engine lands; see the [roadmap](./ROADMAP.md). `media adapters`
@@ -1187,7 +1187,7 @@ sounds; a visualizer draws a picture that moves with those numbers, and the
 engine lays the recording under it.
 
 ```sh
-media visualize song.wav out/song.mp4 --scene stage.vim3d
+media visualize song.wav out/song.mp4 --scene stage.c3d
 media visualize talk.mp4 out/talk.mp4 --from 60 --to 70 --size 1920x1080 --features out/talk.json
 ```
 
@@ -1210,34 +1210,25 @@ The channels, each one value a frame and, but `travel`, from 0 to 1:
 | `--attack`, `--release` | 0.03, 0.25 | seconds a channel takes to rise to a louder sound and to fall back |
 | `--bands LOW,HIGH` | 250,2000 | where bass ends and treble starts, in Hz |
 | `--features FILE` | none | also write the channels as JSON, for anything else to draw with |
-| `--renderer NAME` | none | have a renderer of the `render` slot draw it instead, as `blender`: see below |
-| `--engine`, `--samples` | the renderer's | with `--renderer`: its engine (`cycles`, `eevee`) and samples a pixel |
+| `--renderer NAME` | none | have a renderer of the `render` slot that reads the scene draw it instead, as a render job with the channels |
+| `--engine`, `--samples` | the renderer's | with `--renderer`: its engine and samples a pixel |
 | `--keep FOLDER` | none | with `--renderer`: keep the render job's frames and `result.json` there |
 
-**Final frames to music in one command.** With `--renderer blender`, the scene
-and the channels go to Blender as a render job: Vim3D runs the scene with the
-channels loaded and exports every frame's motion, Blender renders it, and the
-recording goes under the picture.
+`constructive-3d` fills the slot, built in:
+[Constructive3D](https://github.com/constructive-io/constructive-3d) (MIT) is
+a 3D scene language whose scenes are text, so a scene says which channel
+moves what. The engine's adapter drives the `constructive-3d` program, which
+is installed with npm (`npm install -g constructive-3d`) and found on the
+PATH or by `CONSTRUCTIVE_MEDIA_EXTRA_VISUALS='{"binary": "…"}'`. It draws
+with no window, in a Chrome or Chromium it finds, or the one `"browser"` in
+the same setting names. With no `--scene`, its own stage is drawn: three
+balls on a floor that jump with the bass, the mids and the treble, under a
+light that brightens with loudness.
 
-```sh
-media visualize song.wav out/song.mp4 --scene stage.vim3d                                      # Vim3D: seconds
-media visualize song.wav out/song.mp4 --scene stage.vim3d --renderer blender --samples 48      # Blender: final
-```
-
-`vim3d` fills the slot, built in: [Vim3D](https://github.com/pyramation/vim3d)
-is a vi-style 3D scene program (BSD-3-Clause) whose scenes are text, so a
-scene says which channel moves what. The engine's adapter (MIT) drives the
-`vim3d` program, which is built from its repository (`cd src && make`) and
-found on the PATH or by `CONSTRUCTIVE_MEDIA_EXTRA_VISUALS='{"binary": "…"}'`.
-With no `--scene`, its own stage is drawn: three balls on a floor that jump
-with the bass, the mids and the treble, under a light that brightens with
-loudness.
-
-Vim3D's scene format is defined in its
-[SPEC.md](https://github.com/pyramation/vim3d/blob/master/docs/SPEC.md), and its
-[`vim3d-scenes`](https://github.com/pyramation/vim3d/tree/master/.agents/skills/vim3d-scenes)
-skill teaches an agent to write and check scenes; `scenes/constructive.vim3d`
-there is the Constructive mark. In a scene,
+The scene format is defined in Constructive3D's
+[SPEC.md](https://github.com/constructive-io/constructive-3d/blob/main/docs/SPEC.md),
+and its skills teach an agent to write and check scenes
+(`npx skills add constructive-io/constructive-3d`). In a scene,
 `register <object> <param> <channel> 1 <scalar> <offset>` sets the
 object's `<param>` each frame to the channel's value times `<scalar>` plus
 `<offset>`:
@@ -1249,63 +1240,43 @@ object's `<param>` each frame to the channel's value times `<scalar>` plus
 | `diffr`, `diffg`, `diffb`, `specr`, `specg`, `specb`, `ambr`, `ambg`, `ambb` | its colour, 0 to 1; lights take these too |
 | `shine` | how shiny it is |
 
-A recent Vim3D records off screen at any size, with no window showing,
-though it still needs a desktop (or Xvfb on Linux); it exports with no window
-or screen at all, so the bridge to Blender needs neither. When the `vim3d`
-found can check scenes (`vim3d --check`), the engine checks each scene before
-drawing or exporting it, and a mistake fails as a `scene` error with its line
-in the scene (`stage.vim3d:12: 'registr' is not a command`). Paths in a scene are read from its own folder, and a `record` or
-`export` line in it is left out: the size and the frames are the command's.
+The channels are loaded before the scene, each a channel of its own name, so
+a scene uses them without loading anything. The engine checks each scene
+before drawing it (`constructive-3d check`), and a mistake fails as a `scene`
+error with its line in the scene
+(`stage.c3d:12: [unsupported-command] Unsupported scene command: registr`).
+Paths in a scene are read from its own folder; the size and the frames are
+the command's.
 
 ## Rendering
 
 A scene file made into numbered frames, by whichever renderer the job names.
 
 ```sh
-media draw stage.vim3d out/preview --frames 0-89 --video                      # Vim3D: a preview in seconds
-media draw stage.vim3d out/final --frames 0-89 --video --renderer blender     # the same scene, by Blender
+media draw stage.c3d out/preview --frames 0-89 --video
 media draw shot.glb out/final --renderer blender --engine cycles --samples 128 --frames 1-240 --format exr
 media draw job.json
 ```
 
-Two renderers fill the slot, for two different jobs:
+Two renderers fill the slot:
 
-| | `vim3d` (built in) | `blender` (a plugin) |
+| | `constructive-3d` (built in) | `blender` (a plugin) |
 | --- | --- | --- |
-| Pick it for | quick previews, scenes made by procedural edits, pictures moved by sound | final frames: real light, shadows, reflections |
-| Reads | Vim3D scenes (`.vim3d`, or no suffix) | glTF (`.glb`, `.gltf`) and USD (`.usda`, `.usd`, `.usdc`, `.usdz`); and Vim3D scenes, by the bridge |
-| Engines | `opengl` | `cycles` (the default) or `eevee` |
+| Pick it for | scenes written as text, scenes made by procedural edits, pictures moved by sound | glTF and USD scenes lit and rendered by Blender |
+| Reads | Constructive3D scenes (`.c3d`, or no suffix) | glTF (`.glb`, `.gltf`) and USD (`.usda`, `.usd`, `.usdc`, `.usdz`) |
+| Engines | `webgl` | `cycles` (the default) or `eevee` |
 | Writes | PNG | PNG or EXR |
-| Speed | hundreds of frames a second | a second or more a frame, on a GPU |
-| Needs | the `vim3d` program; a desktop or Xvfb to record (off screen, no window shows); nothing to export | Blender; no window, no screen |
-| License | MIT, and Vim3D is BSD-3-Clause | GPL-3.0, as Blender is: so a plugin |
+| Needs | the `constructive-3d` program and a Chrome or Chromium; no window, no screen | Blender; no window, no screen |
+| License | MIT, as Constructive3D is | GPL-3.0, as Blender is: so a plugin |
 
 Which renders a job is the job's choice: `--renderer`, or `renderer` in a job
 file; then `CONSTRUCTIVE_MEDIA_ADAPTER_RENDER`; then the one installed
 renderer that reads the scene. Nothing is chosen by name in the engine.
 
-**Animate in Vim3D, render once in Blender.** Vim3D works out the motion either way: under Blender it
-exports every frame's positions, baked into the glTF as keyframes, and Blender only lights and renders
-them. All the frames of an 8 s scene take about a second in Vim3D and about a second each in Blender, so
-tune what moves in Vim3D, check the look on one Blender frame, and render the range in Blender once.
-
-**The bridge.** A Vim3D scene can be rendered by Blender: the job has Vim3D
-`export` the scene as it is drawn, frame by frame (each object's triangles and
-colours, each light, each node's matrix, the camera), writes that as a glTF
-binary in `bridge/`, and Blender renders it. Frame N in Blender is frame N in
-Vim3D. Vim3D's lights do not fade with distance and Blender's do, so each is
-given the strength that lights the scene's middle as brightly as `lux` (400)
-says; Vim3D's `{"vim3d": {"lux": 3000}}` in the render setting makes it
-brighter. Vim3D's colours are the screen's (sRGB) and glTF's are linear, so
-the bridge converts them, and Blender shows a scene with a background colour
-in its Standard view: a brand colour comes out as itself. Textures are not
-carried over, and a light's colour that changes as the scene plays is carried
-by KHR_animation_pointer.
-
 **A job** is a scene, a folder and settings. As a file:
 
 ```json
-{"scene": "stage.vim3d", "folder": "out/final", "renderer": "blender",
+{"scene": "shot.glb", "folder": "out/final", "renderer": "blender",
  "settings": {"engine": "cycles", "width": 1920, "height": 1080, "start": 0, "end": 89,
               "samples": 64, "format": "png", "fps": 30, "video": true}}
 ```
@@ -1313,10 +1284,10 @@ by KHR_animation_pointer.
 | Flag | Setting | Default | What it does |
 | --- | --- | --- | --- |
 | `--renderer NAME` | `renderer` | as configured, else by the scene | which renders it |
-| `--engine` | `engine` | the renderer's | Blender's `cycles` or `eevee`; Vim3D's `opengl` |
+| `--engine` | `engine` | the renderer's | Blender's `cycles` or `eevee`; Constructive3D's `webgl` |
 | `--size WxH` | `width`, `height` | 1280x720 | each frame's size |
 | `--frames N` or `FIRST-LAST` | `start`, `end` | the scene's own | one frame, or a range with both ends rendered |
-| `--samples N` | `samples` | the renderer's | samples a pixel (Vim3D draws once and says so) |
+| `--samples N` | `samples` | the renderer's | samples a pixel (Constructive3D draws once and says so) |
 | `--format` | `format` | png | `png` or `exr` |
 | `--fps` | `fps` | 30 | frames a second, for the animation and the video |
 | `--video` | `video` | off | also encode `video.mp4` from PNG frames |
@@ -1327,7 +1298,6 @@ and `result.json`, written when the job starts and again when it ends:
 
 ```json
 {"status": "done", "renderer": "blender", "model": "blender", "engine": "cycles",
- "bridge": {"from": "vim3d", "scene": "out/final/bridge/stage.glb", "start": 0, "end": 89, "seconds": 1.4},
  "frames": [{"frame": 0, "path": "out/final/frames/frame_000000.png", "seconds": 1.04, "bytes": 412337}],
  "video": "out/final/video.mp4",
  "timings": {"render": 94.7, "per_frame": 1.04, "encode": 0.9, "total": 99.4},
@@ -1336,26 +1306,24 @@ and `result.json`, written when the job starts and again when it ends:
 
 Every error has one shape, whichever renderer made it: `{"code", "message",
 "frame"}`, where `code` is `scene`, `settings`, `limit`, `renderer`,
-`timeout`, `frames`, `encode` or `bridge`, and `frame` is the frame it
+`timeout`, `frames` or `encode`, and `frame` is the frame it
 happened on, or null. A failed job's status is `failed` and `media draw`
 returns 1.
 
-**A scene from a prompt.** `media scene "PROMPT" OUT.vim3d` has the `text`
-model write a Vim3D scene: retrieval for 3D. Before it writes, the engine puts
-in front of it Vim3D's own command table (`vim3d --commands`, so never a stale
-copy), the rules that most often go wrong, and the library scenes most like
-the prompt (by the `embedding` slot, else by shared words) as worked examples.
-Then every answer is checked: `curve` lines are written out as points,
-`vim3d --check` names each mistake by its line, and Vim3D's export shows how
-much of the scene the camera sees. Each problem goes back to the model until
-the scene is clean or `--attempts` run out (the last try is kept beside it as
-`.unchecked.vim3d`).
+**A scene from a prompt.** `media scene "PROMPT" OUT.c3d` has the `text`
+model write a Constructive3D scene: retrieval for 3D. Before it writes, the
+engine puts in front of it the rules that most often go wrong and the library
+scenes most like the prompt (by the `embedding` slot, else by shared words)
+as worked examples. Then every answer is checked: `curve` lines are written
+out as points, `constructive-3d check` names each mistake by its line, and
+`constructive-3d eval` shows how much of the scene the camera sees. Each
+problem goes back to the model until the scene is clean or `--attempts` run
+out (the last try is kept beside it as `.unchecked.c3d`).
 
 ```sh
-media scene "eight glowing cubes orbit a white sphere, each turning to face it" ring.vim3d --frames 120
-media draw ring.vim3d out/ --frames 0-119 --video                     # see it in a second
-media draw ring.vim3d out/final --frames 0-119 --video --renderer blender
-media scene "the logo bounces to the beat" beat.vim3d --music          # for media visualize
+media scene "eight glowing cubes orbit a white sphere, each turning to face it" ring.c3d --frames 120
+media draw ring.c3d out/ --frames 0-119 --video
+media scene "the logo bounces to the beat" beat.c3d --music            # for media visualize
 ```
 
 | Flag | Default | What it does |
@@ -1369,7 +1337,7 @@ media scene "the logo bounces to the beat" beat.vim3d --music          # for med
 The model may write `curve NAME line X1 Y1 Z1 X2 Y2 Z2 POINTS [ease in|out|inout]`,
 `curve NAME circle CX CY CZ R POINTS [from DEG to DEG]` or
 `curve NAME helix CX CY CZ R HEIGHT TURNS POINTS`; the engine writes the points
-out, so the saved scene is plain Vim3D. A small local model will do: with
+out, so the saved scene is plain Constructive3D. A small local model will do: with
 `gpt-oss:20b` a scene took two attempts and two minutes.
 
 **Splitting across machines.** Frames are named by their own number, so one
@@ -1387,12 +1355,12 @@ and `bytes` written (20 GB).
 export CONSTRUCTIVE_MEDIA_EXTRA_RENDER='{
   "blender": {"binary": "/Applications/Blender.app/Contents/MacOS/Blender", "engine": "cycles",
               "device": "gpu", "limits": {"seconds": 7200, "frames": 2000}},
-  "vim3d":   {"binary": "~/vim3d/src/vim3d", "lux": 3000}}'
+  "constructive-3d": {"binary": "~/node_modules/.bin/constructive-3d", "limits": {"frames": 5000}}}'
 ```
 
 For Blender: `binary`, `engine` (`cycles` or `eevee`, for a job that names
-none), `device` (`auto`, `gpu` or `cpu`) and `limits`. For Vim3D: `binary`
-(else its visuals setting's, else the PATH), `lux` and `limits`. The Blender
+none), `device` (`auto`, `gpu` or `cpu`) and `limits`. For Constructive3D: `binary`
+and `browser` (else its visuals setting's, else the PATH) and `limits`. The Blender
 plugin is in
 [media-engine-plugins](https://github.com/constructive-io/media-engine-plugins/tree/main/plugins/blender-render).
 

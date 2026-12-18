@@ -6,18 +6,17 @@ PNG or EXR. Whatever fills the `render` slot reads the scene and writes the
 frames; the engine checks them, encodes an MP4 from them when asked, and
 writes what happened beside them.
 
-    media draw stage.vim3d out/preview --frames 0-89 --video
+    media draw stage.c3d out/preview --frames 0-89 --video
     media draw stage.glb out/final --renderer blender --engine cycles --samples 64 --frames 1-240
     media draw job.json
 
-Two renderers fill the slot. `vim3d` is built in: Vim3D draws in OpenGL,
-hundreds of frames a second, from a scene of text commands; it is for quick
-previews and for scenes made by procedural edits. `blender`, a plugin, runs
-Blender with no window: Cycles or EEVEE, from a glTF or USD scene, for final
-frames. Which renders a job is the job's choice (`--renderer`, or `renderer`
-in a job file), then `CONSTRUCTIVE_MEDIA_ADAPTER_RENDER`, then the one
-installed renderer that reads the scene. A Vim3D scene can be rendered by
-Blender: the job exports it to glTF first (a bridge), and the result says so.
+Two renderers fill the slot. `constructive-3d` is built in: Constructive3D
+draws in WebGL with no window, from a scene of text commands. `blender`, a
+plugin, runs Blender with no window: Cycles or EEVEE, from a glTF or USD
+scene, for final frames. Which renders a job is the job's choice
+(`--renderer`, or `renderer` in a job file), then
+`CONSTRUCTIVE_MEDIA_ADAPTER_RENDER`, then the one installed renderer that
+reads the scene.
 
 What a job leaves in its folder:
 
@@ -59,8 +58,8 @@ SLOT = "render"
 SETTING = "CONSTRUCTIVE_MEDIA_EXTRA_RENDER"
 FORMATS = ("png", "exr")
 #: What went wrong, as one word: the scene, the settings asked for, a limit, the renderer, its time, the
-#: frames it wrote, encoding the video, or making the scene into one another renderer reads.
-CODES = ("scene", "settings", "limit", "renderer", "timeout", "frames", "encode", "bridge")
+#: frames it wrote, or encoding the video.
+CODES = ("scene", "settings", "limit", "renderer", "timeout", "frames", "encode")
 #: How the frames are named in `frames/`, by their own number.
 NAMED = "frame_{:06d}"
 
@@ -106,7 +105,7 @@ class Limits:
 class RenderSettings:
     """How to render: everything a renderer is told besides the scene."""
 
-    #: The renderer's engine (Blender: `cycles` or `eevee`; Vim3D: `opengl`), or None for its default.
+    #: The renderer's engine (Blender: `cycles` or `eevee`; Constructive3D: `webgl`), or None for its default.
     engine: str | None = None
     width: int = 1280
     height: int = 720
@@ -157,7 +156,7 @@ class Renderer(Protocol):
     name: str
     #: What is printed beside what it made, so results can be told apart.
     model: str
-    #: The scene files it reads, by suffix (".vim3d", ".glb", ...).
+    #: The scene files it reads, by suffix (".c3d", ".glb", ...).
     kinds: tuple[str, ...]
     #: Its engines, the default first.
     engines: tuple[str, ...]
@@ -214,15 +213,12 @@ def renderer(name: str | None = None, *, scene: Path | None = None, settings: Se
     raise RenderError("settings", f"{', '.join(readers)} all read {suffix} scenes: say which with --renderer")
 
 
-def run(job: RenderJob, *, renderer: Any = None, bridge: Any = None, settings: Settings | None = None,
+def run(job: RenderJob, *, renderer: Any = None, settings: Settings | None = None,
         progress: Callable[[str], None] | None = None) -> dict[str, Any]:
     """Render `job` from start to finish, and write and return what happened (`result.json`).
 
     The job's folder gets `job.json` at once and `result.json` as it ends,
     whatever the end: `status` is `done` or `failed`, and `errors` says why.
-    `bridge` is the renderer that makes a scene this one cannot read into
-    one it can (`export(scene, target, frames=, channels=)`), found among
-    the installed renderers when not given.
     """
     settings = settings or Settings.from_env()
     began = time.perf_counter()
@@ -232,7 +228,7 @@ def run(job: RenderJob, *, renderer: Any = None, bridge: Any = None, settings: S
     (folder / "job.json").write_text(json.dumps(_described(job), indent=2), encoding="utf-8")
     told: dict[str, Any] = {
         "status": "running", "scene": str(job.scene), "folder": str(folder), "renderer": None, "model": None,
-        "engine": None, "settings": asdict(job.settings), "bridge": None, "frames": [], "video": None,
+        "engine": None, "settings": asdict(job.settings), "frames": [], "video": None,
         "timings": {}, "errors": [], "notes": [],
     }
     _write(folder, told)
@@ -242,16 +238,14 @@ def run(job: RenderJob, *, renderer: Any = None, bridge: Any = None, settings: S
         told.update(renderer=does.name, model=does.model)
         engine, frames = _checked(job, does)
         told["engine"] = engine
-        scene = job.scene
-        if scene.suffix.lower() not in does.kinds:
-            scene, told["bridge"] = _bridged(job, does, frames, bridge, settings)
-            # The scene's own range is the range that was exported.
-            frames = frames or (told["bridge"]["start"], told["bridge"]["end"])
+        if job.scene.suffix.lower() not in does.kinds:
+            raise RenderError("scene", f"{does.name} reads {', '.join(k for k in does.kinds if k)} scenes, not "
+                                       f"{job.scene.suffix or job.scene.name}")
         job.frames_dir.mkdir(parents=True, exist_ok=True)
         if progress:
             progress(f"rendering {job.scene.name} with {does.name} ({engine})")
         started = time.perf_counter()
-        made, notes = does.render(replace(job, scene=scene), engine=engine, frames=frames, progress=progress)
+        made, notes = does.render(job, engine=engine, frames=frames, progress=progress)
         told["notes"] += list(notes)
         told["timings"]["render"] = round(time.perf_counter() - started, 3)
         told["frames"] = _verified(job, made, does.limits)
@@ -310,33 +304,6 @@ def _checked(job: RenderJob, does: Any) -> tuple[str, tuple[int, int] | None]:
             raise RenderError("limit", f"{given.end - given.start + 1} frames is more than the "
                                        f"{does.limits.frames} {does.name} may render in a job")
     return engine, frames
-
-
-def _bridged(job: RenderJob, does: Any, frames: tuple[int, int] | None, bridge: Any,
-             settings: Settings) -> tuple[Path, dict[str, Any]]:
-    """The scene made into one `does` reads, by the renderer that reads it, and what was done."""
-    suffix = job.scene.suffix.lower()
-    if bridge is None:
-        for found in adapters.registry().available(SLOT):
-            other = adapters.get(SLOT, found.name, settings=settings)
-            if suffix in getattr(other, "kinds", ()) and hasattr(other, "export"):
-                bridge = other
-                break
-    if bridge is None:
-        raise RenderError("scene", f"{does.name} reads {', '.join(does.kinds)} scenes, and nothing installed "
-                                   f"makes a {suffix} scene into one")
-    target = job.folder / "bridge" / (job.scene.stem + ".glb")
-    if ".glb" not in does.kinds:
-        raise RenderError("scene", f"{does.name} does not read .glb, which is what {bridge.name} exports")
-    began = time.perf_counter()
-    try:
-        made = bridge.export(job.scene, target, frames=frames, fps=job.settings.fps,
-                             aspect=job.settings.width / job.settings.height, channels=job.channels)
-    except RenderError as error:
-        raise RenderError("bridge", f"{bridge.name} could not export {job.scene.name}: {error.message}",
-                          error.frame) from None
-    return target, {"from": bridge.name, "scene": str(target), "start": made["start"], "end": made["end"],
-                    "seconds": round(time.perf_counter() - began, 3), "notes": made.get("notes", [])}
 
 
 def _verified(job: RenderJob, made: Sequence[Rendered], limits: Limits) -> list[dict[str, Any]]:

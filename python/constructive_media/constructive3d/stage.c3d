@@ -1,4 +1,4 @@
-# The scene media visualize draws with Vim3D when it is given none.
+# The scene media visualize draws with Constructive3D when it is given none.
 # Three balls on a floor: the left jumps with the bass, the middle with the
 # mids, the right with the treble, and the light brightens with loudness.
 # The channels (loudness, bass, mid, treble, onset, travel) are loaded
@@ -13,11 +13,11 @@ name floor
 rotate 90 1 0 0
 diffuse 0.25 0.25 0.3 1
 scale 8 8 8
-m 0 -4 0
+translate 0 -4 0
 
 add sphere
 name low
-m 22 2 0
+translate 22 2 0
 diffuse 0.9 0.2 0.3 1
 ambient 0.9 0.2 0.3 1
 specular 1 1 1 1
@@ -26,7 +26,7 @@ register low ty bass 1 16 2
 
 add sphere
 name middle
-m 0 2 0
+translate 0 2 0
 diffuse 0.2 0.9 0.4 1
 ambient 0.2 0.9 0.4 1
 specular 1 1 1 1
@@ -35,7 +35,7 @@ register middle ty mid 1 16 2
 
 add sphere
 name high
-m -22 2 0
+translate -22 2 0
 diffuse 0.3 0.4 1.0 1
 ambient 0.3 0.4 1.0 1
 specular 1 1 1 1
@@ -44,22 +44,25 @@ register high ty treble 1 16 2
 
 add light
 name key
-m -20 40 -40
+light directional
+light intensity 3
+rotate -40 1 0 0
+rotate 160 0 1 0
 diffuse 1 1 1 1
 specular 1 1 1 1
-# Vim3D's lights fade with distance unless told not to
-light atten 1 0 0
 register key diffr loudness 1 0.5 0.5
 register key diffg loudness 1 0.5 0.5
 register key diffb loudness 1 0.5 0.5
 
 add light
 name rim
-m 30 20 30
+light directional
+light intensity 3
+rotate -40 1 0 0
+rotate -40 0 1 0
 diffuse 0.6 0.5 1 1
-light atten 1 0 0
 
-s Cam0
+select Cam0
 fovy 40
 position 0 6 -80
 camera lookat 0 15 0

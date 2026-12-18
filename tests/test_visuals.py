@@ -132,7 +132,7 @@ class Visualized(unittest.TestCase):
         from constructive_media import ffmpeg, visuals
 
         painter = Painter()
-        scene = self.root / "stage.vim3d"
+        scene = self.root / "stage.c3d"
         scene.write_text("add sphere\n")
         told = visuals.visualize(self.sound, self.root / "out" / "song.mp4", visualizer=painter, scene=scene,
                                  width=320, height=180, fps=20, features=self.root / "song.json")
@@ -162,7 +162,7 @@ class Visualized(unittest.TestCase):
         for given, how in (
             (self.root / "none.wav", {}),
             (self.sound, {"output": self.root / "song.gif"}),
-            (self.sound, {"scene": self.root / "none.vim3d"}),
+            (self.sound, {"scene": self.root / "none.c3d"}),
             (self.sound, {"width": 321}),
             (self.sound, {"start": 5.0}),
             (self.sound, {"features": self.sound}),
@@ -185,12 +185,12 @@ class ByRenderer(unittest.TestCase):
         from .test_scene_render import Painter
 
         painter = Painter(own=(0, 0))
-        painter.kinds = (".vim3d",)
+        painter.kinds = (".c3d",)
         painter.limits = render.Limits()
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
             sound = write_sound(root / "song.wav", [(1.0, 80, 0.5)])
-            scene = root / "stage.vim3d"
+            scene = root / "stage.c3d"
             scene.write_text("add sphere\n")
             with mock.patch.object(render, "renderer", lambda *a, **k: painter):
                 told = visuals.visualize(sound, root / "song.mp4", scene=scene, renderer="painter", width=64,
