@@ -264,11 +264,9 @@ class Constructive3D:
             command = [str(program), "render", str(run), "--frames", f"{frames[0]}-{frames[1]}", "--out", str(shots),
                        "--size", f"{width}x{height}", "--fps", str(fps)]
             command += ["--browser", _browser(browser, self._settings)]
-            # A group of its own, so that when it is stopped the browser it started is stopped with it, and its
-            # temporary files in the scratch folder, so that they go with it too.
+            # A group of its own, so that when it is stopped the browser it started is stopped with it.
             running = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
-                                       start_new_session=os.name == "posix",
-                                       env={**os.environ, **dict.fromkeys(("TMPDIR", "TEMP", "TMP"), str(folder))})
+                                       start_new_session=os.name == "posix")
             try:
                 out, err = running.communicate(timeout=limit)
                 ran = subprocess.CompletedProcess(command, running.returncode, out, err)
