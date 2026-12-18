@@ -6,11 +6,11 @@ sound starts, and how far it has come. Those are the channels. Whatever fills
 the `visuals` slot is handed the channels and draws a picture that moves with
 them, a frame a value; the engine lays the recording back under the picture.
 
-    media visualize song.wav out/song.mp4 --scene stage.vim3d
+    media visualize song.wav out/song.mp4 --scene stage.c3d
 
-`vim3d` fills the slot (`constructive_media.vim3d`): a Vim3D scene of text
-commands, with the channels loaded into it by name, drawn by the vim3d
-program (BSD-3-Clause), which is installed separately.
+`constructive-3d` fills the slot (`constructive_media.constructive3d`): a
+Constructive3D scene of text commands, with the channels loaded into it by
+name, drawn by the constructive-3d program, which is installed separately.
 
 The channels, each one value a frame:
 
@@ -32,11 +32,10 @@ Nothing here is tuned for one recording; every number is a setting:
 - `bands`, the two frequencies, in Hz, between bass, mid and treble.
 
 With `renderer`, a renderer of the `render` slot draws it in place of the
-visuals adapter: the scene and the channels go to it as a render job. Under
-`blender`, a Vim3D scene is exported to glTF with the channels' motion baked
-in, rendered with Cycles or EEVEE (`engine`, `samples`), and the recording
-laid under it, all in one command. `keep` keeps the render job's folder (its
-frames and `result.json`).
+visuals adapter: the scene and the channels go to it as a render job, with
+its `engine` and `samples`, and the recording is laid under what it renders,
+all in one command. `keep` keeps the render job's folder (its frames and
+`result.json`).
 """
 
 from __future__ import annotations
@@ -208,13 +207,13 @@ def visualize(
         began = time.perf_counter()
         if renderer is not None:
             # A renderer of the render slot draws it instead: the scene and the channels go to it as a render job,
-            # and its frames, encoded, are the picture. Under Blender, Vim3D still works out the motion.
+            # and its frames, encoded, are the picture.
             from .. import render
-            from ..vim3d import STAGE
+            from ..constructive3d import STAGE
 
             folder = Path(keep).expanduser() if keep is not None else Path(work) / "render"
             # What a render job writes in its folder must not be the recording or the video being made.
-            for written in ("video.mp4", "job.json", "result.json", "frames", "bridge"):
+            for written in ("video.mp4", "job.json", "result.json", "frames"):
                 held = folder / written
                 kept_channels = Path(features).expanduser() if features is not None else None
                 for other, what in ((source, "the recording"), (target, "the video being made"),

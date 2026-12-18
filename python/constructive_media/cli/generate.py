@@ -128,10 +128,10 @@ def register(commands: Any) -> None:
     command = commands.add_parser(
         "visualize", help="draw a moving picture in time with a recording",
         description="Listen to a recording and draw a picture that moves with it, with the recording under it, "
-                    "as in `media visualize song.wav out/song.mp4 --scene stage.vim3d`. The engine hands the "
+                    "as in `media visualize song.wav out/song.mp4 --scene stage.c3d`. The engine hands the "
                     "adapter channels, one value a frame: loudness, bass, mid, treble, onset and travel. Whatever "
-                    "fills the visuals slot draws with them: vim3d, built in, draws a Vim3D scene with the vim3d "
-                    "program, which is installed separately.",
+                    "fills the visuals slot draws with them: constructive-3d, built in, draws a Constructive3D scene "
+                    "with the constructive-3d program, which is installed separately.",
     )
     command.add_argument("recording", help="a recording, or a video with sound")
     command.add_argument("output", help="where to write it: an .mp4 or a .mov")
@@ -152,9 +152,9 @@ def register(commands: Any) -> None:
                          help="the frequencies in Hz between bass, mid and treble (default: 250,2000)")
     command.add_argument("--features", metavar="FILE", help="also write the channels to this JSON file")
     command.add_argument("--adapter", metavar="NAME", help="which visualizer draws, when there is more than one")
-    command.add_argument("--renderer", metavar="NAME", help="have a renderer draw it instead, as `blender`: the "
-                         "scene and the channels go to it as a render job, motion worked out by Vim3D")
-    command.add_argument("--engine", help="with --renderer: its engine, as blender's cycles or eevee")
+    command.add_argument("--renderer", metavar="NAME", help="have a renderer that reads the scene draw it "
+                         "instead: the scene and the channels go to it as a render job")
+    command.add_argument("--engine", help="with --renderer: its engine")
     command.add_argument("--samples", type=int, metavar="N", help="with --renderer: samples a pixel")
     command.add_argument("--keep", metavar="FOLDER", help="with --renderer: keep the render job's frames and "
                          "result.json here")
@@ -164,17 +164,17 @@ def register(commands: Any) -> None:
     command = commands.add_parser(
         "draw", help="render a scene into numbered frames, with the renderer the job names",
         description="Render a scene file into numbered frames in a folder, with `result.json` beside them saying "
-                    "what was made, how long it took and what went wrong. `vim3d` (built in) draws Vim3D scenes "
-                    "in OpenGL for quick previews; `blender` (a plugin) renders glTF or USD with Cycles or EEVEE "
-                    "for final frames, and renders a Vim3D scene by exporting it to glTF first. As in "
-                    "`media draw stage.vim3d out/ --frames 0-89 --video`, or `media draw job.json`.",
+                    "what was made, how long it took and what went wrong. `constructive-3d` (built in) draws "
+                    "Constructive3D scenes in WebGL; `blender` (a plugin) renders glTF or USD with Cycles or EEVEE "
+                    "for final frames. As in "
+                    "`media draw stage.c3d out/ --frames 0-89 --video`, or `media draw job.json`.",
     )
-    command.add_argument("scene", help="the scene (.vim3d, .glb, .gltf, .usda, ...), or a job file (.json); with "
+    command.add_argument("scene", help="the scene (.c3d, .glb, .gltf, .usda, ...), or a job file (.json); with "
                          "--encode, a folder of frames")
     command.add_argument("folder", nargs="?", help="where the frames and result.json go (a job file says its own)")
-    command.add_argument("--renderer", metavar="NAME", help="vim3d, blender, ...: which renders it (default: as "
+    command.add_argument("--renderer", metavar="NAME", help="constructive-3d, blender, ...: which renders it (default: as "
                          "configured, else the one installed renderer that reads the scene)")
-    command.add_argument("--engine", help="the renderer's engine: blender's cycles or eevee; vim3d's opengl")
+    command.add_argument("--engine", help="the renderer's engine: blender's cycles or eevee; constructive-3d's webgl")
     command.add_argument("--size", type=_size, metavar="WxH", help="the frames' size in pixels (default: 1280x720)")
     command.add_argument("--frames", type=_frames, metavar="N|FIRST-LAST",
                          help="one frame, or a range with both ends rendered (default: the scene's own)")
@@ -188,21 +188,22 @@ def register(commands: Any) -> None:
     command.set_defaults(run=run_render)
 
     command = commands.add_parser(
-        "scene", help="write a Vim3D scene from a prompt, checked by Vim3D",
-        description="Have the engine's text model write a Vim3D scene for a prompt, grounded in Vim3D's own command "
-                    "table and the library's scenes most like it, and checked: vim3d --check names each mistake and "
-                    "the camera must see the scene, and the model fixes what is wrong until it is clean. As in "
-                    "`media scene \"an orb climbs a spiral staircase\" stairs.vim3d`, then `media draw stairs.vim3d out/ "
+        "scene", help="write a Constructive3D scene from a prompt, checked by Constructive3D",
+        description="Have the engine's text model write a Constructive3D scene for a prompt, grounded in the "
+                    "language's rules and the library's scenes most like it, and checked: constructive-3d check "
+                    "names each mistake and the camera must see the scene, and the model fixes what is wrong until "
+                    "it is clean. As in "
+                    "`media scene \"an orb climbs a spiral staircase\" stairs.c3d`, then `media draw stairs.c3d out/ "
                     "--frames 0-149 --video`.",
     )
     command.add_argument("prompt", help="what the scene is to be, in words")
-    command.add_argument("output", help="where to write the scene (.vim3d)")
+    command.add_argument("output", help="where to write the scene (.c3d)")
     command.add_argument("--frames", type=int, default=150, help="how many frames it runs (default: 150)")
     command.add_argument("--fps", type=int, default=30, help="frames a second (default: 30)")
     command.add_argument("--attempts", type=int, default=4, help="how many times the model may try (default: 4)")
     command.add_argument("--examples", type=int, default=3, help="library scenes shown to it (default: 3)")
     command.add_argument("--library", action="append", default=[], metavar="FOLDER",
-                         help="a folder of .vim3d scenes to add to the library (more than once for more)")
+                         help="a folder of .c3d scenes to add to the library (more than once for more)")
     command.add_argument("--music", action="store_true", help="the scene is to be moved by a recording's channels, "
                          "for media visualize")
     command.add_argument("--json", action="store_true", help="print the whole report as JSON")
@@ -463,11 +464,9 @@ def run_render(arguments: argparse.Namespace) -> int:
         if frames:
             print(f"{told['folder']}: {len(frames)} frames ({frames[0]['frame']} to {frames[-1]['frame']}) by "
                   f"{told['renderer']} ({told['engine']}) in {told['timings']['total']:.1f} s")
-        if told["bridge"]:
-            print(f"  exported from {told['bridge']['from']} to {told['bridge']['scene']} first")
         if told["video"]:
             print(f"  {told['video']}")
-        for note in told["notes"] + (told["bridge"] or {}).get("notes", []):
+        for note in told["notes"]:
             print(f"  {note}")
         for error in told["errors"]:
             where = f" (frame {error['frame']})" if error["frame"] is not None else ""
@@ -478,7 +477,7 @@ def run_render(arguments: argparse.Namespace) -> int:
 def run_scene(arguments: argparse.Namespace) -> int:
     import json
 
-    from ..vim3d import writing
+    from ..constructive3d import writing
 
     told = writing.write(arguments.prompt, arguments.output, frames=arguments.frames, fps=arguments.fps,
                          attempts=arguments.attempts, examples=arguments.examples,

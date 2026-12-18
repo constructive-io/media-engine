@@ -279,4 +279,4 @@ so no model is named for them here. `voice_conversion` is filled by a plugin
 research, and `lip_sync` ([lip sync](./ADAPTERS.md#lip-sync)), by a model
 whose weights say what they may not be used for and whose face models are
 for non-commercial research. `visuals` and `render` ([rendering](./ADAPTERS.md#rendering))
-run no model: Vim3D, built in, and Blender, a plugin, are programs.
+run no model: Constructive3D, built in, and Blender, a plugin, are programs.

@@ -1,5 +1,5 @@
 # The Constructive logo assembling: each of its six cubes flies in from somewhere off to the side along its own
-# eased line, one after another, and stops in place. Shows: curve lines (eased), path with a start and end frame so
+# eased line, one after another, and stops in place. Shows: curve lines (eased), path by an expression of the frame so
 # it plays once and holds, things waiting at their starting point, staggered timing.
 
 view bgcolor 0.004 0.631 1.0
@@ -13,62 +13,57 @@ curve fly5 line 60 -110 30 -10 0 0 24 ease out
 curve fly6 line -140 20 -50 -20 0 0 24 ease out
 
 # a cube waits at its curve's first point until its start frame, then rides the curve once and holds the end:
-#   path NAME CURVE 0 0 0 1 -START START END   (END = START + points - 1)
+#   path NAME CURVE 0 0 0 "clamp($F - START, 0, POINTS - 1)"
 add cube
 name c1
-compute
 position 90 120 -60
 diffuse 1 1 1 1
 ambient 0.75 0.85 0.95 1
-path c1 fly1 0 0 0 1 -10 10 33
+path c1 fly1 0 0 0 "clamp($F - 10, 0, 23)"
 
 add cube
 name c2
-compute
 position -120 140 40
 diffuse 1 1 1 1
 ambient 0.75 0.85 0.95 1
-path c2 fly2 0 0 0 1 -16 16 39
+path c2 fly2 0 0 0 "clamp($F - 16, 0, 23)"
 
 add cube
 name c3
-compute
 position 110 -40 70
 diffuse 1 1 1 1
 ambient 0.75 0.85 0.95 1
-path c3 fly3 0 0 0 1 -22 22 45
+path c3 fly3 0 0 0 "clamp($F - 22, 0, 23)"
 
 add cube
 name c4
-compute
 position -90 -60 -80
 diffuse 1 1 1 1
 ambient 0.75 0.85 0.95 1
-path c4 fly4 0 0 0 1 -28 28 51
+path c4 fly4 0 0 0 "clamp($F - 28, 0, 23)"
 
 add cube
 name c5
-compute
 position 60 -110 30
 diffuse 1 1 1 1
 ambient 0.75 0.85 0.95 1
-path c5 fly5 0 0 0 1 -34 34 57
+path c5 fly5 0 0 0 "clamp($F - 34, 0, 23)"
 
 add cube
 name c6
-compute
 position -140 20 -50
 diffuse 1 1 1 1
 ambient 0.75 0.85 0.95 1
-path c6 fly6 0 0 0 1 -40 40 63
+path c6 fly6 0 0 0 "clamp($F - 40, 0, 23)"
 
 add light
 name key
-m 0 420 25
+light directional
+light intensity 3
+rotate -85 1 0 0
 diffuse 1 1 1 1
-light atten 1 0 0
 
-s Cam0
+select Cam0
 fovy 30
 zfar 3000
 position 255 280 -255

@@ -33,7 +33,7 @@ from ..visuals import VisualsError
 from ..watch import WatchError
 from ..reading import ReadingError
 from ..render import RenderError
-from ..vim3d.writing import SceneWriteError
+from ..constructive3d.writing import SceneWriteError
 from ..models import ModelError
 from ..photos import PhotoError
 from ..photos.organize import OrganizeError

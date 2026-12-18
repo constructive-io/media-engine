@@ -1,6 +1,6 @@
 ---
 name: constructive-media
-description: Constructive Media — one engine for video, images, audio and voice, driven by the `media` command line with its state in PostgreSQL. Use when asked to "render a .conv", "turn a script into audio", "make a voiced scene", "say this script", "say this in a voice", "give a persona a voice", "clone a voice", "audition a voice", "blend two voices", "mix voices", "make a new voice from two", "make a quick voice", "a fast voice for talking", "mimic a voice", "use Kokoro", "say this recording in another voice", "revoice a recording", "ADR", "replace the dialogue in a video", "fix bad audio in a video", "clean voices for each person in a video", "make stems for each speaker", "convert a voice", "talk in a cloned voice", "take a voice out of a song", "separate a voice from music", "remove the music from under a voice", "remove filler words", "cut the ums out of a recording", "add captions", "burn in subtitles", "caption a video", "TikTok-style captions", "word-by-word captions", "clean up a talk", "turn a recording into a script", "write a recording as a .conv", "who is speaking in this recording", "recognise a voice", "evaluate a speech model", "compare transcription models", "say numbers and acronyms properly", "preview how a line will be said", "make a narrated deck", "film a deck", "turn a script into a video", "make a walkthrough video", "narrate a document", "add a voice library", "set up the media engine", "ingest footage", "transcribe recordings", "find the best takes", "make a cut", "render a cut", "generate an image", "generate a video", "make a picture from a prompt", "lip sync a video", "make a face say a recording", "make a picture talk", "use LatentSync", "find the best moments in a video", "find highlights", "what is worth clipping", "make TikTok clips from a talk", "find the hook", "make a music visualizer", "visualize a song", "a 3D scene that moves with the music", "make visuals for a podcast", "use Vim3D", "render a scene", "render a 3D scene", "render with Blender", "use Cycles", "use EEVEE", "render frames", "preview a 3D scene", "render a glTF", "render USD", "export a Vim3D scene to Blender", "split a render across machines", "make a vertical video", "reframe to 9:16", "crop a video for TikTok", "follow the speaker", "make a video tall", "write a 3D scene from a prompt", "make shorts", "cut a TikTok", "edit a short", "zoom in on a line", "add a push-in", "pan across", "add a dissolve", "add a J-cut", "change who the frame follows", "re-render a short", "make Reels from a video", "make a vibes reel", "cut footage to music", "find the good shots in my footage", "which shots are good", "make a b-roll reel", "cut on the beat", "find the best moments in a video", "cut clips from a podcast", "vertical video", "make a scene from a description", "generate a Vim3D scene", "talk to a model", "have a voice conversation", "measure the voice latency", "tag faces in photos", "recognize family members in photos", "organize old photos", "date old photos", "rename photos by date", "sort my photos", "find duplicate photos", "remove duplicate photos", "open the photos page", "OCR a page", "OCR a PDF", "transcribe a scanned document", "read a scanned page", "read the words on a slide", "serve an OCR model", "where should I put these files", "make a workspace", "what is being worked on", "free disk space", or to choose a model, an adapter or a plugin for the engine.
+description: Constructive Media — one engine for video, images, audio and voice, driven by the `media` command line with its state in PostgreSQL. Use when asked to "render a .conv", "turn a script into audio", "make a voiced scene", "say this script", "say this in a voice", "give a persona a voice", "clone a voice", "audition a voice", "blend two voices", "mix voices", "make a new voice from two", "make a quick voice", "a fast voice for talking", "mimic a voice", "use Kokoro", "say this recording in another voice", "revoice a recording", "ADR", "replace the dialogue in a video", "fix bad audio in a video", "clean voices for each person in a video", "make stems for each speaker", "convert a voice", "talk in a cloned voice", "take a voice out of a song", "separate a voice from music", "remove the music from under a voice", "remove filler words", "cut the ums out of a recording", "add captions", "burn in subtitles", "caption a video", "TikTok-style captions", "word-by-word captions", "clean up a talk", "turn a recording into a script", "write a recording as a .conv", "who is speaking in this recording", "recognise a voice", "evaluate a speech model", "compare transcription models", "say numbers and acronyms properly", "preview how a line will be said", "make a narrated deck", "film a deck", "turn a script into a video", "make a walkthrough video", "narrate a document", "add a voice library", "set up the media engine", "ingest footage", "transcribe recordings", "find the best takes", "make a cut", "render a cut", "generate an image", "generate a video", "make a picture from a prompt", "lip sync a video", "make a face say a recording", "make a picture talk", "use LatentSync", "find the best moments in a video", "find highlights", "what is worth clipping", "make TikTok clips from a talk", "find the hook", "make a music visualizer", "visualize a song", "a 3D scene that moves with the music", "make visuals for a podcast", "use Constructive3D", "render a scene", "render a 3D scene", "render with Blender", "use Cycles", "use EEVEE", "render frames", "preview a 3D scene", "render a glTF", "render USD", "split a render across machines", "make a vertical video", "reframe to 9:16", "crop a video for TikTok", "follow the speaker", "make a video tall", "write a 3D scene from a prompt", "make shorts", "cut a TikTok", "edit a short", "zoom in on a line", "add a push-in", "pan across", "add a dissolve", "add a J-cut", "change who the frame follows", "re-render a short", "make Reels from a video", "make a vibes reel", "cut footage to music", "find the good shots in my footage", "which shots are good", "make a b-roll reel", "cut on the beat", "find the best moments in a video", "cut clips from a podcast", "vertical video", "make a scene from a description", "generate a Constructive3D scene", "talk to a model", "have a voice conversation", "measure the voice latency", "tag faces in photos", "recognize family members in photos", "organize old photos", "date old photos", "rename photos by date", "sort my photos", "find duplicate photos", "remove duplicate photos", "open the photos page", "OCR a page", "OCR a PDF", "transcribe a scanned document", "read a scanned page", "read the words on a slide", "serve an OCR model", "where should I put these files", "make a workspace", "what is being worked on", "free disk space", or to choose a model, an adapter or a plugin for the engine.
 compatibility: Python 3.11+, PostgreSQL 17+ with pgvector, pgpm, ffmpeg, whisper.cpp; Chrome or Chromium for video of a page
 metadata:
   author: constructive-io
@@ -954,8 +954,8 @@ media train                      # what the picture model has been taught
 ## A picture that moves with a recording
 
 ```sh
-media visualize song.wav out/song.mp4 --adapter vim3d
-media visualize talk.mp4 out/talk.mp4 --scene stage.vim3d --from 60 --to 70 --size 1920x1080
+media visualize song.wav out/song.mp4 --adapter constructive-3d
+media visualize talk.mp4 out/talk.mp4 --scene stage.c3d --from 60 --to 70 --size 1920x1080
 ```
 
 The engine hears the recording once a frame as channels: `loudness`, `bass`,
@@ -963,79 +963,52 @@ The engine hears the recording once a frame as channels: `loudness`, `bass`,
 up, for turning). A visualizer draws with them and the recording goes under
 the picture.
 
-- **Vim3D draws it, built in,** but the `vim3d` program is installed apart:
-  build it from https://github.com/pyramation/vim3d (`cd src && make`); say
-  where it is with `CONSTRUCTIVE_MEDIA_EXTRA_VISUALS='{"binary": "…/vim3d"}'`
-  unless it is on the PATH. `media adapters` shows the slot.
-- **Write scenes to the format.** Vim3D's
-  [SPEC.md](https://github.com/pyramation/vim3d/blob/master/docs/SPEC.md) defines it, and the
-  `vim3d-scenes` skill in that repository has the rules that most often go wrong
-  (the current object, `s Cam0`, sizes, set-vs-turned animation) and how to
-  check a scene, since a mistake there does nothing rather than failing.
-- **A scene is text.** Vim3D's commands, one a line; the channels are loaded
-  first, so `register ball ty bass 1 16 2` lifts `ball` from 2 to 18 with the
-  bass. With no `--scene` the engine's own stage is drawn. docs/ADAPTERS.md
-  (Visuals) lists what can be moved.
-- **Vim3D records off screen** (a recent build; it still needs a desktop or
-  Xvfb) and exports with no window at all. Mistakes in a scene fail as `scene`
-  errors with their line, since the engine runs `vim3d --check` first: fix the
-  line it names.
+- **Constructive3D draws it, built in,** but the `constructive-3d` program is
+  installed apart: `npm install -g constructive-3d`, on a machine with Chrome
+  or Chromium; say where it is with
+  `CONSTRUCTIVE_MEDIA_EXTRA_VISUALS='{"binary": "…/constructive-3d"}'` unless
+  it is on the PATH. `media adapters` shows the slot.
+- **Write scenes to the format.** Constructive3D's
+  [SPEC.md](https://github.com/constructive-io/constructive-3d/blob/main/docs/SPEC.md)
+  defines it, and its skills (`npx skills add constructive-io/constructive-3d`)
+  have the rules that most often go wrong and how to check a scene.
+- **A scene is text.** Constructive3D's commands, one a line; the channels are
+  loaded first, so `register ball ty bass 1 16 2` lifts `ball` from 2 to 18
+  with the bass. With no `--scene` the engine's own stage is drawn.
+  docs/ADAPTERS.md (Visuals) lists what can be moved.
+- **It draws with no window or screen.** Mistakes in a scene fail as `scene`
+  errors with their line, since the engine runs `constructive-3d check` first:
+  fix the line it names.
 - **Tune with flags, not code:** `--floor`, `--attack`, `--release`, `--bands`,
   `--fps`. `--features FILE` keeps the channels as JSON to look at, or to draw
   with something else.
 - **Send ten seconds first** (`--from`, `--to`) before a whole song.
-- **Final frames to music:** add `--renderer blender` (and `--samples`,
-  `--engine`) once the Vim3D preview moves right. One command: the motion is
-  Vim3D's, the light Blender's, the song under it. `--keep FOLDER` keeps the
-  frames.
 
 ## A scene rendered into frames
 
 ```sh
-media draw stage.vim3d out/preview --frames 0-89 --video                    # Vim3D: seconds
-media draw stage.vim3d out/final --frames 0-89 --video --renderer blender   # the same scene, by Blender
+media draw stage.c3d out/preview --frames 0-89 --video
 media draw shot.glb out/final --renderer blender --engine eevee --frames 1-240
 media draw job.json
 ```
 
-- **Pick the renderer for the job.** `vim3d` (built in) for quick previews and
-  for scenes made by procedural edits: it draws hundreds of frames a second,
-  needs a screen, and reads Vim3D scenes. `blender` (the `blender-render`
-  plugin, GPL-3.0 as Blender is) for final frames with real light: Cycles or
-  EEVEE, no window, glTF or USD, about a second a frame on a GPU. The first
-  Cycles render on a machine compiles its GPU kernels and takes minutes once.
-- **Preview with Vim3D, finish with Blender.** The same `.vim3d` file goes to
-  Blender with `--renderer blender`: Vim3D exports it to glTF first (the
-  bridge), frame for frame. If it comes out dark, raise the lights with
-  `CONSTRUCTIVE_MEDIA_EXTRA_RENDER='{"vim3d": {"lux": 3000}}'`.
+- **Pick the renderer for the scene.** `constructive-3d` (built in) reads
+  Constructive3D scenes (`.c3d`) and draws them in WebGL with no window.
+  `blender` (the `blender-render` plugin, GPL-3.0 as Blender is) reads glTF
+  or USD: Cycles or EEVEE, no window, about a second a frame on a GPU. The
+  first Cycles render on a machine compiles its GPU kernels and takes minutes
+  once.
 - **Read `result.json`**, not the console: `status`, each frame with its
   seconds, `timings`, `notes`, and `errors` as `{code, message, frame}`.
   `media draw` returns 1 when the job failed.
-- **Animate in Vim3D, render once in Blender.** Vim3D works out the motion
-  both ways. Drawn by Vim3D, it computes each frame and draws it in OpenGL: all
-  the frames of an 8 s intro in about a second. Rendered by Blender, Vim3D still
-  computes every frame (its `export`), the bridge bakes that motion into the
-  glTF as keyframes, and Blender only lights and renders frames it is handed:
-  about a second *a frame* on a GPU. Blender's time buys the look, never the
-  motion. So:
-  
-  1. Tune everything that moves in Vim3D: timing, which beat a thing lands on,
-     heights, paths, the camera. Each try is a second; look at a few frames.
-  2. Check the look on **one** Blender frame (`--frames 200`), small: light
-     strength (`{"vim3d": {"lux": …}}`), colours, framing.
-  3. Render the whole range in Blender once, when the motion is settled.
-  
-  Do not re-render a range in Blender to fix motion: the motion it shows is
-  exactly what the Vim3D preview showed.
 - **Look at a frame first.** Render one (`--frames 20`) at a small size, open
   it, fix the camera and light, then the range.
 - **Long ranges split by frame numbers** (`--frames 0-119` here, `--frames
   120-239` there): frames are named by their own number. Pour the `frames/`
   folders into one and `media draw FOLDER --encode` makes the video.
-- **A scene from words:** `media scene "PROMPT" out.vim3d` has the engine's
-  text model write a checked scene, grounded in Vim3D's command table and the
-  library's closest scenes. Look at it in Vim3D (`media draw`) before Blender,
-  and keep the good ones in a folder passed with `--library`, so the next ones
+- **A scene from words:** `media scene "PROMPT" out.c3d` has the engine's
+  text model write a checked scene, grounded in the rules that most often go
+  wrong and the library's closest scenes. Look at it (`media draw`), and keep the good ones in a folder passed with `--library`, so the next ones
   learn from them.
 - **Settings, never code:** each renderer's binary, default engine, device and
   limits (seconds, frames, pixels, bytes) go in `CONSTRUCTIVE_MEDIA_EXTRA_RENDER`

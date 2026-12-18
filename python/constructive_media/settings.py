@@ -219,7 +219,7 @@ class Settings:
     agent: str | None = None
     session: str | None = None
     #: What a line said by a voice is judged by when it is listened back to: see `DEFAULT_LISTEN`.
-    listen: Mapping[str, float] = DEFAULT_LISTEN
+    listen: Mapping[str, float] = field(default_factory=lambda: DEFAULT_LISTEN)
     #: Who a note added by hand is from (`media notes add`), as `ada` or `person:ada`.
     person: str | None = None
     #: Where a photograph's notes go when its faces are named: `store` (the engine's, by its hash) or `beside` it.

@@ -1,10 +1,10 @@
-"""Vim3D: drawing moved by channels, a render job's frames, and the export to glTF.
+"""Constructive3D: drawing moved by channels, and a render job's frames.
 
-Most tests run a stand-in for the vim3d program that reads a scene the way
-Vim3D does and writes frames (as grey as a channel, or as the frame number)
-and exports (the bridge's own example), so they run anywhere. The last tests
-run the real Vim3D on a cube, a camera and a light, when one is found (on
-the PATH, or as VIM3D) and a screen is there for its window.
+Most tests run a stand-in for the constructive-3d program that reads a scene
+the way Constructive3D does and writes frames (as grey as a channel, or as the
+frame number), so they run anywhere. The last tests run the real
+constructive-3d on a cube, a camera and a light, when one is found (on the
+PATH, or as CONSTRUCTIVE_3D).
 """
 
 import json
@@ -19,35 +19,58 @@ from pathlib import Path
 from .support import HAVE_FFMPEG, HAVE_NUMPY
 
 STAND_IN = r'''#!{python}
-import json, pathlib, sys
-scene = pathlib.Path(sys.argv[1]).read_text().splitlines()
-import os
-if os.environ.get("VIM3D_SEEN"):
-    pathlib.Path(os.environ["VIM3D_SEEN"]).write_text(os.getcwd() + "\n" + "\n".join(scene))
+import os, pathlib, struct, sys, zlib
+command, scene, rest = sys.argv[1], pathlib.Path(sys.argv[2]), sys.argv[3:]
+given = dict(zip(rest[::2], rest[1::2]))
+
+def read(path):
+    lines = []
+    for number, line in enumerate(path.read_text().splitlines(), start=1):
+        parts = line.split()
+        if parts[:1] == ["include"]:
+            lines += read(path.parent / parts[1].strip('"'))
+        else:
+            lines.append((path, number, line))
+    return lines
+
+placed = read(scene)
+lines = [line for _, _, line in placed]
+if os.environ.get("CONSTRUCTIVE_3D_SEEN"):
+    pathlib.Path(os.environ["CONSTRUCTIVE_3D_SEEN"]).write_text(" ".join(sys.argv[1:]) + "\n" + "\n".join(lines))
+if command == "check":
+    for path, number, line in placed:
+        if line.startswith("registr "):
+            print(f"{{path}}:{{number}}: [unsupported-command] Unsupported scene command: registr", file=sys.stderr)
+            sys.exit(1)
+    sys.exit(0)
 chans, last = {{}}, None
-for line in scene:
+for line in lines:
     parts = line.split()
     if parts[:2] == ["load", "channel"]:
-        last = [float(l.split()[1]) for l in pathlib.Path(parts[2]).read_text().splitlines()]
+        last = [float(l.split()[1]) for l in (scene.parent / parts[2].strip('"')).read_text().splitlines()]
     elif parts[:1] == ["name"] and last is not None:
         chans[parts[1]] = last; last = None
-    elif parts[:1] == ["record"]:
-        folder, count, w, h = parts[1], int(parts[2]), int(parts[3]), int(parts[4])
-        for k in range(min(count, {short})):
-            grey = int(255 * chans["bass"][k]) if "bass" in chans else (k * 37) % 256
-            pathlib.Path(folder, f"frame{{k:06d}}.ppm").write_bytes(
-                f"P6\n{{w}} {{h}}\n255\n".encode() + bytes([grey]) * (3 * w * h))
-    elif parts[:1] == ["export"]:
-        example = json.loads(pathlib.Path({example!r}).read_text())
-        example["samples"] = (example["samples"] * 100)[:int(parts[2])]
-        example["frames"] = int(parts[2])
-        pathlib.Path(parts[1]).write_text(json.dumps(example))
+
+def chunk(kind, data):
+    return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+
+first, last = (int(n) for n in given["--frames"].split("-"))
+w, h = (int(n) for n in given["--size"].split("x"))
+folder = pathlib.Path(given["--out"])
+folder.mkdir(parents=True, exist_ok=True)
+for k, frame in enumerate(range(first, last + 1), start=1):
+    if k > {short}:
+        break
+    grey = int(255 * chans["bass"][frame]) if "bass" in chans else (frame * 37) % 256
+    rows = b"".join(b"\0" + bytes([grey]) * (3 * w) for _ in range(h))
+    (folder / f"shot-{{k:04d}}.png").write_bytes(
+        b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0))
+        + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))
 sys.exit({code})
 '''
 
 CUBE = """add cube
 name box
-compute
 diffuse 0.9 0.3 0.2 1
 load channel spin.chan
 name spin
@@ -55,11 +78,12 @@ register box ry spin 1 1 0
 
 add light
 name lamp
-m 20 40 -30
-diffuse 1 1 1 1
-ambient 0.3 0.3 0.3 1
+light directional
+light intensity 3
+rotate -40 1 0 0
+rotate 150 0 1 0
 
-s Cam0
+select Cam0
 fovy 45
 position 25 25 -40
 camera lookat 5 5 5
@@ -67,8 +91,8 @@ up 0 1 0
 """
 
 
-def real_vim3d():
-    found = os.environ.get("VIM3D") or shutil.which("vim3d")
+def real_constructive_3d():
+    found = os.environ.get("CONSTRUCTIVE_3D") or shutil.which("constructive-3d")
     return found if found and Path(found).is_file() else None
 
 
@@ -79,25 +103,21 @@ class Stand(unittest.TestCase):
         self.root = Path(folder.name)
 
     def program(self, *, short=10 ** 9, code=0):
-        from constructive_media.render import gltf
-
-        example = self.root / "example.json"
-        example.write_text(json.dumps(gltf.example(3)))
-        program = self.root / "vim3d"
-        program.write_text(STAND_IN.format(python=sys.executable, short=short, code=code, example=str(example)))
+        program = self.root / "constructive-3d"
+        program.write_text(STAND_IN.format(python=sys.executable, short=short, code=code))
         program.chmod(program.stat().st_mode | stat.S_IEXEC)
         return program
 
     def adapter(self, program, **render):
+        from constructive_media.constructive3d import Constructive3D
         from constructive_media.settings import Settings
-        from constructive_media.vim3d import Vim3D
 
         env = {"CONSTRUCTIVE_MEDIA_EXTRA_VISUALS": json.dumps({"binary": str(program)})}
         if render:
-            env["CONSTRUCTIVE_MEDIA_EXTRA_RENDER"] = json.dumps({"vim3d": render})
-        return Vim3D(settings=Settings.from_env(env))
+            env["CONSTRUCTIVE_MEDIA_EXTRA_RENDER"] = json.dumps({"constructive-3d": render})
+        return Constructive3D(settings=Settings.from_env(env))
 
-    def scene(self, text=CUBE, name="cube.vim3d"):
+    def scene(self, text=CUBE, name="cube.c3d"):
         held = self.root / "scenes" / name
         held.parent.mkdir(exist_ok=True)
         held.write_text(text)
@@ -120,20 +140,20 @@ class Draw(Stand):
         self.assertEqual((found.medium, found.width, found.height), ("video", 64, 36))
         self.assertAlmostEqual(found.duration_s, 1.0, delta=0.1)
 
-    def test_a_scene_from_its_own_folder_without_its_own_record(self):
+    def test_a_scene_is_drawn_as_written_after_the_channels(self):
         from unittest import mock
 
-        scene = self.scene("add sphere\nname ball\nregister ball ty bass 1 10 2\nrecord elsewhere 5 10 10\n")
-        with mock.patch.dict(os.environ, {"VIM3D_SEEN": str(self.root / "seen.vim3d")}):
+        scene = self.scene("add sphere\nname ball\nregister ball ty bass 1 10 2\n")
+        with mock.patch.dict(os.environ, {"CONSTRUCTIVE_3D_SEEN": str(self.root / "seen.txt")}):
             self.adapter(self.program()).draw(self.channels(), self.root / "out.mp4", fps=12, width=64, height=36,
                                               scene=scene)
-        ran_in, _, seen = (self.root / "seen.vim3d").read_text().partition("\n")
-        self.assertEqual(Path(ran_in).resolve(), scene.parent.resolve())
+        asked, _, seen = (self.root / "seen.txt").read_text().partition("\n")
         self.assertIn("register ball ty bass 1 10 2", seen)
-        self.assertNotIn("record elsewhere", seen)
         names = [line.split()[1] for line in seen.splitlines() if line.startswith("name ")]
         self.assertEqual(names[:6], ["loudness", "bass", "mid", "treble", "onset", "travel"])
-        self.assertTrue(seen.rstrip().splitlines()[-1].endswith("12 64 36"))
+        self.assertIn("--frames 0-11", asked)
+        self.assertIn("--size 64x36", asked)
+        self.assertIn("--fps 12", asked)
 
     def test_what_goes_wrong_is_told(self):
         from constructive_media.visuals import VisualsError
@@ -144,12 +164,11 @@ class Draw(Stand):
         with self.assertRaisesRegex(VisualsError, "exit 2"):
             self.adapter(self.program(code=2)).draw(self.channels(), self.root / "o.mp4", fps=12, width=64,
                                                     height=36)
-        with self.assertRaisesRegex(VisualsError, "no vim3d program there"):
+        with self.assertRaisesRegex(VisualsError, "no constructive-3d program there"):
             self.adapter(self.root / "nowhere").draw(self.channels(), self.root / "o.mp4", fps=12, width=64,
                                                      height=36)
 
 
-@unittest.skipUnless(HAVE_FFMPEG and HAVE_NUMPY, "ffmpeg and numpy are needed")
 class Render(Stand):
     def job(self, scene, **settings):
         from constructive_media.render import RenderJob, RenderSettings
@@ -165,7 +184,6 @@ class Render(Stand):
         self.assertEqual([Path(f["path"]).name for f in told["frames"]],
                          ["frame_000002.png", "frame_000003.png", "frame_000004.png"])
         self.assertTrue(any("samples" in note for note in told["notes"]))
-        self.assertTrue(any("from frame 0" in note for note in told["notes"]))
 
     def test_a_scene_that_does_not_say_how_long_it_is(self):
         from constructive_media import render
@@ -182,42 +200,38 @@ class Render(Stand):
         told = render.run(self.job(self.scene(), start=0, end=2), renderer=self.adapter(self.program(code=1)))
         self.assertEqual(told["errors"][0]["code"], "renderer")
 
-    def test_the_export_keeps_to_the_frame_limit_and_a_relative_binary_is_found(self):
-        from constructive_media.render import RenderError
+    def test_a_mistake_is_told_by_its_line_in_the_scene(self):
+        from dataclasses import replace
 
-        with self.assertRaises(RenderError) as caught:
-            self.adapter(self.program(), limits={"frames": 2}).export(self.scene(), self.root / "x.glb",
-                                                                       frames=(1, 2), fps=30, aspect=1.0)
-        self.assertEqual(caught.exception.code, "limit")
-        # Named relative to where the engine was started: found there, and run from the scene's folder by its
-        # whole path.
+        from constructive_media import render
+
+        scene = self.scene(CUBE.replace("register box", "registr box"), "bad.c3d")
+        wrong = CUBE.splitlines().index("register box ry spin 1 1 0") + 1
+        job = replace(self.job(scene, start=0, end=1), channels={"bass": [0, 1]})
+        told = render.run(job, renderer=self.adapter(self.program()))
+        self.assertEqual(told["errors"][0]["code"], "scene")
+        self.assertIn(f"bad.c3d:{wrong}:", told["errors"][0]["message"])
+        self.assertNotIn("/.", told["errors"][0]["message"])
+        self.assertEqual([p.name for p in scene.parent.glob(".*")], [])
+
+    def test_a_binary_named_from_where_the_engine_was_started_is_found(self):
         program = self.program()
         self.addCleanup(os.chdir, os.getcwd())
         os.chdir(program.parent)
-        found = self.adapter(program).binary(program.name)
-        self.assertEqual(found, program.resolve())
-
-    def test_the_export_to_a_glb(self):
-        from constructive_media.render import gltf
-
-        made = self.adapter(self.program()).export(self.scene(), self.root / "cube.glb", frames=(1, 2), fps=30,
-                                                   aspect=16 / 9)
-        self.assertEqual((made["start"], made["end"]), (1, 2))
-        document, _ = gltf.read(self.root / "cube.glb")
-        self.assertEqual(document["nodes"][0]["name"], "cube")
+        self.assertEqual(self.adapter(program).binary(program.name), program.absolute())
 
 
-@unittest.skipUnless(real_vim3d() and HAVE_FFMPEG and HAVE_NUMPY,
-                     "the real Vim3D is not here: build it from https://github.com/pyramation/vim3d and put it on "
-                     "the PATH or in VIM3D, on a machine with a screen")
+@unittest.skipUnless(real_constructive_3d() and HAVE_FFMPEG,
+                     "the real Constructive3D is not here: npm install -g constructive-3d, or say where it is in "
+                     "CONSTRUCTIVE_3D, on a machine with Chrome or Chromium")
 class Real(Stand):
-    """A cube, a camera and a light, three frames, by the real Vim3D."""
+    """A cube, a camera and a light, three frames, by the real constructive-3d."""
 
     def test_three_frames_that_differ(self):
         from constructive_media import render
         from constructive_media.render import RenderJob, RenderSettings
 
-        renderer = self.adapter(real_vim3d())
+        renderer = self.adapter(real_constructive_3d())
         told = render.run(RenderJob(scene=self.scene(), folder=self.root / "out",
                                     settings=RenderSettings(width=320, height=180, start=0, end=2)), renderer=renderer)
         self.assertEqual(told["status"], "done", told["errors"])
@@ -230,31 +244,37 @@ class Real(Stand):
         self.assertNotEqual(pictures[1], pictures[2])
 
     def test_a_mistake_is_told_by_its_line_in_the_scene(self):
-        from constructive_media import render, vim3d
+        from constructive_media import render
         from constructive_media.render import RenderJob, RenderSettings
 
-        if not vim3d.abilities(Path(real_vim3d()).resolve())["check"]:
-            self.skipTest("this vim3d is older than vim3d --check")
-        scene = self.scene(CUBE.replace("register box ry spin 1 1 0", "registr box ry spin 1 1 0"), "bad.vim3d")
+        scene = self.scene(CUBE.replace("register box ry spin 1 1 0", "registr box ry spin 1 1 0"), "bad.c3d")
         wrong = CUBE.splitlines().index("register box ry spin 1 1 0") + 1
         told = render.run(RenderJob(scene=scene, folder=self.root / "out", channels={"bass": [0, 1]},
                                     settings=RenderSettings(width=64, height=36, start=0, end=1)),
-                          renderer=self.adapter(real_vim3d()))
+                          renderer=self.adapter(real_constructive_3d()))
         self.assertEqual(told["errors"][0]["code"], "scene")
-        self.assertIn(f"bad.vim3d:{wrong}:", told["errors"][0]["message"])
-        self.assertNotIn("run.vim3d", told["errors"][0]["message"])
+        self.assertIn(f"bad.c3d:{wrong}:", told["errors"][0]["message"])
+        self.assertNotIn("/.", told["errors"][0]["message"])
+        self.assertEqual([p.name for p in scene.parent.glob(".*")], [])
 
-    def test_the_real_export_carries_the_cube_turning(self):
-        from constructive_media.render import gltf
+    def test_the_stage_moves_with_the_channels(self):
+        from constructive_media import visuals
 
-        made = self.adapter(real_vim3d()).export(self.scene(), self.root / "cube.glb", frames=(0, 2), fps=30,
-                                                 aspect=16 / 9)
-        document, _ = gltf.read(self.root / "cube.glb")
-        self.assertEqual(made["lights"], 1)
-        names = [n["name"] for n in document["nodes"]]
-        self.assertIn("box", names)
-        turned = [c["target"] for c in document["animations"][0]["channels"]]
-        self.assertIn({"node": names.index("box"), "path": "rotation"}, turned)
+        channels = {name: [k / 5 for k in range(6)] for name in visuals.CHANNELS}
+        made = self.adapter(real_constructive_3d()).draw(channels, self.root / "stage.mp4", fps=6, width=320,
+                                                         height=180)
+        self.assertTrue(made.is_file())
+
+    def test_every_scene_in_the_library_passes_the_check(self):
+        from constructive_media.constructive3d import beside, check, loaded, writing
+
+        music = loaded({name: [0.0, 1.0] for name in writing.CHANNELS}, self.root)
+        for example in writing.library():
+            with self.subTest(scene=example.path.name):
+                held = self.root / example.path.name
+                held.write_text(writing.expand(example.text))
+                run = beside(held, music if example.path == writing.STAGE else [], self.root)
+                self.assertEqual(check(Path(real_constructive_3d()), held, run), [])
 
 
 def _pixels(path):
