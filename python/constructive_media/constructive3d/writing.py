@@ -223,7 +223,7 @@ def seen(snapshots: Sequence[dict[str, Any]], *, aspect: float) -> list[float]:
         objects = snapshot.get("objects") or []
         camera = next((o["camera"] for o in objects if o.get("kind") == "camera" and o.get("camera")), None)
         stood = [o["worldMatrix"][12:15] for o in objects if o.get("kind") == "geo" and o.get("visible", True)
-                 and o.get("geometry") is not None]
+                 and (o.get("geometry") is not None or o.get("proceduralGeometry") is not None)]
         if camera is None or not stood:
             shares.append(0.0)
             continue

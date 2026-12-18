@@ -37,8 +37,11 @@ visuals ones. A scene's paths are read from its own folder.
 from __future__ import annotations
 
 import json
+import os
 import shutil
+import signal
 import subprocess
+import tempfile
 import time
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
@@ -106,11 +109,13 @@ def beside(scene: Path, lines: Sequence[str], folder: Path) -> Path:
     """
     if not lines:
         return scene
-    for held in (scene.parent / f".{scene.stem}.run.c3d", folder / "run.c3d"):
+    for where in (scene.parent, folder):
+        named = scene.name if where == scene.parent else scene.resolve()
         try:
-            named = scene.name if held.parent == scene.parent else scene.resolve()
-            held.write_text("\n".join([*lines, f'include "{named}"', ""]), encoding="utf-8")
-            return held
+            with tempfile.NamedTemporaryFile("w", dir=where, prefix=f".{scene.stem}.", suffix=".c3d", delete=False,
+                                             encoding="utf-8") as held:
+                held.write("\n".join([*lines, f'include "{named}"', ""]))
+            return Path(held.name)
         except OSError:
             continue
     raise _Failed(f"{folder}: the scene to run could not be written there")
@@ -134,13 +139,18 @@ def check(program: Path, scene: Path, run: Path | None = None) -> list[str]:
     return said or [f"the scene did not pass {PROGRAM} check"]
 
 
-def _browser(named: str | None) -> str:
-    """The Chrome or Chromium it draws in: the one named, else the one `media film` would find."""
+def _digits(count: int) -> int:
+    """How many digits the program numbers `count` frames with."""
+    return max(4, len(str(count)))
+
+
+def _browser(named: str | None, settings: Settings) -> str:
+    """The Chrome or Chromium it draws in: the one named, else the one `media film` would use."""
     from ..browser import BrowserError
     from ..browser.chrome import _found
 
     try:
-        return _found(str(Path(named).expanduser()) if named else None)
+        return _found(str(Path(named).expanduser()) if named else settings.model("browser"))
     except BrowserError as error:
         raise _Failed(str(error)) from None
 
@@ -201,7 +211,8 @@ class Constructive3D:
             target = Path(target)
             target.parent.mkdir(parents=True, exist_ok=True)
             ffmpeg.run(ffmpeg.FFMPEG, "-hide_banner", "-loglevel", "error", "-y", "-framerate", str(fps),
-                       "-start_number", "1", "-i", shots / "shot-%04d.png", "-c:v", "libx264", "-preset", "medium",
+                       "-start_number", "1", "-i", shots / f"shot-%0{_digits(count)}d.png",
+                       "-c:v", "libx264", "-preset", "medium",
                        "-crf", "18", "-pix_fmt", "yuv420p", target)
         return target
 
@@ -228,8 +239,9 @@ class Constructive3D:
                                   str(failed)) from None
             took = time.perf_counter() - began
             job.frames_dir.mkdir(parents=True, exist_ok=True)
+            digits = _digits(last - first + 1)
             for k, number in enumerate(range(first, last + 1), start=1):
-                shutil.move(shots / f"shot-{k:04d}.png", job.frame_path(number, "png"))
+                shutil.move(shots / f"shot-{k:0{digits}d}.png", job.frame_path(number, "png"))
         count = last - first + 1
         notes.append("Constructive3D times the whole range, so each frame's seconds is its share")
         if progress:
@@ -251,10 +263,19 @@ class Constructive3D:
                               + (f"; and {len(problems) - 5} more" if len(problems) > 5 else ""), scene=True)
             command = [str(program), "render", str(run), "--frames", f"{frames[0]}-{frames[1]}", "--out", str(shots),
                        "--size", f"{width}x{height}", "--fps", str(fps)]
-            command += ["--browser", _browser(browser)]
+            command += ["--browser", _browser(browser, self._settings)]
+            # A group of its own, so that when it is stopped the browser it started is stopped with it.
+            running = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                                       start_new_session=os.name == "posix")
             try:
-                ran = subprocess.run(command, capture_output=True, text=True, timeout=limit)
+                out, err = running.communicate(timeout=limit)
+                ran = subprocess.CompletedProcess(command, running.returncode, out, err)
             except subprocess.TimeoutExpired:
+                if os.name == "posix":
+                    os.killpg(running.pid, signal.SIGKILL)
+                else:
+                    running.kill()
+                running.communicate()
                 raise _Failed(f"{PROGRAM} took longer than {limit:.0f} s and was stopped", timeout=True) from None
         finally:
             if run != drawn:

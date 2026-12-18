@@ -211,7 +211,7 @@ class Render(Stand):
         told = render.run(job, renderer=self.adapter(self.program()))
         self.assertEqual(told["errors"][0]["code"], "scene")
         self.assertIn(f"bad.c3d:{wrong}:", told["errors"][0]["message"])
-        self.assertNotIn("run.c3d", told["errors"][0]["message"])
+        self.assertNotIn("/.", told["errors"][0]["message"])
         self.assertEqual([p.name for p in scene.parent.glob(".*")], [])
 
     def test_a_binary_named_from_where_the_engine_was_started_is_found(self):
@@ -254,7 +254,7 @@ class Real(Stand):
                           renderer=self.adapter(real_constructive_3d()))
         self.assertEqual(told["errors"][0]["code"], "scene")
         self.assertIn(f"bad.c3d:{wrong}:", told["errors"][0]["message"])
-        self.assertNotIn("run.c3d", told["errors"][0]["message"])
+        self.assertNotIn("/.", told["errors"][0]["message"])
         self.assertEqual([p.name for p in scene.parent.glob(".*")], [])
 
     def test_the_stage_moves_with_the_channels(self):
