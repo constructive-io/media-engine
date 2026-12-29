@@ -136,6 +136,9 @@ class Chrome:
             tab.call("Page.navigate", {"url": url})
             asked: int | None = None
             ask_at = 0.0
+            snap: int | None = None
+            floor: float | None = None
+            done = False
             deadline = time.monotonic() + READY_S
             while True:
                 now = time.monotonic()
@@ -143,7 +146,7 @@ class Chrome:
                     raise BrowserError(
                         "the page never said it had started: it must load stage.js, or set window.__stage itself"
                         if start is None else "the page never said it was done")
-                if asked is None and now >= ask_at:
+                if not done and asked is None and now >= ask_at:
                     asked = tab.send("Runtime.evaluate", {"expression": _STATE, "returnByValue": True})
                     ask_at = now + 0.1
                 message = tab.read(0.05)
@@ -157,10 +160,26 @@ class Chrome:
                     if state and start is None:
                         start = float(state["startEpoch"]) / 1000.0
                         shown = float(state["shownEpoch"]) / 1000.0 if state.get("shownEpoch") else None
+                        floor = shown if shown is not None else float("-inf")
                         deadline = time.monotonic() + float(state.get("seconds") or seconds) + SLACK_S
                         if tell:
                             tell("  the page has started")
+                        # If Chrome's screencast dropped the initial paint while an earlier frame was in flight,
+                        # a static page will not repaint until its next beat; capture the opening frame directly.
+                        if not any(frame.at >= floor for frame in frames):
+                            snap = tab.send("Page.captureScreenshot", {"format": "jpeg", "quality": QUALITY})
                     if state and state.get("done"):
+                        done = True
+                        if snap is None:
+                            break
+                elif snap is not None and message.get("id") == snap:
+                    snap = None
+                    data = (message.get("result") or {}).get("data")
+                    if data and start is not None and floor is not None and not any(frame.at >= floor for frame in frames):
+                        file = folder / f"frame_{len(frames) + 1:06d}.jpg"
+                        file.write_bytes(base64.b64decode(data))
+                        frames.append(Frame(start, file))
+                    if done:
                         break
                 elif message.get("method") == "Page.screencastFrame":
                     params = message["params"]
