@@ -67,6 +67,16 @@ while True:
                 if asked == 2:
                     say({"method": "Runtime.exceptionThrown", "sessionId": session, "params": {"exceptionDetails": {
                         "text": "Uncaught", "exception": {"description": "TypeError: no deck\n    at page.js:1"}}}})
+            elif mode == "dropped-opening":
+                state = {"startEpoch": 1000000, "shownEpoch": 999950, "seconds": 2.0, "done": asked >= 2}
+                if asked == 1:
+                    say({"method": "Page.screencastFrame", "sessionId": session, "params": {
+                        "data": base64.b64encode(b"stale background").decode(), "sessionId": 1,
+                        "metadata": {"timestamp": 999.8}}})
+                else:
+                    say({"method": "Page.screencastFrame", "sessionId": session, "params": {
+                        "data": base64.b64encode(b"later beat").decode(), "sessionId": 2,
+                        "metadata": {"timestamp": 1001.5}}})
             elif mode == "stills":
                 state = {"seconds": 3.0, "still": asked >= 2, "notes": ["the page has no slide called `coda`"]}
             elif mode == "fails":
@@ -119,6 +129,17 @@ class StandInTest(unittest.TestCase):
         metrics = [message for message in sent[1:] if message["method"] == "Emulation.setDeviceMetricsOverride"][0]
         self.assertEqual((metrics["params"]["width"], metrics["params"]["height"]), (640, 360))
         self.assertEqual(metrics["sessionId"], "a-session")
+
+    def test_a_dropped_opening_frame_is_captured_with_a_screenshot(self):
+        filmed = self.use("dropped-opening").film("http://127.0.0.1:1/?capture=1", self.folder / "frames",
+                                                  size=(640, 360), seconds=2.0)
+        self.assertEqual(filmed.start, 1000.0)
+        self.assertEqual(filmed.shown, 999.95)
+        self.assertEqual([frame.at for frame in filmed.frames], [999.8, 1000.0, 1001.5])
+        self.assertEqual([frame.file.read_bytes() for frame in filmed.frames],
+                         [b"stale background", b"a picture at ", b"later beat"])
+        methods = [message["method"] for message in self.sent()[1:]]
+        self.assertEqual(methods.count("Page.captureScreenshot"), 1)
 
     def test_a_page_is_printed(self):
         printed = self.use().print("http://127.0.0.1:1/", self.folder / "out" / "page.pdf")
