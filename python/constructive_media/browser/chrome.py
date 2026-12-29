@@ -160,7 +160,7 @@ class Chrome:
                     if state and start is None:
                         start = float(state["startEpoch"]) / 1000.0
                         shown = float(state["shownEpoch"]) / 1000.0 if state.get("shownEpoch") else None
-                        floor = shown if shown is not None else start
+                        floor = shown if shown is not None else float("-inf")
                         deadline = time.monotonic() + float(state.get("seconds") or seconds) + SLACK_S
                         if tell:
                             tell("  the page has started")

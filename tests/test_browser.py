@@ -77,6 +77,12 @@ while True:
                     say({"method": "Page.screencastFrame", "sessionId": session, "params": {
                         "data": base64.b64encode(b"later beat").decode(), "sessionId": 2,
                         "metadata": {"timestamp": 1001.5}}})
+            elif mode == "pre-start-no-shown":
+                state = {"startEpoch": 1000000, "seconds": 2.0, "done": asked >= 2}
+                if asked == 1:
+                    say({"method": "Page.screencastFrame", "sessionId": session, "params": {
+                        "data": base64.b64encode(b"opening").decode(), "sessionId": 1,
+                        "metadata": {"timestamp": 999.9}}})
             elif mode == "stills":
                 state = {"seconds": 3.0, "still": asked >= 2, "notes": ["the page has no slide called `coda`"]}
             elif mode == "fails":
@@ -140,6 +146,14 @@ class StandInTest(unittest.TestCase):
                          [b"stale background", b"a picture at ", b"later beat"])
         methods = [message["method"] for message in self.sent()[1:]]
         self.assertEqual(methods.count("Page.captureScreenshot"), 1)
+
+    def test_a_custom_stage_without_shown_keeps_its_pre_start_frame(self):
+        filmed = self.use("pre-start-no-shown").film("http://127.0.0.1:1/?capture=1", self.folder / "frames",
+                                                     size=(640, 360), seconds=2.0)
+        self.assertEqual([frame.at for frame in filmed.frames], [999.9])
+        self.assertEqual([frame.file.read_bytes() for frame in filmed.frames], [b"opening"])
+        methods = [message["method"] for message in self.sent()[1:]]
+        self.assertNotIn("Page.captureScreenshot", methods)
 
     def test_a_page_is_printed(self):
         printed = self.use().print("http://127.0.0.1:1/", self.folder / "out" / "page.pdf")
